@@ -1,5 +1,11 @@
 name: Setup Workspace
-description: Setup Node.js 24 with npm cache and install monorepo workspace dependencies
+description: Setup Node.js 24 with npm cache, optional Turborepo cache, and install monorepo workspace dependencies
+
+inputs:
+  turbo-cache-scope:
+    description: Optional cache scope key for restoring and saving .turbo/cache
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -10,6 +16,15 @@ runs:
         node-version: 24
         cache: npm
         cache-dependency-path: package-lock.json
+
+    - name: Cache Turborepo artifacts
+      if: inputs.turbo-cache-scope != ''
+      uses: actions/cache@v6
+      with:
+        path: .turbo/cache
+        key: ${{ runner.os }}-turbo-${{ inputs.turbo-cache-scope }}-${{ github.sha }}
+        restore-keys: |
+          ${{ runner.os }}-turbo-${{ inputs.turbo-cache-scope }}-
 
     - name: Install workspace dependencies
       shell: bash

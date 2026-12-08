@@ -86,7 +86,12 @@ const eslintConfig = defineConfig([
     },
   },
   prettierConfig,
-  globalIgnores(["coverage/**", "playwright-report/**", "test-results/**"]),
+  globalIgnores([
+    ".turbo/**",
+    "coverage/**",
+    "playwright-report/**",
+    "test-results/**",
+  ]),
 ]);
 
 export default eslintConfig;

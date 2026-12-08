@@ -1,6 +1,6 @@
 # Pet Sitting Monorepo
 
-Unified npm-workspaces monorepo for **喂宠到家 (Pet Sitting)** — bringing the self-hosted Convex backend, Next.js 16 marketing site, Next.js 16 admin portal, consolidated Playwright E2E suite, and shared ESLint guardrails together with zero cross-repo API spec sync boilerplate.
+Unified npm-workspaces + **Turborepo** monorepo for **喂宠到家 (Pet Sitting)** — bringing the self-hosted Convex backend, Next.js 16 marketing site, Next.js 16 admin portal, consolidated Playwright E2E suite, and shared ESLint guardrails together with cached parallel task orchestration and zero cross-repo API spec sync boilerplate.
 
 ## Workspace Layout
 
@@ -13,8 +13,9 @@ pet-sitting/
 ├── e2e/                       # @pet-sitting/e2e — All Playwright E2E suites (web, admin, fullstack)
 ├── packages/
 │   └── eslint-config/         # @pet-sitting/eslint-config — Shared strict flat ESLint builders
-├── scripts/                   # Monorepo dev orchestrator, workspace ESLint runner, Claude post-edit hook
-└── .github/                   # Composite actions, unified CI/CD, Dependabot, AI skills updater
+├── scripts/                   # Workspace ESLint runner and Claude post-edit hook
+├── turbo.json                 # Turborepo task graph, caching, and strict env configuration (plus apps/*/turbo.json)
+└── .github/                   # Composite actions (with .turbo/cache), unified CI/CD, Dependabot, AI skills updater
 ```
 
 ## Prerequisites
@@ -32,7 +33,7 @@ Install all workspace dependencies from the monorepo root:
 npm ci
 ```
 
-Start the local Convex backend (`:3210` / `:3211`), marketing site (`:3000`), and admin portal (`:3002`) together:
+Start the local Convex backend (`:3210` / `:3211`), marketing site (`:3000`), and admin portal (`:3002`) together via Turborepo:
 
 ```bash
 npm run dev
@@ -59,16 +60,16 @@ npm run test:backend:integration -- --check-api-spec
 
 ## Verification & Quality Gates
 
-| Command                                                | Description                                                                                      |
-| :----------------------------------------------------- | :----------------------------------------------------------------------------------------------- |
-| `npm run check`                                        | Full local/pre-push gate: `lint` + `format:check` + `knip` + `typecheck` + `test` + `build`      |
-| `npm run lint` / `npm run lint:fix`                    | Strict ESLint (`--max-warnings 0`, `noInlineConfig`) across root and all 4 workspaces            |
-| `npm run format` / `npm run format:check`              | Prettier formatting across the entire repository                                                 |
-| `npm run knip`                                         | Unified workspace-aware dead-code and dependency audit                                           |
-| `npm run typecheck`                                    | TypeScript checks across backend (`tsconfig.json` + `convex/tsconfig.json`), web, admin, and e2e |
-| `npm run test`                                         | Vitest unit tests across all 4 workspaces                                                        |
-| `npm run test:backend:integration -- --check-api-spec` | Isolated ephemeral Convex CLI backend integration + smoke tests + API spec freshness check       |
-| `npm run build`                                        | Next.js production builds for `apps/web` and `apps/admin`                                        |
+| Command                                                | Description                                                                                                                    |
+| :----------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                                        | Full local/pre-push gate: `lint` + `format:check` + `knip` + `typecheck` + `test` + `build`                                    |
+| `npm run lint` / `npm run lint:fix`                    | Strict ESLint (`--max-warnings 0`, `noInlineConfig`) in parallel via Turborepo across root + all 4 workspaces                  |
+| `npm run format` / `npm run format:check`              | Prettier formatting across the entire repository                                                                               |
+| `npm run knip`                                         | Unified workspace-aware dead-code and dependency audit                                                                         |
+| `npm run typecheck`                                    | Cached parallel TypeScript checks via Turborepo across backend (`tsconfig.json` + `convex/tsconfig.json`), web, admin, and e2e |
+| `npm run test`                                         | Cached parallel Vitest unit tests via Turborepo across all 4 workspaces                                                        |
+| `npm run test:backend:integration -- --check-api-spec` | Isolated ephemeral Convex CLI backend integration + smoke tests + API spec freshness check                                     |
+| `npm run build`                                        | Cached parallel Next.js production builds via Turborepo for `apps/web` and `apps/admin`                                        |
 
 ## Playwright E2E Suites (`e2e/`)
 

@@ -2,6 +2,7 @@
 .claude/skills/
 **/.convex/
 **/.next/
+**/.turbo/
 **/.uizze/
 apps/backend/api-spec/
 apps/backend/convex/_generated/

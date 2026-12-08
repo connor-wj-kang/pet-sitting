@@ -1,0 +1,22 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "env": [
+        "EXPOSE_TESTING_API",
+        "NEXT_PUBLIC_CONVEX_MOCK",
+        "NEXT_PUBLIC_CONVEX_URL",
+        "NODE_ENV"
+      ]
+    },
+    "dev": {
+      "passThroughEnv": [
+        "EXPOSE_TESTING_API",
+        "NEXT_PUBLIC_CONVEX_MOCK",
+        "NEXT_PUBLIC_CONVEX_URL",
+        "PORT"
+      ]
+    }
+  }
+}

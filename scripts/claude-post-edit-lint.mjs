@@ -22,6 +22,7 @@ const IGNORED_PATH_PREFIXES = [
 const IGNORED_SEGMENTS = new Set([
   ".convex",
   ".next",
+  ".turbo",
   ".uizze",
   "build",
   "coverage",

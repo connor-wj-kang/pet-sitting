@@ -92,6 +92,7 @@ const eslintConfig = defineConfig([
     "api-spec/**",
     "convex/_generated/**",
     ".convex/**",
+    ".turbo/**",
     "coverage/**",
   ]),
 ]);
