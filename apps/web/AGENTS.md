@@ -10,8 +10,8 @@ See also the monorepo root `AGENTS.md` for repository-wide rules, hooks, and cro
 - **Testing**:
   - **Unit / Component (Vitest)**: Use `renderWithProviders` from `@/test-utils/render` to mount components inside `MotionProvider` with a pre-configured `userEvent` instance. Prefer `@testing-library/jest-dom` matchers (`toBeVisible`, `toHaveTextContent`, `toHaveAttribute`) and `@testing-library/user-event` (`user.click`, `user.type`, `user.keyboard`) over `fireEvent`.
   - **Consolidated E2E (`e2e/` workspace)**: All Playwright E2E suites live in the monorepo `e2e/` workspace and are run from the monorepo root:
-    - Fast mocked web UI / WCAG 2.1 AA / Next.js 16 `instant()` static-shell suite (`e2e/tests/web/`): `npm run test:e2e:web` (`next dev`) or `npm run test:e2e:web:prod` (`next start`, exact CI parity).
-    - Full-stack real Convex + web + admin journeys (`e2e/tests/fullstack/`): `npm run test:e2e:fullstack` or `npm run test:e2e:fullstack:prod` (or `npm run test:e2e` / `npm run test:e2e:prod` to run all suites).
+    - Fast backendless web UI / WCAG 2.1 AA / Next.js 16 `instant()` static-shell suite (`e2e/tests/web/`, UI-only — no mocked API/CRUD): `npm run test:e2e:web` (`next dev`) or `npm run test:e2e:web:prod` (`next start`, exact CI parity).
+    - Full-stack real Convex + web + admin journeys for all business logic, CRUD, validation, rate-limiting, and API flows (`e2e/tests/fullstack/`): `npm run test:e2e:fullstack` or `npm run test:e2e:fullstack:prod` (or `npm run test:e2e` / `npm run test:e2e:prod` to run all suites).
     - Use Playwright (not Vitest) for `async` Server Components, and prefer visibility-aware locators (`getByRole`) because `cacheComponents` can keep previous routes hidden in the DOM.
 
 ## Commands
@@ -30,7 +30,7 @@ Run from the monorepo root:
 - `npm run format` / `npm run format:check` — format / check formatting with Prettier across all workspaces
 - `npm run knip` — detect unused files, exports, types, and dependencies across all workspaces
 - `npm run check` — full verification gate (`lint` + `format:check` + `knip` + `typecheck` + `test` + `build`)
-- `npm run test:e2e:web` / `npm run test:e2e:web:prod` — run mocked web Playwright E2E tests in Chromium desktop + mobile
+- `npm run test:e2e:web` / `npm run test:e2e:web:prod` — run backendless web Playwright E2E tests in Chromium desktop + mobile
 - `npm run test:e2e:fullstack` / `npm run test:e2e:fullstack:prod` — run real full-stack Playwright E2E tests against an ephemeral Convex backend, `apps/web`, and `apps/admin`
 - `npm run api-spec:refresh` — regenerate `apps/backend/api-spec/api.ts` after changing public Convex functions
 

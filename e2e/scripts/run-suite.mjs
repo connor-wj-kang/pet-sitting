@@ -9,9 +9,9 @@ import {
 
 const usage = `Usage: node scripts/run-suite.mjs <web|admin> [options] [-- <playwright args...>]
 
-Runs a mocked/backendless Playwright E2E suite for a single app workspace:
-  - web   (apps/web on port 3101, mocked Convex leads:create route)
-  - admin (apps/admin on port 3102, NEXT_PUBLIC_CONVEX_MOCK=true)
+Runs a backendless UI Playwright E2E suite for a single app workspace:
+  - web   (apps/web on port 3101, backendless marketing UI, a11y, and instant() PPR)
+  - admin (apps/admin on port 3102, backendless admin UI with NEXT_PUBLIC_CONVEX_MOCK=true static fixtures)
 
 Options:
   --prod        Build the target app with testing flags and serve via next start

@@ -4,13 +4,13 @@
 
 This repository is a single npm-workspaces monorepo orchestrated with **Turborepo** (`Node >= 24`, `npm >= 11`, `turbo.json` + per-app `apps/*/turbo.json`) uniting the marketing site, admin portal, self-hosted Convex backend, consolidated Playwright E2E suite, and shared ESLint configuration:
 
-| Workspace                | Package Name                 | Purpose & Local Dev Port                                                                               | Workspace Contract                                                                                                                                        |
-| :----------------------- | :--------------------------- | :----------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/backend`           | `@pet-sitting/backend`       | Self-hosted Convex backend (`:3210` / `:3211`), schema, triggers, aggregates, VPS `deploy/` stack      | [`apps/backend/AGENTS.md`](apps/backend/AGENTS.md) & [`apps/backend/convex/_generated/ai/guidelines.md`](apps/backend/convex/_generated/ai/guidelines.md) |
-| `apps/web`               | `@pet-sitting/web`           | Next.js 16.5 public marketing site & lead capture (`:3000`)                                            | [`apps/web/AGENTS.md`](apps/web/AGENTS.md)                                                                                                                |
-| `apps/admin`             | `@pet-sitting/admin`         | Next.js 16.5 pilot leads admin portal (`:3002`)                                                        | [`apps/admin/AGENTS.md`](apps/admin/AGENTS.md)                                                                                                            |
-| `e2e`                    | `@pet-sitting/e2e`           | Consolidated Playwright E2E suite (mocked web, mocked admin, and full-stack real Convex + web + admin) | [`e2e/AGENTS.md`](e2e/AGENTS.md)                                                                                                                          |
-| `packages/eslint-config` | `@pet-sitting/eslint-config` | Shared strict flat ESLint builders and anti-workaround AST guardrails                                  | This document                                                                                                                                             |
+| Workspace                | Package Name                 | Purpose & Local Dev Port                                                                                               | Workspace Contract                                                                                                                                        |
+| :----------------------- | :--------------------------- | :--------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/backend`           | `@pet-sitting/backend`       | Self-hosted Convex backend (`:3210` / `:3211`), schema, triggers, aggregates, VPS `deploy/` stack                      | [`apps/backend/AGENTS.md`](apps/backend/AGENTS.md) & [`apps/backend/convex/_generated/ai/guidelines.md`](apps/backend/convex/_generated/ai/guidelines.md) |
+| `apps/web`               | `@pet-sitting/web`           | Next.js 16.5 public marketing site & lead capture (`:3000`)                                                            | [`apps/web/AGENTS.md`](apps/web/AGENTS.md)                                                                                                                |
+| `apps/admin`             | `@pet-sitting/admin`         | Next.js 16.5 pilot leads admin portal (`:3002`)                                                                        | [`apps/admin/AGENTS.md`](apps/admin/AGENTS.md)                                                                                                            |
+| `e2e`                    | `@pet-sitting/e2e`           | Consolidated Playwright E2E suite (backendless web UI, backendless admin UI, and full-stack real Convex + web + admin) | [`e2e/AGENTS.md`](e2e/AGENTS.md)                                                                                                                          |
+| `packages/eslint-config` | `@pet-sitting/eslint-config` | Shared strict flat ESLint builders and anti-workaround AST guardrails                                                  | This document                                                                                                                                             |
 
 Read the workspace-specific `AGENTS.md` (and `apps/backend/convex/_generated/ai/guidelines.md` for Convex changes) whenever working inside a workspace. Project agent skills live in `.agents/skills/` (symlinked into `.claude/skills/` and locked in `skills-lock.json`); `.mcp.json` configures `next-devtools-mcp`.
 
@@ -26,9 +26,9 @@ Read the workspace-specific `AGENTS.md` (and `apps/backend/convex/_generated/ai/
 
 All Playwright dependencies (`@playwright/test`, `@axe-core/playwright`, `@next/playwright`), configs, fixtures, helpers, and specs live exclusively under `e2e/`:
 
-- `e2e/tests/web/` (`playwright.web.config.ts`): fast mocked marketing UI, WCAG 2.1 AA accessibility, and Next.js 16 `instant()` PPR checks across desktop + mobile.
-- `e2e/tests/admin/` (`playwright.admin.config.ts`): fast mocked admin UI (`NEXT_PUBLIC_CONVEX_MOCK=true`), theme/accessibility, and `instant()` checks across desktop + mobile.
-- `e2e/tests/fullstack/` (`playwright.fullstack.config.ts`): serial real end-to-end journeys (`workers: 1`) against an isolated ephemeral Convex CLI backend (`:3220`, `IS_TEST=true`) + real `apps/web` (`:3001`) + real `apps/admin` (`:3002`, `NEXT_PUBLIC_CONVEX_MOCK=false`).
+- `e2e/tests/web/` (`playwright.web.config.ts`): fast backendless marketing UI only — WCAG 2.1 AA accessibility, responsive layout, interactive FAQ, and Next.js 16 `instant()` PPR checks across desktop + mobile.
+- `e2e/tests/admin/` (`playwright.admin.config.ts`): fast backendless admin UI only (`NEXT_PUBLIC_CONVEX_MOCK=true` static fixtures) — theme/accessibility, responsive layout, overlay visibility, empty-state UI, and `instant()` checks across desktop + mobile.
+- `e2e/tests/fullstack/` (`playwright.fullstack.config.ts`): all business-logic, CRUD, API, validation, rate-limiting, search/filter, pagination, and real-time journeys (`workers: 1`) against an isolated ephemeral Convex CLI backend (`:3220`, `IS_TEST=true`) + real `apps/web` (`:3001`) + real `apps/admin` (`:3002`, `NEXT_PUBLIC_CONVEX_MOCK=false`).
 
 Never import `@playwright/test` directly in `e2e/tests/**/*.spec.ts`; always import `{ expect, test }` (and `instant` where provided) from each suite's `./fixtures` so every test inherits zero console/page/HTTP-4xx-5xx assertions, loopback URL safety, backend resets, and axe WCAG 2.1 AA checks.
 
@@ -48,8 +48,8 @@ Never import `@playwright/test` directly in `e2e/tests/**/*.spec.ts`; always imp
 - `npm run check` — full static, unit, and build verification gate (`lint && format:check && knip && typecheck && test && build`)
 - `npm run api-spec:refresh` — regenerate `apps/backend/convex/_generated/` and `apps/backend/api-spec/api.ts` via an isolated ephemeral backend
 - `npm run test:e2e` / `npm run test:e2e:prod` — run all Playwright suites (`web` + `admin` + `fullstack`) against dev servers / production builds
-- `npm run test:e2e:web` / `npm run test:e2e:web:prod` — run mocked web E2E suite (dev / prod)
-- `npm run test:e2e:admin` / `npm run test:e2e:admin:prod` — run mocked admin E2E suite (dev / prod)
+- `npm run test:e2e:web` / `npm run test:e2e:web:prod` — run backendless web UI E2E suite (dev / prod)
+- `npm run test:e2e:admin` / `npm run test:e2e:admin:prod` — run backendless admin UI E2E suite (dev / prod)
 - `npm run test:e2e:fullstack` / `npm run test:e2e:fullstack:prod` — run real full-stack E2E suite (dev / prod)
 - `npm run deploy:backend:prod` — deploy Convex functions to self-hosted production via `apps/backend/.env.production`
 - `npm run skills:update` — refresh Convex AI guidelines (`apps/backend`) and root project agent skills
