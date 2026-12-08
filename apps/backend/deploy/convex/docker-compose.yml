@@ -1,0 +1,111 @@
+services:
+  backend:
+    image: ghcr.io/convex/convex-backend:latest
+    container_name: convex-backend-${ENV_NAME:-prod}
+    restart: unless-stopped
+    stop_grace_period: 10s
+    stop_signal: SIGINT
+    ports:
+      - "127.0.0.1:${PORT:-3210}:3210"
+      - "127.0.0.1:${SITE_PROXY_PORT:-3211}:3211"
+    volumes:
+      - convex_data:/convex/data
+    networks:
+      pet_sitting_db: {}
+      pet_sitting_edge:
+        aliases:
+          - convex-backend-${ENV_NAME:-prod}
+    environment:
+      - V8_ACTION_USER_TIMEOUT_SECS
+      - NODE_ACTION_USER_TIMEOUT_SECS
+      - APPLICATION_MAX_CONCURRENT_MUTATIONS=${APPLICATION_MAX_CONCURRENT_MUTATIONS:-16}
+      - APPLICATION_MAX_CONCURRENT_NODE_ACTIONS=${APPLICATION_MAX_CONCURRENT_NODE_ACTIONS:-16}
+      - APPLICATION_MAX_CONCURRENT_QUERIES=${APPLICATION_MAX_CONCURRENT_QUERIES:-16}
+      - APPLICATION_MAX_CONCURRENT_V8_ACTIONS=${APPLICATION_MAX_CONCURRENT_V8_ACTIONS:-16}
+      - AWS_ACCESS_KEY_ID
+      - AWS_REGION
+      - AWS_S3_DISABLE_CHECKSUMS
+      - AWS_S3_DISABLE_SSE
+      - AWS_S3_FORCE_PATH_STYLE
+      - AWS_SECRET_ACCESS_KEY
+      - AWS_SESSION_TOKEN
+      - CONVEX_CLOUD_ORIGIN=${CONVEX_CLOUD_ORIGIN:?CONVEX_CLOUD_ORIGIN is required}
+      - CONVEX_RELEASE_VERSION_DEV
+      - CONVEX_SITE_ORIGIN=${CONVEX_SITE_ORIGIN:?CONVEX_SITE_ORIGIN is required}
+      - DISABLE_BEACON
+      - DISABLE_METRICS_ENDPOINT=${DISABLE_METRICS_ENDPOINT:-true}
+      - DOCUMENT_RETENTION_DELAY=${DOCUMENT_RETENTION_DELAY:-172800}
+      - DO_NOT_REQUIRE_SSL
+      - HTTP_SERVER_TIMEOUT_SECONDS
+      - INSTANCE_NAME=${INSTANCE_NAME:?INSTANCE_NAME is required}
+      - INSTANCE_SECRET=${INSTANCE_SECRET:?INSTANCE_SECRET is required}
+      - POSTGRES_URL=${POSTGRES_URL:?POSTGRES_URL is required}
+      - REDACT_LOGS_TO_CLIENT
+      - RUST_BACKTRACE
+      - RUST_LOG=${RUST_LOG:-info}
+      - S3_ENDPOINT_URL
+      - S3_STORAGE_EXPORTS_BUCKET
+      - S3_STORAGE_FILES_BUCKET
+      - S3_STORAGE_MODULES_BUCKET
+      - S3_STORAGE_SEARCH_BUCKET
+      - S3_STORAGE_SNAPSHOT_IMPORTS_BUCKET
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3210/version"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    cpu_shares: ${BACKEND_CPU_SHARES:-1024}
+    oom_score_adj: ${BACKEND_OOM_SCORE_ADJ:--500}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "${BACKEND_CPU_LIMIT:-1.5}"
+          memory: "${BACKEND_MEMORY_LIMIT:-1024M}"
+
+  dashboard:
+    profiles:
+      - dashboard
+    image: ghcr.io/convex/convex-dashboard:latest
+    container_name: convex-dashboard-${ENV_NAME:-prod}
+    restart: unless-stopped
+    stop_grace_period: 10s
+    stop_signal: SIGINT
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-6791}:6791"
+    networks:
+      pet_sitting_edge:
+        aliases:
+          - convex-dashboard-${ENV_NAME:-prod}
+    environment:
+      - NEXT_PUBLIC_DEPLOYMENT_URL=${NEXT_PUBLIC_DEPLOYMENT_URL:?NEXT_PUBLIC_DEPLOYMENT_URL is required}
+      - NEXT_PUBLIC_LOAD_MONACO_INTERNALLY=${NEXT_PUBLIC_LOAD_MONACO_INTERNALLY:-false}
+    depends_on:
+      backend:
+        condition: service_healthy
+    cpu_shares: ${DASHBOARD_CPU_SHARES:-128}
+    oom_score_adj: 600
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+    deploy:
+      resources:
+        limits:
+          cpus: "${DASHBOARD_CPU_LIMIT:-0.25}"
+          memory: "${DASHBOARD_MEMORY_LIMIT:-384M}"
+
+networks:
+  pet_sitting_db:
+    external: true
+  pet_sitting_edge:
+    external: true
+
+volumes:
+  convex_data:

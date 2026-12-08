@@ -1,0 +1,50 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.mjs"],
+      "ignore": [".agents/**"]
+    },
+    "apps/admin": {
+      "entry": ["lib/utils.ts"],
+      "ignore": ["components/ui/**"]
+    },
+    "apps/backend": {
+      "entry": [
+        "convex/*.ts",
+        "convex/**/*.ts",
+        "!convex/functions.ts",
+        "!convex/model/**",
+        "!convex/test.setup.ts",
+        "!convex/**/*.test.ts",
+        "!convex/_generated/**"
+      ],
+      "ignoreDependencies": ["vite"],
+      "vitest": {
+        "config": [
+          "vitest.config.mts",
+          "vitest.backend.config.mts",
+          "vitest.smoke.config.mts"
+        ]
+      }
+    },
+    "apps/web": {
+      "entry": ["lib/utils.ts"],
+      "ignore": ["components/ui/**"],
+      "ignoreDependencies": ["@base-ui/react", "class-variance-authority"]
+    },
+    "e2e": {
+      "entry": ["scripts/*.mjs", "tests/**/*.spec.ts", "tests/**/fixtures.ts"],
+      "playwright": {
+        "config": [
+          "playwright.web.config.ts",
+          "playwright.admin.config.ts",
+          "playwright.fullstack.config.ts"
+        ]
+      },
+      "vitest": {
+        "config": ["vitest.config.mts"]
+      }
+    }
+  }
+}

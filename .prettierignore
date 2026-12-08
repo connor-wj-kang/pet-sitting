@@ -1,0 +1,15 @@
+.agents/
+.claude/skills/
+**/.convex/
+**/.next/
+**/.uizze/
+apps/backend/api-spec/
+apps/backend/convex/_generated/
+apps/*/components/ui/
+**/build/
+**/coverage/
+**/next-env.d.ts
+**/out/
+package-lock.json
+**/playwright-report/
+**/test-results/

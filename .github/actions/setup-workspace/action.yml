@@ -1,0 +1,16 @@
+name: Setup Workspace
+description: Setup Node.js 24 with npm cache and install monorepo workspace dependencies
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: package-lock.json
+
+    - name: Install workspace dependencies
+      shell: bash
+      run: npm ci

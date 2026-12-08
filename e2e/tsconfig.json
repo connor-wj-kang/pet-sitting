@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "allowJs": false,
+    "isolatedModules": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noUncheckedIndexedAccess": true,
+    "paths": {
+      "@/*": ["./*"]
+    },
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "target": "ES2022",
+    "verbatimModuleSyntax": true
+  },
+  "exclude": ["node_modules", "playwright-report", "test-results"],
+  "include": [
+    "__tests__/**/*.ts",
+    "lib/**/*.ts",
+    "playwright.admin.config.ts",
+    "playwright.fullstack.config.ts",
+    "playwright.web.config.ts",
+    "tests/**/*.ts",
+    "vitest.config.mts"
+  ]
+}

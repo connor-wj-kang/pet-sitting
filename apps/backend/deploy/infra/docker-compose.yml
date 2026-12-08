@@ -1,0 +1,93 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: pet-sitting-postgres
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - max_connections=${POSTGRES_MAX_CONNECTIONS:-150}
+      - -c
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-128MB}
+      - -c
+      - work_mem=${POSTGRES_WORK_MEM:-4MB}
+      - -c
+      - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-384MB}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_PROD: ${POSTGRES_PASSWORD_PROD:?POSTGRES_PASSWORD_PROD is required}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init-databases.sh:/docker-entrypoint-initdb.d/01-init-databases.sh:ro
+    networks:
+      pet_sitting_db:
+        aliases:
+          - postgres
+    healthcheck:
+      test:
+        ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    cpu_shares: ${POSTGRES_CPU_SHARES:-768}
+    oom_score_adj: -700
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "${POSTGRES_CPU_LIMIT:-0.75}"
+          memory: "${POSTGRES_MEMORY_LIMIT:-448M}"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: pet-sitting-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL is required}
+      PROD_API_DOMAIN: ${PROD_API_DOMAIN:?PROD_API_DOMAIN is required}
+      PROD_SITE_DOMAIN: ${PROD_SITE_DOMAIN:?PROD_SITE_DOMAIN is required}
+      PROD_DASHBOARD_DOMAIN: ${PROD_DASHBOARD_DOMAIN:?PROD_DASHBOARD_DOMAIN is required}
+      DASHBOARD_AUTH_USER: ${DASHBOARD_AUTH_USER:?DASHBOARD_AUTH_USER is required}
+      DASHBOARD_AUTH_HASH: ${DASHBOARD_AUTH_HASH:?DASHBOARD_AUTH_HASH is required}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - pet_sitting_edge
+    cpu_shares: ${CADDY_CPU_SHARES:-256}
+    oom_score_adj: -400
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "${CADDY_CPU_LIMIT:-0.25}"
+          memory: "${CADDY_MEMORY_LIMIT:-96M}"
+
+networks:
+  pet_sitting_db:
+    name: pet_sitting_db
+    driver: bridge
+  pet_sitting_edge:
+    name: pet_sitting_edge
+    driver: bridge
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:

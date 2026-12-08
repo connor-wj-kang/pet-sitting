@@ -1,0 +1,40 @@
+{
+  "name": "@pet-sitting/backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./api-spec": {
+      "types": "./api-spec/api.ts",
+      "default": "./api-spec/runtime.mjs"
+    }
+  },
+  "scripts": {
+    "dev": "convex dev",
+    "codegen": "convex codegen --typecheck enable",
+    "api-spec": "convex-helpers ts-api-spec --output-file api-spec/api.ts",
+    "api-spec:refresh": "bash scripts/refresh-api-spec.sh",
+    "deploy": "convex deploy --typecheck enable",
+    "deploy:prod": "convex deploy --typecheck enable --env-file .env.production",
+    "lint": "eslint --max-warnings 0",
+    "lint:fix": "eslint --fix --max-warnings 0",
+    "typecheck": "tsc --noEmit && tsc -p convex/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:debug": "vitest --inspect-brk --no-file-parallelism",
+    "test:integration": "bash scripts/test-local-backend.sh",
+    "test:smoke": "vitest run --config vitest.smoke.config.mts",
+    "skills:update": "npx --yes convex ai-files update"
+  },
+  "dependencies": {
+    "@convex-dev/aggregate": "^0.4.0",
+    "convex": "^1.51.1",
+    "convex-helpers": "^0.1.138"
+  },
+  "devDependencies": {
+    "@convex-dev/eslint-plugin": "^6.0.0",
+    "@edge-runtime/vm": "^5.0.0",
+    "@pet-sitting/eslint-config": "*",
+    "convex-test": "^0.0.76"
+  }
+}

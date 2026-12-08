@@ -1,0 +1,62 @@
+{
+  "name": "pet-sitting",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0",
+    "npm": ">=11.0.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "e2e",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:backend": "npm run dev --workspace=@pet-sitting/backend --",
+    "dev:web": "npm run dev --workspace=@pet-sitting/web --",
+    "dev:admin": "npm run dev --workspace=@pet-sitting/admin --",
+    "lint:root": "eslint --max-warnings 0",
+    "lint": "npm run lint:root && npm run lint --workspace=@pet-sitting/backend && npm run lint --workspace=@pet-sitting/web && npm run lint --workspace=@pet-sitting/admin && npm run lint --workspace=@pet-sitting/e2e",
+    "lint:fix": "eslint --fix --max-warnings 0 && npm run lint:fix --workspace=@pet-sitting/backend && npm run lint:fix --workspace=@pet-sitting/web && npm run lint:fix --workspace=@pet-sitting/admin && npm run lint:fix --workspace=@pet-sitting/e2e",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "knip": "knip",
+    "typecheck": "npm run typecheck --workspace=@pet-sitting/backend && npm run typecheck --workspace=@pet-sitting/web && npm run typecheck --workspace=@pet-sitting/admin && npm run typecheck --workspace=@pet-sitting/e2e",
+    "test": "npm run test --workspace=@pet-sitting/backend && npm run test --workspace=@pet-sitting/web && npm run test --workspace=@pet-sitting/admin && npm run test --workspace=@pet-sitting/e2e",
+    "test:backend:integration": "bash apps/backend/scripts/test-local-backend.sh",
+    "test:backend:smoke": "npm run test:smoke --workspace=@pet-sitting/backend --",
+    "build:web": "npm run build --workspace=@pet-sitting/web",
+    "build:admin": "npm run build --workspace=@pet-sitting/admin",
+    "build": "npm run build:web && npm run build:admin",
+    "check": "npm run lint && npm run format:check && npm run knip && npm run typecheck && npm run test && npm run build",
+    "api-spec:refresh": "bash apps/backend/scripts/refresh-api-spec.sh",
+    "test:e2e": "npm run test:e2e --workspace=@pet-sitting/e2e",
+    "test:e2e:prod": "npm run test:e2e:prod --workspace=@pet-sitting/e2e",
+    "test:e2e:web": "npm run test:e2e:web --workspace=@pet-sitting/e2e --",
+    "test:e2e:web:prod": "npm run test:e2e:web:prod --workspace=@pet-sitting/e2e --",
+    "test:e2e:web:ci": "npm run test:e2e:web:ci --workspace=@pet-sitting/e2e --",
+    "test:e2e:admin": "npm run test:e2e:admin --workspace=@pet-sitting/e2e --",
+    "test:e2e:admin:prod": "npm run test:e2e:admin:prod --workspace=@pet-sitting/e2e --",
+    "test:e2e:admin:ci": "npm run test:e2e:admin:ci --workspace=@pet-sitting/e2e --",
+    "test:e2e:fullstack": "npm run test:e2e:fullstack --workspace=@pet-sitting/e2e --",
+    "test:e2e:fullstack:prod": "npm run test:e2e:fullstack:prod --workspace=@pet-sitting/e2e --",
+    "deploy:backend:prod": "npm run deploy:prod --workspace=@pet-sitting/backend --",
+    "skills:update": "npm run skills:update --workspace=@pet-sitting/backend && npx --yes skills update -p -y",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@pet-sitting/eslint-config": "*",
+    "@types/node": "^24.19.4",
+    "eslint": "^10",
+    "husky": "^9.1.7",
+    "knip": "^6.53.0",
+    "lint-staged": "^17.6.3",
+    "prettier": "^3.10.2",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  }
+}

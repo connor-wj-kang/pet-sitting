@@ -1,0 +1,338 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  commitlint:
+    name: Commitlint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Validate commit messages (PR)
+        if: github.event_name == 'pull_request'
+        run: npx commitlint --from "${{ github.event.pull_request.base.sha }}" --to "${{ github.event.pull_request.head.sha }}" --strict --verbose
+
+      - name: Validate commit messages (Push)
+        if: github.event_name == 'push'
+        run: |
+          if [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
+            git log -1 --pretty=%B | npx commitlint --strict --verbose
+          else
+            npx commitlint --from "${{ github.event.before }}" --to "${{ github.sha }}" --strict --verbose
+          fi
+
+      - name: Validate commit message (Manual Dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        run: git log -1 --pretty=%B | npx commitlint --strict --verbose
+
+  format-and-knip:
+    name: Format, Root Lint & Knip
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Run Prettier format check
+        run: npm run format:check
+
+      - name: Run root ESLint (block on errors and warnings)
+        run: npm run lint:root
+
+      - name: Run Knip dead-code and dependency check
+        run: npm run knip
+
+  workspace-static:
+    name: Static Checks (${{ matrix.workspace }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace:
+          - "@pet-sitting/backend"
+          - "@pet-sitting/web"
+          - "@pet-sitting/admin"
+          - "@pet-sitting/e2e"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Run ESLint (block on errors and warnings)
+        run: npm run lint --workspace=${{ matrix.workspace }}
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck --workspace=${{ matrix.workspace }}
+
+  unit-tests:
+    name: Unit Tests (${{ matrix.workspace }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace:
+          - "@pet-sitting/backend"
+          - "@pet-sitting/web"
+          - "@pet-sitting/admin"
+          - "@pet-sitting/e2e"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Run Vitest unit tests
+        run: npm run test --workspace=${{ matrix.workspace }}
+
+  backend-integration:
+    name: Backend Local Integration & API Spec
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Run local Convex backend integration, smoke tests, and API spec freshness check
+        run: npm run test:backend:integration -- --check-api-spec
+
+      - name: Verify backend TypeScript with committed API spec
+        run: npm run typecheck --workspace=@pet-sitting/backend
+
+  build-web:
+    name: Build Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Run Next.js production build (web)
+        env:
+          EXPOSE_TESTING_API: "1"
+          NEXT_PUBLIC_CONVEX_URL: "http://127.0.0.1:3210"
+        run: npm run build:web
+
+      - name: Upload web Next.js build output for E2E
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-next-build
+          path: |
+            apps/web/.next/**
+            !apps/web/.next/cache/**
+          include-hidden-files: true
+          retention-days: 1
+
+  build-admin:
+    name: Build Admin
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Run Next.js production build (admin mocked)
+        env:
+          EXPOSE_TESTING_API: "1"
+          NEXT_PUBLIC_CONVEX_MOCK: "true"
+        run: npm run build:admin
+
+      - name: Upload admin Next.js build output for E2E
+        uses: actions/upload-artifact@v7
+        with:
+          name: admin-next-build
+          path: |
+            apps/admin/.next/**
+            !apps/admin/.next/cache/**
+          include-hidden-files: true
+          retention-days: 1
+
+  e2e-web:
+    name: E2E Web (Mocked Desktop & Mobile)
+    needs: [build-web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Download web Next.js build output
+        uses: actions/download-artifact@v8
+        with:
+          name: web-next-build
+          path: apps/web/.next
+
+      - name: Setup Playwright Chromium
+        uses: ./.github/actions/setup-playwright
+
+      - name: Run web Playwright E2E tests (production build)
+        env:
+          EXPOSE_TESTING_API: "1"
+          NEXT_PUBLIC_CONVEX_URL: "http://127.0.0.1:3210"
+        run: npm run test:e2e:web:ci
+
+      - name: Upload web Playwright failure artifacts
+        if: ${{ !cancelled() && failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-web-failure-artifacts
+          path: |
+            e2e/playwright-report/web/
+            e2e/test-results/web/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e-admin:
+    name: E2E Admin (Mocked Desktop & Mobile)
+    needs: [build-admin]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Download admin Next.js build output
+        uses: actions/download-artifact@v8
+        with:
+          name: admin-next-build
+          path: apps/admin/.next
+
+      - name: Setup Playwright Chromium
+        uses: ./.github/actions/setup-playwright
+
+      - name: Run admin Playwright E2E tests (production build)
+        env:
+          EXPOSE_TESTING_API: "1"
+          NEXT_PUBLIC_CONVEX_MOCK: "true"
+        run: npm run test:e2e:admin:ci
+
+      - name: Upload admin Playwright failure artifacts
+        if: ${{ !cancelled() && failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-admin-failure-artifacts
+          path: |
+            e2e/playwright-report/admin/
+            e2e/test-results/admin/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e-fullstack:
+    name: E2E Full-Stack Real (Backend + Web + Admin)
+    needs: [workspace-static, backend-integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Setup Playwright Chromium
+        uses: ./.github/actions/setup-playwright
+
+      - name: Run real full-stack Playwright E2E tests (production build)
+        run: npm run test:e2e:fullstack:prod
+
+      - name: Upload full-stack Playwright failure artifacts
+        if: ${{ !cancelled() && failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-fullstack-failure-artifacts
+          path: |
+            e2e/playwright-report/fullstack/
+            e2e/test-results/fullstack/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  ci-gate:
+    name: CI Gate
+    if: always()
+    needs:
+      - commitlint
+      - format-and-knip
+      - workspace-static
+      - unit-tests
+      - backend-integration
+      - e2e-web
+      - e2e-admin
+      - e2e-fullstack
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RESULT_COMMITLINT: ${{ needs.commitlint.result }}
+      RESULT_FORMAT_AND_KNIP: ${{ needs.format-and-knip.result }}
+      RESULT_WORKSPACE_STATIC: ${{ needs.workspace-static.result }}
+      RESULT_UNIT_TESTS: ${{ needs.unit-tests.result }}
+      RESULT_BACKEND_INTEGRATION: ${{ needs.backend-integration.result }}
+      RESULT_E2E_WEB: ${{ needs.e2e-web.result }}
+      RESULT_E2E_ADMIN: ${{ needs.e2e-admin.result }}
+      RESULT_E2E_FULLSTACK: ${{ needs.e2e-fullstack.result }}
+    steps:
+      - name: Verify all required CI jobs succeeded
+        run: |
+          failed=0
+          check_job() {
+            local name="$1"
+            local result="$2"
+            echo "  ${name}: ${result}"
+            if [ "$result" != "success" ]; then
+              echo "::error::Required CI job '${name}' finished with status '${result}'."
+              failed=1
+            fi
+          }
+
+          echo "CI Gate summary:"
+          check_job "commitlint" "$RESULT_COMMITLINT"
+          check_job "format-and-knip" "$RESULT_FORMAT_AND_KNIP"
+          check_job "workspace-static" "$RESULT_WORKSPACE_STATIC"
+          check_job "unit-tests" "$RESULT_UNIT_TESTS"
+          check_job "backend-integration" "$RESULT_BACKEND_INTEGRATION"
+          check_job "e2e-web" "$RESULT_E2E_WEB"
+          check_job "e2e-admin" "$RESULT_E2E_ADMIN"
+          check_job "e2e-fullstack" "$RESULT_E2E_FULLSTACK"
+
+          exit "$failed"

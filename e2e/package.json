@@ -1,0 +1,33 @@
+{
+  "name": "@pet-sitting/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint --max-warnings 0",
+    "lint:fix": "eslint --fix --max-warnings 0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "node scripts/run-suite.mjs web && node scripts/run-suite.mjs admin && node scripts/run-fullstack-e2e.mjs",
+    "test:e2e:prod": "node scripts/run-suite.mjs web --prod && node scripts/run-suite.mjs admin --prod && node scripts/run-fullstack-e2e.mjs --prod",
+    "test:e2e:web": "node scripts/run-suite.mjs web",
+    "test:e2e:web:prod": "node scripts/run-suite.mjs web --prod",
+    "test:e2e:web:ci": "node scripts/run-suite.mjs web --prod --skip-build",
+    "test:e2e:admin": "node scripts/run-suite.mjs admin",
+    "test:e2e:admin:prod": "node scripts/run-suite.mjs admin --prod",
+    "test:e2e:admin:ci": "node scripts/run-suite.mjs admin --prod --skip-build",
+    "test:e2e:fullstack": "node scripts/run-fullstack-e2e.mjs",
+    "test:e2e:fullstack:prod": "node scripts/run-fullstack-e2e.mjs --prod"
+  },
+  "dependencies": {
+    "@pet-sitting/backend": "*",
+    "convex": "^1.51.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@next/playwright": "^16.5.0",
+    "@pet-sitting/eslint-config": "*",
+    "@playwright/test": "^1.65.2"
+  }
+}

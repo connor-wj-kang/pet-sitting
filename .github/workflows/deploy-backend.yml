@@ -1,0 +1,93 @@
+name: Deploy Self-Hosted Convex (Production)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/backend/convex/**"
+      - "!apps/backend/convex/**/*.test.ts"
+      - "!apps/backend/convex/**/*.test.js"
+      - "!apps/backend/convex/test.setup.ts"
+      - "!apps/backend/convex/_generated/ai/**"
+      - "apps/backend/convex.json"
+      - "apps/backend/package.json"
+      - "apps/backend/tsconfig.json"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/deploy-backend.yml"
+  workflow_dispatch:
+    inputs:
+      run_smoke_test:
+        description: Run read-only backend smoke tests after deploy
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-convex-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy Backend (production)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: ${{ vars.CONVEX_SELF_HOSTED_URL }}
+    env:
+      CONVEX_SELF_HOSTED_URL: ${{ vars.CONVEX_SELF_HOSTED_URL || secrets.CONVEX_SELF_HOSTED_URL }}
+      CONVEX_SELF_HOSTED_ADMIN_KEY: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Run backend and root quality gates
+        run: |
+          npm run format:check
+          npm run knip
+          npm run lint --workspace=@pet-sitting/backend
+          npm run typecheck --workspace=@pet-sitting/backend
+          npm run test --workspace=@pet-sitting/backend
+
+      - name: Validate deployment configuration
+        run: |
+          if [ -z "${CONVEX_SELF_HOSTED_URL}" ]; then
+            echo "::error::Missing CONVEX_SELF_HOSTED_URL in GitHub Environment 'production' (Variables or Secrets)."
+            exit 1
+          fi
+          if [ -z "${CONVEX_SELF_HOSTED_ADMIN_KEY}" ]; then
+            echo "::error::Missing CONVEX_SELF_HOSTED_ADMIN_KEY in GitHub Environment 'production' (Secrets)."
+            exit 1
+          fi
+
+      - name: Check target Convex backend health
+        run: curl -fsS "${CONVEX_SELF_HOSTED_URL}/version" >/dev/null
+
+      - name: Deploy Convex functions
+        working-directory: apps/backend
+        run: npx convex deploy --typecheck enable
+
+      - name: Verify committed API spec matches deployed functions
+        working-directory: apps/backend
+        run: |
+          tmp_spec="$(mktemp "${RUNNER_TEMP:-/tmp}/convex-api-spec.XXXXXX.ts")"
+          trap 'rm -f "$tmp_spec"' EXIT
+          npx convex-helpers ts-api-spec --output-file "$tmp_spec"
+          if ! diff -u api-spec/api.ts "$tmp_spec"; then
+            echo "::error::apps/backend/api-spec/api.ts is out of sync with deployed Convex functions. Run 'npm run api-spec:refresh' and commit the update."
+            exit 1
+          fi
+
+      - name: Verify backend TypeScript after deploy
+        run: npm run typecheck --workspace=@pet-sitting/backend
+
+      - name: Run post-deploy read-only smoke tests
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_smoke_test }}
+        run: npm run test:backend:smoke

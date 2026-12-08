@@ -1,0 +1,27 @@
+{
+	email {$ACME_EMAIL}
+}
+
+{$PROD_API_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy convex-backend-prod:3210
+}
+
+{$PROD_SITE_DOMAIN} {
+	@compressible {
+		not header Accept *text/event-stream*
+	}
+	encode @compressible zstd gzip
+	reverse_proxy convex-backend-prod:3211
+}
+
+{$PROD_DASHBOARD_DOMAIN} {
+	encode zstd gzip
+	header X-Robots-Tag "noindex, nofollow"
+	basic_auth {
+		{$DASHBOARD_AUTH_USER} {$DASHBOARD_AUTH_HASH}
+	}
+	reverse_proxy convex-dashboard-prod:6791 {
+		header_up -Authorization
+	}
+}
