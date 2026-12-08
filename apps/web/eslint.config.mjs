@@ -5,6 +5,7 @@ import {
   doubleTypeAssertionSyntax,
   prettierConfig,
   rawColorClassesPattern,
+  turboConfig,
 } from "@pet-sitting/eslint-config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
@@ -80,6 +81,7 @@ const eslintConfig = defineConfig([
     includeTsRecommended: false,
     restrictedSyntax: [...baseRestrictedSyntax, restrictedPublicEnvSyntax],
   }),
+  turboConfig,
   betterTailwindcss.configs["recommended-error"],
   {
     rules: {
@@ -148,6 +150,7 @@ const eslintConfig = defineConfig([
   prettierConfig,
   globalIgnores([
     ".next/**",
+    ".turbo/**",
     "out/**",
     "build/**",
     "coverage/**",

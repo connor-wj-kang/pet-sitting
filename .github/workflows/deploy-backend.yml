@@ -47,14 +47,14 @@ jobs:
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
+        with:
+          turbo-cache-scope: deploy-backend
 
       - name: Run backend and root quality gates
         run: |
           npm run format:check
           npm run knip
-          npm run lint --workspace=@pet-sitting/backend
-          npm run typecheck --workspace=@pet-sitting/backend
-          npm run test --workspace=@pet-sitting/backend
+          npx turbo run lint typecheck test --filter=@pet-sitting/backend
 
       - name: Validate deployment configuration
         run: |

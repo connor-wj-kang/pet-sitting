@@ -2,6 +2,7 @@ import js from "@eslint/js";
 import eslintConfigPrettier from "eslint-config-prettier";
 import noComments from "eslint-plugin-no-comments";
 import perfectionist from "eslint-plugin-perfectionist";
+import turbo from "eslint-plugin-turbo";
 import tseslint from "typescript-eslint";
 
 export const createBaseConfig = ({
@@ -149,3 +150,5 @@ export const skippedOrFocusedTestSyntax = [
       'CallExpression[callee.type="MemberExpression"][callee.object.type="MemberExpression"][callee.object.object.name=/^(?:context|describe|it|suite|test)$/][callee.computed=true][callee.property.value=/^(?:fail|fixme|only|runIf|skip|skipIf|todo)$/]',
   },
 ];
+
+export const turboConfig = turbo.configs["flat/recommended"];

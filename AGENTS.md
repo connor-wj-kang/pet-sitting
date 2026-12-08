@@ -2,7 +2,7 @@
 
 ## Monorepo Architecture & Workspaces
 
-This repository is a single npm-workspaces monorepo (`Node >= 24`, `npm >= 11`) uniting the marketing site, admin portal, self-hosted Convex backend, consolidated Playwright E2E suite, and shared ESLint configuration:
+This repository is a single npm-workspaces monorepo orchestrated with **Turborepo** (`Node >= 24`, `npm >= 11`, `turbo.json` + per-app `apps/*/turbo.json`) uniting the marketing site, admin portal, self-hosted Convex backend, consolidated Playwright E2E suite, and shared ESLint configuration:
 
 | Workspace                | Package Name                 | Purpose & Local Dev Port                                                                               | Workspace Contract                                                                                                                                        |
 | :----------------------- | :--------------------------- | :----------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -34,17 +34,17 @@ Never import `@playwright/test` directly in `e2e/tests/**/*.spec.ts`; always imp
 
 ## Commands (Run from Monorepo Root)
 
-- `npm run dev` — run `backend`, `web`, and `admin` dev servers concurrently with graceful shutdown (`scripts/dev.mjs`)
-- `npm run dev:backend` / `npm run dev:web` / `npm run dev:admin` — run an individual workspace dev server
-- `npm run lint` / `npm run lint:fix` — run ESLint (`--max-warnings 0`) across root and all 4 workspaces
+- `npm run dev` — run `backend`, `web`, and `admin` dev servers concurrently via Turborepo (`turbo run dev`)
+- `npm run dev:backend` / `npm run dev:web` / `npm run dev:admin` — run an individual workspace dev server via Turborepo (`--filter`)
+- `npm run lint` / `npm run lint:fix` — run ESLint (`--max-warnings 0`) in parallel via Turborepo across root (`//#lint:root`) and all 4 workspaces
 - `npm run lint:root` — run root ESLint (`*.mjs`, `scripts/*.mjs`, `packages/eslint-config/*.mjs`)
 - `npm run format` / `npm run format:check` — format / verify formatting with Prettier across the monorepo
 - `npm run knip` — run unified workspace-aware dead-code and dependency checks
-- `npm run typecheck` — run strict TypeScript checks across all 4 workspaces (`next typegen && tsc --noEmit` for Next.js apps, root + `convex/tsconfig.json` for backend)
-- `npm run test` — run Vitest unit test suites across all 4 workspaces
+- `npm run typecheck` — run strict TypeScript checks in parallel via Turborepo across all 4 workspaces (`next typegen && tsc --noEmit` for Next.js apps, root + `convex/tsconfig.json` for backend)
+- `npm run test` — run Vitest unit test suites in parallel via Turborepo across all 4 workspaces
 - `npm run test:backend:integration` — run ephemeral Convex CLI local backend integration + smoke tests (pass `-- --check-api-spec` to enforce `api-spec/api.ts` freshness)
 - `npm run test:backend:smoke` — run read-only Convex smoke tests against configured backend URL
-- `npm run build` / `npm run build:web` / `npm run build:admin` — Next.js production builds
+- `npm run build` / `npm run build:web` / `npm run build:admin` — cached Next.js production builds via Turborepo (`turbo run build`)
 - `npm run check` — full static, unit, and build verification gate (`lint && format:check && knip && typecheck && test && build`)
 - `npm run api-spec:refresh` — regenerate `apps/backend/convex/_generated/` and `apps/backend/api-spec/api.ts` via an isolated ephemeral backend
 - `npm run test:e2e` / `npm run test:e2e:prod` — run all Playwright suites (`web` + `admin` + `fullstack`) against dev servers / production builds
@@ -64,7 +64,7 @@ Never import `@playwright/test` directly in `e2e/tests/**/*.spec.ts`; always imp
   - Follow Prettier (`semi: true`, `singleQuote: false`, `tabWidth: 2`, `trailingComma: "all"`) and Perfectionist `recommended-natural` sorting.
   - Avoid code comments (`no-comments/disallowComments`); only `@ts-check` and `TODO` (plus `/ <reference` in `apps/backend`) are allowed.
 - **App-specific guardrails** (enforced by workspace ESLint configs):
-  - `apps/web` & `apps/admin`: `@base-ui/react` (`shadcn/ui` `base-nova`, `render` prop — never `asChild`), no direct `@base-ui/react` or `@radix-ui/*` imports outside `components/ui/`, no inline `style` props, no raw Tailwind palette colors or arbitrary `[...]` classes, read `NEXT_PUBLIC_*` only via `@/lib/env`, arrow React components with single default exports, full `jsx-a11y/recommended`, and no module-level Zustand `create` in `apps/admin`.
+  - `apps/web` & `apps/admin`: `@base-ui/react` (`shadcn/ui` `base-nova`, `render` prop — never `asChild`), no direct `@base-ui/react` or `@radix-ui/*` imports outside `components/ui/`, no inline `style` props, no raw Tailwind palette colors or arbitrary `[...]` classes, read `NEXT_PUBLIC_*` only via `@/lib/env`, declare any `process.env.*` variables in `apps/*/turbo.json` (`turbo/no-undeclared-env-vars`), arrow React components with single default exports, full `jsx-a11y/recommended`, and no module-level Zustand `create` in `apps/admin`.
   - `apps/backend`: explicit `args` and `returns` validators on every registered Convex function, `mutation` imported from `./functions` (for Triggers/`@convex-dev/aggregate`), `createTestConvex()` from `./test.setup`, `@convex-dev/*` ESLint rules, loopback-only local test URLs, and `IS_TEST=true` gating on `testingFunctions`.
 - **Git & editor hooks**:
   - Husky runs `lint-staged` on `pre-commit` (Prettier + workspace-scoped ESLint `--max-warnings 0`), `commitlint --strict` (Conventional Commits) on `commit-msg`, and `npm run check` on `pre-push`.

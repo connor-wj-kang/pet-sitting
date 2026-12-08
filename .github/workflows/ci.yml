@@ -55,12 +55,14 @@ jobs:
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
+        with:
+          turbo-cache-scope: lint-root
 
       - name: Run Prettier format check
         run: npm run format:check
 
       - name: Run root ESLint (block on errors and warnings)
-        run: npm run lint:root
+        run: npx turbo run //#lint:root
 
       - name: Run Knip dead-code and dependency check
         run: npm run knip
@@ -83,12 +85,14 @@ jobs:
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
+        with:
+          turbo-cache-scope: static-${{ matrix.workspace }}
 
       - name: Run ESLint (block on errors and warnings)
-        run: npm run lint --workspace=${{ matrix.workspace }}
+        run: npx turbo run lint --filter=${{ matrix.workspace }}
 
       - name: Run TypeScript typecheck
-        run: npm run typecheck --workspace=${{ matrix.workspace }}
+        run: npx turbo run typecheck --filter=${{ matrix.workspace }}
 
   unit-tests:
     name: Unit Tests (${{ matrix.workspace }})
@@ -108,9 +112,11 @@ jobs:
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
+        with:
+          turbo-cache-scope: test-${{ matrix.workspace }}
 
       - name: Run Vitest unit tests
-        run: npm run test --workspace=${{ matrix.workspace }}
+        run: npx turbo run test --filter=${{ matrix.workspace }}
 
   backend-integration:
     name: Backend Local Integration & API Spec
@@ -139,6 +145,8 @@ jobs:
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
+        with:
+          turbo-cache-scope: build-web
 
       - name: Run Next.js production build (web)
         env:
@@ -166,6 +174,8 @@ jobs:
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
+        with:
+          turbo-cache-scope: build-admin
 
       - name: Run Next.js production build (admin mocked)
         env:

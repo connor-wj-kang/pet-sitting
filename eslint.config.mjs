@@ -22,6 +22,7 @@ const eslintConfig = defineConfig([
     "e2e/**",
     ".agents/**",
     ".claude/**",
+    ".turbo/**",
     "coverage/**",
     "node_modules/**",
   ]),
