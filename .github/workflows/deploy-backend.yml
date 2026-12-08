@@ -38,9 +38,6 @@ jobs:
     environment:
       name: production
       url: ${{ vars.CONVEX_SELF_HOSTED_URL }}
-    env:
-      CONVEX_SELF_HOSTED_URL: ${{ vars.CONVEX_SELF_HOSTED_URL || secrets.CONVEX_SELF_HOSTED_URL }}
-      CONVEX_SELF_HOSTED_ADMIN_KEY: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -57,6 +54,9 @@ jobs:
           npx turbo run lint typecheck test --filter=@pet-sitting/backend
 
       - name: Validate deployment configuration
+        env:
+          CONVEX_SELF_HOSTED_URL: ${{ vars.CONVEX_SELF_HOSTED_URL || secrets.CONVEX_SELF_HOSTED_URL }}
+          CONVEX_SELF_HOSTED_ADMIN_KEY: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
         run: |
           if [ -z "${CONVEX_SELF_HOSTED_URL}" ]; then
             echo "::error::Missing CONVEX_SELF_HOSTED_URL in GitHub Environment 'production' (Variables or Secrets)."
@@ -68,14 +68,22 @@ jobs:
           fi
 
       - name: Check target Convex backend health
+        env:
+          CONVEX_SELF_HOSTED_URL: ${{ vars.CONVEX_SELF_HOSTED_URL || secrets.CONVEX_SELF_HOSTED_URL }}
         run: curl -fsS "${CONVEX_SELF_HOSTED_URL}/version" >/dev/null
 
       - name: Deploy Convex functions
         working-directory: apps/backend
+        env:
+          CONVEX_SELF_HOSTED_URL: ${{ vars.CONVEX_SELF_HOSTED_URL || secrets.CONVEX_SELF_HOSTED_URL }}
+          CONVEX_SELF_HOSTED_ADMIN_KEY: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
         run: npx convex deploy --typecheck enable
 
       - name: Verify committed API spec matches deployed functions
         working-directory: apps/backend
+        env:
+          CONVEX_SELF_HOSTED_URL: ${{ vars.CONVEX_SELF_HOSTED_URL || secrets.CONVEX_SELF_HOSTED_URL }}
+          CONVEX_SELF_HOSTED_ADMIN_KEY: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
         run: |
           tmp_spec="$(mktemp "${RUNNER_TEMP:-/tmp}/convex-api-spec.XXXXXX.ts")"
           trap 'rm -f "$tmp_spec"' EXIT
@@ -90,4 +98,6 @@ jobs:
 
       - name: Run post-deploy read-only smoke tests
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_smoke_test }}
+        env:
+          CONVEX_SELF_HOSTED_URL: ${{ vars.CONVEX_SELF_HOSTED_URL || secrets.CONVEX_SELF_HOSTED_URL }}
         run: npm run test:backend:smoke
