@@ -194,7 +194,7 @@ jobs:
           retention-days: 1
 
   e2e-web:
-    name: E2E Web (Mocked Desktop & Mobile)
+    name: E2E Web (Backendless Desktop & Mobile)
     needs: [build-web]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -232,7 +232,7 @@ jobs:
           retention-days: 7
 
   e2e-admin:
-    name: E2E Admin (Mocked Desktop & Mobile)
+    name: E2E Admin (Backendless Desktop & Mobile)
     needs: [build-admin]
     runs-on: ubuntu-latest
     timeout-minutes: 15

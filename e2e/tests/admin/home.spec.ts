@@ -1,14 +1,9 @@
-import { api } from "@pet-sitting/backend/api-spec";
-
 import { expect, instant, test } from "./fixtures";
 
 test("renders overview page accessibly without layout overflow or errors", async ({
   assertAccessible,
-  mockConvexQuery,
   page,
 }) => {
-  await mockConvexQuery(api.health.check, { status: "ok" });
-
   const response = await page.goto("/");
 
   expect(response?.status()).toBe(200);

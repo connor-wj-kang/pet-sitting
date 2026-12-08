@@ -75,12 +75,12 @@ npm run test:backend:integration -- --check-api-spec
 
 All Playwright tests run from the consolidated `@pet-sitting/e2e` workspace with isolated ports and report directories (`e2e/playwright-report/{web,admin,fullstack}`):
 
-| Suite                 | Fast Dev Mode                | Production / CI Parity Mode       | Coverage                                                                                                                                                       |
-| :-------------------- | :--------------------------- | :-------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Web (mocked)**      | `npm run test:e2e:web`       | `npm run test:e2e:web:prod`       | Desktop + mobile UI, WCAG 2.1 AA a11y, Next.js `instant()` PPR, mocked `leads:create`                                                                          |
-| **Admin (mocked)**    | `npm run test:e2e:admin`     | `npm run test:e2e:admin:prod`     | Desktop + mobile UI (`NEXT_PUBLIC_CONVEX_MOCK=true`), dark mode, a11y, `instant()` PPR                                                                         |
-| **Full-Stack (real)** | `npm run test:e2e:fullstack` | `npm run test:e2e:fullstack:prod` | Live ephemeral Convex (`:3220`) + real `web` (`:3001`) + real `admin` (`:3002`, `MOCK=false`), realtime reactivity, rate limits, aggregates, cursor pagination |
-| **All suites**        | `npm run test:e2e`           | `npm run test:e2e:prod`           | Runs `web` -> `admin` -> `fullstack` sequentially                                                                                                              |
+| Suite                   | Fast Dev Mode                | Production / CI Parity Mode       | Coverage                                                                                                                                                                                                    |
+| :---------------------- | :--------------------------- | :-------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Web (backendless)**   | `npm run test:e2e:web`       | `npm run test:e2e:web:prod`       | Backendless desktop + mobile UI only: WCAG 2.1 AA a11y, FAQ interaction, Next.js `instant()` PPR                                                                                                            |
+| **Admin (backendless)** | `npm run test:e2e:admin`     | `npm run test:e2e:admin:prod`     | Backendless desktop + mobile UI only (`NEXT_PUBLIC_CONVEX_MOCK=true` static fixtures): dark mode, overlay visibility, empty state, a11y, `instant()` PPR                                                    |
+| **Full-Stack (real)**   | `npm run test:e2e:fullstack` | `npm run test:e2e:fullstack:prod` | All business logic, CRUD, and API flows against live ephemeral Convex (`:3220`) + real `web` (`:3001`) + real `admin` (`:3002`, `MOCK=false`): realtime, rate limits, aggregates, search, cursor pagination |
+| **All suites**          | `npm run test:e2e`           | `npm run test:e2e:prod`           | Runs `web` -> `admin` -> `fullstack` sequentially                                                                                                                                                           |
 
 ## CI/CD & Branch Protection
 

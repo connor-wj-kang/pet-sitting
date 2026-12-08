@@ -10,7 +10,7 @@ This workspace (`apps/admin`) is part of the `pet-sitting` npm-workspaces monore
 - **Styling & UI**: Tailwind CSS v4 (`app/globals.css`), `shadcn/ui` (`base-nova` style backed by `@base-ui/react` — use the `render` prop, **not** Radix `asChild`), `lucide-react` icons, and `cn` from `@/lib/utils`. Use the project `shadcn` skill (root `.agents/skills/shadcn/SKILL.md`) when adding or composing UI components.
 - **Testing**:
   - **Unit / Component (Vitest)**: Use `renderWithProviders` and typed Convex mock helpers (`mockQuery`, `mockQueryResolver`, `mockQueryError`, `mockMutation`, `mockAction`) from `@/test-utils/render` instead of ad-hoc `vi.mock("convex/react")`. Prefer `@testing-library/jest-dom` matchers (`toBeVisible`, `toHaveTextContent`) and `@testing-library/user-event` (`user.click`, `user.keyboard`) over `fireEvent`.
-  - **E2E (Playwright in `e2e/` workspace)**: All Playwright E2E tests live in the consolidated `e2e/` (`@pet-sitting/e2e`) workspace. Run mocked admin UI/a11y/PPR checks (`NEXT_PUBLIC_CONVEX_MOCK=true` + `EXPOSE_TESTING_API=1`) via `npm run test:e2e:admin` (`next dev`) or `npm run test:e2e:admin:prod` (`next start`, exact CI parity), and full-stack live-backend journeys (`web` → `backend` → `admin` reactivity) via `npm run test:e2e:fullstack` or `npm run test:e2e:fullstack:prod` from the monorepo root.
+  - **E2E (Playwright in `e2e/` workspace)**: All Playwright E2E tests live in the consolidated `e2e/` (`@pet-sitting/e2e`) workspace. Keep `e2e/tests/admin/` strictly backendless UI/a11y/theme/overlay/PPR checks (`NEXT_PUBLIC_CONVEX_MOCK=true` + `EXPOSE_TESTING_API=1`) via `npm run test:e2e:admin` (`next dev`) or `npm run test:e2e:admin:prod` (`next start`, exact CI parity), and put all business-logic, CRUD, API, filtering/search, pagination, and cross-app reactivity journeys (`web` → `backend` → `admin`) in `e2e/tests/fullstack/` via `npm run test:e2e:fullstack` or `npm run test:e2e:fullstack:prod` from the monorepo root.
 
 ## Commands
 
@@ -21,7 +21,7 @@ Run from monorepo root (or inside `apps/admin` without `--workspace`):
 - `npm run typecheck --workspace=@pet-sitting/admin` — generate route types and typecheck (`next typegen && tsc --noEmit`)
 - `npm run test --workspace=@pet-sitting/admin` — run Vitest unit/component tests
 - `npm run build:admin` — production Next.js build
-- `npm run test:e2e:admin` / `npm run test:e2e:admin:prod` — run mocked admin Playwright E2E suite (desktop + mobile)
+- `npm run test:e2e:admin` / `npm run test:e2e:admin:prod` — run backendless admin UI Playwright E2E suite (desktop + mobile)
 - `npm run test:e2e:fullstack` / `npm run test:e2e:fullstack:prod` — run full-stack cross-app Playwright E2E suite against an ephemeral local Convex backend
 - `npm run check` — full monorepo verification gate (`lint`, `format:check`, `knip`, `typecheck`, `test`, `build`)
 - `npx shadcn@latest add <components...> --yes` (from `apps/admin`) — add or update `shadcn/ui` primitives non-interactively
