@@ -57,7 +57,7 @@
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
     "@pet-sitting/eslint-config": "*",
-    "@types/node": "^24.19.4",
+    "@types/node": "^26.6.11",
     "eslint": "^10",
     "husky": "^9.1.7",
     "knip": "^6.53.0",
