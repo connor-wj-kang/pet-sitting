@@ -50,7 +50,11 @@ export default defineConfig({
           name: "convex",
           server: {
             deps: {
-              inline: ["@convex-dev/aggregate", "convex-test"],
+              inline: [
+                "@convex-dev/aggregate",
+                "@convex-dev/rate-limiter",
+                "convex-test",
+              ],
             },
           },
         },

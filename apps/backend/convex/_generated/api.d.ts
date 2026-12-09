@@ -17,6 +17,7 @@ import type * as leads_public from "../leads/public.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_functions from "../lib/functions.js";
 import type * as lib_http from "../lib/http.js";
+import type * as lib_rateLimit from "../lib/rateLimit.js";
 import type * as lib_triggers from "../lib/triggers.js";
 import type * as testingFunctions from "../testingFunctions.js";
 
@@ -36,6 +37,7 @@ declare const fullApi: ApiFromModules<{
   "lib/errors": typeof lib_errors;
   "lib/functions": typeof lib_functions;
   "lib/http": typeof lib_http;
+  "lib/rateLimit": typeof lib_rateLimit;
   "lib/triggers": typeof lib_triggers;
   testingFunctions: typeof testingFunctions;
 }>;
@@ -68,4 +70,5 @@ export declare const internal: FilterApi<
 
 export declare const components: {
   aggregate: import("@convex-dev/aggregate/_generated/component.js").ComponentApi<"aggregate">;
+  rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
 };

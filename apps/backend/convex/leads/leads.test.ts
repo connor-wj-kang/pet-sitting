@@ -4,6 +4,14 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import { createTestConvex } from "../test.setup";
 
+const expectConvexErrorData = (
+  error: unknown,
+  expected: { code: string; message: string },
+): void => {
+  expect(error).toBeInstanceOf(ConvexError);
+  expect((error as ConvexError<typeof expected>).data).toEqual(expected);
+};
+
 const expectConvexError = async (
   promise: Promise<unknown>,
   expected: { code: string; message: string },
@@ -12,8 +20,7 @@ const expectConvexError = async (
     await promise;
     expect.unreachable("Expected ConvexError to be thrown");
   } catch (error) {
-    expect(error).toBeInstanceOf(ConvexError);
-    expect((error as ConvexError<typeof expected>).data).toEqual(expected);
+    expectConvexErrorData(error, expected);
   }
 };
 
@@ -144,13 +151,25 @@ describe("leads", () => {
     );
   });
 
-  test("rate-limits duplicate phone submissions within 24 hours", async () => {
+  test("rate-limits duplicate phone submissions within 24 hours and resets after the window", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-01T00:00:00.000Z"));
 
     const t = createTestConvex();
 
-    await t.mutation(api.leads.public.create, {
+    await expectConvexError(
+      t.mutation(api.leads.public.create, {
+        name: "   ",
+        phone: "13800138000",
+        role: "owner",
+      }),
+      {
+        code: "VALIDATION_ERROR",
+        message: "请填写姓名（40字以内）",
+      },
+    );
+
+    const created = await t.mutation(api.leads.public.create, {
       name: "张女士",
       phone: "13800138000",
       role: "owner",
@@ -168,7 +187,30 @@ describe("leads", () => {
       },
     );
 
-    vi.advanceTimersByTime(24 * 60 * 60 * 1000 + 1);
+    const otherPhone = await t.mutation(api.leads.public.create, {
+      name: "王先生",
+      phone: "13900139000",
+      role: "owner",
+    });
+    expect(otherPhone.status).toBe("NEW");
+
+    await t.mutation(api.leads.admin.remove, { id: created.id });
+
+    vi.advanceTimersByTime(24 * 60 * 60 * 1000 - 1);
+
+    await expectConvexError(
+      t.mutation(api.leads.public.create, {
+        name: "张女士",
+        phone: "13800138000",
+        role: "student",
+      }),
+      {
+        code: "RATE_LIMITED",
+        message: "该手机号近期已提交过申请，请等待运营联系",
+      },
+    );
+
+    vi.advanceTimersByTime(2);
 
     const resubmitted = await t.mutation(api.leads.public.create, {
       name: "张女士",
@@ -177,6 +219,47 @@ describe("leads", () => {
     });
 
     expect(resubmitted.status).toBe("NEW");
+
+    await expectConvexError(
+      t.mutation(api.leads.public.create, {
+        name: "张女士",
+        phone: "13800138000",
+        role: "owner",
+      }),
+      {
+        code: "RATE_LIMITED",
+        message: "该手机号近期已提交过申请，请等待运营联系",
+      },
+    );
+  });
+
+  test("allows only one lead when duplicate phone submissions run concurrently", async () => {
+    const t = createTestConvex();
+
+    const results = await Promise.allSettled([
+      t.mutation(api.leads.public.create, {
+        name: "张女士",
+        phone: "13800138888",
+        role: "owner",
+      }),
+      t.mutation(api.leads.public.create, {
+        name: "李同学",
+        phone: "138-0013-8888",
+        role: "student",
+      }),
+    ]);
+
+    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    const rejected = results.filter((result) => result.status === "rejected");
+
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(fulfilled[0]?.value.status).toBe("NEW");
+    expectConvexErrorData(rejected[0]?.reason, {
+      code: "RATE_LIMITED",
+      message: "该手机号近期已提交过申请，请等待运营联系",
+    });
+    expect((await t.query(api.leads.admin.stats, {})).total).toBe(1);
   });
 
   test("paginates leads with status, role, substring, and exact phone search", async () => {
