@@ -30,6 +30,7 @@
   },
   "dependencies": {
     "@convex-dev/aggregate": "^0.4.0",
+    "@convex-dev/rate-limiter": "^0.4.3",
     "convex": "^1.51.1",
     "convex-helpers": "^0.1.138",
     "hono": "^4.13.24"

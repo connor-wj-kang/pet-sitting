@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
@@ -26,7 +27,7 @@ describe("testingFunctions.clearAll", () => {
     );
   });
 
-  test("clears leads and aggregate stats when IS_TEST is true", async () => {
+  test("clears leads, aggregate stats, and rate-limit state when IS_TEST is true", async () => {
     vi.stubEnv("IS_TEST", "true");
     const t = createTestConvex();
 
@@ -37,6 +38,23 @@ describe("testingFunctions.clearAll", () => {
     });
 
     expect((await t.query(api.leads.admin.stats, {})).total).toBe(1);
+
+    try {
+      await t.mutation(api.leads.public.create, {
+        name: "张女士",
+        phone: "138-0013-8000",
+        role: "owner",
+      });
+      expect.unreachable("Expected ConvexError to be thrown");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConvexError);
+      expect(
+        (error as ConvexError<{ code: string; message: string }>).data,
+      ).toEqual({
+        code: "RATE_LIMITED",
+        message: "该手机号近期已提交过申请，请等待运营联系",
+      });
+    }
 
     const result = await t.mutation(api.testingFunctions.clearAll, {});
 
@@ -49,5 +67,14 @@ describe("testingFunctions.clearAll", () => {
       student: 0,
       total: 0,
     });
+
+    const recreated = await t.mutation(api.leads.public.create, {
+      name: "张女士",
+      phone: "13800138000",
+      role: "owner",
+    });
+
+    expect(recreated.status).toBe("NEW");
+    expect((await t.query(api.leads.admin.stats, {})).total).toBe(1);
   });
 });

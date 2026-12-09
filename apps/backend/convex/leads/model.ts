@@ -39,7 +39,6 @@ type NormalizedCreateLeadInput = {
 };
 
 export const BACKFILL_BATCH_SIZE = 100;
-export const LEAD_RESUBMIT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const CHINA_MOBILE_REGEX = /^1[3-9]\d{9}$/;
 const EXACT_PHONE_QUERY_REGEX = /^[\d\s-]+$/;

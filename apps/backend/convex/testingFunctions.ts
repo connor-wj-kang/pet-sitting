@@ -5,6 +5,7 @@ import type { TableNames } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 
 import { env, mutation } from "./_generated/server";
+import { clearAllRateLimits } from "./lib/rateLimit";
 import { leadsAggregate } from "./lib/triggers";
 import schema from "./schema";
 
@@ -41,6 +42,7 @@ export const clearAll = testingMutation({
     }
 
     await leadsAggregate.clearAll(ctx);
+    await clearAllRateLimits(ctx);
 
     for await (const job of ctx.db.system.query("_scheduled_functions")) {
       if (job.state.kind === "pending" || job.state.kind === "inProgress") {
