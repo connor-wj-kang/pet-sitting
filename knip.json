@@ -17,7 +17,9 @@
         "!convex/model/**",
         "!convex/test.setup.ts",
         "!convex/**/*.test.ts",
-        "!convex/_generated/**"
+        "!convex/_generated/**",
+        "scripts/*.ts",
+        "!scripts/**/*.test.ts"
       ],
       "ignoreDependencies": ["vite"],
       "vitest": {

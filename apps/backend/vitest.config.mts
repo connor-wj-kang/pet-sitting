@@ -6,12 +6,28 @@ export default defineConfig({
   },
   test: {
     allowOnly: false,
-    environment: "edge-runtime",
-    include: ["convex/**/*.test.{ts,js}"],
-    server: {
-      deps: {
-        inline: ["@convex-dev/aggregate", "convex-test"],
+    projects: [
+      {
+        extends: true,
+        test: {
+          environment: "edge-runtime",
+          include: ["convex/**/*.test.{ts,js}"],
+          name: "convex",
+          server: {
+            deps: {
+              inline: ["@convex-dev/aggregate", "convex-test"],
+            },
+          },
+        },
       },
-    },
+      {
+        extends: true,
+        test: {
+          environment: "node",
+          include: ["scripts/**/*.test.ts"],
+          name: "scripts",
+        },
+      },
+    ],
   },
 });

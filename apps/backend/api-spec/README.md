@@ -23,7 +23,7 @@ npm run api-spec:refresh
 
 This starts an isolated ephemeral Convex CLI local backend, regenerates `convex/_generated/` and `api-spec/api.ts` without touching `.env.local` or `.convex/local/default/`, and cleans up automatically. Against an already-running `npm run dev:backend`, you can also run `npm run api-spec --workspace=@pet-sitting/backend`.
 
-CI (`backend-integration` in `.github/workflows/ci.yml`) runs `scripts/test-local-backend.sh --check-api-spec` to fail if committed `api-spec/api.ts` ever drifts from `convex/`.
+CI (`backend-integration` in `.github/workflows/ci.yml`) runs `scripts/test-local-backend.ts --check-api-spec` to fail if committed `api-spec/api.ts` ever drifts from `convex/`.
 
 ## Using from Workspace Consumers
 

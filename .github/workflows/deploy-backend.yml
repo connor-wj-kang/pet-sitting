@@ -11,7 +11,8 @@ on:
       - "!apps/backend/convex/_generated/ai/**"
       - "apps/backend/convex.json"
       - "apps/backend/package.json"
-      - "apps/backend/scripts/generate-api-spec.sh"
+      - "apps/backend/scripts/generate-api-spec.ts"
+      - "apps/backend/scripts/lib/**"
       - "apps/backend/tsconfig.json"
       - "package.json"
       - "package-lock.json"
@@ -95,7 +96,7 @@ jobs:
         run: |
           tmp_spec="$(mktemp "${RUNNER_TEMP:-/tmp}/convex-api-spec.XXXXXX.ts")"
           trap 'rm -f "$tmp_spec"' EXIT
-          bash scripts/generate-api-spec.sh --output-file "$tmp_spec"
+          node scripts/generate-api-spec.ts --output-file "$tmp_spec"
           if ! diff -u api-spec/api.ts "$tmp_spec"; then
             echo "::error::apps/backend/api-spec/api.ts is out of sync with deployed Convex functions. Run 'npm run api-spec:refresh' and commit the update."
             exit 1

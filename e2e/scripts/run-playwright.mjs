@@ -32,7 +32,7 @@ const main = () => {
 
   if (!rawBackendUrl) {
     process.stderr.write(
-      "Missing CONVEX_SELF_HOSTED_URL. Invoke this script via npm run test:e2e:fullstack or apps/backend/scripts/test-local-backend.sh --exec.\n",
+      "Missing CONVEX_SELF_HOSTED_URL. Invoke this script via npm run test:e2e:fullstack or apps/backend/scripts/test-local-backend.ts --exec.\n",
     );
     process.exitCode = 1;
     return;

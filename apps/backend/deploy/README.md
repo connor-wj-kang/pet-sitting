@@ -7,7 +7,7 @@ This directory contains the single-server **production** deployment setup for a 
 >
 > - **Unit tests**: in-memory `convex-test` (`npm run test`)
 > - **Local development**: Convex CLI anonymous local deployment (`npm run dev`, persistent SQLite in `.convex/local/default/`, default ports `3210`/`3211`)
-> - **Test environment**: isolated ephemeral Convex CLI anonymous local backend (`scripts/test-local-backend.sh`, ports `3220`/`3221`, via `npm run test:backend:integration` and GitHub Actions CI — replacing a remote `test` instance, with no `staging` environment)
+> - **Test environment**: isolated ephemeral Convex CLI anonymous local backend (`scripts/test-local-backend.ts`, ports `3220`/`3221`, via `npm run test:backend:integration` and GitHub Actions CI — replacing a remote `test` instance, with no `staging` environment)
 > - **Production (`prod`)**: dedicated single-server PostgreSQL 17 + Caddy + Convex backend on the VPS
 >
 > Note: [Working with Multiple Deployments](https://docs.convex.dev/production/multiple-deployments) describes Convex Cloud's built-in multi-deployment flags (`--deployment`, `--prod`, `--preview-name`). On self-hosted Convex, the CLI rejects those flags and targets deployments via `CONVEX_SELF_HOSTED_URL` and `CONVEX_SELF_HOSTED_ADMIN_KEY` (or `--env-file`).

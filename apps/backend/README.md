@@ -21,7 +21,7 @@ Local development runs the open-source Convex backend natively via Convex CLI's 
 
 ## Local Test Environment (Isolated Ephemeral CLI Local Backend)
 
-Instead of hosting remote `test` and `staging` Convex instances on a 2 GiB RAM VPS — or requiring local Docker — the `test` environment runs locally (and in GitHub Actions CI) as an isolated, ephemeral Convex CLI anonymous local backend (`scripts/test-local-backend.sh`, ports `3220` / `3221`) in a temporary workspace so your dev `.env.local` and `.convex/local/default/` state stay untouched:
+Instead of hosting remote `test` and `staging` Convex instances on a 2 GiB RAM VPS — or requiring local Docker — the `test` environment runs locally (and in GitHub Actions CI) as an isolated, ephemeral Convex CLI anonymous local backend (`scripts/test-local-backend.ts`, ports `3220` / `3221`) in a temporary workspace so your dev `.env.local` and `.convex/local/default/` state stay untouched:
 
 ```bash
 # Spin up a clean ephemeral local Convex backend, push functions with typecheck,
@@ -53,7 +53,7 @@ Or run `npm run api-spec --workspace=@pet-sitting/backend` against an already-ru
 ## Testing & Verification
 
 - `npm run test --workspace=@pet-sitting/backend` — fast unit/function tests via `convex-test` (`edge-runtime`)
-- `npm run test:backend:integration` — full isolated ephemeral local `test` lifecycle (`scripts/test-local-backend.sh`: clean temp workspace on `3220`/`3221`, push + typecheck, `IS_TEST=true`, `tests/backend/` integration suite via `vitest.backend.config.mts`, `test:smoke`, cleanup; supports `-- --keep`, `-- --no-smoke`, `-- --check-api-spec`, and `-- --exec "<cmd>"`)
+- `npm run test:backend:integration` — full isolated ephemeral local `test` lifecycle (`scripts/test-local-backend.ts`: clean temp workspace on `3220`/`3221`, push + typecheck, `IS_TEST=true`, `tests/backend/` integration suite via `vitest.backend.config.mts`, `test:smoke`, cleanup; supports `-- --keep`, `-- --no-smoke`, `-- --check-api-spec`, and `-- --exec "<cmd>"`)
 - `npm run test:backend:smoke` — strictly read-only post-deploy smoke tests (`tests/smoke/`, safe for local dev/test and `production`)
 - `npm run test:e2e:fullstack:prod` — real full-stack Playwright E2E journeys (`e2e/`) exercising `@pet-sitting/backend`, `@pet-sitting/web`, and `@pet-sitting/admin` together
 - `npm run lint --workspace=@pet-sitting/backend` — ESLint with `@convex-dev/eslint-plugin` (`--max-warnings 0`)

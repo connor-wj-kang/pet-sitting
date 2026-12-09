@@ -12,8 +12,8 @@
   "scripts": {
     "dev": "convex dev",
     "codegen": "convex codegen --typecheck disable && npm run typecheck",
-    "api-spec": "bash scripts/generate-api-spec.sh --output-file api-spec/api.ts",
-    "api-spec:refresh": "bash scripts/refresh-api-spec.sh",
+    "api-spec": "node scripts/generate-api-spec.ts --output-file api-spec/api.ts",
+    "api-spec:refresh": "node scripts/refresh-api-spec.ts",
     "deploy": "npm run codegen && convex deploy --typecheck disable",
     "deploy:prod": "npm run typecheck && convex deploy --typecheck disable --env-file .env.production",
     "lint": "eslint --max-warnings 0",
@@ -22,7 +22,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
-    "test:integration": "bash scripts/test-local-backend.sh",
+    "test:integration": "node scripts/test-local-backend.ts",
     "test:smoke": "vitest run --config vitest.smoke.config.mts",
     "skills:update": "npx --yes convex ai-files update"
   },
