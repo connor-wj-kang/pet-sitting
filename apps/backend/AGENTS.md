@@ -18,7 +18,7 @@ This workspace (`@pet-sitting/backend`) is the self-hosted Convex backend inside
 - `npm run codegen` — regenerate `convex/_generated/` and typecheck Convex functions (requires a configured deployment)
 - `npm run api-spec` — generate `api-spec/api.ts` (`convex-helpers ts-api-spec`) against a running local backend
 - `npm run api-spec:refresh` — regenerate `convex/_generated/` and `api-spec/api.ts` via an isolated ephemeral anonymous local backend (`scripts/refresh-api-spec.sh`, leaves `.env.local` and `.convex/local/default/` untouched)
-- `npm run deploy` / `npm run deploy:prod` — deploy Convex functions to self-hosted production with `--typecheck enable` (using current env vars or `.env.production`)
+- `npm run deploy` / `npm run deploy:prod` — run workspace TypeScript checks (with pre-deploy `codegen` for `deploy`) and deploy Convex functions to self-hosted production with `--typecheck disable` (avoiding Convex CLI's unhoisted `node_modules/typescript` lookup; using current env vars or `.env.production`)
 - `npm run lint` / `npm run lint:fix` — run ESLint (`--max-warnings 0`, `noInlineConfig`, type-aware TS, strict `@convex-dev/eslint-plugin`, and anti-workaround guardrails)
 - `npm run typecheck` — typecheck `apps/backend/tsconfig.json` and `apps/backend/convex/tsconfig.json` (`noUncheckedIndexedAccess`, `verbatimModuleSyntax`)
 - `npm run test` / `npm run test:watch` / `npm run test:debug` — run Vitest `convex-test` unit tests
