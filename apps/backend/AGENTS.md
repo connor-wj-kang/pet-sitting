@@ -20,18 +20,19 @@ This workspace (`@pet-sitting/backend`) is the self-hosted Convex backend inside
 - `npm run api-spec:refresh` — regenerate `convex/_generated/` and `api-spec/api.ts` via an isolated ephemeral anonymous local backend (`scripts/refresh-api-spec.ts`, leaves `.env.local` and `.convex/local/default/` untouched)
 - `npm run deploy` / `npm run deploy:prod` — run workspace TypeScript checks (with pre-deploy `codegen` for `deploy`) and deploy Convex functions to self-hosted production with `--typecheck disable` (avoiding Convex CLI's unhoisted `node_modules/typescript` lookup; using current env vars or `.env.production`)
 - `npm run lint` / `npm run lint:fix` — run ESLint (`--max-warnings 0`, `noInlineConfig`, type-aware TS, strict `@convex-dev/eslint-plugin`, and anti-workaround guardrails)
+- `npm run arch:check` — run `dependency-cruiser` circular dependency and Convex layering checks (`../../dependency-cruiser.config.mjs`)
 - `npm run typecheck` — typecheck `apps/backend/tsconfig.json` and `apps/backend/convex/tsconfig.json` (`noUncheckedIndexedAccess`, `verbatimModuleSyntax`)
-- `npm run test` / `npm run test:watch` / `npm run test:debug` — run Vitest `convex-test` unit tests
+- `npm run test` / `npm run test:coverage` / `npm run test:watch` / `npm run test:debug` — run Vitest `convex-test` unit tests (and V8 coverage with thresholds)
 - `npm run test:integration` — start a fresh ephemeral Convex CLI anonymous local backend in an isolated temp workspace (ports `3220`/`3221`), push functions with typecheck, set `IS_TEST=true`, run `tests/backend/` integration tests (`vitest.backend.config.mts`) + `test:smoke`, and clean up automatically (supports `-- --keep`, `-- --no-smoke`, `-- --check-api-spec`, and `-- --exec "<cmd>"` to run an external command in the caller's cwd with `CONVEX_SELF_HOSTED_URL`, `CONVEX_SELF_HOSTED_ADMIN_KEY`, and `CONVEX_SELF_HOSTED_SITE_URL` exported)
 - `npm run test:smoke` — run strictly read-only post-deploy smoke tests (`tests/smoke/`) against local dev/test or deployed `production`
 - `npm run skills:update` — update Convex AI files (`npx --yes convex ai-files update`)
-- Root monorepo verification gates: `npm run check` (`lint` + `format:check` + `knip` + `typecheck` + `test` + `build`), `npm run test:backend:integration -- --check-api-spec`, and `npm run test:e2e:fullstack:prod`
+- Root monorepo verification gates: `npm run check` (`lint` + `lint:workflows` + `format:check` + `knip` + `arch:check` + `typecheck` + `test:coverage` + `build`), `npm run test:backend:integration -- --check-api-spec`, and `npm run test:e2e:fullstack:prod`
 
 ## Project Rules & Conventions
 
 - **Workspace Convex API contract**: Always define both `args` and `returns` validators (`convex/values`) on every registered Convex `query`, `mutation`, and `action` (enforced by ESLint) so `api-spec/api.ts` generates complete end-to-end TypeScript types without `any`. Re-run `npm run api-spec:refresh` after schema/component/public API changes; all workspace consumers (`apps/web`, `apps/admin`, `e2e`) pick up the updated types immediately through `@pet-sitting/backend/api-spec`.
 - **Convex idioms & installed primitives playbook**:
-  - **Layering**: Keep `convex/*.ts` as thin function registrations; put validation, error factories, query stream builders, and domain helpers in `convex/model/*.ts`.
+  - **Layering**: Keep `convex/*.ts` as thin function registrations; put validation, error factories, query stream builders, and domain helpers in `convex/model/*.ts`. Enforced by `dependency-cruiser` (`npm run arch:check`): zero circular dependencies, `convex/model/*` cannot import upward from `convex/*.ts` or `convex/_generated/api` (only peer `convex/model/*`, `convex/schema.ts`, `convex/functions.ts`, and `convex/_generated/{dataModel,server}`), and `convex/schema.ts` / `convex/functions.ts` cannot import `convex/model/*` or endpoints.
   - **Triggers & wrappers**: Always import `mutation` from `./functions` (enforced by ESLint outside `convex/functions.ts` and `convex/testingFunctions.ts`) so `Triggers` (e.g. `@convex-dev/aggregate`) stay in sync automatically.
   - **Query streams over hand-rolled iterators**: When merging multiple index ranges or filtering streams (e.g. querying by a prefix field ordered by `_creationTime` across low-cardinality values), use `stream` and `mergedStream` from `convex-helpers/server/stream` instead of hand-rolling `Symbol.asyncIterator` merges.
   - **Native cursor pagination & optional filters**: Paginate list queries with `paginationOptsValidator` + `.paginate(args.paginationOpts)` + `paginationResultValidator(...)`, and represent "all" filters by omitting optional args (`undefined`) instead of `"ALL"` sentinel strings or cursorless `limit + hasMore`.
@@ -50,7 +51,7 @@ This workspace (`@pet-sitting/backend`) is the self-hosted Convex backend inside
 
 ## Definition of Done
 
-- Before reporting completion, run `npm run check` at the monorepo root (`lint` + `format:check` + `knip` + `typecheck` + `test` + `build`).
+- Before reporting completion, run `npm run check` at the monorepo root (`lint` + `lint:workflows` + `format:check` + `knip` + `arch:check` + `typecheck` + `test:coverage` + `build`).
 - When backend functions, schema, or components changed, also run `npm run api-spec:refresh` (if generated files or public API changed) and `npm run test:backend:integration -- --check-api-spec`.
 - When public API contracts, validation/error shapes, or cross-app behavior changed, run `npm run test:e2e:fullstack:prod` (or `npm run test:e2e:fullstack` during iteration) from the monorepo root to verify real full-stack behavior across `@pet-sitting/backend`, `@pet-sitting/web`, and `@pet-sitting/admin`.
 - Before opening a PR for new Convex modules, run an architectural review pass against the installed `convex-reviewer` and `convex-suggest` skills.

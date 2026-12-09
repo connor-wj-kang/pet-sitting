@@ -38,14 +38,17 @@ Never import `@playwright/test` directly in `e2e/tests/**/*.spec.ts`; always imp
 - `npm run dev:backend` / `npm run dev:web` / `npm run dev:admin` — run an individual workspace dev server via Turborepo (`--filter`)
 - `npm run lint` / `npm run lint:fix` — run ESLint (`--max-warnings 0`) in parallel via Turborepo across root (`//#lint:root`) and all 4 workspaces
 - `npm run lint:root` — run root ESLint (`*.mjs`, `scripts/*.mjs`, `packages/eslint-config/*.mjs`)
+- `npm run lint:workflows` — lint `.github/workflows/*.yml` with pinned, SHA-256-verified `actionlint` (`scripts/run-actionlint.mjs`, with ShellCheck enabled in CI)
 - `npm run format` / `npm run format:check` — format / verify formatting with Prettier across the monorepo
 - `npm run knip` — run unified workspace-aware dead-code and dependency checks
+- `npm run arch:check` — run `dependency-cruiser` circular dependency and layering boundary checks in parallel via Turborepo across all 4 workspaces (`dependency-cruiser.config.mjs`)
 - `npm run typecheck` — run strict TypeScript checks in parallel via Turborepo across all 4 workspaces (`next typegen && tsc --noEmit` for Next.js apps, root + `convex/tsconfig.json` for backend)
 - `npm run test` — run Vitest unit test suites in parallel via Turborepo across all 4 workspaces
+- `npm run test:coverage` — run Vitest unit tests with V8 code coverage (`@vitest/coverage-v8`) and enforce per-workspace coverage thresholds across all 4 workspaces
 - `npm run test:backend:integration` — run ephemeral Convex CLI local backend integration + smoke tests (pass `-- --check-api-spec` to enforce `api-spec/api.ts` freshness)
 - `npm run test:backend:smoke` — run read-only Convex smoke tests against configured backend URL
 - `npm run build` / `npm run build:web` / `npm run build:admin` — cached Next.js production builds via Turborepo (`turbo run build`)
-- `npm run check` — full static, unit, and build verification gate (`lint && format:check && knip && typecheck && test && build`)
+- `npm run check` — full static, unit, and build verification gate (`lint && lint:workflows && format:check && knip && arch:check && typecheck && test:coverage && build`)
 - `npm run api-spec:refresh` — regenerate `apps/backend/convex/_generated/` and `apps/backend/api-spec/api.ts` via an isolated ephemeral backend
 - `npm run test:e2e` / `npm run test:e2e:prod` — run all Playwright suites (`web` + `admin` + `fullstack`) against dev servers / production builds
 - `npm run test:e2e:web` / `npm run test:e2e:web:prod` — run backendless web UI E2E suite (dev / prod)
@@ -66,6 +69,11 @@ Never import `@playwright/test` directly in `e2e/tests/**/*.spec.ts`; always imp
 - **App-specific guardrails** (enforced by workspace ESLint configs):
   - `apps/web` & `apps/admin`: `@base-ui/react` (`shadcn/ui` `base-nova`, `render` prop — never `asChild`), no direct `@base-ui/react` or `@radix-ui/*` imports outside `components/ui/`, no inline `style` props, no raw Tailwind palette colors or arbitrary `[...]` classes, read `NEXT_PUBLIC_*` only via `@/lib/env`, declare any `process.env.*` variables in `apps/*/turbo.json` (`turbo/no-undeclared-env-vars`), arrow React components with single default exports, full `jsx-a11y/recommended`, and no module-level Zustand `create` in `apps/admin`.
   - `apps/backend`: explicit `args` and `returns` validators on every registered Convex function, `mutation` imported from `./functions` (for Triggers/`@convex-dev/aggregate`), `createTestConvex()` from `./test.setup`, `@convex-dev/*` ESLint rules, loopback-only local test URLs, and `IS_TEST=true` gating on `testingFunctions`.
+- **Architecture & circular dependency guardrails** (`dependency-cruiser.config.mjs`, enforced by `npm run arch:check` and CI):
+  - Zero circular dependencies across all workspaces (including `import type` cycles).
+  - `apps/backend`: `convex/*.ts` (thin endpoints) → `convex/model/*` → foundation (`convex/schema.ts`, `convex/functions.ts`, `convex/_generated/{dataModel,server}`); `convex/model/*` must never import upward from `convex/*.ts` or `convex/_generated/api`, and foundation modules must never import `convex/model/*` or endpoints.
+  - `apps/web` & `apps/admin`: strict top-down DAG `app/ → components/ → hooks/ & stores/ → lib/` (`components/ui/*` must not depend on feature components, `app/`, or `stores/`; `lib/*` is a leaf layer).
+  - Production modules must never import `__tests__/`, `test-utils/`, `tests/`, `*.test.*`, `*.spec.*`, or `convex/test.setup.ts` / `convex/testingFunctions.ts`.
 - **Git & editor hooks**:
   - Husky runs `lint-staged` on `pre-commit` (Prettier + workspace-scoped ESLint `--max-warnings 0`), `commitlint --strict` (Conventional Commits) on `commit-msg`, and `npm run check` on `pre-push`.
   - `.claude/settings.json` runs `scripts/claude-post-edit-lint.mjs` after every file edit to format and run workspace-scoped ESLint immediately.

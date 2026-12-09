@@ -20,8 +20,9 @@ Run from `apps/web` (or via `npm --workspace=@pet-sitting/web run <script>` from
 
 - `npm run dev` — start local dev server on port 3000 (exposes `/_next/mcp` and forwards browser warnings/errors to terminal)
 - `npm run lint` / `npm run lint:fix` — run ESLint (`--max-warnings 0`, type-aware TS, full `jsx-a11y`, Tailwind & architecture guardrails)
+- `npm run arch:check` — run `dependency-cruiser` circular dependency and layering checks (`app/ → components/ → lib/`, no `components/ui/*` importing feature components)
 - `npm run typecheck` — generate route types and typecheck (`next typegen && tsc --noEmit`)
-- `npm run test` / `npm run test:watch` — run Vitest unit tests (single run / watch)
+- `npm run test` / `npm run test:coverage` / `npm run test:watch` — run Vitest unit tests (single run / V8 coverage with thresholds / watch)
 - `npm run build` — production Next.js build
 - `npx shadcn@latest add <components...> --yes` — add or update `shadcn/ui` primitives non-interactively (run inside `apps/web`)
 
@@ -29,7 +30,7 @@ Run from the monorepo root:
 
 - `npm run format` / `npm run format:check` — format / check formatting with Prettier across all workspaces
 - `npm run knip` — detect unused files, exports, types, and dependencies across all workspaces
-- `npm run check` — full verification gate (`lint` + `format:check` + `knip` + `typecheck` + `test` + `build`)
+- `npm run check` — full verification gate (`lint` + `lint:workflows` + `format:check` + `knip` + `arch:check` + `typecheck` + `test:coverage` + `build`)
 - `npm run test:e2e:web` / `npm run test:e2e:web:prod` — run backendless web Playwright E2E tests in Chromium desktop + mobile
 - `npm run test:e2e:fullstack` / `npm run test:e2e:fullstack:prod` — run real full-stack Playwright E2E tests against an ephemeral Convex backend, `apps/web`, and `apps/admin`
 - `npm run api-spec:refresh` — regenerate `apps/backend/api-spec/api.ts` after changing public Convex functions

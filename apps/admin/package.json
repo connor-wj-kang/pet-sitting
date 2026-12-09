@@ -8,8 +8,10 @@
     "start": "next start",
     "lint": "eslint --max-warnings 0",
     "lint:fix": "eslint --fix --max-warnings 0",
+    "arch:check": "depcruise --config ../../dependency-cruiser.config.mjs --ts-config tsconfig.json --output-type err-long .",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:watch": "vitest"
   },
   "dependencies": {

@@ -70,6 +70,9 @@ jobs:
       - name: Lint deployment shell scripts with ShellCheck
         run: find apps/backend/deploy -type f -name '*.sh' -exec shellcheck {} +
 
+      - name: Lint GitHub Actions workflows with actionlint
+        run: npm run lint:workflows
+
   workspace-static:
     name: Static Checks (${{ matrix.workspace }})
     runs-on: ubuntu-latest
@@ -93,6 +96,9 @@ jobs:
 
       - name: Run ESLint (block on errors and warnings)
         run: npx turbo run lint --filter=${{ matrix.workspace }}
+
+      - name: Run dependency-cruiser architecture & cycle checks
+        run: npx turbo run arch:check --filter=${{ matrix.workspace }}
 
       - name: Run TypeScript typecheck
         run: npx turbo run typecheck --filter=${{ matrix.workspace }}
@@ -118,8 +124,8 @@ jobs:
         with:
           turbo-cache-scope: test-${{ matrix.workspace }}
 
-      - name: Run Vitest unit tests
-        run: npx turbo run test --filter=${{ matrix.workspace }}
+      - name: Run Vitest unit tests with coverage
+        run: npx turbo run test:coverage --filter=${{ matrix.workspace }}
 
   backend-integration:
     name: Backend Local Integration & API Spec

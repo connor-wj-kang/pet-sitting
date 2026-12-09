@@ -6,8 +6,10 @@
   "scripts": {
     "lint": "eslint --max-warnings 0",
     "lint:fix": "eslint --fix --max-warnings 0",
+    "arch:check": "depcruise --config ../dependency-cruiser.config.mjs --ts-config tsconfig.json --output-type err-long .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "test:e2e": "node scripts/run-suite.mjs web && node scripts/run-suite.mjs admin && node scripts/run-fullstack-e2e.mjs",
     "test:e2e:prod": "node scripts/run-suite.mjs web --prod && node scripts/run-suite.mjs admin --prod && node scripts/run-fullstack-e2e.mjs --prod",
