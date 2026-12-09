@@ -59,13 +59,8 @@ run_refresh() {
   local work_dir="${PET_SITTING_REFRESH_WORK_DIR:?Missing PET_SITTING_REFRESH_WORK_DIR}"
   local monorepo_root="${PET_SITTING_MONOREPO_ROOT:-$(resolve_monorepo_root || true)}"
   local generated_api_spec="${work_dir}/api-spec.ts"
-  local convex_helpers_bin bin_path
+  local bin_path
 
-  convex_helpers_bin="$(resolve_bin convex-helpers "$monorepo_root" || true)"
-  if [ -z "$convex_helpers_bin" ]; then
-    echo "ERROR: Local convex-helpers CLI not found. Run 'npm ci' at the monorepo root first." >&2
-    exit 1
-  fi
   bin_path="$(build_bin_path "$monorepo_root")"
 
   (
@@ -75,7 +70,7 @@ run_refresh() {
       export NODE_PATH="${PET_SITTING_EXTRA_NODE_PATH}${NODE_PATH:+:${NODE_PATH}}"
     fi
     PATH="${bin_path:+${bin_path}:}${PATH}" \
-      "$convex_helpers_bin" ts-api-spec --output-file "$generated_api_spec"
+      bash "${SCRIPT_DIR}/generate-api-spec.sh" --output-file "$generated_api_spec"
   )
 
   rm -rf "${BACKEND_DIR}/convex/_generated"

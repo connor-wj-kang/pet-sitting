@@ -66,7 +66,7 @@ run_suite() {
   local check_api_spec="${PET_SITTING_CHECK_API_SPEC:-false}"
   local keep_backend="${PET_SITTING_KEEP_BACKEND:-false}"
   local config_file="${test_work_dir}/.convex/local/default/config.json"
-  local convex_bin convex_helpers_bin vitest_bin bin_path
+  local convex_bin vitest_bin bin_path
 
   if [ ! -f "$config_file" ]; then
     echo "ERROR: Expected local Convex config at ${config_file}." >&2
@@ -102,11 +102,6 @@ run_suite() {
 
   if [ "$check_api_spec" = "true" ]; then
     echo "Generating and verifying workspace TypeScript API spec..."
-    convex_helpers_bin="$(resolve_bin convex-helpers "$monorepo_root" || true)"
-    if [ -z "$convex_helpers_bin" ]; then
-      echo "ERROR: Local convex-helpers CLI not found. Run 'npm ci' at the monorepo root first." >&2
-      exit 1
-    fi
     local generated_api_spec="${test_work_dir}/api-spec.ts"
     (
       cd "$test_work_dir"
@@ -115,7 +110,7 @@ run_suite() {
         export NODE_PATH="${PET_SITTING_EXTRA_NODE_PATH}${NODE_PATH:+:${NODE_PATH}}"
       fi
       PATH="${bin_path:+${bin_path}:}${PATH}" \
-        "$convex_helpers_bin" ts-api-spec --output-file "$generated_api_spec"
+        bash "${SCRIPT_DIR}/generate-api-spec.sh" --output-file "$generated_api_spec"
     )
     if ! diff -u "${BACKEND_DIR}/api-spec/api.ts" "$generated_api_spec"; then
       echo "ERROR: Committed apps/backend/api-spec/api.ts is out of date. Run 'npm run api-spec:refresh' and commit the result." >&2
