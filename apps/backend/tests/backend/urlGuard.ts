@@ -1,4 +1,5 @@
 const DEFAULT_TEST_BACKEND_URL = "http://127.0.0.1:3220";
+const DEFAULT_TEST_SITE_URL = "http://127.0.0.1:3221";
 
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "[::1]", "localhost"]);
 
@@ -29,5 +30,11 @@ export const assertLocalTestBackendUrl = (rawUrl: string): string => {
 
 export const getLocalTestBackendUrl = (): string => {
   const rawUrl = process.env.CONVEX_SELF_HOSTED_URL ?? DEFAULT_TEST_BACKEND_URL;
+  return assertLocalTestBackendUrl(rawUrl);
+};
+
+export const getLocalTestSiteUrl = (): string => {
+  const rawUrl =
+    process.env.CONVEX_SELF_HOSTED_SITE_URL ?? DEFAULT_TEST_SITE_URL;
   return assertLocalTestBackendUrl(rawUrl);
 };

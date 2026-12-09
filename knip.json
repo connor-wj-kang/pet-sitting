@@ -13,8 +13,11 @@
       "entry": [
         "convex/*.ts",
         "convex/**/*.ts",
-        "!convex/functions.ts",
-        "!convex/model/**",
+        "!convex/lib/**",
+        "!convex/*/schema.ts",
+        "!convex/*/model.ts",
+        "!convex/*/model/**",
+        "!convex/*/http.ts",
         "!convex/test.setup.ts",
         "!convex/**/*.test.ts",
         "!convex/_generated/**",

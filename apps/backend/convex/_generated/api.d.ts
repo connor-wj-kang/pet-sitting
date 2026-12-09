@@ -8,10 +8,16 @@
  * @module
  */
 
-import type * as functions from "../functions.js";
 import type * as health from "../health.js";
-import type * as leads from "../leads.js";
-import type * as model_leads from "../model/leads.js";
+import type * as http from "../http.js";
+import type * as leads_admin from "../leads/admin.js";
+import type * as leads_model from "../leads/model.js";
+import type * as leads_ops from "../leads/ops.js";
+import type * as leads_public from "../leads/public.js";
+import type * as lib_errors from "../lib/errors.js";
+import type * as lib_functions from "../lib/functions.js";
+import type * as lib_http from "../lib/http.js";
+import type * as lib_triggers from "../lib/triggers.js";
 import type * as testingFunctions from "../testingFunctions.js";
 
 import type {
@@ -21,10 +27,16 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
-  functions: typeof functions;
   health: typeof health;
-  leads: typeof leads;
-  "model/leads": typeof model_leads;
+  http: typeof http;
+  "leads/admin": typeof leads_admin;
+  "leads/model": typeof leads_model;
+  "leads/ops": typeof leads_ops;
+  "leads/public": typeof leads_public;
+  "lib/errors": typeof lib_errors;
+  "lib/functions": typeof lib_functions;
+  "lib/http": typeof lib_http;
+  "lib/triggers": typeof lib_triggers;
   testingFunctions: typeof testingFunctions;
 }>;
 

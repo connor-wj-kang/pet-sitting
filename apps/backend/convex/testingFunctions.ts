@@ -5,7 +5,7 @@ import type { TableNames } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 
 import { env, mutation } from "./_generated/server";
-import { leadsAggregate } from "./functions";
+import { leadsAggregate } from "./lib/triggers";
 import schema from "./schema";
 
 export const isTestEnvironment = (): boolean => env.IS_TEST === "true";

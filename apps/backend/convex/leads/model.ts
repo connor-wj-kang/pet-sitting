@@ -1,12 +1,13 @@
 import type { QueryStream } from "convex-helpers/server/stream";
 
 import { mergedStream, stream } from "convex-helpers/server/stream";
-import { ConvexError, v } from "convex/values";
+import { v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
-import { leadsAggregate } from "../functions";
+import { createAppError } from "../lib/errors";
+import { leadsAggregate } from "../lib/triggers";
 import schema from "../schema";
 
 type CreateLeadArgs = {
@@ -17,8 +18,6 @@ type CreateLeadArgs = {
   role: LeadRole;
   source?: string;
 };
-
-type LeadErrorCode = "NOT_FOUND" | "RATE_LIMITED" | "VALIDATION_ERROR";
 
 type LeadListFilters = {
   role?: LeadRole;
@@ -73,45 +72,38 @@ const isExactPhoneQuery = (trimmed: string): boolean => {
   );
 };
 
-export const createLeadError = (
-  code: LeadErrorCode,
-  message: string,
-): ConvexError<{ code: LeadErrorCode; message: string }> => {
-  return new ConvexError({ code, message });
-};
-
 export const validateCreateLeadInput = (
   args: CreateLeadArgs,
 ): NormalizedCreateLeadInput => {
   const name = args.name.trim();
 
   if (name.length === 0 || charLength(name) > MAX_NAME_LENGTH) {
-    throw createLeadError("VALIDATION_ERROR", "请填写姓名（40字以内）");
+    throw createAppError("VALIDATION_ERROR", "请填写姓名（40字以内）");
   }
 
   const phone = normalizePhone(args.phone);
 
   if (!CHINA_MOBILE_REGEX.test(phone)) {
-    throw createLeadError("VALIDATION_ERROR", "请填写有效的中国大陆手机号");
+    throw createAppError("VALIDATION_ERROR", "请填写有效的中国大陆手机号");
   }
 
   const community = (args.community ?? "").trim();
 
   if (charLength(community) > MAX_COMMUNITY_LENGTH) {
-    throw createLeadError("VALIDATION_ERROR", "小区或学校名称过长");
+    throw createAppError("VALIDATION_ERROR", "小区或学校名称过长");
   }
 
   const note = (args.note ?? "").trim();
 
   if (charLength(note) > MAX_NOTE_LENGTH) {
-    throw createLeadError("VALIDATION_ERROR", "备注请控制在 500 字以内");
+    throw createAppError("VALIDATION_ERROR", "备注请控制在 500 字以内");
   }
 
   const rawSource = (args.source ?? "").trim();
   const source = rawSource.length > 0 ? rawSource : "website";
 
   if (charLength(source) > MAX_SOURCE_LENGTH) {
-    throw createLeadError("VALIDATION_ERROR", "来源标识无效");
+    throw createAppError("VALIDATION_ERROR", "来源标识无效");
   }
 
   return {
@@ -128,7 +120,7 @@ export const validateAdminNote = (raw: string): string => {
   const trimmed = raw.trim();
 
   if (charLength(trimmed) > MAX_ADMIN_NOTE_LENGTH) {
-    throw createLeadError("VALIDATION_ERROR", "跟进备注请控制在 1000 字以内");
+    throw createAppError("VALIDATION_ERROR", "跟进备注请控制在 1000 字以内");
   }
 
   return trimmed;
@@ -141,7 +133,7 @@ export const getLeadOrThrow = async (
   const existing = await ctx.db.get("leads", id);
 
   if (!existing) {
-    throw createLeadError("NOT_FOUND", "线索不存在或已被删除");
+    throw createAppError("NOT_FOUND", "线索不存在或已被删除");
   }
 
   return existing;

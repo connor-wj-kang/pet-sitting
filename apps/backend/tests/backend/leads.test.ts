@@ -23,7 +23,7 @@ describe("leads (local backend)", () => {
   });
 
   test("supports full lead lifecycle through generated and external api specs", async () => {
-    const created = await t.mutation(externalApi.leads.create, {
+    const created = await t.mutation(externalApi.leads.public.create, {
       community: "朗润园",
       name: "张女士",
       note: "春节需要喂猫",
@@ -36,14 +36,14 @@ describe("leads (local backend)", () => {
     expect(created.message).toBe("已收到申请，运营将尽快与您联系");
 
     await expect(
-      t.mutation(externalApi.leads.create, {
+      t.mutation(externalApi.leads.public.create, {
         name: "张女士",
         phone: "13800138000",
         role: "owner",
       }),
     ).rejects.toThrow();
 
-    const listed = await t.query(externalApi.leads.list, {
+    const listed = await t.query(externalApi.leads.admin.list, {
       paginationOpts: { cursor: null, numItems: 20 },
       role: "owner",
       status: "NEW",
@@ -53,7 +53,7 @@ describe("leads (local backend)", () => {
     expect(listed.page).toHaveLength(1);
     expect(listed.page[0]?.phone).toBe("13800138000");
 
-    const byPhone = await t.query(externalApi.leads.list, {
+    const byPhone = await t.query(externalApi.leads.admin.list, {
       paginationOpts: { cursor: null, numItems: 20 },
       search: "13800138000",
     });
@@ -61,7 +61,7 @@ describe("leads (local backend)", () => {
     expect(byPhone.page).toHaveLength(1);
     expect(byPhone.page[0]?._id).toBe(created.id);
 
-    const updated = await t.mutation(externalApi.leads.update, {
+    const updated = await t.mutation(externalApi.leads.admin.update, {
       adminNote: "已联系确认时间",
       id: created.id,
       status: "CONTACTED",
@@ -71,7 +71,7 @@ describe("leads (local backend)", () => {
     expect(updated.adminNote).toBe("已联系确认时间");
     expect(updated.contactedAt).not.toBeNull();
 
-    const stats = await t.query(externalApi.leads.stats, {});
+    const stats = await t.query(externalApi.leads.admin.stats, {});
 
     expect(stats).toEqual({
       closed: 0,
@@ -82,11 +82,13 @@ describe("leads (local backend)", () => {
       total: 1,
     });
 
-    const removed = await t.mutation(api.leads.remove, { id: created.id });
+    const removed = await t.mutation(api.leads.admin.remove, {
+      id: created.id,
+    });
 
     expect(removed).toEqual({ deleted: true, id: created.id });
 
-    const afterDelete = await t.query(externalApi.leads.get, {
+    const afterDelete = await t.query(externalApi.leads.admin.get, {
       id: created.id,
     });
 

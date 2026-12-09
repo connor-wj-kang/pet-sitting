@@ -15,6 +15,13 @@ const missingReturnsValidatorSyntax = {
     'CallExpression[callee.type="Identifier"][callee.name=/^(?:query|mutation|action|internalQuery|internalMutation|internalAction|testingMutation)$/] > ObjectExpression:not(:has(Property[key.name="returns"]))',
 };
 
+const forbiddenFunctionRegistrationSyntax = {
+  message:
+    "Do not register Convex functions inside domain model, schema, or sub-router modules. Keep them as plain TypeScript helpers and register endpoints in public.ts, admin.ts, ops.ts, or node.ts.",
+  selector:
+    'CallExpression[callee.type="Identifier"][callee.name=/^(?:query|mutation|action|internalQuery|internalMutation|internalAction|httpAction)$/]',
+};
+
 const eslintConfig = defineConfig([
   ...createBaseConfig({
     extraCommentExceptions: ["/ <reference"],
@@ -43,9 +50,26 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    files: [
+      "convex/*/model.ts",
+      "convex/*/model/**/*.ts",
+      "convex/*/schema.ts",
+      "convex/*/http.ts",
+    ],
+    ignores: ["convex/**/*.test.{ts,js}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        doubleTypeAssertionSyntax,
+        missingReturnsValidatorSyntax,
+        forbiddenFunctionRegistrationSyntax,
+      ],
+    },
+  },
+  {
     files: ["convex/**/*.ts"],
     ignores: [
-      "convex/functions.ts",
+      "convex/lib/functions.ts",
       "convex/testingFunctions.ts",
       "convex/test.setup.ts",
       "convex/**/*.test.{ts,js}",
@@ -56,10 +80,14 @@ const eslintConfig = defineConfig([
         {
           patterns: [
             {
-              group: ["./_generated/server", "../**/_generated/server"],
-              importNames: ["mutation"],
+              group: [
+                "./_generated/server",
+                "../_generated/server",
+                "../**/_generated/server",
+              ],
+              importNames: ["internalMutation", "mutation"],
               message:
-                "Import `mutation` from `./functions` (or `../functions`) so Triggers (e.g. @convex-dev/aggregate) stay in sync on database writes.",
+                "Import `mutation` and `internalMutation` from `./lib/functions` (or `../lib/functions`) so Triggers (e.g. @convex-dev/aggregate) stay in sync on database writes.",
             },
           ],
         },
@@ -76,7 +104,7 @@ const eslintConfig = defineConfig([
             {
               importNames: ["convexTest"],
               message:
-                "Use `createTestConvex()` from `./test.setup` so mounted Convex components (e.g. @convex-dev/aggregate) are registered automatically.",
+                "Use `createTestConvex()` from `./test.setup` (or `../test.setup`) so mounted Convex components (e.g. @convex-dev/aggregate) are registered automatically.",
               name: "convex-test",
             },
           ],

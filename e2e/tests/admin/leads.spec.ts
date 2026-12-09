@@ -49,7 +49,7 @@ test("renders empty state when there are no leads", async ({
   mockConvexQuery,
   page,
 }) => {
-  await mockConvexQuery(api.leads.stats, {
+  await mockConvexQuery(api.leads.admin.stats, {
     closed: 0,
     contacted: 0,
     new: 0,
@@ -57,7 +57,7 @@ test("renders empty state when there are no leads", async ({
     student: 0,
     total: 0,
   });
-  await mockConvexQuery(api.leads.list, {
+  await mockConvexQuery(api.leads.admin.list, {
     continueCursor: "",
     isDone: true,
     page: [],

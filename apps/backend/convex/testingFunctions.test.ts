@@ -30,18 +30,18 @@ describe("testingFunctions.clearAll", () => {
     vi.stubEnv("IS_TEST", "true");
     const t = createTestConvex();
 
-    await t.mutation(api.leads.create, {
+    await t.mutation(api.leads.public.create, {
       name: "张女士",
       phone: "13800138000",
       role: "owner",
     });
 
-    expect((await t.query(api.leads.stats, {})).total).toBe(1);
+    expect((await t.query(api.leads.admin.stats, {})).total).toBe(1);
 
     const result = await t.mutation(api.testingFunctions.clearAll, {});
 
     expect(result).toBeNull();
-    expect(await t.query(api.leads.stats, {})).toEqual({
+    expect(await t.query(api.leads.admin.stats, {})).toEqual({
       closed: 0,
       contacted: 0,
       new: 0,

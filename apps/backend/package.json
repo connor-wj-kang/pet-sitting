@@ -31,7 +31,8 @@
   "dependencies": {
     "@convex-dev/aggregate": "^0.4.0",
     "convex": "^1.51.1",
-    "convex-helpers": "^0.1.138"
+    "convex-helpers": "^0.1.138",
+    "hono": "^4.13.24"
   },
   "devDependencies": {
     "@convex-dev/eslint-plugin": "^6.0.0",

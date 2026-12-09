@@ -7,7 +7,7 @@ describe("createPilotLead", () => {
     vi.resetModules();
   });
 
-  it("invokes Convex leads:create mutation with trimmed fields on configured URL", async () => {
+  it("invokes Convex leads/public:create mutation with trimmed fields on configured URL", async () => {
     vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", "https://api.homepet.cn/");
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
@@ -55,7 +55,7 @@ describe("createPilotLead", () => {
         },
       ],
       format: "convex_encoded_json",
-      path: "leads:create",
+      path: "leads/public:create",
     });
   });
 

@@ -49,7 +49,7 @@ describe("LeadsPageClient", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "保存跟进" }));
 
-    expect(convexClient.getMutationCalls(api.leads.update)).toEqual([
+    expect(convexClient.getMutationCalls(api.leads.admin.update)).toEqual([
       {
         adminNote: "已电话确认元旦喂猫时间",
         id: "lead_mock_001",
@@ -82,7 +82,9 @@ describe("LeadsPageClient", () => {
 
     expect(await screen.findByText("周女士")).toBeVisible();
     expect(screen.getByText("13500135009")).toBeVisible();
-    expect(convexClient.getMutationCalls(api.leads.create)).toHaveLength(2);
+    expect(convexClient.getMutationCalls(api.leads.public.create)).toHaveLength(
+      2,
+    );
   });
 
   test("deletes a lead after confirmation", async () => {
@@ -103,7 +105,7 @@ describe("LeadsPageClient", () => {
       within(confirmDialog).getByRole("button", { name: "确认删除" }),
     );
 
-    expect(convexClient.getMutationCalls(api.leads.remove)).toEqual([
+    expect(convexClient.getMutationCalls(api.leads.admin.remove)).toEqual([
       { id: "lead_mock_004" },
     ]);
     expect(screen.queryByText("林同学")).not.toBeInTheDocument();
@@ -140,21 +142,24 @@ describe("LeadsPageClient", () => {
       updatedAt: Date.UTC(2026, 11, 7, 6, 0, 0),
     };
 
-    convexClient.setQueryResolver(api.leads.list, ({ paginationOpts }) => {
-      if (paginationOpts.cursor === null) {
-        return {
-          continueCursor: "page_2",
-          isDone: false,
-          page: [firstPageLead],
-        };
-      }
+    convexClient.setQueryResolver(
+      api.leads.admin.list,
+      ({ paginationOpts }) => {
+        if (paginationOpts.cursor === null) {
+          return {
+            continueCursor: "page_2",
+            isDone: false,
+            page: [firstPageLead],
+          };
+        }
 
-      return {
-        continueCursor: "",
-        isDone: true,
-        page: [secondPageLead],
-      };
-    });
+        return {
+          continueCursor: "",
+          isDone: true,
+          page: [secondPageLead],
+        };
+      },
+    );
 
     const { user } = renderWithProviders(<LeadsPageClient />, { convexClient });
 

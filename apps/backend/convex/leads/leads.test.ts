@@ -1,8 +1,8 @@
 import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { api, internal } from "./_generated/api";
-import { createTestConvex } from "./test.setup";
+import { api, internal } from "../_generated/api";
+import { createTestConvex } from "../test.setup";
 
 const expectConvexError = async (
   promise: Promise<unknown>,
@@ -25,7 +25,7 @@ describe("leads", () => {
   test("creates a normalized lead with defaults and updates aggregate stats", async () => {
     const t = createTestConvex();
 
-    const created = await t.mutation(api.leads.create, {
+    const created = await t.mutation(api.leads.public.create, {
       community: "  朗润园  ",
       name: "  张女士  ",
       note: "  周末需要喂猫  ",
@@ -38,7 +38,7 @@ describe("leads", () => {
     expect(created.status).toBe("NEW");
     expect(created.message).toBe("已收到申请，运营将尽快与您联系");
 
-    const doc = await t.query(api.leads.get, { id: created.id });
+    const doc = await t.query(api.leads.admin.get, { id: created.id });
 
     expect(doc).not.toBeNull();
     expect(doc).toMatchObject({
@@ -53,7 +53,7 @@ describe("leads", () => {
       status: "NEW",
     });
 
-    const stats = await t.query(api.leads.stats, {});
+    const stats = await t.query(api.leads.admin.stats, {});
 
     expect(stats).toEqual({
       closed: 0,
@@ -69,7 +69,7 @@ describe("leads", () => {
     const t = createTestConvex();
 
     await expectConvexError(
-      t.mutation(api.leads.create, {
+      t.mutation(api.leads.public.create, {
         name: "   ",
         phone: "13800138000",
         role: "owner",
@@ -81,7 +81,7 @@ describe("leads", () => {
     );
 
     await expectConvexError(
-      t.mutation(api.leads.create, {
+      t.mutation(api.leads.public.create, {
         name: "张".repeat(41),
         phone: "13800138000",
         role: "owner",
@@ -93,7 +93,7 @@ describe("leads", () => {
     );
 
     await expectConvexError(
-      t.mutation(api.leads.create, {
+      t.mutation(api.leads.public.create, {
         name: "张女士",
         phone: "+86 13800138000",
         role: "owner",
@@ -105,7 +105,7 @@ describe("leads", () => {
     );
 
     await expectConvexError(
-      t.mutation(api.leads.create, {
+      t.mutation(api.leads.public.create, {
         community: "园".repeat(81),
         name: "张女士",
         phone: "13800138000",
@@ -118,7 +118,7 @@ describe("leads", () => {
     );
 
     await expectConvexError(
-      t.mutation(api.leads.create, {
+      t.mutation(api.leads.public.create, {
         name: "张女士",
         note: "猫".repeat(501),
         phone: "13800138000",
@@ -131,7 +131,7 @@ describe("leads", () => {
     );
 
     await expectConvexError(
-      t.mutation(api.leads.create, {
+      t.mutation(api.leads.public.create, {
         name: "张女士",
         phone: "13800138000",
         role: "owner",
@@ -150,14 +150,14 @@ describe("leads", () => {
 
     const t = createTestConvex();
 
-    await t.mutation(api.leads.create, {
+    await t.mutation(api.leads.public.create, {
       name: "张女士",
       phone: "13800138000",
       role: "owner",
     });
 
     await expectConvexError(
-      t.mutation(api.leads.create, {
+      t.mutation(api.leads.public.create, {
         name: "李同学",
         phone: "138-0013-8000",
         role: "student",
@@ -170,7 +170,7 @@ describe("leads", () => {
 
     vi.advanceTimersByTime(24 * 60 * 60 * 1000 + 1);
 
-    const resubmitted = await t.mutation(api.leads.create, {
+    const resubmitted = await t.mutation(api.leads.public.create, {
       name: "张女士",
       phone: "13800138000",
       role: "student",
@@ -182,7 +182,7 @@ describe("leads", () => {
   test("paginates leads with status, role, substring, and exact phone search", async () => {
     const t = createTestConvex();
 
-    const first = await t.mutation(api.leads.create, {
+    const first = await t.mutation(api.leads.public.create, {
       community: "朗润园",
       name: "张女士",
       note: "家里有两只布偶猫",
@@ -191,7 +191,7 @@ describe("leads", () => {
       source: "website",
     });
 
-    const second = await t.mutation(api.leads.create, {
+    const second = await t.mutation(api.leads.public.create, {
       community: "北京海淀",
       name: "李同学",
       note: "周末可以上门喂养",
@@ -200,38 +200,38 @@ describe("leads", () => {
       source: "campaign",
     });
 
-    await t.mutation(api.leads.update, {
+    await t.mutation(api.leads.admin.update, {
       adminNote: "已加微信沟通",
       id: second.id,
       status: "CONTACTED",
     });
 
-    const all = await t.query(api.leads.list, {
+    const all = await t.query(api.leads.admin.list, {
       paginationOpts: { cursor: null, numItems: 20 },
     });
     expect(all.isDone).toBe(true);
     expect(all.page.map((item) => item._id)).toEqual([second.id, first.id]);
 
-    const onlyNew = await t.query(api.leads.list, {
+    const onlyNew = await t.query(api.leads.admin.list, {
       paginationOpts: { cursor: null, numItems: 20 },
       status: "NEW",
     });
     expect(onlyNew.page.map((item) => item._id)).toEqual([first.id]);
 
-    const onlyStudent = await t.query(api.leads.list, {
+    const onlyStudent = await t.query(api.leads.admin.list, {
       paginationOpts: { cursor: null, numItems: 20 },
       role: "student",
     });
     expect(onlyStudent.page.map((item) => item._id)).toEqual([second.id]);
 
-    const combined = await t.query(api.leads.list, {
+    const combined = await t.query(api.leads.admin.list, {
       paginationOpts: { cursor: null, numItems: 20 },
       role: "student",
       status: "CONTACTED",
     });
     expect(combined.page.map((item) => item._id)).toEqual([second.id]);
 
-    const searchByPhoneSuffix = await t.query(api.leads.list, {
+    const searchByPhoneSuffix = await t.query(api.leads.admin.list, {
       paginationOpts: { cursor: null, numItems: 20 },
       search: "38001",
     });
@@ -239,32 +239,32 @@ describe("leads", () => {
       first.id,
     ]);
 
-    const searchByExactPhone = await t.query(api.leads.list, {
+    const searchByExactPhone = await t.query(api.leads.admin.list, {
       paginationOpts: { cursor: null, numItems: 20 },
       search: "138-0013-8001",
     });
     expect(searchByExactPhone.page.map((item) => item._id)).toEqual([first.id]);
 
-    const exactPhoneFilteredOut = await t.query(api.leads.list, {
+    const exactPhoneFilteredOut = await t.query(api.leads.admin.list, {
       paginationOpts: { cursor: null, numItems: 20 },
       role: "student",
       search: "13800138001",
     });
     expect(exactPhoneFilteredOut.page).toEqual([]);
 
-    const searchByAdminNote = await t.query(api.leads.list, {
+    const searchByAdminNote = await t.query(api.leads.admin.list, {
       paginationOpts: { cursor: null, numItems: 20 },
       search: "加微信",
     });
     expect(searchByAdminNote.page.map((item) => item._id)).toEqual([second.id]);
 
-    const firstPage = await t.query(api.leads.list, {
+    const firstPage = await t.query(api.leads.admin.list, {
       paginationOpts: { cursor: null, numItems: 1 },
     });
     expect(firstPage.isDone).toBe(false);
     expect(firstPage.page.map((item) => item._id)).toEqual([second.id]);
 
-    const secondPage = await t.query(api.leads.list, {
+    const secondPage = await t.query(api.leads.admin.list, {
       paginationOpts: { cursor: firstPage.continueCursor, numItems: 1 },
     });
     expect(secondPage.page.map((item) => item._id)).toEqual([first.id]);
@@ -275,7 +275,7 @@ describe("leads", () => {
     const t = createTestConvex();
 
     vi.setSystemTime(new Date("2026-12-01T00:00:01.000Z"));
-    const oldestOwner = await t.mutation(api.leads.create, {
+    const oldestOwner = await t.mutation(api.leads.public.create, {
       community: "朗润园",
       name: "赵女士",
       phone: "13800138101",
@@ -283,7 +283,7 @@ describe("leads", () => {
     });
 
     vi.setSystemTime(new Date("2026-12-01T00:00:02.000Z"));
-    const middleStudent = await t.mutation(api.leads.create, {
+    const middleStudent = await t.mutation(api.leads.public.create, {
       community: "朗润园附近",
       name: "钱同学",
       phone: "13800138102",
@@ -291,14 +291,14 @@ describe("leads", () => {
     });
 
     vi.setSystemTime(new Date("2026-12-01T00:00:03.000Z"));
-    const newestOwner = await t.mutation(api.leads.create, {
+    const newestOwner = await t.mutation(api.leads.public.create, {
       community: "朗润园北门",
       name: "孙先生",
       phone: "13800138103",
       role: "owner",
     });
 
-    const allNew = await t.query(api.leads.list, {
+    const allNew = await t.query(api.leads.admin.list, {
       paginationOpts: { cursor: null, numItems: 20 },
       status: "NEW",
     });
@@ -309,7 +309,7 @@ describe("leads", () => {
       oldestOwner.id,
     ]);
 
-    const page1 = await t.query(api.leads.list, {
+    const page1 = await t.query(api.leads.admin.list, {
       paginationOpts: { cursor: null, numItems: 2 },
       status: "NEW",
     });
@@ -319,14 +319,14 @@ describe("leads", () => {
       middleStudent.id,
     ]);
 
-    const page2 = await t.query(api.leads.list, {
+    const page2 = await t.query(api.leads.admin.list, {
       paginationOpts: { cursor: page1.continueCursor, numItems: 2 },
       status: "NEW",
     });
     expect(page2.isDone).toBe(true);
     expect(page2.page.map((item) => item._id)).toEqual([oldestOwner.id]);
 
-    const searchedPage1 = await t.query(api.leads.list, {
+    const searchedPage1 = await t.query(api.leads.admin.list, {
       paginationOpts: { cursor: null, numItems: 2 },
       search: "朗润园",
       status: "NEW",
@@ -337,7 +337,7 @@ describe("leads", () => {
       middleStudent.id,
     ]);
 
-    const searchedPage2 = await t.query(api.leads.list, {
+    const searchedPage2 = await t.query(api.leads.admin.list, {
       paginationOpts: { cursor: searchedPage1.continueCursor, numItems: 2 },
       search: "朗润园",
       status: "NEW",
@@ -354,7 +354,7 @@ describe("leads", () => {
 
     const t = createTestConvex();
 
-    const emptyStats = await t.query(api.leads.stats, {});
+    const emptyStats = await t.query(api.leads.admin.stats, {});
     expect(emptyStats).toEqual({
       closed: 0,
       contacted: 0,
@@ -364,7 +364,7 @@ describe("leads", () => {
       total: 0,
     });
 
-    const created = await t.mutation(api.leads.create, {
+    const created = await t.mutation(api.leads.public.create, {
       name: "王先生",
       phone: "13900139000",
       role: "owner",
@@ -372,7 +372,7 @@ describe("leads", () => {
 
     vi.advanceTimersByTime(60_000);
 
-    const contacted = await t.mutation(api.leads.update, {
+    const contacted = await t.mutation(api.leads.admin.update, {
       adminNote: "  首次电话回访完成  ",
       id: created.id,
       status: "CONTACTED",
@@ -387,7 +387,7 @@ describe("leads", () => {
 
     vi.advanceTimersByTime(60_000);
 
-    const noop = await t.mutation(api.leads.update, {
+    const noop = await t.mutation(api.leads.admin.update, {
       adminNote: "  首次电话回访完成  ",
       id: created.id,
       status: "CONTACTED",
@@ -397,14 +397,14 @@ describe("leads", () => {
 
     vi.advanceTimersByTime(60_000);
 
-    const noteOnly = await t.mutation(api.leads.update, {
+    const noteOnly = await t.mutation(api.leads.admin.update, {
       adminNote: "二次沟通补充",
       id: created.id,
     });
     expect(noteOnly.adminNote).toBe("二次沟通补充");
     expect(noteOnly.status).toBe("CONTACTED");
     expect(noteOnly.updatedAt).toBeGreaterThan(contactedUpdatedAt);
-    expect(await t.query(api.leads.stats, {})).toEqual({
+    expect(await t.query(api.leads.admin.stats, {})).toEqual({
       closed: 0,
       contacted: 1,
       new: 0,
@@ -413,7 +413,7 @@ describe("leads", () => {
       total: 1,
     });
 
-    const closed = await t.mutation(api.leads.update, {
+    const closed = await t.mutation(api.leads.admin.update, {
       id: created.id,
       status: "CLOSED",
     });
@@ -421,7 +421,7 @@ describe("leads", () => {
     expect(closed.status).toBe("CLOSED");
     expect(closed.contactedAt).toBe(firstContactedAt);
 
-    expect(await t.query(api.leads.stats, {})).toEqual({
+    expect(await t.query(api.leads.admin.stats, {})).toEqual({
       closed: 1,
       contacted: 0,
       new: 0,
@@ -431,7 +431,7 @@ describe("leads", () => {
     });
 
     await expectConvexError(
-      t.mutation(api.leads.update, {
+      t.mutation(api.leads.admin.update, {
         adminNote: "备".repeat(1001),
         id: created.id,
       }),
@@ -441,11 +441,13 @@ describe("leads", () => {
       },
     );
 
-    const removed = await t.mutation(api.leads.remove, { id: created.id });
+    const removed = await t.mutation(api.leads.admin.remove, {
+      id: created.id,
+    });
     expect(removed).toEqual({ deleted: true, id: created.id });
 
-    expect(await t.query(api.leads.get, { id: created.id })).toBeNull();
-    expect(await t.query(api.leads.stats, {})).toEqual({
+    expect(await t.query(api.leads.admin.get, { id: created.id })).toBeNull();
+    expect(await t.query(api.leads.admin.stats, {})).toEqual({
       closed: 0,
       contacted: 0,
       new: 0,
@@ -454,10 +456,13 @@ describe("leads", () => {
       total: 0,
     });
 
-    await expectConvexError(t.mutation(api.leads.remove, { id: created.id }), {
-      code: "NOT_FOUND",
-      message: "线索不存在或已被删除",
-    });
+    await expectConvexError(
+      t.mutation(api.leads.admin.remove, { id: created.id }),
+      {
+        code: "NOT_FOUND",
+        message: "线索不存在或已被删除",
+      },
+    );
   });
 
   test("backfills aggregate stats idempotently for pre-existing leads", async () => {
@@ -490,7 +495,7 @@ describe("leads", () => {
       });
     });
 
-    expect(await t.query(api.leads.stats, {})).toEqual({
+    expect(await t.query(api.leads.admin.stats, {})).toEqual({
       closed: 0,
       contacted: 0,
       new: 0,
@@ -499,13 +504,13 @@ describe("leads", () => {
       total: 0,
     });
 
-    const firstRun = await t.mutation(internal.leads.backfillStats, {});
+    const firstRun = await t.mutation(internal.leads.ops.backfillStats, {});
     expect(firstRun).toEqual({ isDone: true, processed: 2 });
 
-    const secondRun = await t.mutation(internal.leads.backfillStats, {});
+    const secondRun = await t.mutation(internal.leads.ops.backfillStats, {});
     expect(secondRun).toEqual({ isDone: true, processed: 2 });
 
-    expect(await t.query(api.leads.stats, {})).toEqual({
+    expect(await t.query(api.leads.admin.stats, {})).toEqual({
       closed: 0,
       contacted: 1,
       new: 1,

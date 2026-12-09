@@ -68,7 +68,7 @@ const AdminShell = ({ children }: AdminShellProps) => {
   const isHydrated = useHydrated();
   const isSidebarOpen = useAppStore((state) => state.isSidebarOpen);
   const setSidebarOpen = useAppStore((state) => state.setSidebarOpen);
-  const leadStats = useQuery(api.leads.stats, isHydrated ? {} : "skip");
+  const leadStats = useQuery(api.leads.admin.stats, isHydrated ? {} : "skip");
   const pageTitle = resolvePageTitle(pathname);
 
   return (

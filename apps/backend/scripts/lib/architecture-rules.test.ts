@@ -114,61 +114,101 @@ afterEach(() => {
 });
 
 describe("dependency-cruiser architecture rules", () => {
-  it("allows valid Convex layering between endpoints, model, foundation, and generated modules", () => {
+  it("allows valid vertical-domain Convex layering across lib, schemas, models, RPC, ops, and HTTP routers", () => {
     const dir = createFixtureProject({
-      "convex/_generated/api.js": "export const internal = {};\n",
+      "convex/_generated/api.js":
+        "export const components = {}; export const internal = {};\n",
       "convex/_generated/dataModel.d.ts": "export type Doc = { id: string };\n",
-      "convex/_generated/server.js": "export const query = () => {};\n",
-      "convex/functions.ts":
-        'import { query } from "./_generated/server";\nexport const wrapped = query;\n',
-      "convex/leads.ts":
-        'import { helperA } from "./model/a";\nexport const list = () => helperA();\n',
-      "convex/model/a.ts":
-        'import type { Doc } from "../_generated/dataModel";\nimport { wrapped } from "../functions";\nimport schema from "../schema";\nimport { helperB } from "./b";\nexport const helperA = (): Doc => ({ id: `${String(wrapped)}${String(schema)}${helperB()}` });\n',
-      "convex/model/b.ts": 'export const helperB = (): string => "ok";\n',
-      "convex/schema.ts": "export default {};\n",
+      "convex/_generated/server.js":
+        "export const mutation = () => {}; export const query = () => {};\n",
+      "convex/bookings/http.ts":
+        'import { internal } from "../_generated/api";\nimport { createDomainRouter } from "../lib/http";\nimport { bookingsTable } from "./schema";\nexport const bookingsHttp = () => [internal, createDomainRouter(), bookingsTable];\n',
+      "convex/bookings/model.ts":
+        'import type { Doc } from "../_generated/dataModel";\nimport { createAppError } from "../lib/errors";\nimport { helper as leadHelper } from "../leads/model";\nimport schema from "../schema";\nexport const createBooking = (): Doc => ({ id: `${String(createAppError)}${leadHelper()}${String(schema)}` });\n',
+      "convex/bookings/ops.ts":
+        'import { createBooking } from "./model";\nexport const run = () => createBooking();\n',
+      "convex/bookings/schema.ts": "export const bookingsTable = {};\n",
+      "convex/http.ts":
+        'import { bookingsHttp } from "./bookings/http";\nimport { createApiRouter } from "./lib/http";\nexport default [createApiRouter(), bookingsHttp()];\n',
+      "convex/leads/model.ts":
+        'import { createAppError } from "../lib/errors";\nimport { leadsTable } from "./schema";\nexport const helper = (): string => `${String(createAppError)}${String(leadsTable)}`;\n',
+      "convex/leads/public.ts":
+        'import { mutation } from "../lib/functions";\nimport { helper } from "./model";\nexport const create = () => [mutation, helper()];\n',
+      "convex/leads/schema.ts": "export const leadsTable = {};\n",
+      "convex/lib/errors.ts": "export const createAppError = () => null;\n",
+      "convex/lib/functions.ts":
+        'import { mutation as rawMutation } from "../_generated/server";\nimport { triggers } from "./triggers";\nexport const mutation = () => [rawMutation, triggers];\n',
+      "convex/lib/http.ts":
+        'import { createAppError } from "./errors";\nexport const createApiRouter = () => createAppError;\nexport const createDomainRouter = () => createAppError;\n',
+      "convex/lib/triggers.ts":
+        'import { components } from "../_generated/api";\nexport const triggers = components;\n',
+      "convex/schema.ts":
+        'import { bookingsTable } from "./bookings/schema";\nimport { leadsTable } from "./leads/schema";\nexport default { bookings: bookingsTable, leads: leadsTable };\n',
       "tsconfig.json": baseTsConfig,
     });
 
     expect(runDepcruise(dir)).toEqual([]);
   });
 
-  it("blocks circular imports between convex/model/* files", () => {
+  it("blocks circular imports between domain model files", () => {
     const dir = createFixtureProject({
-      "convex/model/a.ts":
-        'import { b } from "./b";\nexport const a = () => b();\n',
-      "convex/model/b.ts":
-        'import { a } from "./a";\nexport const b = () => a();\n',
+      "convex/bookings/model.ts":
+        'import { lead } from "../leads/model";\nexport const booking = () => lead();\n',
+      "convex/leads/model.ts":
+        'import { booking } from "../bookings/model";\nexport const lead = () => booking();\n',
       "tsconfig.json": baseTsConfig,
     });
 
     expect(runDepcruise(dir)).toContain("no-circular");
   });
 
-  it("blocks convex/model/* importing upward from convex/*.ts endpoints and _generated/api", () => {
+  it("blocks domain model modules importing upward from endpoints, HTTP routers, and _generated/api", () => {
     const dir = createFixtureProject({
       "convex/_generated/api.js": "export const api = {};\n",
-      "convex/leads.ts": "export const list = () => [];\n",
-      "convex/model/a.ts":
-        'import { api } from "../_generated/api";\nimport { list } from "../leads";\nexport const bad = () => [api, list];\n',
+      "convex/leads/admin.ts": "export const list = () => [];\n",
+      "convex/leads/http.ts": "export const leadsHttp = () => null;\n",
+      "convex/leads/model.ts":
+        'import { api } from "../_generated/api";\nimport { list } from "./admin";\nimport { leadsHttp } from "./http";\nexport const bad = () => [api, list, leadsHttp];\n',
       "tsconfig.json": baseTsConfig,
     });
 
     const rules = runDepcruise(dir);
     expect(
-      rules.filter((r) => r === "convex-model-no-upward-imports"),
-    ).toHaveLength(2);
+      rules.filter((r) => r === "convex-domain-model-no-upward-imports"),
+    ).toHaveLength(3);
   });
 
-  it("blocks convex/functions.ts importing from convex/model/*", () => {
+  it("blocks convex/lib/* importing from domain folders and blocks domain schemas importing upward", () => {
     const dir = createFixtureProject({
-      "convex/functions.ts":
-        'import { helper } from "./model/leads";\nexport const wrapped = () => helper();\n',
-      "convex/model/leads.ts": "export const helper = () => 1;\n",
+      "convex/leads/model.ts": "export const helper = () => 1;\n",
+      "convex/leads/schema.ts":
+        'import { helper } from "./model";\nexport const leadsTable = helper;\n',
+      "convex/lib/functions.ts":
+        'import { helper } from "../leads/model";\nexport const wrapped = () => helper();\n',
+      "convex/schema.ts":
+        'import { helper } from "./leads/model";\nexport default helper;\n',
       "tsconfig.json": baseTsConfig,
     });
 
-    expect(runDepcruise(dir)).toContain("convex-foundation-no-upward-imports");
+    const rules = runDepcruise(dir);
+    expect(rules).toContain("convex-lib-no-upward-imports");
+    expect(rules).toContain("convex-domain-schema-no-upward-imports");
+    expect(rules).toContain("convex-root-schema-only-imports-domain-schemas");
+  });
+
+  it("blocks domain HTTP routers from importing models and RPC endpoints from importing HTTP routers", () => {
+    const dir = createFixtureProject({
+      "convex/bookings/http.ts":
+        'import { createBooking } from "./model";\nexport const bookingsHttp = () => createBooking();\n',
+      "convex/bookings/model.ts": "export const createBooking = () => 1;\n",
+      "convex/bookings/public.ts":
+        'import { bookingsHttp } from "./http";\nexport const create = () => bookingsHttp();\n',
+      "tsconfig.json": baseTsConfig,
+    });
+
+    const rules = runDepcruise(dir);
+    expect(rules).toContain("convex-domain-http-no-model-imports");
+    expect(rules).toContain("convex-endpoints-no-http-imports");
   });
 
   it("blocks upward imports across web/admin layers including @/* aliases and type-only cycles", () => {
