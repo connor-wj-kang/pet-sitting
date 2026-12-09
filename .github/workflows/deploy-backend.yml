@@ -72,12 +72,19 @@ jobs:
           CONVEX_SELF_HOSTED_URL: ${{ vars.CONVEX_SELF_HOSTED_URL || secrets.CONVEX_SELF_HOSTED_URL }}
         run: curl -fsS "${CONVEX_SELF_HOSTED_URL}/version" >/dev/null
 
+      - name: Regenerate and typecheck Convex bindings before deploy
+        working-directory: apps/backend
+        env:
+          CONVEX_SELF_HOSTED_URL: ${{ vars.CONVEX_SELF_HOSTED_URL || secrets.CONVEX_SELF_HOSTED_URL }}
+          CONVEX_SELF_HOSTED_ADMIN_KEY: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
+        run: npm run codegen
+
       - name: Deploy Convex functions
         working-directory: apps/backend
         env:
           CONVEX_SELF_HOSTED_URL: ${{ vars.CONVEX_SELF_HOSTED_URL || secrets.CONVEX_SELF_HOSTED_URL }}
           CONVEX_SELF_HOSTED_ADMIN_KEY: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
-        run: npx convex deploy --typecheck enable
+        run: npx convex deploy --typecheck disable
 
       - name: Verify committed API spec matches deployed functions
         working-directory: apps/backend
