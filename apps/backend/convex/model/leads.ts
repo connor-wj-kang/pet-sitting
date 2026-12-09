@@ -185,32 +185,41 @@ export const buildLeadsStream = (
     });
   }
 
-  const baseStream =
-    status !== undefined && role !== undefined
-      ? db
-          .query("leads")
-          .withIndex("by_status_and_role", (q) =>
-            q.eq("status", status).eq("role", role),
-          )
-          .order("desc")
-      : status !== undefined
-        ? mergedStream(
-            LEAD_ROLES.map((leadRole) =>
-              db
-                .query("leads")
-                .withIndex("by_status_and_role", (q) =>
-                  q.eq("status", status).eq("role", leadRole),
-                )
-                .order("desc"),
-            ),
-            ["_creationTime"],
-          )
-        : role !== undefined
-          ? db
-              .query("leads")
-              .withIndex("by_role", (q) => q.eq("role", role))
-              .order("desc")
-          : db.query("leads").order("desc");
+  const resolveBaseStream = () => {
+    if (status !== undefined && role !== undefined) {
+      return db
+        .query("leads")
+        .withIndex("by_status_and_role", (q) =>
+          q.eq("status", status).eq("role", role),
+        )
+        .order("desc");
+    }
+
+    if (status !== undefined) {
+      return mergedStream(
+        LEAD_ROLES.map((leadRole) =>
+          db
+            .query("leads")
+            .withIndex("by_status_and_role", (q) =>
+              q.eq("status", status).eq("role", leadRole),
+            )
+            .order("desc"),
+        ),
+        ["_creationTime"],
+      );
+    }
+
+    if (role !== undefined) {
+      return db
+        .query("leads")
+        .withIndex("by_role", (q) => q.eq("role", role))
+        .order("desc");
+    }
+
+    return db.query("leads").order("desc");
+  };
+
+  const baseStream = resolveBaseStream();
 
   if (trimmedSearch.length === 0) {
     return baseStream;

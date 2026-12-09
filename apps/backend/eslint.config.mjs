@@ -8,6 +8,8 @@ import {
 } from "@pet-sitting/eslint-config";
 import { defineConfig, globalIgnores } from "eslint/config";
 
+const CONVEX_TEST_FILES = "convex/**/*.test.{ts,js}";
+
 const missingReturnsValidatorSyntax = {
   message:
     "Define an explicit `returns` validator on every registered Convex function so `api-spec/api.ts` generates complete end-to-end types.",
@@ -33,7 +35,7 @@ const eslintConfig = defineConfig([
   },
   {
     files: ["convex/**/*.ts"],
-    ignores: ["convex/**/*.test.{ts,js}", "convex/test.setup.ts"],
+    ignores: [CONVEX_TEST_FILES, "convex/test.setup.ts"],
     rules: {
       "no-restricted-syntax": [
         "error",
@@ -48,7 +50,7 @@ const eslintConfig = defineConfig([
       "convex/functions.ts",
       "convex/testingFunctions.ts",
       "convex/test.setup.ts",
-      "convex/**/*.test.{ts,js}",
+      CONVEX_TEST_FILES,
     ],
     rules: {
       "no-restricted-imports": [
@@ -67,7 +69,7 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    files: ["convex/**/*.test.{ts,js}"],
+    files: [CONVEX_TEST_FILES],
     rules: {
       "no-restricted-imports": [
         "error",
@@ -86,7 +88,7 @@ const eslintConfig = defineConfig([
   },
   createTestGuardConfig({
     files: [
-      "convex/**/*.test.{ts,js}",
+      CONVEX_TEST_FILES,
       "scripts/**/*.test.ts",
       "tests/**/*.test.{ts,js}",
     ],

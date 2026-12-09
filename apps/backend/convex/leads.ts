@@ -80,7 +80,7 @@ export const get = query({
     id: v.id("leads"),
   },
   handler: async (ctx, args) => {
-    return await ctx.db.get("leads", args.id);
+    return ctx.db.get("leads", args.id);
   },
   returns: v.union(leadDocValidator, v.null()),
 });
@@ -93,7 +93,7 @@ export const list = query({
     status: v.optional(leadStatusValidator),
   },
   handler: async (ctx, args) => {
-    return await buildLeadsStream(ctx, {
+    return buildLeadsStream(ctx, {
       role: args.role,
       search: args.search,
       status: args.status,
@@ -105,7 +105,7 @@ export const list = query({
 export const stats = query({
   args: {},
   handler: async (ctx) => {
-    return await getLeadStats(ctx);
+    return getLeadStats(ctx);
   },
   returns: leadStatsValidator,
 });

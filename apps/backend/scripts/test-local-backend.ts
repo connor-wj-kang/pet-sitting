@@ -58,6 +58,51 @@ Environment variables:
   EXEC_COMMAND          Alternative to --exec <command>
 `;
 
+const requireExecArgument = (value: string | undefined): string => {
+  if (!value) {
+    throw new Error("--exec requires a non-empty command argument.");
+  }
+  return value;
+};
+
+const applyCliOption = (
+  options: TestLocalBackendOptions,
+  argv: readonly string[],
+  index: number,
+): number => {
+  const arg = argv[index];
+  if (arg === undefined) {
+    return index;
+  }
+
+  if (arg === "--keep") {
+    options.keepBackend = true;
+    return index;
+  }
+  if (arg === "--no-smoke") {
+    options.runSmoke = false;
+    return index;
+  }
+  if (arg === "--check-api-spec") {
+    options.checkApiSpec = true;
+    return index;
+  }
+  if (arg === "--exec") {
+    options.execCommand = requireExecArgument(argv[index + 1]);
+    return index + 1;
+  }
+  if (arg.startsWith("--exec=")) {
+    options.execCommand = requireExecArgument(arg.slice("--exec=".length));
+    return index;
+  }
+  if (arg === "-h" || arg === "--help") {
+    options.help = true;
+    return index;
+  }
+
+  throw new Error(`Unknown option: ${arg}`);
+};
+
 export const parseTestLocalBackendArgs = (
   argv: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
@@ -79,35 +124,7 @@ export const parseTestLocalBackendArgs = (
   }
 
   for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === undefined) {
-      continue;
-    }
-
-    if (arg === "--keep") {
-      options.keepBackend = true;
-    } else if (arg === "--no-smoke") {
-      options.runSmoke = false;
-    } else if (arg === "--check-api-spec") {
-      options.checkApiSpec = true;
-    } else if (arg === "--exec") {
-      const next = argv[index + 1];
-      if (!next) {
-        throw new Error("--exec requires a non-empty command argument.");
-      }
-      options.execCommand = next;
-      index += 1;
-    } else if (arg.startsWith("--exec=")) {
-      const value = arg.slice("--exec=".length);
-      if (value.length === 0) {
-        throw new Error("--exec requires a non-empty command argument.");
-      }
-      options.execCommand = value;
-    } else if (arg === "-h" || arg === "--help") {
-      options.help = true;
-    } else {
-      throw new Error(`Unknown option: ${arg}`);
-    }
+    index = applyCliOption(options, argv, index);
   }
 
   return options;
@@ -178,15 +195,111 @@ const verifyApiSpecMatches = (
   );
 };
 
+const runCustomExecCommand = (
+  execCommand: string,
+  callerPwd: string,
+  backendUrl: string,
+  targetEnv: NodeJS.ProcessEnv,
+): void => {
+  process.stdout.write(`Running custom command against ${backendUrl}...\n`);
+  const result = spawnSync(execCommand, {
+    cwd: callerPwd,
+    env: targetEnv,
+    shell: true,
+    stdio: "inherit",
+  });
+  if (result.error) {
+    throw new Error(
+      `[custom exec] Failed to execute command: ${result.error.message}`,
+    );
+  }
+  if (result.status !== 0) {
+    const exitCode = result.status ?? 1;
+    const error = new Error(
+      `[custom exec] Exited with code ${String(exitCode)}.`,
+    );
+    throw Object.assign(error, { exitCode });
+  }
+};
+
+const runDefaultSuites = (
+  backendUrl: string,
+  targetEnv: NodeJS.ProcessEnv,
+  runSmoke: boolean,
+  monorepoRoot: string | undefined,
+): void => {
+  const vitestBin = resolveBin("vitest", BACKEND_DIR, monorepoRoot);
+  if (!vitestBin) {
+    throw new Error(
+      "Local Vitest CLI not found. Run 'npm ci' at the monorepo root first.",
+    );
+  }
+
+  process.stdout.write(
+    `Running backend integration tests against ${backendUrl}...\n`,
+  );
+  runCommandChecked(
+    vitestBin,
+    ["run", "--config", "vitest.backend.config.mts"],
+    {
+      cwd: BACKEND_DIR,
+      env: targetEnv,
+      label: "backend integration tests",
+    },
+  );
+
+  if (runSmoke) {
+    const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
+    process.stdout.write(
+      `Running read-only smoke tests against ${backendUrl}...\n`,
+    );
+    runCommandChecked(npmCmd, ["run", "test:smoke"], {
+      cwd: BACKEND_DIR,
+      env: targetEnv,
+      label: "backend smoke tests",
+    });
+  }
+};
+
+const logKeepBackendInfo = (testWorkDir: string, backendUrl: string): void => {
+  process.stdout.write(
+    `\nKeeping local test backend running at ${backendUrl}.\n`,
+  );
+  const dashboardFile = path.join(
+    testWorkDir,
+    ".convex",
+    "local",
+    "default",
+    "dashboard.json",
+  );
+  const dashboardPort = readLocalDashboardPort(dashboardFile);
+  if (dashboardPort !== undefined) {
+    process.stdout.write(
+      `Local test dashboard: http://127.0.0.1:${String(dashboardPort)}/\n`,
+    );
+  }
+  process.stdout.write("Press Ctrl+C to stop and wipe ephemeral test data.\n");
+};
+
+const nonEmptyOr = (
+  value: string | undefined,
+  fallback: string | undefined,
+): string | undefined => {
+  return value && value.length > 0 ? value : fallback;
+};
+
 const runSuite = (): void => {
   const testWorkDir = process.env.PET_SITTING_TEST_WORK_DIR;
   if (!testWorkDir) {
     throw new Error("Missing PET_SITTING_TEST_WORK_DIR.");
   }
 
-  const monorepoRoot =
-    process.env.PET_SITTING_MONOREPO_ROOT || resolveMonorepoRoot(BACKEND_DIR);
-  const callerPwd = process.env.PET_SITTING_CALLER_PWD || BACKEND_DIR;
+  const monorepoRoot = nonEmptyOr(
+    process.env.PET_SITTING_MONOREPO_ROOT,
+    resolveMonorepoRoot(BACKEND_DIR),
+  );
+  const callerPwd =
+    nonEmptyOr(process.env.PET_SITTING_CALLER_PWD, BACKEND_DIR) ?? BACKEND_DIR;
   const execCommand = process.env.PET_SITTING_EXEC_COMMAND ?? "";
   const runSmoke = (process.env.PET_SITTING_RUN_SMOKE ?? "true") === "true";
   const checkApiSpec = process.env.PET_SITTING_CHECK_API_SPEC === "true";
@@ -255,79 +368,13 @@ const runSuite = (): void => {
   };
 
   if (execCommand.length > 0) {
-    process.stdout.write(`Running custom command against ${backendUrl}...\n`);
-    const result = spawnSync(execCommand, {
-      cwd: callerPwd,
-      env: targetEnv,
-      shell: true,
-      stdio: "inherit",
-    });
-    if (result.error) {
-      throw new Error(
-        `[custom exec] Failed to execute command: ${result.error.message}`,
-      );
-    }
-    if (result.status !== 0) {
-      const exitCode = result.status ?? 1;
-      const error = new Error(
-        `[custom exec] Exited with code ${String(exitCode)}.`,
-      );
-      throw Object.assign(error, { exitCode });
-    }
+    runCustomExecCommand(execCommand, callerPwd, backendUrl, targetEnv);
   } else {
-    const vitestBin = resolveBin("vitest", BACKEND_DIR, monorepoRoot);
-    if (!vitestBin) {
-      throw new Error(
-        "Local Vitest CLI not found. Run 'npm ci' at the monorepo root first.",
-      );
-    }
-
-    process.stdout.write(
-      `Running backend integration tests against ${backendUrl}...\n`,
-    );
-    runCommandChecked(
-      vitestBin,
-      ["run", "--config", "vitest.backend.config.mts"],
-      {
-        cwd: BACKEND_DIR,
-        env: targetEnv,
-        label: "backend integration tests",
-      },
-    );
-
-    if (runSmoke) {
-      const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
-      process.stdout.write(
-        `Running read-only smoke tests against ${backendUrl}...\n`,
-      );
-      runCommandChecked(npmCmd, ["run", "test:smoke"], {
-        cwd: BACKEND_DIR,
-        env: targetEnv,
-        label: "backend smoke tests",
-      });
-    }
+    runDefaultSuites(backendUrl, targetEnv, runSmoke, monorepoRoot);
   }
 
   if (keepBackend) {
-    process.stdout.write(
-      `\nKeeping local test backend running at ${backendUrl}.\n`,
-    );
-    const dashboardFile = path.join(
-      testWorkDir,
-      ".convex",
-      "local",
-      "default",
-      "dashboard.json",
-    );
-    const dashboardPort = readLocalDashboardPort(dashboardFile);
-    if (dashboardPort !== undefined) {
-      process.stdout.write(
-        `Local test dashboard: http://127.0.0.1:${String(dashboardPort)}/\n`,
-      );
-    }
-    process.stdout.write(
-      "Press Ctrl+C to stop and wipe ephemeral test data.\n",
-    );
+    logKeepBackendInfo(testWorkDir, backendUrl);
   }
 };
 

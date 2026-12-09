@@ -38,8 +38,11 @@ const runRefresh = (): void => {
     throw new Error("Missing PET_SITTING_REFRESH_WORK_DIR.");
   }
 
+  const envMonorepoRoot = process.env.PET_SITTING_MONOREPO_ROOT;
   const monorepoRoot =
-    process.env.PET_SITTING_MONOREPO_ROOT || resolveMonorepoRoot(BACKEND_DIR);
+    envMonorepoRoot && envMonorepoRoot.length > 0
+      ? envMonorepoRoot
+      : resolveMonorepoRoot(BACKEND_DIR);
   const generatedApiSpec = path.join(workDir, "api-spec.ts");
   const binPath = buildBinPath(BACKEND_DIR, monorepoRoot);
   const extraNodePath = process.env.PET_SITTING_EXTRA_NODE_PATH ?? "";

@@ -2,7 +2,10 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
-if (typeof window !== "undefined" && !window.matchMedia) {
+if (
+  typeof window !== "undefined" &&
+  typeof Reflect.get(window, "matchMedia") !== "function"
+) {
   Object.defineProperty(window, "matchMedia", {
     value: (query: string): MediaQueryList => {
       return {
@@ -20,7 +23,10 @@ if (typeof window !== "undefined" && !window.matchMedia) {
   });
 }
 
-if (typeof window !== "undefined" && !window.IntersectionObserver) {
+if (
+  typeof window !== "undefined" &&
+  typeof Reflect.get(window, "IntersectionObserver") !== "function"
+) {
   class MockIntersectionObserver implements IntersectionObserver {
     readonly root: Document | Element | null = null;
     readonly rootMargin = "";

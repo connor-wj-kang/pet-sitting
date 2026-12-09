@@ -30,6 +30,73 @@ const steps = [
   },
 ];
 
+type StepConfig = (typeof steps)[number];
+
+const StepItem = ({
+  index,
+  reduceMotion,
+  step,
+}: {
+  index: number;
+  reduceMotion: boolean | null;
+  step: StepConfig;
+}) => {
+  return (
+    <motion.li
+      className="
+        relative border-b border-border/70 py-6
+        last:border-b-0
+        sm:border-b-0 sm:py-0
+        lg:px-1
+      "
+      initial={reduceMotion ? false : { y: 12 }}
+      transition={{
+        delay: 0.06 * index,
+        duration: 0.4,
+        ease: easeOut,
+      }}
+      viewport={viewport}
+      whileInView={{ y: 0 }}
+    >
+      <div
+        className="
+          flex gap-4
+          lg:flex-col lg:gap-4
+        "
+      >
+        <span
+          className="
+            relative z-10 flex size-11 shrink-0 items-center justify-center
+            rounded-full border border-border bg-card text-sm font-semibold
+            text-foreground shadow-sm
+          "
+        >
+          {String(index + 1).padStart(2, "0")}
+        </span>
+        <div className="min-w-0 pt-0.5">
+          <div className="flex items-center gap-2">
+            <step.icon
+              aria-hidden
+              className="size-4 shrink-0 text-muted-foreground"
+            />
+            <h3
+              className="
+                text-base font-semibold text-foreground
+                sm:text-lg
+              "
+            >
+              {step.title}
+            </h3>
+          </div>
+          <p className="mt-2 text-sm/relaxed text-muted-foreground">
+            {step.detail}
+          </p>
+        </div>
+      </div>
+    </motion.li>
+  );
+};
+
 const HowItWorks = () => {
   const reduceMotion = useReducedMotion();
 
@@ -122,59 +189,12 @@ const HowItWorks = () => {
           />
 
           {steps.map((step, index) => (
-            <motion.li
-              className="
-                relative border-b border-border/70 py-6
-                last:border-b-0
-                sm:border-b-0 sm:py-0
-                lg:px-1
-              "
-              initial={reduceMotion ? false : { y: 12 }}
+            <StepItem
+              index={index}
               key={step.title}
-              transition={{
-                delay: 0.06 * index,
-                duration: 0.4,
-                ease: easeOut,
-              }}
-              viewport={viewport}
-              whileInView={{ y: 0 }}
-            >
-              <div
-                className="
-                  flex gap-4
-                  lg:flex-col lg:gap-4
-                "
-              >
-                <span
-                  className="
-                    relative z-10 flex size-11 shrink-0 items-center
-                    justify-center rounded-full border border-border bg-card
-                    text-sm font-semibold text-foreground shadow-sm
-                  "
-                >
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                <div className="min-w-0 pt-0.5">
-                  <div className="flex items-center gap-2">
-                    <step.icon
-                      aria-hidden
-                      className="size-4 shrink-0 text-muted-foreground"
-                    />
-                    <h3
-                      className="
-                        text-base font-semibold text-foreground
-                        sm:text-lg
-                      "
-                    >
-                      {step.title}
-                    </h3>
-                  </div>
-                  <p className="mt-2 text-sm/relaxed text-muted-foreground">
-                    {step.detail}
-                  </p>
-                </div>
-              </div>
-            </motion.li>
+              reduceMotion={reduceMotion}
+              step={step}
+            />
           ))}
         </ol>
       </div>

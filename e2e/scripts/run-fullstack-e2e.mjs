@@ -118,6 +118,45 @@ const assertWorkspaceReady = (
   }
 };
 
+const buildProdApps = ({ adminDir, backendUrl, npmCmd, webDir, webUrl }) => {
+  process.stdout.write(
+    `[build] Building @pet-sitting/web against ${backendUrl}...\n`,
+  );
+  runChecked(npmCmd, ["run", "build"], {
+    cwd: webDir,
+    env: {
+      ...process.env,
+      EXPOSE_TESTING_API: "1",
+      NEXT_PUBLIC_CONVEX_URL: backendUrl,
+      NEXT_PUBLIC_SITE_URL: webUrl,
+    },
+    label: "@pet-sitting/web build",
+  });
+
+  process.stdout.write(
+    `[build] Building @pet-sitting/admin against ${backendUrl} (NEXT_PUBLIC_CONVEX_MOCK=false)...\n`,
+  );
+  runChecked(npmCmd, ["run", "build"], {
+    cwd: adminDir,
+    env: {
+      ...process.env,
+      EXPOSE_TESTING_API: "1",
+      NEXT_PUBLIC_CONVEX_MOCK: "false",
+      NEXT_PUBLIC_CONVEX_URL: backendUrl,
+    },
+    label: "@pet-sitting/admin build",
+  });
+};
+
+const extractExitCode = (error) => {
+  return typeof error === "object" &&
+    error !== null &&
+    "exitCode" in error &&
+    typeof error.exitCode === "number"
+    ? error.exitCode
+    : 1;
+};
+
 const main = () => {
   const options = parseArgs(process.argv.slice(2));
 
@@ -156,33 +195,7 @@ const main = () => {
     ]);
 
     if (options.prod && !options.skipBuild) {
-      process.stdout.write(
-        `[build] Building @pet-sitting/web against ${backendUrl}...\n`,
-      );
-      runChecked(npmCmd, ["run", "build"], {
-        cwd: webDir,
-        env: {
-          ...process.env,
-          EXPOSE_TESTING_API: "1",
-          NEXT_PUBLIC_CONVEX_URL: backendUrl,
-          NEXT_PUBLIC_SITE_URL: webUrl,
-        },
-        label: "@pet-sitting/web build",
-      });
-
-      process.stdout.write(
-        `[build] Building @pet-sitting/admin against ${backendUrl} (NEXT_PUBLIC_CONVEX_MOCK=false)...\n`,
-      );
-      runChecked(npmCmd, ["run", "build"], {
-        cwd: adminDir,
-        env: {
-          ...process.env,
-          EXPOSE_TESTING_API: "1",
-          NEXT_PUBLIC_CONVEX_MOCK: "false",
-          NEXT_PUBLIC_CONVEX_URL: backendUrl,
-        },
-        label: "@pet-sitting/admin build",
-      });
+      buildProdApps({ adminDir, backendUrl, npmCmd, webDir, webUrl });
     }
 
     const backendArgs = [backendScriptPath];
@@ -220,13 +233,7 @@ const main = () => {
     process.stderr.write(
       `Inspect Playwright failure artifacts in "${path.join(e2eDir, "test-results", "fullstack")}" or open "${path.join(e2eDir, "playwright-report", "fullstack")}".\n`,
     );
-    process.exitCode =
-      typeof error === "object" &&
-      error !== null &&
-      "exitCode" in error &&
-      typeof error.exitCode === "number"
-        ? error.exitCode
-        : 1;
+    process.exitCode = extractExitCode(error);
   }
 };
 

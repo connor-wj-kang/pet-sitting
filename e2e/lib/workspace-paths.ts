@@ -32,22 +32,20 @@ const hasWorkspacesManifest = (dir: string): boolean => {
 
 export const resolveMonorepoRoot = (startDir = import.meta.dirname): string => {
   let current = path.resolve(startDir);
+  let previous = "";
 
-  while (true) {
+  while (current !== previous) {
     if (hasWorkspacesManifest(current)) {
       return current;
     }
 
-    const parent = path.dirname(current);
-
-    if (parent === current) {
-      throw new Error(
-        `Unable to locate monorepo root containing package.json workspaces from "${startDir}".`,
-      );
-    }
-
-    current = parent;
+    previous = current;
+    current = path.dirname(current);
   }
+
+  throw new Error(
+    `Unable to locate monorepo root containing package.json workspaces from "${startDir}".`,
+  );
 };
 
 export const resolveWorkspaceBin = (

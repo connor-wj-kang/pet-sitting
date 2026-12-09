@@ -92,6 +92,22 @@ const isDirectExecution =
   Boolean(process.argv[1]) &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
+const handleCliError = (error) => {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    typeof error.status === "number"
+  ) {
+    process.exitCode = error.status;
+    return;
+  }
+
+  const message = error instanceof Error ? error.message : String(error);
+  process.stderr.write(`${message}\n`);
+  process.exitCode = 1;
+};
+
 if (isDirectExecution) {
   const cliFiles = process.argv.slice(2);
 
@@ -102,18 +118,7 @@ if (isDirectExecution) {
         stdio: "inherit",
       });
     } catch (error) {
-      if (
-        typeof error === "object" &&
-        error !== null &&
-        "status" in error &&
-        typeof error.status === "number"
-      ) {
-        process.exitCode = error.status;
-      } else {
-        const message = error instanceof Error ? error.message : String(error);
-        process.stderr.write(`${message}\n`);
-        process.exitCode = 1;
-      }
+      handleCliError(error);
     }
   }
 }

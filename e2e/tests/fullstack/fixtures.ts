@@ -37,7 +37,8 @@ const resolveUrl = (
   envVar: string | undefined,
   defaultPort: string,
 ): string => {
-  const port = envVar?.trim() || defaultPort;
+  const trimmed = envVar?.trim();
+  const port = trimmed && trimmed.length > 0 ? trimmed : defaultPort;
   return `http://127.0.0.1:${port}`;
 };
 

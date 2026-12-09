@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "allowJs": false,
+    "erasableSyntaxOnly": true,
     "isolatedModules": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",

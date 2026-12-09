@@ -70,6 +70,18 @@ jobs:
       - name: Lint deployment shell scripts with ShellCheck
         run: find apps/backend/deploy -type f -name '*.sh' -exec shellcheck {} +
 
+      - name: Lint GitHub Actions workflows with actionlint
+        run: |
+          actionlint_version="1.7.12"
+          actionlint_sha256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+          tmp_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/actionlint.XXXXXX")"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          tarball="${tmp_dir}/actionlint_${actionlint_version}_linux_amd64.tar.gz"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${actionlint_version}/actionlint_${actionlint_version}_linux_amd64.tar.gz" -o "$tarball"
+          echo "${actionlint_sha256}  ${tarball}" | sha256sum -c -
+          tar -xzf "$tarball" -C "$tmp_dir" actionlint
+          "${tmp_dir}/actionlint"
+
   workspace-static:
     name: Static Checks (${{ matrix.workspace }})
     runs-on: ubuntu-latest

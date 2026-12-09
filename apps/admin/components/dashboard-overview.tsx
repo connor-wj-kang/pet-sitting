@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
+import type { LeadDocument } from "@/lib/leads";
+
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -45,6 +47,85 @@ import {
   LEAD_STATUS_BADGE_VARIANTS,
   LEAD_STATUS_LABELS,
 } from "@/lib/leads";
+
+const PendingLeadsCardContent = ({
+  leads,
+}: {
+  leads: LeadDocument[] | undefined;
+}) => {
+  if (leads === undefined) {
+    return (
+      <div className="flex flex-col gap-3">
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-full" />
+      </div>
+    );
+  }
+
+  if (leads.length === 0) {
+    return (
+      <Empty className="border">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Inbox />
+          </EmptyMedia>
+          <EmptyTitle>当前暂无待跟进线索</EmptyTitle>
+          <EmptyDescription>
+            所有新提交的试点留资都会实时显示在这里。
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
+
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>联系人</TableHead>
+          <TableHead>身份</TableHead>
+          <TableHead>手机号</TableHead>
+          <TableHead>小区 / 区域</TableHead>
+          <TableHead>状态</TableHead>
+          <TableHead className="text-right">提交时间</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {leads.map((lead) => (
+          <TableRow key={lead._id}>
+            <TableCell className="font-medium">
+              <Link
+                className="
+                  underline-offset-4
+                  hover:underline
+                "
+                href="/leads"
+              >
+                {lead.name}
+              </Link>
+            </TableCell>
+            <TableCell>
+              <Badge variant="outline">{LEAD_ROLE_LABELS[lead.role]}</Badge>
+            </TableCell>
+            <TableCell className="font-mono text-xs">{lead.phone}</TableCell>
+            <TableCell className="text-muted-foreground">
+              {lead.community || "—"}
+            </TableCell>
+            <TableCell>
+              <Badge variant={LEAD_STATUS_BADGE_VARIANTS[lead.status]}>
+                {LEAD_STATUS_LABELS[lead.status]}
+              </Badge>
+            </TableCell>
+            <TableCell className="text-right text-muted-foreground">
+              {formatLeadDateTime(lead._creationTime)}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+};
 
 const DashboardOverview = () => {
   const isHydrated = useHydrated();
@@ -163,74 +244,7 @@ const DashboardOverview = () => {
           </CardAction>
         </CardHeader>
         <CardContent>
-          {pendingLeads === undefined ? (
-            <div className="flex flex-col gap-3">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-            </div>
-          ) : pendingLeads.page.length === 0 ? (
-            <Empty className="border">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <Inbox />
-                </EmptyMedia>
-                <EmptyTitle>当前暂无待跟进线索</EmptyTitle>
-                <EmptyDescription>
-                  所有新提交的试点留资都会实时显示在这里。
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>联系人</TableHead>
-                  <TableHead>身份</TableHead>
-                  <TableHead>手机号</TableHead>
-                  <TableHead>小区 / 区域</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead className="text-right">提交时间</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {pendingLeads.page.map((lead) => (
-                  <TableRow key={lead._id}>
-                    <TableCell className="font-medium">
-                      <Link
-                        className="
-                          underline-offset-4
-                          hover:underline
-                        "
-                        href="/leads"
-                      >
-                        {lead.name}
-                      </Link>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="outline">
-                        {LEAD_ROLE_LABELS[lead.role]}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="font-mono text-xs">
-                      {lead.phone}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {lead.community || "—"}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={LEAD_STATUS_BADGE_VARIANTS[lead.status]}>
-                        {LEAD_STATUS_LABELS[lead.status]}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right text-muted-foreground">
-                      {formatLeadDateTime(lead._creationTime)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+          <PendingLeadsCardContent leads={pendingLeads?.page} />
         </CardContent>
       </Card>
     </div>

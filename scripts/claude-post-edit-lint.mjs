@@ -67,11 +67,9 @@ const runPrettier = (absolutePath) => {
   });
 };
 
-const main = async () => {
-  const rawInput = await readStdin();
-
+const extractEditedFilePath = (rawInput) => {
   if (!rawInput.trim()) {
-    return;
+    return null;
   }
 
   let payload;
@@ -79,15 +77,15 @@ const main = async () => {
   try {
     payload = JSON.parse(rawInput);
   } catch {
-    return;
+    return null;
   }
 
   const filePath = payload?.tool_input?.file_path ?? payload?.tool_input?.path;
 
-  if (typeof filePath !== "string" || !filePath.trim()) {
-    return;
-  }
+  return typeof filePath === "string" && filePath.trim() ? filePath : null;
+};
 
+const resolveEditableTarget = (filePath) => {
   const absolutePath = path.isAbsolute(filePath)
     ? filePath
     : path.resolve(process.cwd(), filePath);
@@ -105,22 +103,44 @@ const main = async () => {
     isIgnoredPath(relativePath) ||
     !fs.existsSync(absolutePath)
   ) {
+    return null;
+  }
+
+  return { absolutePath, isLintable };
+};
+
+const formatProcessError = (error) => {
+  const stdout = typeof error?.stdout === "string" ? error.stdout : "";
+  const stderr = typeof error?.stderr === "string" ? error.stderr : "";
+
+  return `${stdout}${stderr}`.trim();
+};
+
+const main = async () => {
+  const rawInput = await readStdin();
+  const filePath = extractEditedFilePath(rawInput);
+
+  if (!filePath) {
+    return;
+  }
+
+  const target = resolveEditableTarget(filePath);
+
+  if (!target) {
     return;
   }
 
   try {
-    runPrettier(absolutePath);
+    runPrettier(target.absolutePath);
 
-    if (isLintable) {
-      runWorkspaceEslint([absolutePath], {
+    if (target.isLintable) {
+      runWorkspaceEslint([target.absolutePath], {
         allowMissingBin: true,
         stdio: ["ignore", "pipe", "pipe"],
       });
     }
   } catch (error) {
-    const stdout = typeof error?.stdout === "string" ? error.stdout : "";
-    const stderr = typeof error?.stderr === "string" ? error.stderr : "";
-    const output = `${stdout}${stderr}`.trim();
+    const output = formatProcessError(error);
 
     if (output) {
       process.stderr.write(`${output}\n`);

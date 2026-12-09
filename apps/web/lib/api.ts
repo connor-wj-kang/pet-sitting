@@ -48,13 +48,16 @@ export const createPilotLead = async (
   });
 
   try {
+    const trimmedSource = payload.source?.trim();
+
     return await client.mutation(api.leads.create, {
-      community: payload.community?.trim() || "",
+      community: payload.community?.trim() ?? "",
       name: payload.name.trim(),
-      note: payload.note?.trim() || "",
+      note: payload.note?.trim() ?? "",
       phone: payload.phone.trim(),
       role: payload.role,
-      source: payload.source?.trim() || "website",
+      source:
+        trimmedSource && trimmedSource.length > 0 ? trimmedSource : "website",
     });
   } catch (error) {
     throw new Error(extractLeadErrorMessage(error));

@@ -82,7 +82,7 @@ export class MockConvexClient extends ConvexReactClient {
   private readonly actionCalls = new Map<string, Record<string, unknown>[]>();
   private readonly actionHandlers = new Map<
     string,
-    (args: Record<string, unknown>) => Promise<unknown> | unknown
+    (args: Record<string, unknown>) => unknown
   >();
   private readonly connectionListeners = new Set<
     (state: ConnectionState) => void
@@ -93,7 +93,7 @@ export class MockConvexClient extends ConvexReactClient {
   private readonly mutationCalls = new Map<string, Record<string, unknown>[]>();
   private readonly mutationHandlers = new Map<
     string,
-    (args: Record<string, unknown>) => Promise<unknown> | unknown
+    (args: Record<string, unknown>) => unknown
   >();
   private readonly queryEntries = new Map<string, QueryEntry>();
   private readonly queryListeners = new Map<string, Set<() => void>>();

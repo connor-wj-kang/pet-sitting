@@ -59,6 +59,121 @@ type LeadDetailSheetProps = {
   onRequestDelete: (lead: LeadDocument) => void;
 };
 
+const LeadMetadataSummary = ({
+  lead,
+  onCopyPhone,
+}: {
+  lead: LeadDocument;
+  onCopyPhone: () => void;
+}) => {
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant={LEAD_STATUS_BADGE_VARIANTS[lead.status]}>
+          {LEAD_STATUS_LABELS[lead.status]}
+        </Badge>
+        <Badge variant="outline">{LEAD_ROLE_LABELS[lead.role]}</Badge>
+        <Badge variant="outline">来源：{lead.source}</Badge>
+      </div>
+
+      <dl className="grid grid-cols-2 gap-4 text-sm">
+        <div className="flex flex-col gap-1">
+          <dt className="text-xs text-muted-foreground">手机号</dt>
+          <dd className="flex items-center gap-1 font-mono">
+            <span>{lead.phone}</span>
+            <Button
+              aria-label="复制手机号"
+              onClick={onCopyPhone}
+              size="icon-xs"
+              type="button"
+              variant="ghost"
+            >
+              <Copy />
+            </Button>
+          </dd>
+        </div>
+        <div className="flex flex-col gap-1">
+          <dt className="text-xs text-muted-foreground">
+            {lead.role === "student" ? "常驻区域" : "小区名称"}
+          </dt>
+          <dd>{lead.community || "—"}</dd>
+        </div>
+        <div className="flex flex-col gap-1">
+          <dt className="text-xs text-muted-foreground">提交时间</dt>
+          <dd className="tabular-nums">
+            {formatLeadDateTime(lead._creationTime)}
+          </dd>
+        </div>
+        <div className="flex flex-col gap-1">
+          <dt className="text-xs text-muted-foreground">首次联系时间</dt>
+          <dd className="tabular-nums">
+            {formatLeadDateTime(lead.contactedAt)}
+          </dd>
+        </div>
+      </dl>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs text-muted-foreground">用户提交备注</span>
+        <p
+          className="
+            rounded-lg border bg-muted/40 p-3 text-sm/relaxed wrap-break-word
+            whitespace-pre-wrap
+          "
+        >
+          {lead.note || "未填写备注"}
+        </p>
+      </div>
+    </>
+  );
+};
+
+const LeadDetailFooter = ({
+  isDirty,
+  isSaving,
+  onClose,
+  onDelete,
+}: {
+  isDirty: boolean;
+  isSaving: boolean;
+  onClose: () => void;
+  onDelete: () => void;
+}) => {
+  return (
+    <SheetFooter className="border-t">
+      <div
+        className="
+          flex w-full flex-col-reverse gap-2
+          sm:flex-row sm:items-center sm:justify-between
+        "
+      >
+        <Button
+          disabled={isSaving}
+          onClick={onDelete}
+          type="button"
+          variant="destructive"
+        >
+          <Trash2 data-icon="inline-start" />
+          删除线索
+        </Button>
+        <div className="flex items-center justify-end gap-2">
+          <Button
+            disabled={isSaving}
+            onClick={onClose}
+            type="button"
+            variant="outline"
+          >
+            取消
+          </Button>
+          <Button disabled={isSaving || !isDirty} type="submit">
+            {isSaving ? <Spinner data-icon="inline-start" /> : null}
+            {isSaving ? "保存中…" : "保存跟进"}
+          </Button>
+        </div>
+      </div>
+    </SheetFooter>
+  );
+};
+
 const LeadDetailForm = ({
   lead,
   onClose,
@@ -124,63 +239,12 @@ const LeadDetailForm = ({
       }}
     >
       <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-4 pb-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={LEAD_STATUS_BADGE_VARIANTS[lead.status]}>
-            {LEAD_STATUS_LABELS[lead.status]}
-          </Badge>
-          <Badge variant="outline">{LEAD_ROLE_LABELS[lead.role]}</Badge>
-          <Badge variant="outline">来源：{lead.source}</Badge>
-        </div>
-
-        <dl className="grid grid-cols-2 gap-4 text-sm">
-          <div className="flex flex-col gap-1">
-            <dt className="text-xs text-muted-foreground">手机号</dt>
-            <dd className="flex items-center gap-1 font-mono">
-              <span>{lead.phone}</span>
-              <Button
-                aria-label="复制手机号"
-                onClick={() => {
-                  void handleCopyPhone();
-                }}
-                size="icon-xs"
-                type="button"
-                variant="ghost"
-              >
-                <Copy />
-              </Button>
-            </dd>
-          </div>
-          <div className="flex flex-col gap-1">
-            <dt className="text-xs text-muted-foreground">
-              {lead.role === "student" ? "常驻区域" : "小区名称"}
-            </dt>
-            <dd>{lead.community || "—"}</dd>
-          </div>
-          <div className="flex flex-col gap-1">
-            <dt className="text-xs text-muted-foreground">提交时间</dt>
-            <dd className="tabular-nums">
-              {formatLeadDateTime(lead._creationTime)}
-            </dd>
-          </div>
-          <div className="flex flex-col gap-1">
-            <dt className="text-xs text-muted-foreground">首次联系时间</dt>
-            <dd className="tabular-nums">
-              {formatLeadDateTime(lead.contactedAt)}
-            </dd>
-          </div>
-        </dl>
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">用户提交备注</span>
-          <p
-            className="
-              rounded-lg border bg-muted/40 p-3 text-sm/relaxed wrap-break-word
-              whitespace-pre-wrap
-            "
-          >
-            {lead.note || "未填写备注"}
-          </p>
-        </div>
+        <LeadMetadataSummary
+          lead={lead}
+          onCopyPhone={() => {
+            void handleCopyPhone();
+          }}
+        />
 
         <Separator />
 
@@ -245,40 +309,14 @@ const LeadDetailForm = ({
         </FieldGroup>
       </div>
 
-      <SheetFooter className="border-t">
-        <div
-          className="
-            flex w-full flex-col-reverse gap-2
-            sm:flex-row sm:items-center sm:justify-between
-          "
-        >
-          <Button
-            disabled={isSaving}
-            onClick={() => {
-              onRequestDelete(lead);
-            }}
-            type="button"
-            variant="destructive"
-          >
-            <Trash2 data-icon="inline-start" />
-            删除线索
-          </Button>
-          <div className="flex items-center justify-end gap-2">
-            <Button
-              disabled={isSaving}
-              onClick={onClose}
-              type="button"
-              variant="outline"
-            >
-              取消
-            </Button>
-            <Button disabled={isSaving || !isDirty} type="submit">
-              {isSaving ? <Spinner data-icon="inline-start" /> : null}
-              {isSaving ? "保存中…" : "保存跟进"}
-            </Button>
-          </div>
-        </div>
-      </SheetFooter>
+      <LeadDetailFooter
+        isDirty={isDirty}
+        isSaving={isSaving}
+        onClose={onClose}
+        onDelete={() => {
+          onRequestDelete(lead);
+        }}
+      />
     </form>
   );
 };

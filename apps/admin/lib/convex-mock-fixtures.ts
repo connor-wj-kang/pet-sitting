@@ -112,6 +112,40 @@ const computeStats = (leads: readonly LeadDocument[]): LeadStats => {
   );
 };
 
+const filterMockLeads = (
+  leads: LeadDocument[],
+  args: {
+    role?: LeadDocument["role"];
+    search?: string;
+    status?: LeadDocument["status"];
+  },
+): LeadDocument[] => {
+  const needle = (args.search ?? "").trim().toLowerCase();
+
+  return leads.filter((lead) => {
+    if (args.status !== undefined && lead.status !== args.status) {
+      return false;
+    }
+
+    if (args.role !== undefined && lead.role !== args.role) {
+      return false;
+    }
+
+    if (needle.length === 0) {
+      return true;
+    }
+
+    return [
+      lead.name,
+      lead.phone,
+      lead.community,
+      lead.note,
+      lead.adminNote,
+      lead.source,
+    ].some((field) => field.toLowerCase().includes(needle));
+  });
+};
+
 export const createDefaultMockConvexClient = () => {
   let leads = createInitialMockLeads();
   let nextSequence = 5;
@@ -129,35 +163,10 @@ export const createDefaultMockConvexClient = () => {
   });
 
   client.setQueryResolver(api.leads.list, (args) => {
-    const needle = (args.search ?? "").trim().toLowerCase();
-
-    const page = leads.filter((lead) => {
-      if (args.status !== undefined && lead.status !== args.status) {
-        return false;
-      }
-
-      if (args.role !== undefined && lead.role !== args.role) {
-        return false;
-      }
-
-      if (needle.length > 0) {
-        return [
-          lead.name,
-          lead.phone,
-          lead.community,
-          lead.note,
-          lead.adminNote,
-          lead.source,
-        ].some((field) => field.toLowerCase().includes(needle));
-      }
-
-      return true;
-    });
-
     return {
       continueCursor: "",
       isDone: true,
-      page,
+      page: filterMockLeads(leads, args),
     };
   });
 

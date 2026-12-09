@@ -31,6 +31,265 @@ const initialState: FormState = {
   role: "owner",
 };
 
+const ROLE_OPTIONS = [
+  ["owner", "宠物主人"],
+  ["student", "宠护师（需实名）"],
+] as const;
+
+const LeadFormSuccess = ({
+  message,
+  onReset,
+}: {
+  message: string;
+  onReset: () => void;
+}) => {
+  return (
+    <motion.div
+      animate={{ opacity: 1, scale: 1 }}
+      className="
+        rounded-3xl border border-trust/20 bg-trust-soft/40 p-8 text-center
+      "
+      exit={{ opacity: 0, scale: 0.98 }}
+      initial={{ opacity: 0, scale: 0.96 }}
+      key="success"
+      transition={{ duration: 0.35, ease: easeOut }}
+    >
+      <motion.div
+        animate={{ opacity: 1, scale: 1 }}
+        initial={{ opacity: 0, scale: 0.6 }}
+        transition={{
+          damping: 18,
+          delay: 0.05,
+          stiffness: 320,
+          type: "spring",
+        }}
+      >
+        <CheckCircle2 aria-hidden className="mx-auto size-10 text-trust" />
+      </motion.div>
+      <h3 className="mt-4 text-xl font-semibold text-foreground">提交成功</h3>
+      <p className="mt-2 text-sm/relaxed text-muted-foreground">{message}</p>
+      <button
+        className="
+          mt-6 rounded-md text-sm font-semibold text-primary underline-offset-4
+          hover:underline
+          focus-visible:ring-2 focus-visible:ring-ring/60
+          focus-visible:outline-none
+        "
+        onClick={onReset}
+        type="button"
+      >
+        再提交一条
+      </button>
+    </motion.div>
+  );
+};
+
+const LeadRoleSelector = ({
+  onSelect,
+  role,
+}: {
+  onSelect: (role: LeadRole) => void;
+  role: LeadRole;
+}) => {
+  return (
+    <fieldset>
+      <legend className="text-sm font-medium text-foreground">我是</legend>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        {ROLE_OPTIONS.map(([value, label]) => (
+          <button
+            aria-pressed={role === value}
+            className={cn(
+              `
+                h-11 rounded-full border text-sm font-semibold transition
+                focus-visible:ring-2 focus-visible:ring-ring/60
+                focus-visible:outline-none
+              `,
+              role === value
+                ? "border-primary bg-brand-soft text-primary"
+                : `
+                  border-border bg-card text-muted-foreground
+                  hover:border-primary/40 hover:text-foreground
+                `,
+            )}
+            key={value}
+            onClick={() => onSelect(value)}
+            type="button"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+};
+
+const LeadSubmitButton = ({
+  pending,
+  role,
+}: {
+  pending: boolean;
+  role: LeadRole;
+}) => {
+  const submitLabel = role === "student" ? "申请成为宠护师" : "申请试点开通";
+
+  return (
+    <motion.button
+      className="
+        inline-flex h-12 w-full items-center justify-center gap-2 rounded-full
+        bg-primary text-sm font-semibold text-primary-foreground shadow-sm
+        transition
+        hover:bg-primary/90
+        focus-visible:ring-2 focus-visible:ring-ring/60
+        focus-visible:outline-none
+        disabled:opacity-60
+      "
+      disabled={pending}
+      type="submit"
+      whileTap={{ scale: pending ? 1 : 0.98 }}
+    >
+      {pending ? (
+        <>
+          <LoaderCircle aria-hidden className="size-4 animate-spin" />
+          提交中…
+        </>
+      ) : (
+        submitLabel
+      )}
+    </motion.button>
+  );
+};
+
+const LeadFormFields = ({
+  error,
+  form,
+  onSubmit,
+  pending,
+  update,
+}: {
+  error: string;
+  form: FormState;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  pending: boolean;
+  update: <K extends keyof FormState>(key: K, value: FormState[K]) => void;
+}) => {
+  return (
+    <motion.form
+      animate={{ opacity: 1, y: 0 }}
+      className="space-y-5"
+      exit={{ opacity: 0, y: -6 }}
+      initial={{ opacity: 0, y: 8 }}
+      key="form"
+      noValidate
+      onSubmit={onSubmit}
+      transition={{ duration: 0.28, ease: easeOut }}
+    >
+      <LeadRoleSelector
+        onSelect={(role) => update("role", role)}
+        role={form.role}
+      />
+
+      <label className="block space-y-1.5">
+        <span className="text-sm font-medium text-foreground">姓名</span>
+        <input
+          autoComplete="name"
+          className="
+            h-11 w-full rounded-xl border border-input bg-card px-3 text-base
+            text-foreground transition outline-none
+            focus:border-primary focus:ring-2 focus:ring-ring/40
+            sm:text-sm
+          "
+          maxLength={40}
+          name="name"
+          onChange={(e) => update("name", e.target.value)}
+          placeholder="怎么称呼您"
+          required
+          value={form.name}
+        />
+      </label>
+
+      <label className="block space-y-1.5">
+        <span className="text-sm font-medium text-foreground">手机号</span>
+        <input
+          autoComplete="tel"
+          className="
+            h-11 w-full rounded-xl border border-input bg-card px-3 text-base
+            text-foreground transition outline-none
+            focus:border-primary focus:ring-2 focus:ring-ring/40
+            sm:text-sm
+          "
+          inputMode="numeric"
+          maxLength={20}
+          name="phone"
+          onChange={(e) => update("phone", e.target.value)}
+          placeholder="用于运营回访"
+          required
+          type="tel"
+          value={form.phone}
+        />
+      </label>
+
+      <label className="block space-y-1.5">
+        <span className="text-sm font-medium text-foreground">
+          {form.role === "student" ? "常驻城市 / 区域" : "小区名称"}
+        </span>
+        <input
+          className="
+            h-11 w-full rounded-xl border border-input bg-card px-3 text-base
+            text-foreground transition outline-none
+            focus:border-primary focus:ring-2 focus:ring-ring/40
+            sm:text-sm
+          "
+          maxLength={80}
+          name="community"
+          onChange={(e) => update("community", e.target.value)}
+          placeholder={
+            form.role === "student"
+              ? "例如：所在省市 / 常驻区域"
+              : "例如：所在小区名称"
+          }
+          value={form.community}
+        />
+      </label>
+
+      <label className="block space-y-1.5">
+        <span className="text-sm font-medium text-foreground">
+          备注（可选）
+        </span>
+        <textarea
+          className="
+            w-full resize-none rounded-xl border border-input bg-card px-3
+            py-2.5 text-base text-foreground transition outline-none
+            focus:border-primary focus:ring-2 focus:ring-ring/40
+            sm:text-sm
+          "
+          maxLength={500}
+          name="note"
+          onChange={(e) => update("note", e.target.value)}
+          placeholder="宠物类型、期望时段或其他说明"
+          rows={3}
+          value={form.note}
+        />
+      </label>
+
+      {error ? (
+        <p
+          className="
+            rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive
+          "
+          role="alert"
+        >
+          {error}
+        </p>
+      ) : null}
+
+      <LeadSubmitButton pending={pending} role={form.role} />
+      <p className="text-xs/relaxed text-muted-foreground">
+        提交即表示你同意我们仅为试点开通与服务回访联系你。不会向第三方出售你的联系方式。
+      </p>
+    </motion.form>
+  );
+};
+
 export const LeadForm = ({
   defaultRole = "owner",
 }: {
@@ -50,7 +309,7 @@ export const LeadForm = ({
 
   useEffect(() => {
     const onRole = (event: Event) => {
-      const role = (event as CustomEvent<LeadRole>).detail;
+      const role: unknown = (event as CustomEvent<unknown>).detail;
       if (role === "owner" || role === "student") {
         setForm((prev) => ({ ...prev, role }));
         setSuccess("");
@@ -85,218 +344,15 @@ export const LeadForm = ({
   return (
     <AnimatePresence initial={false} mode="wait">
       {success ? (
-        <motion.div
-          animate={{ opacity: 1, scale: 1 }}
-          className="
-            rounded-3xl border border-trust/20 bg-trust-soft/40 p-8 text-center
-          "
-          exit={{ opacity: 0, scale: 0.98 }}
-          initial={{ opacity: 0, scale: 0.96 }}
-          key="success"
-          transition={{ duration: 0.35, ease: easeOut }}
-        >
-          <motion.div
-            animate={{ opacity: 1, scale: 1 }}
-            initial={{ opacity: 0, scale: 0.6 }}
-            transition={{
-              damping: 18,
-              delay: 0.05,
-              stiffness: 320,
-              type: "spring",
-            }}
-          >
-            <CheckCircle2 aria-hidden className="mx-auto size-10 text-trust" />
-          </motion.div>
-          <h3 className="mt-4 text-xl font-semibold text-foreground">
-            提交成功
-          </h3>
-          <p className="mt-2 text-sm/relaxed text-muted-foreground">
-            {success}
-          </p>
-          <button
-            className="
-              mt-6 rounded-md text-sm font-semibold text-primary
-              underline-offset-4
-              hover:underline
-              focus-visible:ring-2 focus-visible:ring-ring/60
-              focus-visible:outline-none
-            "
-            onClick={() => setSuccess("")}
-            type="button"
-          >
-            再提交一条
-          </button>
-        </motion.div>
+        <LeadFormSuccess message={success} onReset={() => setSuccess("")} />
       ) : (
-        <motion.form
-          animate={{ opacity: 1, y: 0 }}
-          className="space-y-5"
-          exit={{ opacity: 0, y: -6 }}
-          initial={{ opacity: 0, y: 8 }}
-          key="form"
-          noValidate
+        <LeadFormFields
+          error={error}
+          form={form}
           onSubmit={onSubmit}
-          transition={{ duration: 0.28, ease: easeOut }}
-        >
-          <fieldset>
-            <legend className="text-sm font-medium text-foreground">
-              我是
-            </legend>
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              {(
-                [
-                  ["owner", "宠物主人"],
-                  ["student", "宠护师（需实名）"],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  aria-pressed={form.role === value}
-                  className={cn(
-                    `
-                      h-11 rounded-full border text-sm font-semibold transition
-                      focus-visible:ring-2 focus-visible:ring-ring/60
-                      focus-visible:outline-none
-                    `,
-                    form.role === value
-                      ? "border-primary bg-brand-soft text-primary"
-                      : `
-                        border-border bg-card text-muted-foreground
-                        hover:border-primary/40 hover:text-foreground
-                      `,
-                  )}
-                  key={value}
-                  onClick={() => update("role", value)}
-                  type="button"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-foreground">姓名</span>
-            <input
-              autoComplete="name"
-              className="
-                h-11 w-full rounded-xl border border-input bg-card px-3
-                text-base text-foreground transition outline-none
-                focus:border-primary focus:ring-2 focus:ring-ring/40
-                sm:text-sm
-              "
-              maxLength={40}
-              name="name"
-              onChange={(e) => update("name", e.target.value)}
-              placeholder="怎么称呼您"
-              required
-              value={form.name}
-            />
-          </label>
-
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-foreground">手机号</span>
-            <input
-              autoComplete="tel"
-              className="
-                h-11 w-full rounded-xl border border-input bg-card px-3
-                text-base text-foreground transition outline-none
-                focus:border-primary focus:ring-2 focus:ring-ring/40
-                sm:text-sm
-              "
-              inputMode="numeric"
-              maxLength={20}
-              name="phone"
-              onChange={(e) => update("phone", e.target.value)}
-              placeholder="用于运营回访"
-              required
-              type="tel"
-              value={form.phone}
-            />
-          </label>
-
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-foreground">
-              {form.role === "student" ? "常驻城市 / 区域" : "小区名称"}
-            </span>
-            <input
-              className="
-                h-11 w-full rounded-xl border border-input bg-card px-3
-                text-base text-foreground transition outline-none
-                focus:border-primary focus:ring-2 focus:ring-ring/40
-                sm:text-sm
-              "
-              maxLength={80}
-              name="community"
-              onChange={(e) => update("community", e.target.value)}
-              placeholder={
-                form.role === "student"
-                  ? "例如：所在省市 / 常驻区域"
-                  : "例如：所在小区名称"
-              }
-              value={form.community}
-            />
-          </label>
-
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-foreground">
-              备注（可选）
-            </span>
-            <textarea
-              className="
-                w-full resize-none rounded-xl border border-input bg-card px-3
-                py-2.5 text-base text-foreground transition outline-none
-                focus:border-primary focus:ring-2 focus:ring-ring/40
-                sm:text-sm
-              "
-              maxLength={500}
-              name="note"
-              onChange={(e) => update("note", e.target.value)}
-              placeholder="宠物类型、期望时段或其他说明"
-              rows={3}
-              value={form.note}
-            />
-          </label>
-
-          {error ? (
-            <p
-              className="
-                rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive
-              "
-              role="alert"
-            >
-              {error}
-            </p>
-          ) : null}
-
-          <motion.button
-            className="
-              inline-flex h-12 w-full items-center justify-center gap-2
-              rounded-full bg-primary text-sm font-semibold
-              text-primary-foreground shadow-sm transition
-              hover:bg-primary/90
-              focus-visible:ring-2 focus-visible:ring-ring/60
-              focus-visible:outline-none
-              disabled:opacity-60
-            "
-            disabled={pending}
-            type="submit"
-            whileTap={{ scale: pending ? 1 : 0.98 }}
-          >
-            {pending ? (
-              <>
-                <LoaderCircle aria-hidden className="size-4 animate-spin" />
-                提交中…
-              </>
-            ) : form.role === "student" ? (
-              "申请成为宠护师"
-            ) : (
-              "申请试点开通"
-            )}
-          </motion.button>
-          <p className="text-xs/relaxed text-muted-foreground">
-            提交即表示你同意我们仅为试点开通与服务回访联系你。不会向第三方出售你的联系方式。
-          </p>
-        </motion.form>
+          pending={pending}
+          update={update}
+        />
       )}
     </AnimatePresence>
   );

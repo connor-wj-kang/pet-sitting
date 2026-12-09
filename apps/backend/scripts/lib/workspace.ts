@@ -72,31 +72,36 @@ export const isExecutedDirectly = (moduleUrl: string): boolean => {
   }
 };
 
+const hasWorkspacesManifest = (dir: string): boolean => {
+  const pkgPath = path.join(dir, "package.json");
+  if (!fs.existsSync(pkgPath)) {
+    return false;
+  }
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+    return isRecord(parsed) && "workspaces" in parsed;
+  } catch {
+    return false;
+  }
+};
+
 export const resolveMonorepoRoot = (backendDir: string): string | undefined => {
   let dir = path.resolve(backendDir);
+  let previous = "";
   let fallback: string | undefined;
 
-  while (true) {
+  while (dir !== previous) {
     if (fs.existsSync(path.join(dir, "node_modules"))) {
       fallback = dir;
     }
-    const pkgPath = path.join(dir, "package.json");
-    if (fs.existsSync(pkgPath)) {
-      try {
-        const parsed: unknown = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-        if (isRecord(parsed) && "workspaces" in parsed) {
-          return dir;
-        }
-      } catch {
-        continue;
-      }
+    if (hasWorkspacesManifest(dir)) {
+      return dir;
     }
-    const parent = path.dirname(dir);
-    if (parent === dir) {
-      return fallback;
-    }
-    dir = parent;
+    previous = dir;
+    dir = path.dirname(dir);
   }
+
+  return fallback;
 };
 
 export const resolveBin = (

@@ -22,6 +22,7 @@
     "forceConsistentCasingInFileNames": true,
     "module": "ESNext",
     "isolatedModules": true,
+    "erasableSyntaxOnly": true,
     "noEmit": true
   },
   "include": ["./**/*"],

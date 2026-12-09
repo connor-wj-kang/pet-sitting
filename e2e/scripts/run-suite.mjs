@@ -81,6 +81,71 @@ const runChecked = (command, args, options) => {
   }
 };
 
+const resolveSuiteConfig = (suite, { adminDir, e2eDir, webDir }) => {
+  if (suite === "web") {
+    return {
+      appDir: webDir,
+      buildEnv: {
+        EXPOSE_TESTING_API: "1",
+        NEXT_PUBLIC_CONVEX_URL: "http://127.0.0.1:3210",
+      },
+      configFile: "playwright.web.config.ts",
+      label: "@pet-sitting/web",
+      reportDir: path.join(e2eDir, "playwright-report", "web"),
+      resultsDir: path.join(e2eDir, "test-results", "web"),
+    };
+  }
+
+  return {
+    appDir: adminDir,
+    buildEnv: {
+      EXPOSE_TESTING_API: "1",
+      NEXT_PUBLIC_CONVEX_MOCK: "true",
+    },
+    configFile: "playwright.admin.config.ts",
+    label: "@pet-sitting/admin",
+    reportDir: path.join(e2eDir, "playwright-report", "admin"),
+    resultsDir: path.join(e2eDir, "test-results", "admin"),
+  };
+};
+
+const ensureSuiteReady = (suiteConfig, monorepoRoot, options) => {
+  const hasDependencies =
+    fs.existsSync(path.join(monorepoRoot, "node_modules")) ||
+    fs.existsSync(path.join(suiteConfig.appDir, "node_modules"));
+
+  if (!hasDependencies) {
+    throw new Error(
+      `[preflight] Dependencies not installed. Run "npm ci" at "${monorepoRoot}".`,
+    );
+  }
+
+  const manifestPath = path.join(suiteConfig.appDir, "package.json");
+  if (!fs.existsSync(manifestPath)) {
+    throw new Error(
+      `[preflight] Expected workspace manifest at "${manifestPath}".`,
+    );
+  }
+
+  if (options.prod && options.skipBuild) {
+    const nextBuildDir = path.join(suiteConfig.appDir, ".next");
+    if (!fs.existsSync(nextBuildDir)) {
+      throw new Error(
+        `[preflight] --skip-build was passed, but "${nextBuildDir}" does not exist.`,
+      );
+    }
+  }
+};
+
+const extractExitCode = (error) => {
+  return typeof error === "object" &&
+    error !== null &&
+    "exitCode" in error &&
+    typeof error.exitCode === "number"
+    ? error.exitCode
+    : 1;
+};
+
 const main = () => {
   const options = parseArgs(process.argv.slice(2));
 
@@ -97,52 +162,12 @@ const main = () => {
     return;
   }
 
-  const { adminDir, e2eDir, monorepoRoot, webDir } = resolveWorkspacePaths(
-    import.meta.dirname,
-  );
-  const suiteConfig =
-    options.suite === "web"
-      ? {
-          appDir: webDir,
-          buildEnv: {
-            EXPOSE_TESTING_API: "1",
-            NEXT_PUBLIC_CONVEX_URL: "http://127.0.0.1:3210",
-          },
-          configFile: "playwright.web.config.ts",
-          label: "@pet-sitting/web",
-          reportDir: path.join(e2eDir, "playwright-report", "web"),
-          resultsDir: path.join(e2eDir, "test-results", "web"),
-        }
-      : {
-          appDir: adminDir,
-          buildEnv: {
-            EXPOSE_TESTING_API: "1",
-            NEXT_PUBLIC_CONVEX_MOCK: "true",
-          },
-          configFile: "playwright.admin.config.ts",
-          label: "@pet-sitting/admin",
-          reportDir: path.join(e2eDir, "playwright-report", "admin"),
-          resultsDir: path.join(e2eDir, "test-results", "admin"),
-        };
-
+  const paths = resolveWorkspacePaths(import.meta.dirname);
+  const suiteConfig = resolveSuiteConfig(options.suite, paths);
   const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
 
   try {
-    const hasDependencies =
-      fs.existsSync(path.join(monorepoRoot, "node_modules")) ||
-      fs.existsSync(path.join(suiteConfig.appDir, "node_modules"));
-
-    if (!hasDependencies) {
-      throw new Error(
-        `[preflight] Dependencies not installed. Run "npm ci" at "${monorepoRoot}".`,
-      );
-    }
-
-    if (!fs.existsSync(path.join(suiteConfig.appDir, "package.json"))) {
-      throw new Error(
-        `[preflight] Expected workspace manifest at "${path.join(suiteConfig.appDir, "package.json")}".`,
-      );
-    }
+    ensureSuiteReady(suiteConfig, paths.monorepoRoot, options);
 
     if (options.prod && !options.skipBuild) {
       process.stdout.write(
@@ -158,23 +183,13 @@ const main = () => {
       });
     }
 
-    if (options.prod && options.skipBuild) {
-      const nextBuildDir = path.join(suiteConfig.appDir, ".next");
-
-      if (!fs.existsSync(nextBuildDir)) {
-        throw new Error(
-          `[preflight] --skip-build was passed, but "${nextBuildDir}" does not exist.`,
-        );
-      }
-    }
-
     const playwrightBin = resolvePlaywrightBin(import.meta.dirname);
 
     runChecked(
       playwrightBin,
       ["test", "--config", suiteConfig.configFile, ...options.playwrightArgs],
       {
-        cwd: e2eDir,
+        cwd: paths.e2eDir,
         env: {
           ...process.env,
           ...suiteConfig.buildEnv,
@@ -190,13 +205,7 @@ const main = () => {
     process.stderr.write(
       `Inspect Playwright failure artifacts in "${suiteConfig.resultsDir}" or open "${suiteConfig.reportDir}".\n`,
     );
-    process.exitCode =
-      typeof error === "object" &&
-      error !== null &&
-      "exitCode" in error &&
-      typeof error.exitCode === "number"
-        ? error.exitCode
-        : 1;
+    process.exitCode = extractExitCode(error);
   }
 };
 
