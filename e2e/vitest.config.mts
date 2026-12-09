@@ -9,6 +9,17 @@ export default defineConfig({
   },
   test: {
     allowOnly: false,
+    coverage: {
+      include: ["lib/url-guard.ts", "lib/workspace-paths.ts"],
+      provider: "v8",
+      reporter: ["text", "html", "lcov", "json-summary"],
+      thresholds: {
+        branches: 90,
+        functions: 95,
+        lines: 90,
+        statements: 90,
+      },
+    },
     environment: "node",
     include: ["__tests__/**/*.test.ts"],
   },

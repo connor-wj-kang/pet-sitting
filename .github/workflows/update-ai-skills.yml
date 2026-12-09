@@ -48,4 +48,4 @@ jobs:
             - `npx --yes skills update -p -y`
 
             ## Verification
-            - `npm run check` (`lint`, `format:check`, `knip`, `typecheck`, `test`, `build`) — passed
+            - `npm run check` (`lint`, `lint:workflows`, `format:check`, `knip`, `arch:check`, `typecheck`, `test:coverage`, `build`) — passed

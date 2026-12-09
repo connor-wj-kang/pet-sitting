@@ -16,6 +16,13 @@
     "//#lint:root:fix": {
       "cache": false
     },
+    "arch:check": {
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/dependency-cruiser.config.mjs"
+      ]
+    },
     "build": {
       "dependsOn": ["^build"],
       "inputs": [
@@ -39,6 +46,10 @@
     },
     "test": {
       "dependsOn": ["transit"]
+    },
+    "test:coverage": {
+      "dependsOn": ["transit"],
+      "outputs": ["coverage/**"]
     },
     "test:watch": {
       "cache": false,

@@ -6,6 +6,35 @@ export default defineConfig({
   },
   test: {
     allowOnly: false,
+    coverage: {
+      exclude: [
+        "convex/_generated/**",
+        "convex/convex.config.ts",
+        "convex/test.setup.ts",
+        "**/*.test.{ts,js}",
+      ],
+      include: ["convex/**/*.ts", "scripts/lib/**/*.ts"],
+      provider: "v8",
+      reporter: ["text", "html", "lcov", "json-summary"],
+      thresholds: {
+        branches: 60,
+        "convex/**/*.ts": {
+          branches: 85,
+          functions: 95,
+          lines: 90,
+          statements: 90,
+        },
+        "convex/model/**/*.ts": {
+          branches: 90,
+          functions: 95,
+          lines: 95,
+          statements: 95,
+        },
+        functions: 80,
+        lines: 75,
+        statements: 75,
+      },
+    },
     projects: [
       {
         extends: true,

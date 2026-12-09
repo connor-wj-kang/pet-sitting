@@ -4,6 +4,19 @@
   "tasks": {
     "dev": {
       "passThroughEnv": ["CONVEX_*"]
+    },
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/dependency-cruiser.config.mjs"
+      ]
+    },
+    "test:coverage": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/dependency-cruiser.config.mjs"
+      ],
+      "outputs": ["coverage/**"]
     }
   }
 }

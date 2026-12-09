@@ -18,12 +18,13 @@ Run from monorepo root (or inside `apps/admin` without `--workspace`):
 
 - `npm run dev:admin` — start local admin dev server on port `3002` (exposes `/_next/mcp` and forwards browser warnings/errors to terminal)
 - `npm run lint --workspace=@pet-sitting/admin` / `lint:fix` — run ESLint (`--max-warnings 0`, type-aware TS, full `jsx-a11y`, Tailwind & architecture guardrails)
+- `npm run arch:check --workspace=@pet-sitting/admin` — run `dependency-cruiser` circular dependency and layering checks (`app/ → components/ → hooks/ & stores/ → lib/`)
 - `npm run typecheck --workspace=@pet-sitting/admin` — generate route types and typecheck (`next typegen && tsc --noEmit`)
-- `npm run test --workspace=@pet-sitting/admin` — run Vitest unit/component tests
+- `npm run test --workspace=@pet-sitting/admin` / `npm run test:coverage --workspace=@pet-sitting/admin` — run Vitest unit/component tests (with optional V8 coverage thresholds)
 - `npm run build:admin` — production Next.js build
 - `npm run test:e2e:admin` / `npm run test:e2e:admin:prod` — run backendless admin UI Playwright E2E suite (desktop + mobile)
 - `npm run test:e2e:fullstack` / `npm run test:e2e:fullstack:prod` — run full-stack cross-app Playwright E2E suite against an ephemeral local Convex backend
-- `npm run check` — full monorepo verification gate (`lint`, `format:check`, `knip`, `typecheck`, `test`, `build`)
+- `npm run check` — full monorepo verification gate (`lint`, `lint:workflows`, `format:check`, `knip`, `arch:check`, `typecheck`, `test:coverage`, `build`)
 - `npx shadcn@latest add <components...> --yes` (from `apps/admin`) — add or update `shadcn/ui` primitives non-interactively
 
 ## Project Rules & Conventions

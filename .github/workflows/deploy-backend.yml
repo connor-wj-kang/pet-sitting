@@ -53,7 +53,7 @@ jobs:
         run: |
           npm run format:check
           npm run knip
-          npx turbo run lint typecheck test --filter=@pet-sitting/backend
+          npx turbo run lint arch:check typecheck test:coverage --filter=@pet-sitting/backend
 
       - name: Validate deployment configuration
         env:

@@ -18,8 +18,9 @@ Run from monorepo root (or inside `e2e/`):
 - `npm run test:e2e:fullstack` / `npm run test:e2e:fullstack:prod` — real full-stack E2E (`next dev` / `next start` + ephemeral Convex)
 - `npm run test:e2e` / `npm run test:e2e:prod` — run all three suites sequentially (`web` -> `admin` -> `fullstack`)
 - `npm run lint --workspace=@pet-sitting/e2e` — strict ESLint (`--max-warnings 0`)
+- `npm run arch:check --workspace=@pet-sitting/e2e` — `dependency-cruiser` circular dependency and layering checks
 - `npm run typecheck --workspace=@pet-sitting/e2e` — strict TypeScript (`tsc --noEmit`)
-- `npm run test --workspace=@pet-sitting/e2e` — Vitest unit tests for E2E harness helpers (`__tests__/`)
+- `npm run test --workspace=@pet-sitting/e2e` / `npm run test:coverage --workspace=@pet-sitting/e2e` — Vitest unit tests (and V8 coverage thresholds) for E2E harness helpers (`__tests__/`)
 
 ## Rules
 
