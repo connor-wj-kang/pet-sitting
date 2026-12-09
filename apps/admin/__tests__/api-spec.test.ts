@@ -5,11 +5,13 @@ import { describe, expect, test } from "vitest";
 describe("workspace api spec", () => {
   test("exposes typed public function references for workspace frontends", () => {
     expect(getFunctionName(api.health.check)).toBe("health:check");
-    expect(getFunctionName(api.leads.create)).toBe("leads:create");
-    expect(getFunctionName(api.leads.get)).toBe("leads:get");
-    expect(getFunctionName(api.leads.list)).toBe("leads:list");
-    expect(getFunctionName(api.leads.remove)).toBe("leads:remove");
-    expect(getFunctionName(api.leads.stats)).toBe("leads:stats");
-    expect(getFunctionName(api.leads.update)).toBe("leads:update");
+    expect(getFunctionName(api.leads.public.create)).toBe(
+      "leads/public:create",
+    );
+    expect(getFunctionName(api.leads.admin.get)).toBe("leads/admin:get");
+    expect(getFunctionName(api.leads.admin.list)).toBe("leads/admin:list");
+    expect(getFunctionName(api.leads.admin.remove)).toBe("leads/admin:remove");
+    expect(getFunctionName(api.leads.admin.stats)).toBe("leads/admin:stats");
+    expect(getFunctionName(api.leads.admin.update)).toBe("leads/admin:update");
   });
 });

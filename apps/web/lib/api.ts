@@ -6,9 +6,11 @@ import { ConvexError } from "convex/values";
 
 import { publicEnv } from "@/lib/env";
 
-export type CreateLeadPayload = FunctionArgs<typeof api.leads.create>;
+export type CreateLeadPayload = FunctionArgs<typeof api.leads.public.create>;
 
-export type CreateLeadResult = FunctionReturnType<typeof api.leads.create>;
+export type CreateLeadResult = FunctionReturnType<
+  typeof api.leads.public.create
+>;
 
 export type LeadRole = CreateLeadPayload["role"];
 
@@ -48,7 +50,7 @@ export const createPilotLead = async (
   });
 
   try {
-    return await client.mutation(api.leads.create, {
+    return await client.mutation(api.leads.public.create, {
       community: payload.community?.trim() || "",
       name: payload.name.trim(),
       note: payload.note?.trim() || "",

@@ -122,13 +122,13 @@ export const createDefaultMockConvexClient = () => {
 
   client.setQuery(api.health.check, { status: "ok" });
 
-  client.setQueryResolver(api.leads.stats, () => computeStats(leads));
+  client.setQueryResolver(api.leads.admin.stats, () => computeStats(leads));
 
-  client.setQueryResolver(api.leads.get, ({ id }) => {
+  client.setQueryResolver(api.leads.admin.get, ({ id }) => {
     return leads.find((lead) => lead._id === id) ?? null;
   });
 
-  client.setQueryResolver(api.leads.list, (args) => {
+  client.setQueryResolver(api.leads.admin.list, (args) => {
     const needle = (args.search ?? "").trim().toLowerCase();
 
     const page = leads.filter((lead) => {
@@ -161,7 +161,7 @@ export const createDefaultMockConvexClient = () => {
     };
   });
 
-  client.setMutation(api.leads.create, (args) => {
+  client.setMutation(api.leads.public.create, (args) => {
     const phone = normalizePhone(args.phone);
 
     if (!CHINA_MOBILE_REGEX.test(phone)) {
@@ -200,7 +200,7 @@ export const createDefaultMockConvexClient = () => {
     };
   });
 
-  client.setMutation(api.leads.update, (args) => {
+  client.setMutation(api.leads.admin.update, (args) => {
     const existing = leads.find((lead) => lead._id === args.id);
 
     if (!existing) {
@@ -232,7 +232,7 @@ export const createDefaultMockConvexClient = () => {
     return updated;
   });
 
-  client.setMutation(api.leads.remove, (args) => {
+  client.setMutation(api.leads.admin.remove, (args) => {
     leads = leads.filter((lead) => lead._id !== args.id);
     client.invalidateQueries();
 

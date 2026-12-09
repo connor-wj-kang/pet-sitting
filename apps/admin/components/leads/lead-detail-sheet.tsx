@@ -64,7 +64,7 @@ const LeadDetailForm = ({
   onClose,
   onRequestDelete,
 }: LeadDetailFormProps) => {
-  const updateLead = useMutation(api.leads.update);
+  const updateLead = useMutation(api.leads.admin.update);
   const [status, setStatus] = useState<LeadStatus>(lead.status);
   const [adminNote, setAdminNote] = useState(lead.adminNote);
   const [errorMessage, setErrorMessage] = useState("");

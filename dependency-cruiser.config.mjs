@@ -14,33 +14,94 @@ const config = {
     },
     {
       comment:
-        "convex/model/* must not import upward from Convex endpoint modules (convex/*.ts), generated api references, scripts, or test helpers. Allowed internal targets are peer convex/model/* modules, convex/schema.ts, convex/functions.ts, and convex/_generated/{dataModel,server}.",
+        "convex/lib/* is a cross-cutting foundation layer and must not import from domain folders, root entrypoints, scripts, or tests.",
       from: {
-        path: "^convex/model/",
+        path: "^convex/lib/",
+        pathNot: "\\.test\\.(?:ts|js)$",
       },
-      name: "convex-model-no-upward-imports",
+      name: "convex-lib-no-upward-imports",
       severity: "error",
       to: {
         path: "^(?:convex|scripts|tests)/",
         pathNot: [
-          "^convex/model/",
+          "^convex/lib/",
+          "^convex/_generated/(?:api|dataModel|server)(?:\\.d)?\\.(?:ts|js)$",
+        ],
+      },
+    },
+    {
+      comment:
+        "Domain schema files (convex/<domain>/schema.ts) are pure schema definitions and must not import models, endpoints, generated modules, scripts, or tests.",
+      from: {
+        path: "^convex/[^/]+/schema\\.ts$",
+      },
+      name: "convex-domain-schema-no-upward-imports",
+      severity: "error",
+      to: {
+        path: "^(?:convex|scripts|tests)/",
+        pathNot: ["^convex/lib/validators\\.ts$"],
+      },
+    },
+    {
+      comment:
+        "convex/schema.ts only composes domain schema definitions (convex/<domain>/schema.ts).",
+      from: {
+        path: "^convex/schema\\.ts$",
+      },
+      name: "convex-root-schema-only-imports-domain-schemas",
+      severity: "error",
+      to: {
+        path: "^(?:convex|scripts|tests)/",
+        pathNot: ["^convex/[^/]+/schema\\.ts$"],
+      },
+    },
+    {
+      comment:
+        "Domain model modules (convex/<domain>/model.ts or model/*) must not import upward from Convex RPC/HTTP endpoints, generated api references, scripts, or tests.",
+      from: {
+        path: "^convex/[^/]+/model(?:\\.ts|/)",
+        pathNot: "\\.test\\.(?:ts|js)$",
+      },
+      name: "convex-domain-model-no-upward-imports",
+      severity: "error",
+      to: {
+        path: "^(?:convex|scripts|tests)/",
+        pathNot: [
+          "^convex/[^/]+/model(?:\\.ts|/)",
+          "^convex/[^/]+/schema\\.ts$",
           "^convex/schema\\.ts$",
-          "^convex/functions\\.ts$",
+          "^convex/lib/",
           "^convex/_generated/(?:dataModel|server)(?:\\.d)?\\.(?:ts|js)$",
         ],
       },
     },
     {
       comment:
-        "convex/schema.ts and convex/functions.ts are foundation modules and must not depend on convex/model/*, Convex endpoint modules, scripts, or tests.",
+        "Domain HTTP routers (convex/<domain>/http.ts) run in ActionCtx and must delegate via internal.* instead of importing domain models or RPC endpoints directly.",
       from: {
-        path: "^convex/(?:schema|functions)\\.ts$",
+        path: "^convex/[^/]+/http\\.ts$",
       },
-      name: "convex-foundation-no-upward-imports",
+      name: "convex-domain-http-no-model-imports",
       severity: "error",
       to: {
         path: "^(?:convex|scripts|tests)/",
-        pathNot: ["^convex/_generated/", "^convex/schema\\.ts$"],
+        pathNot: [
+          "^convex/lib/",
+          "^convex/[^/]+/schema\\.ts$",
+          "^convex/_generated/(?:api|dataModel|server)(?:\\.d)?\\.(?:ts|js)$",
+        ],
+      },
+    },
+    {
+      comment:
+        "Domain RPC, internal, and Node action modules must not import HTTP routers.",
+      from: {
+        path: "^convex/[^/]+/(?:public|admin|ops|node)\\.ts$",
+      },
+      name: "convex-endpoints-no-http-imports",
+      severity: "error",
+      to: {
+        path: "^convex/(?:http\\.ts|[^/]+/http\\.ts)$",
       },
     },
     {

@@ -1,8 +1,12 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { assertLocalTestBackendUrl } from "./urlGuard";
+import { assertLocalTestBackendUrl, getLocalTestSiteUrl } from "./urlGuard";
 
 describe("assertLocalTestBackendUrl", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   test("allows loopback addresses and normalizes origin", () => {
     expect(assertLocalTestBackendUrl("http://127.0.0.1:3220")).toBe(
       "http://127.0.0.1:3220",
@@ -31,5 +35,13 @@ describe("assertLocalTestBackendUrl", () => {
     expect(() => assertLocalTestBackendUrl("ftp://127.0.0.1:3220")).toThrow(
       "unsupported protocol",
     );
+  });
+
+  test("resolves default and overridden local site URLs safely", () => {
+    vi.stubEnv("CONVEX_SELF_HOSTED_SITE_URL", undefined);
+    expect(getLocalTestSiteUrl()).toBe("http://127.0.0.1:3221");
+
+    vi.stubEnv("CONVEX_SELF_HOSTED_SITE_URL", "http://localhost:3221/");
+    expect(getLocalTestSiteUrl()).toBe("http://localhost:3221");
   });
 });

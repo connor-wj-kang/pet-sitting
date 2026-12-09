@@ -24,7 +24,13 @@ export default defineConfig({
           lines: 90,
           statements: 90,
         },
-        "convex/model/**/*.ts": {
+        "convex/*/model.ts": {
+          branches: 90,
+          functions: 95,
+          lines: 95,
+          statements: 95,
+        },
+        "convex/lib/**/*.ts": {
           branches: 90,
           functions: 95,
           lines: 95,

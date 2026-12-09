@@ -11,8 +11,8 @@ import { assertPageAccessible } from "@/lib/a11y";
 import { attachPageGuards, stubVercelScripts } from "@/lib/page-guards";
 import { getLocalBackendUrl } from "@/lib/url-guard";
 
-type CreateLeadArgs = FunctionArgs<typeof api.leads.create>;
-type CreateLeadResult = FunctionReturnType<typeof api.leads.create>;
+type CreateLeadArgs = FunctionArgs<typeof api.leads.public.create>;
+type CreateLeadResult = FunctionReturnType<typeof api.leads.public.create>;
 type HarnessFixtures = {
   adminBaseUrl: string;
   adminPage: Page;
@@ -26,7 +26,9 @@ type HarnessFixtures = {
   webPage: Page;
 };
 
-type LeadStatus = NonNullable<FunctionArgs<typeof api.leads.update>["status"]>;
+type LeadStatus = NonNullable<
+  FunctionArgs<typeof api.leads.admin.update>["status"]
+>;
 
 type SeedLeadInput = CreateLeadArgs & {
   adminNote?: string;
@@ -84,12 +86,12 @@ export const test = base.extend<HarnessFixtures>({
     await use(async (input) => {
       const { adminNote, status, ...createInput } = input;
       const created = await convexClient.mutation(
-        api.leads.create,
+        api.leads.public.create,
         createInput,
       );
 
       if (status !== undefined || adminNote !== undefined) {
-        await convexClient.mutation(api.leads.update, {
+        await convexClient.mutation(api.leads.admin.update, {
           adminNote,
           id: created.id,
           status,

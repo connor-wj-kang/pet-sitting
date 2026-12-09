@@ -6,6 +6,7 @@ import { api as externalApi } from "@/api-spec/api";
 import { api } from "@/convex/_generated/api";
 
 import { createBackendTestHelper } from "./helpers";
+import { getLocalTestSiteUrl } from "./urlGuard";
 
 describe("health.check (local backend)", () => {
   let t: ConvexTestingHelper;
@@ -28,5 +29,20 @@ describe("health.check (local backend)", () => {
 
     expect(result).toEqual({ status: "ok" });
     expect(externalResult).toEqual({ status: "ok" });
+  });
+
+  test("serves GET /v1/health and structured 404 via Hono HTTP router", async () => {
+    const siteUrl = getLocalTestSiteUrl();
+
+    const okResponse = await fetch(`${siteUrl}/v1/health`);
+    expect(okResponse.status).toBe(200);
+    expect(await okResponse.json()).toEqual({ status: "ok" });
+
+    const notFoundResponse = await fetch(`${siteUrl}/v1/not-a-route`);
+    expect(notFoundResponse.status).toBe(404);
+    expect(await notFoundResponse.json()).toEqual({
+      code: "NOT_FOUND",
+      message: "Endpoint not found",
+    });
   });
 });

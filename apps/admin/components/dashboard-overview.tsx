@@ -48,9 +48,9 @@ import {
 
 const DashboardOverview = () => {
   const isHydrated = useHydrated();
-  const stats = useQuery(api.leads.stats, isHydrated ? {} : "skip");
+  const stats = useQuery(api.leads.admin.stats, isHydrated ? {} : "skip");
   const pendingLeads = useQuery(
-    api.leads.list,
+    api.leads.admin.list,
     isHydrated
       ? {
           paginationOpts: { cursor: null, numItems: 5 },

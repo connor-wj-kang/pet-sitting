@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 
 export type LeadDocument = FunctionReturnType<
-  typeof api.leads.list
+  typeof api.leads.admin.list
 >["page"][number];
 
 export type LeadId = LeadDocument["_id"];
@@ -13,7 +13,7 @@ export type LeadRole = LeadDocument["role"];
 
 export type LeadRoleFilter = "ALL" | LeadRole;
 
-export type LeadStats = FunctionReturnType<typeof api.leads.stats>;
+export type LeadStats = FunctionReturnType<typeof api.leads.admin.stats>;
 
 export type LeadStatus = LeadDocument["status"];
 

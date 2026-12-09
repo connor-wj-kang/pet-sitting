@@ -101,13 +101,13 @@ const LeadsPageClient = () => {
   const [isDeleting, setIsDeleting] = useState(false);
 
   const isHydrated = useHydrated();
-  const stats = useQuery(api.leads.stats, isHydrated ? {} : "skip");
+  const stats = useQuery(api.leads.admin.stats, isHydrated ? {} : "skip");
   const {
     loadMore,
     results: leads,
     status: paginationStatus,
   } = usePaginatedQuery(
-    api.leads.list,
+    api.leads.admin.list,
     isHydrated
       ? {
           role: roleFilter === "ALL" ? undefined : roleFilter,
@@ -118,8 +118,8 @@ const LeadsPageClient = () => {
     { initialNumItems: LEADS_PAGE_SIZE },
   );
 
-  const updateLead = useMutation(api.leads.update);
-  const removeLead = useMutation(api.leads.remove);
+  const updateLead = useMutation(api.leads.admin.update);
+  const removeLead = useMutation(api.leads.admin.remove);
 
   const selectedLead =
     selectedLeadId === null

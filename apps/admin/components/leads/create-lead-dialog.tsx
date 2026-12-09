@@ -63,7 +63,7 @@ const INITIAL_FORM: LeadFormState = {
 };
 
 const CreateLeadDialog = ({ onOpenChange, open }: CreateLeadDialogProps) => {
-  const createLead = useMutation(api.leads.create);
+  const createLead = useMutation(api.leads.public.create);
   const [form, setForm] = useState<LeadFormState>(INITIAL_FORM);
   const [errorMessage, setErrorMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
