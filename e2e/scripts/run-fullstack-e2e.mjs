@@ -140,12 +140,12 @@ const main = () => {
   const backendScriptPath = path.join(
     backendDir,
     "scripts",
-    "test-local-backend.sh",
+    "test-local-backend.ts",
   );
 
   try {
     assertWorkspaceReady("@pet-sitting/backend", backendDir, monorepoRoot, [
-      "scripts/test-local-backend.sh",
+      "scripts/test-local-backend.ts",
       "api-spec/api.ts",
     ]);
     assertWorkspaceReady("@pet-sitting/web", webDir, monorepoRoot, [
@@ -193,7 +193,7 @@ const main = () => {
 
     backendArgs.push("--exec", "node scripts/run-playwright.mjs");
 
-    runChecked("bash", backendArgs, {
+    runChecked(process.execPath, backendArgs, {
       cwd: e2eDir,
       env: {
         ...process.env,

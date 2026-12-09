@@ -85,7 +85,11 @@ const eslintConfig = defineConfig([
     },
   },
   createTestGuardConfig({
-    files: ["convex/**/*.test.{ts,js}", "tests/**/*.test.{ts,js}"],
+    files: [
+      "convex/**/*.test.{ts,js}",
+      "scripts/**/*.test.ts",
+      "tests/**/*.test.{ts,js}",
+    ],
   }),
   prettierConfig,
   globalIgnores([

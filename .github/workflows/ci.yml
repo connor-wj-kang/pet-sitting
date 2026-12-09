@@ -67,6 +67,9 @@ jobs:
       - name: Run Knip dead-code and dependency check
         run: npm run knip
 
+      - name: Lint deployment shell scripts with ShellCheck
+        run: find apps/backend/deploy -type f -name '*.sh' -exec shellcheck {} +
+
   workspace-static:
     name: Static Checks (${{ matrix.workspace }})
     runs-on: ubuntu-latest
