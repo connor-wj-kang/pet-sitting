@@ -12,7 +12,7 @@
   "scripts": {
     "dev": "convex dev",
     "codegen": "convex codegen --typecheck disable && npm run typecheck",
-    "api-spec": "convex-helpers ts-api-spec --output-file api-spec/api.ts",
+    "api-spec": "bash scripts/generate-api-spec.sh --output-file api-spec/api.ts",
     "api-spec:refresh": "bash scripts/refresh-api-spec.sh",
     "deploy": "npm run codegen && convex deploy --typecheck disable",
     "deploy:prod": "npm run typecheck && convex deploy --typecheck disable --env-file .env.production",

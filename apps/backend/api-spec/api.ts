@@ -27,35 +27,6 @@ export type PublicApiType = {
       },
       { id: Id<"leads">; message: string; status: "NEW" }
     >;
-    remove: FunctionReference<
-      "mutation",
-      "public",
-      { id: Id<"leads"> },
-      { deleted: true; id: Id<"leads"> }
-    >;
-    update: FunctionReference<
-      "mutation",
-      "public",
-      {
-        adminNote?: string;
-        id: Id<"leads">;
-        status?: "CLOSED" | "CONTACTED" | "NEW";
-      },
-      {
-        _creationTime: number;
-        _id: Id<"leads">;
-        adminNote: string;
-        community: string;
-        contactedAt: number | null;
-        name: string;
-        note: string;
-        phone: string;
-        role: "owner" | "student";
-        source: string;
-        status: "CLOSED" | "CONTACTED" | "NEW";
-        updatedAt: number;
-      }
-    >;
     get: FunctionReference<
       "query",
       "public",
@@ -112,6 +83,12 @@ export type PublicApiType = {
         splitCursor?: string | null;
       }
     >;
+    remove: FunctionReference<
+      "mutation",
+      "public",
+      { id: Id<"leads"> },
+      { deleted: true; id: Id<"leads"> }
+    >;
     stats: FunctionReference<
       "query",
       "public",
@@ -123,6 +100,29 @@ export type PublicApiType = {
         owner: number;
         student: number;
         total: number;
+      }
+    >;
+    update: FunctionReference<
+      "mutation",
+      "public",
+      {
+        adminNote?: string;
+        id: Id<"leads">;
+        status?: "CLOSED" | "CONTACTED" | "NEW";
+      },
+      {
+        _creationTime: number;
+        _id: Id<"leads">;
+        adminNote: string;
+        community: string;
+        contactedAt: number | null;
+        name: string;
+        note: string;
+        phone: string;
+        role: "owner" | "student";
+        source: string;
+        status: "CLOSED" | "CONTACTED" | "NEW";
+        updatedAt: number;
       }
     >;
   };
