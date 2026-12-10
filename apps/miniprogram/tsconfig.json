@@ -22,5 +22,10 @@
     "verbatimModuleSyntax": true
   },
   "exclude": ["node_modules", "coverage"],
-  "include": ["__tests__/**/*.ts", "types/**/*.d.ts", "vitest.config.mts"]
+  "include": [
+    "__tests__/**/*.ts",
+    "types/**/*.d.ts",
+    "vitest.config.mts",
+    "vitest.setup.ts"
+  ]
 }

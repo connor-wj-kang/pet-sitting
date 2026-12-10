@@ -11,6 +11,7 @@ import { components } from "./_generated/api";
 import { env, mutation } from "./_generated/server";
 import { maskIdNumber } from "./lib/pii";
 import { clearAllRateLimits } from "./lib/rateLimit";
+import { getShanghaiDateString } from "./lib/time";
 import { clearAllAggregates, triggers } from "./lib/triggers";
 import { cancelAllWorkpools } from "./lib/workpool";
 import schema from "./schema";
@@ -223,7 +224,7 @@ export const seedAdminScenario = testingTriggerMutation({
       petSnapshot: "糯米（英短蓝猫）",
       priceFen: 12000,
       serviceCategory: "FEEDING",
-      serviceDate: "2026-12-12",
+      serviceDate: getShanghaiDateString(now + 2 * dayMs),
       startAt: now + 2 * dayMs,
       status: "BIDDING",
       timeWindow: "10:00-12:00",
@@ -247,7 +248,7 @@ export const seedAdminScenario = testingTriggerMutation({
       petSnapshot: "糯米（英短蓝猫）",
       priceFen: 10000,
       serviceCategory: "FEEDING",
-      serviceDate: "2026-12-15",
+      serviceDate: getShanghaiDateString(now + 3 * dayMs),
       startAt: now + 3 * dayMs,
       status: "BOOKED",
       timeWindow: "14:00-16:00",
@@ -269,7 +270,7 @@ export const seedAdminScenario = testingTriggerMutation({
       petId,
       ratingStars: null,
       serviceCategory: "FEEDING",
-      serviceDate: "2026-12-15",
+      serviceDate: getShanghaiDateString(now + 3 * dayMs),
       sitterFeeFen: 1500,
       status: "PAID",
       studentFen: 8500,
@@ -328,7 +329,7 @@ export const seedAdminScenario = testingTriggerMutation({
       petSnapshot: "糯米（英短蓝猫）",
       priceFen: 15000,
       serviceCategory: "FEEDING",
-      serviceDate: "2026-12-08",
+      serviceDate: getShanghaiDateString(now - dayMs),
       startAt: now - dayMs,
       status: "DISPUTED",
       timeWindow: "09:00-11:00",
@@ -350,7 +351,7 @@ export const seedAdminScenario = testingTriggerMutation({
       petId,
       ratingStars: null,
       serviceCategory: "FEEDING",
-      serviceDate: "2026-12-08",
+      serviceDate: getShanghaiDateString(now - dayMs),
       sitterFeeFen: 2250,
       status: "DISPUTED",
       studentFen: 12750,
@@ -415,7 +416,7 @@ export const seedAdminScenario = testingTriggerMutation({
       petSnapshot: "糯米（英短蓝猫）",
       priceFen: 20000,
       serviceCategory: "FEEDING",
-      serviceDate: "2026-12-06",
+      serviceDate: getShanghaiDateString(now - 3 * dayMs),
       startAt: now - 3 * dayMs,
       status: "COMPLETED",
       timeWindow: "16:00-18:00",
@@ -437,7 +438,7 @@ export const seedAdminScenario = testingTriggerMutation({
       petId,
       ratingStars: 5,
       serviceCategory: "FEEDING",
-      serviceDate: "2026-12-06",
+      serviceDate: getShanghaiDateString(now - 3 * dayMs),
       sitterFeeFen: 3000,
       status: "COMPLETED",
       studentFen: 17000,

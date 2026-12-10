@@ -102,6 +102,7 @@ communityHttp.post("/community/posts", requireUserMiddleware, async (c) => {
     images: body.images ?? [],
     milestoneText: body.milestoneText ?? undefined,
     mood: body.mood ?? undefined,
+    now: Date.now(),
     petBreed: body.petBreed ?? undefined,
     petId: body.petId ?? undefined,
     petName: body.petName ?? undefined,

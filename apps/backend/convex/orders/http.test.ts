@@ -1288,6 +1288,7 @@ describe("orders HTTP router", () => {
 
     const opsReopenPaidCheck = await t
       .mutation(internal.orders.ops.cancelTask, {
+        now: Date.now(),
         ownerId: owner.userId,
         taskId: relaxedTaskId,
       })

@@ -157,6 +157,7 @@ describe("orders domain ops, crons, and edge cases", () => {
 
   test("covers publishTask validation matrix including walking, direct mode, pets, address fallback, and dates", async () => {
     const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    vi.setSystemTime(now);
     const t = createTestConvex();
     const unverifiedOwner = await createTestUserSession(t, {
       user: { name: "未实名主人", ownerVerified: false },
@@ -519,6 +520,7 @@ describe("orders domain ops, crons, and edge cases", () => {
 
   test("enforces bid/award multi-day studentSlots conflict, revision cap, discovery filters, and error branches", async () => {
     const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    vi.setSystemTime(now);
     const t = createTestConvex();
     const owner = await createTestUserSession(t, {
       user: { name: "吴主人", ownerVerified: true },
@@ -918,6 +920,7 @@ describe("orders domain ops, crons, and edge cases", () => {
   test("executes cron ops: expireBiddingTasks, autoConfirmOrders (with dispute skip), and pay deadline expiration (reopen vs expire)", async () => {
     vi.stubEnv("STRICT_FULFILLMENT", "false");
     const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    vi.setSystemTime(now);
     const t = createTestConvex();
     const owner = await createTestUserSession(t, {
       user: { name: "冯主人", ownerVerified: true },
@@ -954,11 +957,12 @@ describe("orders domain ops, crons, and edge cases", () => {
       userAgent: "",
     });
 
+    const afterBidExpire = now + 20 * 60 * 1000;
+    vi.setSystemTime(afterBidExpire);
     const expiredBatch = await t.mutation(
       internal.orders.ops.expireBiddingTasks,
       {
         batchSize: 1,
-        now: now + 20 * 60 * 1000,
       },
     );
     expect(expiredBatch).toEqual({ expired: 1, hasMore: true });
@@ -967,7 +971,6 @@ describe("orders domain ops, crons, and edge cases", () => {
       internal.orders.ops.expireBiddingTasks,
       {
         batchSize: 10,
-        now: now + 20 * 60 * 1000,
       },
     );
     expect(expiredBatch2).toEqual({ expired: 1, hasMore: false });
@@ -989,7 +992,7 @@ describe("orders domain ops, crons, and edge cases", () => {
     expect(expStates.b1?.status).toBe("EXPIRED");
 
     const payTaskReopen = await t.mutation(internal.orders.ops.publishTask, {
-      ...basePublishArgs(owner.userId, pet, now),
+      ...basePublishArgs(owner.userId, pet, afterBidExpire),
       timeWindow: "15:00-16:00",
     });
     const payBidReopen = await t.mutation(internal.orders.ops.submitBid, {
@@ -997,7 +1000,7 @@ describe("orders domain ops, crons, and edge cases", () => {
       agreementItems: SITTER_ITEMS,
       agreementVersion: AGREEMENT_VERSION,
       clientIp: "",
-      now,
+      now: afterBidExpire,
       priceFen: 4500,
       studentId: sitter.userId,
       taskId: payTaskReopen.id,
@@ -1005,7 +1008,7 @@ describe("orders domain ops, crons, and edge cases", () => {
     });
     const payAwardReopen = await t.mutation(internal.orders.ops.awardTask, {
       bidId: payBidReopen.myBid?.id ?? "",
-      now,
+      now: afterBidExpire,
       ownerId: owner.userId,
       taskId: payTaskReopen.id,
     });
@@ -1019,16 +1022,17 @@ describe("orders domain ops, crons, and edge cases", () => {
         outTradeNo: "zp_pay_reopen",
         paidAt: null,
         status: "PREPARED",
-        updatedAt: now,
+        updatedAt: afterBidExpire,
         wechatTransactionId: "",
       });
     });
 
+    const afterPayExpire = afterBidExpire + 15 * 60 * 1000;
     const overdueList = await t.query(
       internal.orders.ops.listExpiredPendingPayments,
       {
         limit: 10,
-        now: now + 15 * 60 * 1000,
+        now: afterPayExpire,
       },
     );
     expect(overdueList).toEqual([
@@ -1042,7 +1046,7 @@ describe("orders domain ops, crons, and edge cases", () => {
     const notYetDue = await t.mutation(
       internal.orders.ops.expirePendingPayment,
       {
-        now: now + 5 * 60 * 1000,
+        now: afterBidExpire + 5 * 60 * 1000,
         orderId: reopenOrderId,
       },
     );
@@ -1052,11 +1056,11 @@ describe("orders domain ops, crons, and edge cases", () => {
       reopened: false,
     });
 
+    vi.setSystemTime(afterPayExpire);
     const expiredReopen = await t.mutation(
       internal.orders.ops.expireOverduePendingPayments,
       {
         batchSize: 10,
-        now: now + 15 * 60 * 1000,
       },
     );
     expect(expiredReopen).toEqual({
@@ -1072,7 +1076,7 @@ describe("orders domain ops, crons, and edge cases", () => {
 
     const reAwardNearStart = await t.mutation(internal.orders.ops.awardTask, {
       bidId: payBidReopen.myBid?.id ?? "",
-      now: now + 16 * 60 * 1000,
+      now: afterPayExpire + 60 * 1000,
       ownerId: owner.userId,
       taskId: payTaskReopen.id,
     });
@@ -1097,12 +1101,14 @@ describe("orders domain ops, crons, and edge cases", () => {
     });
     expect(expiredTaskFinal?.status).toBe("EXPIRED");
 
+    const autoNow = afterPayExpire + 2 * 60 * 1000;
+    vi.setSystemTime(autoNow);
     const autoTask1 = await t.mutation(internal.orders.ops.publishTask, {
-      ...basePublishArgs(owner.userId, pet, now),
+      ...basePublishArgs(owner.userId, pet, autoNow),
       timeWindow: "18:00-19:00",
     });
     const autoTask2 = await t.mutation(internal.orders.ops.publishTask, {
-      ...basePublishArgs(owner.userId, pet, now),
+      ...basePublishArgs(owner.userId, pet, autoNow),
       timeWindow: "20:00-21:00",
     });
     const autoBid1 = await t.mutation(internal.orders.ops.submitBid, {
@@ -1110,7 +1116,7 @@ describe("orders domain ops, crons, and edge cases", () => {
       agreementItems: SITTER_ITEMS,
       agreementVersion: AGREEMENT_VERSION,
       clientIp: "",
-      now,
+      now: autoNow,
       priceFen: 5000,
       studentId: sitter.userId,
       taskId: autoTask1.id,
@@ -1121,7 +1127,7 @@ describe("orders domain ops, crons, and edge cases", () => {
       agreementItems: SITTER_ITEMS,
       agreementVersion: AGREEMENT_VERSION,
       clientIp: "",
-      now,
+      now: autoNow,
       priceFen: 5000,
       studentId: sitter.userId,
       taskId: autoTask2.id,
@@ -1129,13 +1135,13 @@ describe("orders domain ops, crons, and edge cases", () => {
     });
     const autoAward1 = await t.mutation(internal.orders.ops.awardTask, {
       bidId: autoBid1.myBid?.id ?? "",
-      now,
+      now: autoNow,
       ownerId: owner.userId,
       taskId: autoTask1.id,
     });
     const autoAward2 = await t.mutation(internal.orders.ops.awardTask, {
       bidId: autoBid2.myBid?.id ?? "",
-      now,
+      now: autoNow,
       ownerId: owner.userId,
       taskId: autoTask2.id,
     });
@@ -1147,9 +1153,12 @@ describe("orders domain ops, crons, and edge cases", () => {
         const ord = await ctx.db.get("orders", ordId);
 
         if (ord !== null) {
-          await ctx.db.patch("orders", ordId, { paidAt: now, status: "PAID" });
+          await ctx.db.patch("orders", ordId, {
+            paidAt: autoNow,
+            status: "PAID",
+          });
           await ctx.db.patch("tasks", ord.taskId, { status: "BOOKED" });
-          await createFrozenSettlementTx(ctx, { now, orderId: ordId });
+          await createFrozenSettlementTx(ctx, { now: autoNow, orderId: ordId });
         }
       }
     });
@@ -1159,12 +1168,12 @@ describe("orders domain ops, crons, and edge cases", () => {
 
     for (const ordId of [orderAuto1, orderAuto2]) {
       await t.mutation(internal.orders.ops.checkIn, {
-        now,
+        now: autoNow,
         orderId: ordId,
         studentId: sitter.userId,
       });
       await t.mutation(internal.orders.ops.completeOrder, {
-        now: now + 30 * 60 * 1000,
+        now: autoNow + 30 * 60 * 1000,
         orderId: ordId,
         photos: [p1, p2],
         studentId: sitter.userId,
@@ -1190,7 +1199,7 @@ describe("orders domain ops, crons, and edge cases", () => {
 
     await expectAppError(
       t.mutation(internal.orders.ops.confirmOrder, {
-        now: now + 35 * 60 * 1000,
+        now: autoNow + 35 * 60 * 1000,
         orderId: orderAuto2,
         ownerId: owner.userId,
       }),
@@ -1198,11 +1207,11 @@ describe("orders domain ops, crons, and edge cases", () => {
       "争议处理中",
     );
 
+    vi.setSystemTime(autoNow + 25 * 60 * 60 * 1000);
     const autoConfirmBatch1 = await t.mutation(
       internal.orders.ops.autoConfirmOrders,
       {
         batchSize: 1,
-        now: now + 25 * 60 * 60 * 1000,
       },
     );
     expect(autoConfirmBatch1.hasMore).toBe(true);
@@ -1212,7 +1221,6 @@ describe("orders domain ops, crons, and edge cases", () => {
       internal.orders.ops.autoConfirmOrders,
       {
         batchSize: 10,
-        now: now + 25 * 60 * 60 * 1000,
       },
     );
     expect(autoConfirmBatch2.hasMore).toBe(false);
@@ -1232,6 +1240,7 @@ describe("orders domain ops, crons, and edge cases", () => {
   test("covers superseded order views, hydration details, rating averages, and chat/agreement error branches", async () => {
     vi.stubEnv("STRICT_FULFILLMENT", "false");
     const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    vi.setSystemTime(now);
     const t = createTestConvex();
     const owner = await createTestUserSession(t, {
       user: { name: "卫主人", ownerVerified: true },
@@ -1507,6 +1516,7 @@ describe("orders domain ops, crons, and edge cases", () => {
   test("hydrates rich views: multi-pet, legacy snapshots, verification labels, refunds, disputes, live duration, activeTrack fallbacks, and discovery sorting", async () => {
     vi.stubEnv("STRICT_FULFILLMENT", "false");
     const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    vi.setSystemTime(now);
     const t = createTestConvex();
 
     const emptyOwner = await createTestUserSession(t, {
@@ -2033,6 +2043,7 @@ describe("orders domain ops, crons, and edge cases", () => {
   test("enforces guardrails across bid/award/reopen/cancel/fulfillment/rate/cron edge cases and default timestamps", async () => {
     vi.stubEnv("STRICT_FULFILLMENT", "false");
     const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    vi.setSystemTime(now);
     const t = createTestConvex();
 
     const owner = await createTestUserSession(t, {
@@ -2767,9 +2778,10 @@ describe("orders domain ops, crons, and edge cases", () => {
       return { nullOrderTaskId, paidPayTaskId };
     });
 
+    vi.setSystemTime(now);
     const staleAutoResult = await t.mutation(
       internal.orders.ops.autoConfirmOrders,
-      { now },
+      {},
     );
     expect(staleAutoResult.skipped).toBe(1);
 
@@ -2784,13 +2796,13 @@ describe("orders domain ops, crons, and edge cases", () => {
 
     const nonUnpaidExpire = await t.mutation(
       internal.orders.ops.expirePendingPayment,
-      { orderId },
+      { now, orderId },
     );
     expect(nonUnpaidExpire.expired).toBe(false);
 
     const overdueBatch1 = await t.mutation(
       internal.orders.ops.expireOverduePendingPayments,
-      { batchSize: 1, now },
+      { batchSize: 1 },
     );
     expect(overdueBatch1.hasMore).toBe(true);
 
@@ -2827,6 +2839,7 @@ describe("orders domain ops, crons, and edge cases", () => {
   test("handles poison-pill autoConfirm, stuck overdue pending payments, and expired student verification fields", async () => {
     vi.stubEnv("STRICT_FULFILLMENT", "false");
     const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    vi.setSystemTime(now);
     const t = createTestConvex();
 
     const owner = await createTestUserSession(t, {
@@ -2967,9 +2980,10 @@ describe("orders domain ops, crons, and edge cases", () => {
       await ctx.db.patch("tasks", taskPoison.id, { status: "BOOKED" });
     });
 
+    const afterAutoConfirm = now + 25 * 60 * 60 * 1000;
+    vi.setSystemTime(afterAutoConfirm);
     const autoResult = await t.mutation(internal.orders.ops.autoConfirmOrders, {
       batchSize: 10,
-      now: now + 25 * 60 * 60 * 1000,
     });
     expect(autoResult).toEqual({ confirmed: 1, hasMore: false, skipped: 1 });
 
@@ -2985,18 +2999,18 @@ describe("orders domain ops, crons, and edge cases", () => {
     expect(afterAuto.healthyOrd?.autoConfirmAt).toBeNull();
 
     const stuckPaidTask = await t.mutation(internal.orders.ops.publishTask, {
-      ...basePublishArgs(owner.userId, pet, now),
+      ...basePublishArgs(owner.userId, pet, afterAutoConfirm),
       timeWindow: "15:00-16:00",
     });
     const stuckDeletedOrderTask = await t.mutation(
       internal.orders.ops.publishTask,
       {
-        ...basePublishArgs(owner.userId, pet, now),
+        ...basePublishArgs(owner.userId, pet, afterAutoConfirm),
         timeWindow: "18:00-19:00",
       },
     );
     const validOverdueTask = await t.mutation(internal.orders.ops.publishTask, {
-      ...basePublishArgs(owner.userId, pet, now),
+      ...basePublishArgs(owner.userId, pet, afterAutoConfirm),
       timeWindow: "20:00-21:00",
     });
 
@@ -3005,7 +3019,7 @@ describe("orders domain ops, crons, and edge cases", () => {
       agreementItems: SITTER_ITEMS,
       agreementVersion: AGREEMENT_VERSION,
       clientIp: "",
-      now,
+      now: afterAutoConfirm,
       priceFen: 4500,
       studentId: expiredBadgeSitter.userId,
       taskId: stuckPaidTask.id,
@@ -3016,7 +3030,7 @@ describe("orders domain ops, crons, and edge cases", () => {
       agreementItems: SITTER_ITEMS,
       agreementVersion: AGREEMENT_VERSION,
       clientIp: "",
-      now,
+      now: afterAutoConfirm,
       priceFen: 4500,
       studentId: expiredBadgeSitter.userId,
       taskId: stuckDeletedOrderTask.id,
@@ -3027,7 +3041,7 @@ describe("orders domain ops, crons, and edge cases", () => {
       agreementItems: SITTER_ITEMS,
       agreementVersion: AGREEMENT_VERSION,
       clientIp: "",
-      now,
+      now: afterAutoConfirm,
       priceFen: 4500,
       studentId: expiredBadgeSitter.userId,
       taskId: validOverdueTask.id,
@@ -3036,19 +3050,19 @@ describe("orders domain ops, crons, and edge cases", () => {
 
     const awardStuck1 = await t.mutation(internal.orders.ops.awardTask, {
       bidId: stuckBid1.myBid?.id ?? "",
-      now,
+      now: afterAutoConfirm,
       ownerId: owner.userId,
       taskId: stuckPaidTask.id,
     });
     const awardStuck2 = await t.mutation(internal.orders.ops.awardTask, {
       bidId: stuckBid2.myBid?.id ?? "",
-      now: now + 1000,
+      now: afterAutoConfirm + 1000,
       ownerId: owner.userId,
       taskId: stuckDeletedOrderTask.id,
     });
     await t.mutation(internal.orders.ops.awardTask, {
       bidId: validOverdueBid.myBid?.id ?? "",
-      now: now + 2000,
+      now: afterAutoConfirm + 2000,
       ownerId: owner.userId,
       taskId: validOverdueTask.id,
     });
@@ -3060,7 +3074,8 @@ describe("orders domain ops, crons, and edge cases", () => {
       await ctx.db.delete("orders", awardStuck2.orderId as Id<"orders">);
     });
 
-    const dueNow = now + 15 * 60 * 1000;
+    const dueNow = afterAutoConfirm + 15 * 60 * 1000;
+    vi.setSystemTime(dueNow);
     let totalExpired = 0;
     let iterations = 0;
     let hasMore = true;
@@ -3070,7 +3085,6 @@ describe("orders domain ops, crons, and edge cases", () => {
         internal.orders.ops.expireOverduePendingPayments,
         {
           batchSize: 1,
-          now: dueNow,
         },
       );
 

@@ -45,10 +45,12 @@
       "cache": false
     },
     "test": {
-      "dependsOn": ["transit"]
+      "dependsOn": ["transit"],
+      "env": ["VITEST_SYSTEM_TIME_ISO"]
     },
     "test:coverage": {
       "dependsOn": ["transit"],
+      "env": ["VITEST_SYSTEM_TIME_ISO"],
       "outputs": ["coverage/**"]
     },
     "test:watch": {

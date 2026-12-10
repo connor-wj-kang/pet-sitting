@@ -777,9 +777,10 @@ describe("marketplace non-admin ops and http routes", () => {
       });
     });
 
+    vi.setSystemTime(afterCool + 500_000);
     const swept = await t.mutation(
       internal.marketplace.ops.releaseEligibleSettlements,
-      { batchSize: 50, now: afterCool + 500_000 },
+      { batchSize: 50 },
     );
     expect(swept.released).toBe(1);
     expect(swept.held).toBe(1);
@@ -974,6 +975,7 @@ describe("marketplace non-admin ops and http routes", () => {
       t.mutation(internal.marketplace.ops.openDispute, {
         actorId: owner.userId,
         description: "不存在订单",
+        now: baseNow,
         orderId: "bad_order_id",
       }),
       { code: "NOT_FOUND" },
@@ -998,6 +1000,7 @@ describe("marketplace non-admin ops and http routes", () => {
       actorId: owner.userId,
       category: "SERVICE_ISSUE",
       description: "测试已解决争议视图",
+      now: baseNow,
       orderId: disputeForResolve.orderId,
     });
     await asAdmin.mutation(api.marketplace.admin.resolveDispute, {
@@ -1041,6 +1044,7 @@ describe("marketplace non-admin ops and http routes", () => {
       t.mutation(internal.marketplace.ops.openDispute, {
         actorId: owner.userId,
         description: "重复打开",
+        now: baseNow,
         orderId: dupDisputeOrder.orderId,
       }),
       { code: "CONFLICT", message: "该订单已有处理中的争议工单" },
@@ -1123,6 +1127,7 @@ describe("marketplace non-admin ops and http routes", () => {
     });
     await expectConvexError(
       t.mutation(internal.marketplace.ops.requestWithdrawal, {
+        now: baseNow,
         sitterId: freshSitter.userId,
       }),
       { code: "CONFLICT", message: "当前暂无可提现余额" },
@@ -1178,13 +1183,14 @@ describe("marketplace non-admin ops and http routes", () => {
 
     const cappedWd = await t.mutation(
       internal.marketplace.ops.requestWithdrawal,
-      { sitterId: freshSitter.userId },
+      { now: baseNow, sitterId: freshSitter.userId },
     );
     expect(cappedWd.amountFen).toBe(6000);
     expect(cappedWd.settlementIds).toHaveLength(1);
 
     await expectConvexError(
       t.mutation(internal.marketplace.ops.requestWithdrawal, {
+        now: baseNow,
         sitterId: freshSitter.userId,
       }),
       { code: "CONFLICT", message: "超出单日提现上限 ¥100" },

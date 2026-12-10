@@ -6,12 +6,14 @@
       "passThroughEnv": ["CONVEX_*"]
     },
     "test": {
+      "env": ["VITEST_SYSTEM_TIME_ISO"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/dependency-cruiser.config.mjs"
       ]
     },
     "test:coverage": {
+      "env": ["VITEST_SYSTEM_TIME_ISO"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/dependency-cruiser.config.mjs"

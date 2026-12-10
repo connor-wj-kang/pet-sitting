@@ -83,7 +83,7 @@ const seedPaymentOrder = async (
     withSlots?: number;
   } = {},
 ) => {
-  const now = options.now ?? Date.UTC(2026, 11, 10, 10, 0, 0);
+  const now = options.now ?? Date.now();
   const owner = await createTestUserSession(t, {
     now,
     user: {
@@ -1361,6 +1361,7 @@ describe("payments domain", () => {
     const rePreparedEmptyOutTrade = await t.mutation(
       internal.payments.ops.preparePayment,
       {
+        now: existingPaidSeeded.now,
         orderId: existingPaidSeeded.orderId,
         ownerId: existingPaidSeeded.owner.userId,
       },
@@ -1382,6 +1383,7 @@ describe("payments domain", () => {
 
     expect(
       await t.mutation(internal.payments.ops.markPaymentPrepared, {
+        now: existingPaidSeeded.now,
         paymentId: existingPayId,
         prepayId: "ignored",
       }),
@@ -1390,6 +1392,7 @@ describe("payments domain", () => {
     await expectConvexError(
       t.mutation(internal.payments.ops.applyPaymentNotice, {
         amountFen: existingPaidSeeded.amountFen,
+        now: existingPaidSeeded.now,
         outTradeNo: rePreparedEmptyOutTrade.outTradeNo,
         successAt: null,
         tradeState: "SUCCESS",
@@ -1443,6 +1446,7 @@ describe("payments domain", () => {
     stubWeChatPayEnv();
     await expectConvexError(
       t.mutation(internal.payments.ops.requestRefund, {
+        now: seeded.now,
         orderId: "bad_id",
         ownerId: seeded.owner.userId,
       }),
@@ -1450,6 +1454,7 @@ describe("payments domain", () => {
     );
     await expectConvexError(
       t.mutation(internal.payments.ops.requestRefund, {
+        now: seeded.now,
         orderId: seeded.orderId,
         ownerId: seeded.owner.userId,
       }),
@@ -1538,6 +1543,7 @@ describe("payments domain", () => {
     await expectConvexError(
       t.mutation(internal.payments.ops.applyRefundResult, {
         amountFen: badRefund.amountFen,
+        now: badOrderStateRefund.now + 3000,
         refundId: badRefund.id,
         status: "SUCCESS",
         successAt: null,
@@ -1585,6 +1591,7 @@ describe("payments domain", () => {
     expect(
       await t.mutation(internal.payments.ops.markPaymentFailed, {
         message: "missing",
+        now: existingPaidSeeded.now,
         paymentId: deletedPaymentId,
       }),
     ).toBe(false);
@@ -1699,6 +1706,7 @@ describe("payments domain", () => {
     ).toBe(true);
     expect(
       await t.mutation(internal.payments.ops.expirePendingPayment, {
+        now: noPayExpired.now,
         orderId: noPayExpired.orderId,
       }),
     ).toBe(true);
@@ -1785,6 +1793,7 @@ describe("payments domain", () => {
     await expectConvexError(
       t.mutation(internal.payments.ops.applyRefundResult, {
         amountFen: closedPayOrder.amountFen,
+        now: closedPayOrder.now,
         refundId: emptyOutTradeProcessing,
         status: "SUCCESS",
         successAt: null,
