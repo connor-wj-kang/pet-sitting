@@ -4,17 +4,50 @@ import type { Route } from "next";
 import type { ReactNode } from "react";
 
 import { api } from "@pet-sitting/backend/api-spec";
-import { useQuery } from "convex/react";
-import { Inbox, LayoutDashboard, PawPrint } from "lucide-react";
+import { useConvexAuth, useQuery } from "convex/react";
+import {
+  ChevronsUpDown,
+  GitCompareArrows,
+  GraduationCap,
+  IdCard,
+  Inbox,
+  KeyRound,
+  Landmark,
+  LayoutDashboard,
+  LogOut,
+  MessageSquareWarning,
+  PawPrint,
+  RotateCcw,
+  Scale,
+  ScrollText,
+  ShoppingBag,
+  SlidersHorizontal,
+  Users,
+  Wallet,
+} from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
 
+import { useAdminAuth } from "@/components/auth/admin-auth-context";
+import ChangePasswordDialog from "@/components/auth/change-password-dialog";
 import ModeToggle from "@/components/mode-toggle";
 import { useAppStore } from "@/components/store-provider";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -29,35 +62,144 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { getStatusLabel, getTodayStartMs } from "@/lib/formatters";
 
 type AdminShellProps = {
   children: ReactNode;
 };
 
+type BadgeKey =
+  | "eligibleSettlements"
+  | "openDisputes"
+  | "pendingCommunity"
+  | "pendingIdentities"
+  | "pendingLeads"
+  | "pendingRefunds"
+  | "pendingVerifications"
+  | "pendingWithdrawals";
+
+type NavGroup = {
+  items: readonly NavItem[];
+  label: string;
+};
+
 type NavItem = {
+  badgeKey?: BadgeKey;
   href: Route;
   icon: typeof Inbox;
   label: string;
-  showPendingBadge?: boolean;
 };
 
-const NAV_ITEMS: readonly NavItem[] = [
+const NAV_GROUPS: readonly NavGroup[] = [
   {
-    href: "/",
-    icon: LayoutDashboard,
-    label: "运营概览",
+    items: [
+      {
+        href: "/",
+        icon: LayoutDashboard,
+        label: "运营概览",
+      },
+      {
+        badgeKey: "pendingLeads",
+        href: "/leads",
+        icon: Inbox,
+        label: "试点留资",
+      },
+      {
+        href: "/dispatch",
+        icon: GitCompareArrows,
+        label: "5km 派单对比",
+      },
+    ],
+    label: "运营总览",
   },
   {
-    href: "/leads",
-    icon: Inbox,
-    label: "试点留资",
-    showPendingBadge: true,
+    items: [
+      {
+        badgeKey: "pendingIdentities",
+        href: "/verifications/identities",
+        icon: IdCard,
+        label: "实名审核",
+      },
+      {
+        badgeKey: "pendingVerifications",
+        href: "/verifications/students",
+        icon: GraduationCap,
+        label: "学籍审核",
+      },
+      {
+        badgeKey: "pendingCommunity",
+        href: "/community",
+        icon: MessageSquareWarning,
+        label: "动态审核",
+      },
+    ],
+    label: "审核中心",
+  },
+  {
+    items: [
+      {
+        href: "/orders",
+        icon: ShoppingBag,
+        label: "订单管理",
+      },
+      {
+        badgeKey: "pendingRefunds",
+        href: "/refunds",
+        icon: RotateCcw,
+        label: "退款审核",
+      },
+      {
+        badgeKey: "openDisputes",
+        href: "/disputes",
+        icon: Scale,
+        label: "争议裁决",
+      },
+      {
+        badgeKey: "eligibleSettlements",
+        href: "/settlements",
+        icon: Landmark,
+        label: "托管结算",
+      },
+      {
+        badgeKey: "pendingWithdrawals",
+        href: "/withdrawals",
+        icon: Wallet,
+        label: "提现审核",
+      },
+      {
+        href: "/fee-rules",
+        icon: SlidersHorizontal,
+        label: "费率配置",
+      },
+    ],
+    label: "交易与资金",
+  },
+  {
+    items: [
+      {
+        href: "/users",
+        icon: Users,
+        label: "用户管理",
+      },
+      {
+        href: "/audits",
+        icon: ScrollText,
+        label: "审计日志",
+      },
+    ],
+    label: "用户与治理",
   },
 ];
 
+const ALL_NAV_ITEMS: readonly NavItem[] = NAV_GROUPS.flatMap(
+  (group) => group.items,
+);
+
 const resolvePageTitle = (pathname: string): string => {
-  if (pathname.startsWith("/leads")) {
-    return "试点留资";
+  for (const item of ALL_NAV_ITEMS) {
+    if (item.href !== "/" && pathname.startsWith(item.href)) {
+      return item.label;
+    }
   }
 
   return "运营概览";
@@ -65,11 +207,69 @@ const resolvePageTitle = (pathname: string): string => {
 
 const AdminShell = ({ children }: AdminShellProps) => {
   const pathname = usePathname();
+  const router = useRouter();
   const isHydrated = useHydrated();
+  const { isAuthenticated } = useConvexAuth();
   const isSidebarOpen = useAppStore((state) => state.isSidebarOpen);
   const setSidebarOpen = useAppStore((state) => state.setSidebarOpen);
-  const leadStats = useQuery(api.leads.admin.stats, isHydrated ? {} : "skip");
+  const { signOut } = useAdminAuth();
+  const [isPasswordDialogOpen, setPasswordDialogOpen] = useState(false);
+  const [isSigningOut, setSigningOut] = useState(false);
+
+  const dayStartMs = useMemo(
+    () => (isHydrated ? getTodayStartMs() : 0),
+    [isHydrated],
+  );
+  const canQuery = isHydrated && isAuthenticated && !isSigningOut;
+  const overview = useQuery(
+    api.overview.admin.get,
+    canQuery ? { dayStartMs } : "skip",
+  );
+  const leadStats = useQuery(api.leads.admin.stats, canQuery ? {} : "skip");
+  const currentAdmin = useQuery(api.adminAuth.admin.me, canQuery ? {} : "skip");
+
   const pageTitle = resolvePageTitle(pathname);
+
+  const resolveBadgeCount = (badgeKey: BadgeKey | undefined): number => {
+    if (!badgeKey) {
+      return 0;
+    }
+
+    switch (badgeKey) {
+      case "eligibleSettlements": {
+        return overview?.eligibleSettlements ?? 0;
+      }
+      case "openDisputes": {
+        return overview?.openDisputes ?? 0;
+      }
+      case "pendingCommunity": {
+        return overview?.pendingCommunity ?? 0;
+      }
+      case "pendingIdentities": {
+        return overview?.pendingIdentities ?? 0;
+      }
+      case "pendingLeads": {
+        return overview?.leads.new ?? leadStats?.new ?? 0;
+      }
+      case "pendingRefunds": {
+        return overview?.pendingRefunds ?? 0;
+      }
+      case "pendingVerifications": {
+        return overview?.pendingVerifications ?? 0;
+      }
+      case "pendingWithdrawals": {
+        return overview?.pendingWithdrawals ?? 0;
+      }
+    }
+  };
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    await signOut();
+    router.replace("/signin");
+  };
+
+  const operatorInitials = (currentAdmin?.displayName ?? "管").slice(0, 1);
 
   return (
     <SidebarProvider onOpenChange={setSidebarOpen} open={isSidebarOpen}>
@@ -97,38 +297,95 @@ const AdminShell = ({ children }: AdminShellProps) => {
           </SidebarMenu>
         </SidebarHeader>
         <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupLabel>增长与运营</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {NAV_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  const isActive =
-                    item.href === "/"
-                      ? pathname === "/"
-                      : pathname.startsWith(item.href);
+          {NAV_GROUPS.map((group) => (
+            <SidebarGroup key={group.label}>
+              <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive =
+                      item.href === "/"
+                        ? pathname === "/"
+                        : pathname.startsWith(item.href);
+                    const badgeCount = resolveBadgeCount(item.badgeKey);
 
-                  return (
-                    <SidebarMenuItem key={item.href}>
-                      <SidebarMenuButton
-                        isActive={isActive}
-                        render={<Link href={item.href} />}
-                      >
-                        <Icon />
-                        <span>{item.label}</span>
-                      </SidebarMenuButton>
-                      {item.showPendingBadge &&
-                      leadStats !== undefined &&
-                      leadStats.new > 0 ? (
-                        <SidebarMenuBadge>{leadStats.new}</SidebarMenuBadge>
-                      ) : null}
-                    </SidebarMenuItem>
-                  );
-                })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+                    return (
+                      <SidebarMenuItem key={item.href}>
+                        <SidebarMenuButton
+                          isActive={isActive}
+                          render={<Link href={item.href} />}
+                        >
+                          <Icon />
+                          <span>{item.label}</span>
+                        </SidebarMenuButton>
+                        {badgeCount > 0 ? (
+                          <SidebarMenuBadge>{badgeCount}</SidebarMenuBadge>
+                        ) : null}
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          ))}
         </SidebarContent>
+        <SidebarFooter>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<SidebarMenuButton size="lg" tooltip="管理员账号" />}
+                >
+                  <Avatar className="size-8 rounded-lg">
+                    <AvatarFallback className="rounded-lg">
+                      {operatorInitials}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="flex min-w-0 flex-1 flex-col text-left">
+                    <span className="truncate text-sm font-medium">
+                      {currentAdmin?.displayName ?? "运营管理员"}
+                    </span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {currentAdmin
+                        ? `${currentAdmin.username} · ${getStatusLabel(currentAdmin.role)}`
+                        : "已登录会话"}
+                    </span>
+                  </div>
+                  <ChevronsUpDown
+                    aria-hidden="true"
+                    className="ml-auto size-4 text-muted-foreground"
+                  />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" side="top">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>
+                      {currentAdmin?.username ?? "管理员会话"}
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => {
+                        setPasswordDialogOpen(true);
+                      }}
+                    >
+                      <KeyRound />
+                      <span>修改密码</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => {
+                        void handleSignOut();
+                      }}
+                      variant="destructive"
+                    >
+                      <LogOut />
+                      <span>退出登录</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
         <SidebarRail />
       </Sidebar>
       <SidebarInset className="min-w-0">
@@ -154,9 +411,13 @@ const AdminShell = ({ children }: AdminShellProps) => {
             md:p-6
           "
         >
-          {children}
+          {isSigningOut ? null : children}
         </main>
       </SidebarInset>
+      <ChangePasswordDialog
+        onOpenChange={setPasswordDialogOpen}
+        open={isPasswordDialogOpen}
+      />
     </SidebarProvider>
   );
 };

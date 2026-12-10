@@ -5,6 +5,409 @@ export const api: PublicApiType = anyApi as unknown as PublicApiType;
 export const internal: InternalApiType = anyApi as unknown as InternalApiType;
 
 export type PublicApiType = {
+  adminAuth: {
+    admin: {
+      createOperator: FunctionReference<
+        "mutation",
+        "public",
+        {
+          displayName: string;
+          password: string;
+          role: "OPERATOR" | "SUPER_ADMIN";
+          username: string;
+        },
+        {
+          createdAt: number;
+          displayName: string;
+          id: Id<"adminAccounts">;
+          lastSignInAt: number | null;
+          role: "OPERATOR" | "SUPER_ADMIN";
+          status: "ACTIVE" | "DISABLED";
+          username: string;
+        }
+      >;
+      listAccounts: FunctionReference<
+        "query",
+        "public",
+        Record<string, never>,
+        Array<{
+          createdAt: number;
+          displayName: string;
+          id: Id<"adminAccounts">;
+          lastSignInAt: number | null;
+          role: "OPERATOR" | "SUPER_ADMIN";
+          status: "ACTIVE" | "DISABLED";
+          username: string;
+        }>
+      >;
+      me: FunctionReference<
+        "query",
+        "public",
+        Record<string, never>,
+        {
+          createdAt: number;
+          displayName: string;
+          id: Id<"adminAccounts">;
+          lastSignInAt: number | null;
+          role: "OPERATOR" | "SUPER_ADMIN";
+          status: "ACTIVE" | "DISABLED";
+          username: string;
+        } | null
+      >;
+      updateAccountStatus: FunctionReference<
+        "mutation",
+        "public",
+        { id: Id<"adminAccounts">; status: "ACTIVE" | "DISABLED" },
+        {
+          createdAt: number;
+          displayName: string;
+          id: Id<"adminAccounts">;
+          lastSignInAt: number | null;
+          role: "OPERATOR" | "SUPER_ADMIN";
+          status: "ACTIVE" | "DISABLED";
+          username: string;
+        }
+      >;
+    };
+    public: {
+      bootstrapStatus: FunctionReference<
+        "query",
+        "public",
+        Record<string, never>,
+        { needsSetup: boolean }
+      >;
+    };
+  };
+  audits: {
+    admin: {
+      list: FunctionReference<
+        "query",
+        "public",
+        {
+          action?:
+            | "ADMIN_ACCOUNT_STATUS_UPDATED"
+            | "COMMUNITY_POST_APPROVED"
+            | "COMMUNITY_POST_REJECTED"
+            | "DISPUTE_RESOLVED"
+            | "FEE_RULE_UPDATED"
+            | "IDENTITY_PII_VIEWED"
+            | "IDENTITY_VERIFICATION_APPROVED"
+            | "IDENTITY_VERIFICATION_REJECTED"
+            | "LEAD_REMOVED"
+            | "LEAD_UPDATED"
+            | "REFUND_APPROVED"
+            | "REFUND_COMPLETED"
+            | "REFUND_FAILED"
+            | "REFUND_REJECTED"
+            | "SETTLEMENT_COMPLETED"
+            | "SITTER_EARLY_BIRD_UPDATED"
+            | "STUDENT_VERIFICATION_APPROVED"
+            | "STUDENT_VERIFICATION_REJECTED"
+            | "USER_DISABLED"
+            | "USER_ENABLED"
+            | "WITHDRAWAL_APPROVE"
+            | "WITHDRAWAL_REJECT";
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
+          resourceType?: string;
+          search?: string;
+        },
+        {
+          continueCursor: string;
+          isDone: boolean;
+          page: Array<{
+            _creationTime: number;
+            _id: Id<"adminAuditLogs">;
+            action:
+              | "ADMIN_ACCOUNT_STATUS_UPDATED"
+              | "COMMUNITY_POST_APPROVED"
+              | "COMMUNITY_POST_REJECTED"
+              | "DISPUTE_RESOLVED"
+              | "FEE_RULE_UPDATED"
+              | "IDENTITY_PII_VIEWED"
+              | "IDENTITY_VERIFICATION_APPROVED"
+              | "IDENTITY_VERIFICATION_REJECTED"
+              | "LEAD_REMOVED"
+              | "LEAD_UPDATED"
+              | "REFUND_APPROVED"
+              | "REFUND_COMPLETED"
+              | "REFUND_FAILED"
+              | "REFUND_REJECTED"
+              | "SETTLEMENT_COMPLETED"
+              | "SITTER_EARLY_BIRD_UPDATED"
+              | "STUDENT_VERIFICATION_APPROVED"
+              | "STUDENT_VERIFICATION_REJECTED"
+              | "USER_DISABLED"
+              | "USER_ENABLED"
+              | "WITHDRAWAL_APPROVE"
+              | "WITHDRAWAL_REJECT";
+            actor: string;
+            detail: string;
+            resourceId: string;
+            resourceType: string;
+          }>;
+          pageStatus?: "SplitRecommended" | "SplitRequired" | null;
+          splitCursor?: string | null;
+        }
+      >;
+    };
+  };
+  auth: {
+    changePassword: FunctionReference<
+      "mutation",
+      "public",
+      {
+        currentPassword: string;
+        newPassword: string;
+        signOutOtherSessions?: boolean;
+      },
+      | { success: true }
+      | {
+          success: false;
+          userError:
+            | { error: "NOT_LOGGED_IN" }
+            | { error: "INVALID_CREDENTIALS" }
+            | { error: "RATE_LIMITED"; retryAfterMs: number }
+            | { error: "PASSWORD_TOO_SHORT"; minimumLength: number }
+            | { error: "PASSWORD_TOO_LONG"; maximumLength: number }
+            | { error: "PASSWORD_HAS_SURROUNDING_WHITESPACE" }
+            | { error: "PASSWORD_TOO_COMMON" };
+        }
+    >;
+    isAuthenticated: FunctionReference<
+      "query",
+      "public",
+      Record<string, never>,
+      boolean
+    >;
+    refreshSession: FunctionReference<
+      "mutation",
+      "public",
+      { refreshToken: string },
+      | {
+          kind: "rotated";
+          tokens: {
+            accessToken: string;
+            refreshToken: string;
+            refreshTokenExpiresAt: number;
+            userId: string;
+          };
+        }
+      | { kind: "noSession" }
+    >;
+    signInWithUsernamePassword: FunctionReference<
+      "mutation",
+      "public",
+      { password: string; username: string },
+      | {
+          status: "complete";
+          tokens: {
+            accessToken: string;
+            refreshToken: string;
+            refreshTokenExpiresAt: number;
+            userId: string;
+          };
+        }
+      | {
+          status: "error";
+          userError:
+            | { error: "PASSWORD_TOO_SHORT"; minimumLength: number }
+            | { error: "PASSWORD_TOO_LONG"; maximumLength: number }
+            | { error: "PASSWORD_HAS_SURROUNDING_WHITESPACE" }
+            | { error: "INVALID_CREDENTIALS" }
+            | { error: "RATE_LIMITED"; retryAfterMs: number }
+            | { error: "USER_NOT_FOUND" };
+        }
+    >;
+    signOut: FunctionReference<
+      "mutation",
+      "public",
+      { refreshToken: string },
+      null
+    >;
+    signUpWithUsernamePassword: FunctionReference<
+      "mutation",
+      "public",
+      { password: string; username: string },
+      | {
+          status: "complete";
+          tokens: {
+            accessToken: string;
+            refreshToken: string;
+            refreshTokenExpiresAt: number;
+            userId: string;
+          };
+        }
+      | {
+          status: "error";
+          userError:
+            | { error: "PASSWORD_TOO_SHORT"; minimumLength: number }
+            | { error: "PASSWORD_TOO_LONG"; maximumLength: number }
+            | { error: "PASSWORD_HAS_SURROUNDING_WHITESPACE" }
+            | { error: "PASSWORD_TOO_COMMON" }
+            | { error: "USERNAME_TOO_SHORT"; minimumLength: number }
+            | { error: "USERNAME_TOO_LONG"; maximumLength: number }
+            | { error: "USERNAME_HAS_SURROUNDING_WHITESPACE" }
+            | { error: "USERNAME_HAS_INVALID_CHARACTERS" }
+            | { error: "USERNAME_TAKEN" };
+        }
+    >;
+  };
+  community: {
+    admin: {
+      approvePost: FunctionReference<
+        "mutation",
+        "public",
+        { id: Id<"communityPosts"> },
+        {
+          _creationTime: number;
+          _id: Id<"communityPosts">;
+          authorAvatarUrl: string | null;
+          authorId: Id<"users">;
+          authorName: string;
+          content: string;
+          hugCount: number;
+          milestoneText: string;
+          moderationReason: string;
+          moderationRisk: "HIGH" | "LOW" | "MEDIUM";
+          moderationStatus:
+            "APPROVED" | "MACHINE_REVIEWING" | "PENDING" | "REJECTED";
+          mood: string;
+          petBreed: string;
+          petName: string;
+          resolvedImageUrls: Array<string>;
+          reviewNote: string;
+          reviewedAt: number | null;
+          reviewedBy: string;
+          riskPriority: number;
+          visibility: "PRIVATE" | "PUBLIC";
+        }
+      >;
+      listPosts: FunctionReference<
+        "query",
+        "public",
+        {
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
+          status?: "APPROVED" | "MACHINE_REVIEWING" | "PENDING" | "REJECTED";
+        },
+        {
+          continueCursor: string;
+          isDone: boolean;
+          page: Array<{
+            _creationTime: number;
+            _id: Id<"communityPosts">;
+            authorAvatarUrl: string | null;
+            authorId: Id<"users">;
+            authorName: string;
+            content: string;
+            hugCount: number;
+            milestoneText: string;
+            moderationReason: string;
+            moderationRisk: "HIGH" | "LOW" | "MEDIUM";
+            moderationStatus:
+              "APPROVED" | "MACHINE_REVIEWING" | "PENDING" | "REJECTED";
+            mood: string;
+            petBreed: string;
+            petName: string;
+            resolvedImageUrls: Array<string>;
+            reviewNote: string;
+            reviewedAt: number | null;
+            reviewedBy: string;
+            riskPriority: number;
+            visibility: "PRIVATE" | "PUBLIC";
+          }>;
+          pageStatus?: "SplitRecommended" | "SplitRequired" | null;
+          splitCursor?: string | null;
+        }
+      >;
+      rejectPost: FunctionReference<
+        "mutation",
+        "public",
+        { id: Id<"communityPosts">; reason: string },
+        {
+          _creationTime: number;
+          _id: Id<"communityPosts">;
+          authorAvatarUrl: string | null;
+          authorId: Id<"users">;
+          authorName: string;
+          content: string;
+          hugCount: number;
+          milestoneText: string;
+          moderationReason: string;
+          moderationRisk: "HIGH" | "LOW" | "MEDIUM";
+          moderationStatus:
+            "APPROVED" | "MACHINE_REVIEWING" | "PENDING" | "REJECTED";
+          mood: string;
+          petBreed: string;
+          petName: string;
+          resolvedImageUrls: Array<string>;
+          reviewNote: string;
+          reviewedAt: number | null;
+          reviewedBy: string;
+          riskPriority: number;
+          visibility: "PRIVATE" | "PUBLIC";
+        }
+      >;
+    };
+  };
+  dispatch: {
+    admin: {
+      compare: FunctionReference<
+        "query",
+        "public",
+        { asOfMs: number; limit?: number },
+        {
+          candidateEdges: number;
+          greedy: {
+            assigned: number;
+            assignments: Array<{
+              distanceKm: number;
+              score: number;
+              studentId: Id<"users">;
+              studentName: string;
+              taskCommunity: string;
+              taskId: Id<"tasks">;
+            }>;
+            strategy: "GREEDY" | "KM";
+            totalDistanceKm: number;
+            totalScore: number;
+          };
+          km: {
+            assigned: number;
+            assignments: Array<{
+              distanceKm: number;
+              score: number;
+              studentId: Id<"users">;
+              studentName: string;
+              taskCommunity: string;
+              taskId: Id<"tasks">;
+            }>;
+            strategy: "GREEDY" | "KM";
+            totalDistanceKm: number;
+            totalScore: number;
+          };
+          radiusKm: number;
+          readOnly: true;
+          scoreGap: number;
+          studentCount: number;
+          taskCount: number;
+        }
+      >;
+    };
+  };
   health: {
     check: FunctionReference<
       "query",
@@ -130,6 +533,806 @@ export type PublicApiType = {
       >;
     };
   };
+  marketplace: {
+    admin: {
+      ensureDefaultFeeRules: FunctionReference<
+        "mutation",
+        "public",
+        Record<string, never>,
+        Array<{
+          _creationTime: number;
+          _id: Id<"feeRules">;
+          active: boolean;
+          earlyBirdQuota: number;
+          ownerFeeBps: number;
+          ownerFeeCapFen: number;
+          ownerFeeMinFen: number;
+          repeatTier2MinOrders: number;
+          repeatTier2OwnerFeeBps: number;
+          repeatTier2SitterFeeBps: number;
+          repeatTier3MinOrders: number;
+          repeatTier3OwnerFeeBps: number;
+          repeatTier3OwnerFeeCapFen: number;
+          repeatTier3SitterFeeBps: number;
+          serviceCategory: "FEEDING" | "WALKING";
+          sitterFeeBps: number;
+          updatedAt: number;
+        }>
+      >;
+      listDisputes: FunctionReference<
+        "query",
+        "public",
+        {
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
+          status?:
+            | "CLOSED"
+            | "OPEN"
+            | "RESOLVED_REFUND"
+            | "RESOLVED_RELEASE"
+            | "UNDER_REVIEW";
+        },
+        {
+          continueCursor: string;
+          isDone: boolean;
+          page: Array<{
+            _creationTime: number;
+            _id: Id<"disputes">;
+            category: string;
+            description: string;
+            openedBy: Id<"users">;
+            openedRole: "OWNER" | "SITTER";
+            openerName: string;
+            orderAmountFen: number;
+            orderId: Id<"orders">;
+            orderStatus:
+              | "CANCELLED"
+              | "COMPLETED"
+              | "DISPUTED"
+              | "IN_SERVICE"
+              | "PAID"
+              | "PENDING_CONFIRM"
+              | "REFUNDED"
+              | "REFUNDING"
+              | "SETTLED"
+              | "UNPAID"
+              | null;
+            resolution: string;
+            resolvedAt: number | null;
+            resolvedBy: string;
+            resolvedEvidenceUrls: Array<string>;
+            status:
+              | "CLOSED"
+              | "OPEN"
+              | "RESOLVED_REFUND"
+              | "RESOLVED_RELEASE"
+              | "UNDER_REVIEW";
+            taskId: Id<"tasks">;
+          }>;
+          pageStatus?: "SplitRecommended" | "SplitRequired" | null;
+          splitCursor?: string | null;
+        }
+      >;
+      listFeeRules: FunctionReference<
+        "query",
+        "public",
+        Record<string, never>,
+        Array<{
+          _creationTime: number;
+          _id: Id<"feeRules">;
+          active: boolean;
+          earlyBirdQuota: number;
+          ownerFeeBps: number;
+          ownerFeeCapFen: number;
+          ownerFeeMinFen: number;
+          repeatTier2MinOrders: number;
+          repeatTier2OwnerFeeBps: number;
+          repeatTier2SitterFeeBps: number;
+          repeatTier3MinOrders: number;
+          repeatTier3OwnerFeeBps: number;
+          repeatTier3OwnerFeeCapFen: number;
+          repeatTier3SitterFeeBps: number;
+          serviceCategory: "FEEDING" | "WALKING";
+          sitterFeeBps: number;
+          updatedAt: number;
+        }>
+      >;
+      listSettlements: FunctionReference<
+        "query",
+        "public",
+        {
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
+          status?:
+            | "CANCELLED"
+            | "ELIGIBLE"
+            | "FAILED"
+            | "NOT_READY"
+            | "ON_HOLD"
+            | "PROCESSING"
+            | "SETTLED";
+        },
+        {
+          continueCursor: string;
+          isDone: boolean;
+          page: Array<{
+            _creationTime: number;
+            _id: Id<"settlementRecords">;
+            baseAmountFen: number;
+            channel: string;
+            channelOrderId: string;
+            earlyBirdApplied: boolean;
+            eligibleAt: number | null;
+            hasOpenDispute: boolean;
+            holdReason: string;
+            lastError: string;
+            orderId: Id<"orders">;
+            orderStatus:
+              | "CANCELLED"
+              | "COMPLETED"
+              | "DISPUTED"
+              | "IN_SERVICE"
+              | "PAID"
+              | "PENDING_CONFIRM"
+              | "REFUNDED"
+              | "REFUNDING"
+              | "SETTLED"
+              | "UNPAID"
+              | null;
+            outOrderNo: string;
+            ownerFeeFen: number;
+            ownerPayFen: number;
+            platformRevenueFen: number;
+            settledAt: number | null;
+            sitterFeeFen: number;
+            sitterId: Id<"users">;
+            sitterName: string;
+            sitterPayoutFen: number;
+            status:
+              | "CANCELLED"
+              | "ELIGIBLE"
+              | "FAILED"
+              | "NOT_READY"
+              | "ON_HOLD"
+              | "PROCESSING"
+              | "SETTLED";
+            taskId: Id<"tasks">;
+            updatedAt: number;
+            withdrawalId: Id<"withdrawalRequests"> | null;
+          }>;
+          pageStatus?: "SplitRecommended" | "SplitRequired" | null;
+          splitCursor?: string | null;
+        }
+      >;
+      listWithdrawals: FunctionReference<
+        "query",
+        "public",
+        {
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
+          status?: "PAID" | "PENDING" | "REJECTED";
+        },
+        {
+          continueCursor: string;
+          isDone: boolean;
+          page: Array<{
+            _creationTime: number;
+            _id: Id<"withdrawalRequests">;
+            amountFen: number;
+            channel: "WECHAT_CHANGE";
+            channelOrderId: string;
+            feeFen: number;
+            netAmountFen: number;
+            note: string;
+            processedAt: number | null;
+            settlementCount: number;
+            settlementIds: Array<Id<"settlementRecords">>;
+            sitterId: Id<"users">;
+            sitterName: string;
+            status: "PAID" | "PENDING" | "REJECTED";
+            updatedAt: number;
+          }>;
+          pageStatus?: "SplitRecommended" | "SplitRequired" | null;
+          splitCursor?: string | null;
+        }
+      >;
+      processWithdrawal: FunctionReference<
+        "mutation",
+        "public",
+        {
+          action: "APPROVE" | "REJECT";
+          channelOrderId?: string;
+          id: Id<"withdrawalRequests">;
+          note?: string;
+        },
+        {
+          _creationTime: number;
+          _id: Id<"withdrawalRequests">;
+          amountFen: number;
+          channel: "WECHAT_CHANGE";
+          channelOrderId: string;
+          feeFen: number;
+          netAmountFen: number;
+          note: string;
+          processedAt: number | null;
+          settlementCount: number;
+          settlementIds: Array<Id<"settlementRecords">>;
+          sitterId: Id<"users">;
+          sitterName: string;
+          status: "PAID" | "PENDING" | "REJECTED";
+          updatedAt: number;
+        }
+      >;
+      resolveDispute: FunctionReference<
+        "mutation",
+        "public",
+        {
+          action: "REFUND" | "RELEASE";
+          id: Id<"disputes">;
+          resolution: string;
+        },
+        {
+          _creationTime: number;
+          _id: Id<"disputes">;
+          category: string;
+          description: string;
+          openedBy: Id<"users">;
+          openedRole: "OWNER" | "SITTER";
+          openerName: string;
+          orderAmountFen: number;
+          orderId: Id<"orders">;
+          orderStatus:
+            | "CANCELLED"
+            | "COMPLETED"
+            | "DISPUTED"
+            | "IN_SERVICE"
+            | "PAID"
+            | "PENDING_CONFIRM"
+            | "REFUNDED"
+            | "REFUNDING"
+            | "SETTLED"
+            | "UNPAID"
+            | null;
+          resolution: string;
+          resolvedAt: number | null;
+          resolvedBy: string;
+          resolvedEvidenceUrls: Array<string>;
+          status:
+            | "CLOSED"
+            | "OPEN"
+            | "RESOLVED_REFUND"
+            | "RESOLVED_RELEASE"
+            | "UNDER_REVIEW";
+          taskId: Id<"tasks">;
+        }
+      >;
+      settleRecord: FunctionReference<
+        "mutation",
+        "public",
+        { channelOrderId?: string; id: Id<"settlementRecords">; note?: string },
+        {
+          _creationTime: number;
+          _id: Id<"settlementRecords">;
+          baseAmountFen: number;
+          channel: string;
+          channelOrderId: string;
+          earlyBirdApplied: boolean;
+          eligibleAt: number | null;
+          hasOpenDispute: boolean;
+          holdReason: string;
+          lastError: string;
+          orderId: Id<"orders">;
+          orderStatus:
+            | "CANCELLED"
+            | "COMPLETED"
+            | "DISPUTED"
+            | "IN_SERVICE"
+            | "PAID"
+            | "PENDING_CONFIRM"
+            | "REFUNDED"
+            | "REFUNDING"
+            | "SETTLED"
+            | "UNPAID"
+            | null;
+          outOrderNo: string;
+          ownerFeeFen: number;
+          ownerPayFen: number;
+          platformRevenueFen: number;
+          settledAt: number | null;
+          sitterFeeFen: number;
+          sitterId: Id<"users">;
+          sitterName: string;
+          sitterPayoutFen: number;
+          status:
+            | "CANCELLED"
+            | "ELIGIBLE"
+            | "FAILED"
+            | "NOT_READY"
+            | "ON_HOLD"
+            | "PROCESSING"
+            | "SETTLED";
+          taskId: Id<"tasks">;
+          updatedAt: number;
+          withdrawalId: Id<"withdrawalRequests"> | null;
+        }
+      >;
+      upsertFeeRule: FunctionReference<
+        "mutation",
+        "public",
+        {
+          active?: boolean;
+          earlyBirdQuota: number;
+          ownerFeeBps: number;
+          ownerFeeCapFen: number;
+          ownerFeeMinFen: number;
+          repeatTier2MinOrders: number;
+          repeatTier2OwnerFeeBps: number;
+          repeatTier2SitterFeeBps: number;
+          repeatTier3MinOrders: number;
+          repeatTier3OwnerFeeBps: number;
+          repeatTier3OwnerFeeCapFen: number;
+          repeatTier3SitterFeeBps: number;
+          serviceCategory: "FEEDING" | "WALKING";
+          sitterFeeBps: number;
+        },
+        {
+          _creationTime: number;
+          _id: Id<"feeRules">;
+          active: boolean;
+          earlyBirdQuota: number;
+          ownerFeeBps: number;
+          ownerFeeCapFen: number;
+          ownerFeeMinFen: number;
+          repeatTier2MinOrders: number;
+          repeatTier2OwnerFeeBps: number;
+          repeatTier2SitterFeeBps: number;
+          repeatTier3MinOrders: number;
+          repeatTier3OwnerFeeBps: number;
+          repeatTier3OwnerFeeCapFen: number;
+          repeatTier3SitterFeeBps: number;
+          serviceCategory: "FEEDING" | "WALKING";
+          sitterFeeBps: number;
+          updatedAt: number;
+        }
+      >;
+    };
+  };
+  orders: {
+    admin: {
+      approveRefund: FunctionReference<
+        "mutation",
+        "public",
+        { completeImmediately?: boolean; id: Id<"refunds"> },
+        {
+          _creationTime: number;
+          _id: Id<"refunds">;
+          amountFen: number;
+          lastError: string;
+          orderId: Id<"orders">;
+          orderStatus:
+            | "CANCELLED"
+            | "COMPLETED"
+            | "DISPUTED"
+            | "IN_SERVICE"
+            | "PAID"
+            | "PENDING_CONFIRM"
+            | "REFUNDED"
+            | "REFUNDING"
+            | "SETTLED"
+            | "UNPAID"
+            | null;
+          outRefundNo: string;
+          paymentId: Id<"payments">;
+          paymentStatus:
+            | "CLOSED"
+            | "FAILED"
+            | "PAID"
+            | "PAID_LATE"
+            | "PREPARED"
+            | "PREPARING"
+            | null;
+          reason: string;
+          requestedBy: Id<"users">;
+          requesterName: string;
+          reviewedBy: string;
+          status:
+            "FAILED" | "PROCESSING" | "REJECTED" | "REQUESTED" | "SUCCESS";
+          succeededAt: number | null;
+          totalFen: number;
+          updatedAt: number;
+        }
+      >;
+      completeRefund: FunctionReference<
+        "mutation",
+        "public",
+        { id: Id<"refunds"> },
+        {
+          _creationTime: number;
+          _id: Id<"refunds">;
+          amountFen: number;
+          lastError: string;
+          orderId: Id<"orders">;
+          orderStatus:
+            | "CANCELLED"
+            | "COMPLETED"
+            | "DISPUTED"
+            | "IN_SERVICE"
+            | "PAID"
+            | "PENDING_CONFIRM"
+            | "REFUNDED"
+            | "REFUNDING"
+            | "SETTLED"
+            | "UNPAID"
+            | null;
+          outRefundNo: string;
+          paymentId: Id<"payments">;
+          paymentStatus:
+            | "CLOSED"
+            | "FAILED"
+            | "PAID"
+            | "PAID_LATE"
+            | "PREPARED"
+            | "PREPARING"
+            | null;
+          reason: string;
+          requestedBy: Id<"users">;
+          requesterName: string;
+          reviewedBy: string;
+          status:
+            "FAILED" | "PROCESSING" | "REJECTED" | "REQUESTED" | "SUCCESS";
+          succeededAt: number | null;
+          totalFen: number;
+          updatedAt: number;
+        }
+      >;
+      failRefund: FunctionReference<
+        "mutation",
+        "public",
+        { errorMessage: string; id: Id<"refunds"> },
+        {
+          _creationTime: number;
+          _id: Id<"refunds">;
+          amountFen: number;
+          lastError: string;
+          orderId: Id<"orders">;
+          orderStatus:
+            | "CANCELLED"
+            | "COMPLETED"
+            | "DISPUTED"
+            | "IN_SERVICE"
+            | "PAID"
+            | "PENDING_CONFIRM"
+            | "REFUNDED"
+            | "REFUNDING"
+            | "SETTLED"
+            | "UNPAID"
+            | null;
+          outRefundNo: string;
+          paymentId: Id<"payments">;
+          paymentStatus:
+            | "CLOSED"
+            | "FAILED"
+            | "PAID"
+            | "PAID_LATE"
+            | "PREPARED"
+            | "PREPARING"
+            | null;
+          reason: string;
+          requestedBy: Id<"users">;
+          requesterName: string;
+          reviewedBy: string;
+          status:
+            "FAILED" | "PROCESSING" | "REJECTED" | "REQUESTED" | "SUCCESS";
+          succeededAt: number | null;
+          totalFen: number;
+          updatedAt: number;
+        }
+      >;
+      getOrder: FunctionReference<
+        "query",
+        "public",
+        { id: Id<"orders"> },
+        {
+          _creationTime: number;
+          _id: Id<"orders">;
+          amountFen: number;
+          baseAmountFen: number;
+          community: string;
+          completedAt: number | null;
+          confirmedAt: number | null;
+          feeFen: number;
+          ownerFeeFen: number;
+          ownerId: Id<"users">;
+          ownerName: string;
+          paidAt: number | null;
+          paymentStatus:
+            | "CLOSED"
+            | "FAILED"
+            | "PAID"
+            | "PAID_LATE"
+            | "PREPARED"
+            | "PREPARING"
+            | null;
+          petName: string;
+          serviceCategory: "FEEDING" | "WALKING";
+          serviceDate: string;
+          sitterFeeFen: number;
+          status:
+            | "CANCELLED"
+            | "COMPLETED"
+            | "DISPUTED"
+            | "IN_SERVICE"
+            | "PAID"
+            | "PENDING_CONFIRM"
+            | "REFUNDED"
+            | "REFUNDING"
+            | "SETTLED"
+            | "UNPAID";
+          studentFen: number;
+          studentId: Id<"users">;
+          studentName: string;
+          taskId: Id<"tasks">;
+          taskStatus:
+            | "BIDDING"
+            | "BOOKED"
+            | "CANCELLED"
+            | "COMPLETED"
+            | "DISPUTED"
+            | "EXPIRED"
+            | "IN_SERVICE"
+            | "PENDING_CONFIRM"
+            | "PENDING_PAYMENT"
+            | "REFUNDING"
+            | "SETTLED"
+            | null;
+          timeWindow: string;
+        } | null
+      >;
+      listOrders: FunctionReference<
+        "query",
+        "public",
+        {
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
+          status?:
+            | "CANCELLED"
+            | "COMPLETED"
+            | "DISPUTED"
+            | "IN_SERVICE"
+            | "PAID"
+            | "PENDING_CONFIRM"
+            | "REFUNDED"
+            | "REFUNDING"
+            | "SETTLED"
+            | "UNPAID";
+        },
+        {
+          continueCursor: string;
+          isDone: boolean;
+          page: Array<{
+            _creationTime: number;
+            _id: Id<"orders">;
+            amountFen: number;
+            baseAmountFen: number;
+            community: string;
+            completedAt: number | null;
+            confirmedAt: number | null;
+            feeFen: number;
+            ownerFeeFen: number;
+            ownerId: Id<"users">;
+            ownerName: string;
+            paidAt: number | null;
+            paymentStatus:
+              | "CLOSED"
+              | "FAILED"
+              | "PAID"
+              | "PAID_LATE"
+              | "PREPARED"
+              | "PREPARING"
+              | null;
+            petName: string;
+            serviceCategory: "FEEDING" | "WALKING";
+            serviceDate: string;
+            sitterFeeFen: number;
+            status:
+              | "CANCELLED"
+              | "COMPLETED"
+              | "DISPUTED"
+              | "IN_SERVICE"
+              | "PAID"
+              | "PENDING_CONFIRM"
+              | "REFUNDED"
+              | "REFUNDING"
+              | "SETTLED"
+              | "UNPAID";
+            studentFen: number;
+            studentId: Id<"users">;
+            studentName: string;
+            taskId: Id<"tasks">;
+            taskStatus:
+              | "BIDDING"
+              | "BOOKED"
+              | "CANCELLED"
+              | "COMPLETED"
+              | "DISPUTED"
+              | "EXPIRED"
+              | "IN_SERVICE"
+              | "PENDING_CONFIRM"
+              | "PENDING_PAYMENT"
+              | "REFUNDING"
+              | "SETTLED"
+              | null;
+            timeWindow: string;
+          }>;
+          pageStatus?: "SplitRecommended" | "SplitRequired" | null;
+          splitCursor?: string | null;
+        }
+      >;
+      listRefunds: FunctionReference<
+        "query",
+        "public",
+        {
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
+          status?:
+            "FAILED" | "PROCESSING" | "REJECTED" | "REQUESTED" | "SUCCESS";
+        },
+        {
+          continueCursor: string;
+          isDone: boolean;
+          page: Array<{
+            _creationTime: number;
+            _id: Id<"refunds">;
+            amountFen: number;
+            lastError: string;
+            orderId: Id<"orders">;
+            orderStatus:
+              | "CANCELLED"
+              | "COMPLETED"
+              | "DISPUTED"
+              | "IN_SERVICE"
+              | "PAID"
+              | "PENDING_CONFIRM"
+              | "REFUNDED"
+              | "REFUNDING"
+              | "SETTLED"
+              | "UNPAID"
+              | null;
+            outRefundNo: string;
+            paymentId: Id<"payments">;
+            paymentStatus:
+              | "CLOSED"
+              | "FAILED"
+              | "PAID"
+              | "PAID_LATE"
+              | "PREPARED"
+              | "PREPARING"
+              | null;
+            reason: string;
+            requestedBy: Id<"users">;
+            requesterName: string;
+            reviewedBy: string;
+            status:
+              "FAILED" | "PROCESSING" | "REJECTED" | "REQUESTED" | "SUCCESS";
+            succeededAt: number | null;
+            totalFen: number;
+            updatedAt: number;
+          }>;
+          pageStatus?: "SplitRecommended" | "SplitRequired" | null;
+          splitCursor?: string | null;
+        }
+      >;
+      rejectRefund: FunctionReference<
+        "mutation",
+        "public",
+        { id: Id<"refunds">; reason?: string },
+        {
+          _creationTime: number;
+          _id: Id<"refunds">;
+          amountFen: number;
+          lastError: string;
+          orderId: Id<"orders">;
+          orderStatus:
+            | "CANCELLED"
+            | "COMPLETED"
+            | "DISPUTED"
+            | "IN_SERVICE"
+            | "PAID"
+            | "PENDING_CONFIRM"
+            | "REFUNDED"
+            | "REFUNDING"
+            | "SETTLED"
+            | "UNPAID"
+            | null;
+          outRefundNo: string;
+          paymentId: Id<"payments">;
+          paymentStatus:
+            | "CLOSED"
+            | "FAILED"
+            | "PAID"
+            | "PAID_LATE"
+            | "PREPARED"
+            | "PREPARING"
+            | null;
+          reason: string;
+          requestedBy: Id<"users">;
+          requesterName: string;
+          reviewedBy: string;
+          status:
+            "FAILED" | "PROCESSING" | "REJECTED" | "REQUESTED" | "SUCCESS";
+          succeededAt: number | null;
+          totalFen: number;
+          updatedAt: number;
+        }
+      >;
+    };
+  };
+  overview: {
+    admin: {
+      get: FunctionReference<
+        "query",
+        "public",
+        { dayStartMs: number },
+        {
+          activeOrders: number;
+          completedOrders: number;
+          disabledUsers: number;
+          eligibleSettlements: number;
+          frozenSettlementFen: number;
+          grossPaidFen: number;
+          leads: {
+            closed: number;
+            contacted: number;
+            new: number;
+            owner: number;
+            student: number;
+            total: number;
+          };
+          openDisputes: number;
+          pendingCommunity: number;
+          pendingIdentities: number;
+          pendingRefunds: number;
+          pendingVerifications: number;
+          pendingWithdrawalFen: number;
+          pendingWithdrawals: number;
+          platformRevenueFen: number;
+          todayOrders: number;
+          users: number;
+          verifiedStudents: number;
+        }
+      >;
+    };
+  };
   testingFunctions: {
     clearAll: FunctionReference<
       "mutation",
@@ -137,6 +1340,381 @@ export type PublicApiType = {
       Record<string, never>,
       null
     >;
+    seedAdminScenario: FunctionReference<
+      "mutation",
+      "public",
+      Record<string, never>,
+      {
+        biddingTaskId: Id<"tasks">;
+        communityPostId: Id<"communityPosts">;
+        disputeId: Id<"disputes">;
+        eligibleSettlementId: Id<"settlementRecords">;
+        heldSettlementId: Id<"settlementRecords">;
+        identityVerificationId: Id<"identityVerifications">;
+        ownerId: Id<"users">;
+        refundId: Id<"refunds">;
+        refundOrderId: Id<"orders">;
+        studentId: Id<"users">;
+        studentVerificationId: Id<"studentVerifications">;
+        withdrawalId: Id<"withdrawalRequests">;
+      }
+    >;
+  };
+  users: {
+    admin: {
+      get: FunctionReference<
+        "query",
+        "public",
+        { id: Id<"users"> },
+        {
+          _creationTime: number;
+          _id: Id<"users">;
+          acceptedCategories: Array<"FEEDING" | "WALKING">;
+          accountStatus: "ACTIVE" | "DISABLED";
+          activeOrders: number;
+          avatarStorageId: Id<"_storage"> | null;
+          avatarUrl: string;
+          disabledAt: number | null;
+          disabledReason: string;
+          doneCount: number;
+          earlyBird: boolean;
+          earlyBirdQuota: number;
+          earlyBirdUsed: number;
+          intro: string;
+          locationUpdatedAt: number | null;
+          maxDogWeightKg: number;
+          name: string;
+          openId: string;
+          ownerVerified: boolean;
+          phoneMask: string;
+          rating: number;
+          resolvedAvatarUrl: string | null;
+          school: string;
+          serviceLatitude: number | null;
+          serviceLongitude: number | null;
+          serviceRadiusKm: number;
+          studentStatus:
+            "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
+          studentVerified: boolean;
+          updatedAt: number;
+          verificationExpiresAt: number | null;
+        } | null
+      >;
+      list: FunctionReference<
+        "query",
+        "public",
+        {
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
+          search?: string;
+          status?: "ACTIVE" | "DISABLED";
+        },
+        {
+          continueCursor: string;
+          isDone: boolean;
+          page: Array<{
+            _creationTime: number;
+            _id: Id<"users">;
+            acceptedCategories: Array<"FEEDING" | "WALKING">;
+            accountStatus: "ACTIVE" | "DISABLED";
+            activeOrders: number;
+            avatarStorageId: Id<"_storage"> | null;
+            avatarUrl: string;
+            disabledAt: number | null;
+            disabledReason: string;
+            doneCount: number;
+            earlyBird: boolean;
+            earlyBirdQuota: number;
+            earlyBirdUsed: number;
+            intro: string;
+            locationUpdatedAt: number | null;
+            maxDogWeightKg: number;
+            name: string;
+            openId: string;
+            ownerVerified: boolean;
+            phoneMask: string;
+            rating: number;
+            resolvedAvatarUrl: string | null;
+            school: string;
+            serviceLatitude: number | null;
+            serviceLongitude: number | null;
+            serviceRadiusKm: number;
+            studentStatus:
+              "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
+            studentVerified: boolean;
+            updatedAt: number;
+            verificationExpiresAt: number | null;
+          }>;
+          pageStatus?: "SplitRecommended" | "SplitRequired" | null;
+          splitCursor?: string | null;
+        }
+      >;
+      updateEarlyBird: FunctionReference<
+        "mutation",
+        "public",
+        { enabled: boolean; id: Id<"users">; quota?: number },
+        {
+          _creationTime: number;
+          _id: Id<"users">;
+          acceptedCategories: Array<"FEEDING" | "WALKING">;
+          accountStatus: "ACTIVE" | "DISABLED";
+          activeOrders: number;
+          avatarStorageId: Id<"_storage"> | null;
+          avatarUrl: string;
+          disabledAt: number | null;
+          disabledReason: string;
+          doneCount: number;
+          earlyBird: boolean;
+          earlyBirdQuota: number;
+          earlyBirdUsed: number;
+          intro: string;
+          locationUpdatedAt: number | null;
+          maxDogWeightKg: number;
+          name: string;
+          openId: string;
+          ownerVerified: boolean;
+          phoneMask: string;
+          rating: number;
+          resolvedAvatarUrl: string | null;
+          school: string;
+          serviceLatitude: number | null;
+          serviceLongitude: number | null;
+          serviceRadiusKm: number;
+          studentStatus:
+            "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
+          studentVerified: boolean;
+          updatedAt: number;
+          verificationExpiresAt: number | null;
+        }
+      >;
+      updateStatus: FunctionReference<
+        "mutation",
+        "public",
+        { id: Id<"users">; reason?: string; status: "ACTIVE" | "DISABLED" },
+        {
+          _creationTime: number;
+          _id: Id<"users">;
+          acceptedCategories: Array<"FEEDING" | "WALKING">;
+          accountStatus: "ACTIVE" | "DISABLED";
+          activeOrders: number;
+          avatarStorageId: Id<"_storage"> | null;
+          avatarUrl: string;
+          disabledAt: number | null;
+          disabledReason: string;
+          doneCount: number;
+          earlyBird: boolean;
+          earlyBirdQuota: number;
+          earlyBirdUsed: number;
+          intro: string;
+          locationUpdatedAt: number | null;
+          maxDogWeightKg: number;
+          name: string;
+          openId: string;
+          ownerVerified: boolean;
+          phoneMask: string;
+          rating: number;
+          resolvedAvatarUrl: string | null;
+          school: string;
+          serviceLatitude: number | null;
+          serviceLongitude: number | null;
+          serviceRadiusKm: number;
+          studentStatus:
+            "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
+          studentVerified: boolean;
+          updatedAt: number;
+          verificationExpiresAt: number | null;
+        }
+      >;
+    };
+  };
+  verifications: {
+    admin: {
+      approveIdentityVerification: FunctionReference<
+        "mutation",
+        "public",
+        { id: Id<"identityVerifications"> },
+        {
+          _creationTime: number;
+          _id: Id<"identityVerifications">;
+          consentVersion: string;
+          idNumberMask: string;
+          provider: "MANUAL_REVIEW" | "TENCENT_FACEID";
+          realNameMasked: string;
+          reviewNote: string;
+          reviewedAt: number | null;
+          reviewedBy: string;
+          status: "PENDING" | "REJECTED" | "VERIFIED";
+          submittedAt: number;
+          updatedAt: number;
+          userId: Id<"users">;
+          userName: string;
+          verifiedAt: number | null;
+        }
+      >;
+      approveStudentVerification: FunctionReference<
+        "mutation",
+        "public",
+        { id: Id<"studentVerifications">; validUntilDate?: string },
+        {
+          _creationTime: number;
+          _id: Id<"studentVerifications">;
+          chsiCode: string;
+          enrollmentYear: number;
+          major: string;
+          realName: string;
+          reviewNote: string;
+          reviewedAt: number | null;
+          reviewedBy: string;
+          school: string;
+          status: "EXPIRED" | "PENDING" | "REJECTED" | "VERIFIED";
+          studentNo: string;
+          studentNoMasked: string;
+          submittedAt: number;
+          updatedAt: number;
+          userId: Id<"users">;
+          userName: string;
+          validUntil: number | null;
+        }
+      >;
+      listIdentityVerifications: FunctionReference<
+        "query",
+        "public",
+        {
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
+          status?: "PENDING" | "REJECTED" | "VERIFIED";
+        },
+        {
+          continueCursor: string;
+          isDone: boolean;
+          page: Array<{
+            _creationTime: number;
+            _id: Id<"identityVerifications">;
+            consentVersion: string;
+            idNumberMask: string;
+            provider: "MANUAL_REVIEW" | "TENCENT_FACEID";
+            realNameMasked: string;
+            reviewNote: string;
+            reviewedAt: number | null;
+            reviewedBy: string;
+            status: "PENDING" | "REJECTED" | "VERIFIED";
+            submittedAt: number;
+            updatedAt: number;
+            userId: Id<"users">;
+            userName: string;
+            verifiedAt: number | null;
+          }>;
+          pageStatus?: "SplitRecommended" | "SplitRequired" | null;
+          splitCursor?: string | null;
+        }
+      >;
+      listStudentVerifications: FunctionReference<
+        "query",
+        "public",
+        {
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
+          status?: "EXPIRED" | "PENDING" | "REJECTED" | "VERIFIED";
+        },
+        {
+          continueCursor: string;
+          isDone: boolean;
+          page: Array<{
+            _creationTime: number;
+            _id: Id<"studentVerifications">;
+            chsiCode: string;
+            enrollmentYear: number;
+            major: string;
+            realName: string;
+            reviewNote: string;
+            reviewedAt: number | null;
+            reviewedBy: string;
+            school: string;
+            status: "EXPIRED" | "PENDING" | "REJECTED" | "VERIFIED";
+            studentNo: string;
+            studentNoMasked: string;
+            submittedAt: number;
+            updatedAt: number;
+            userId: Id<"users">;
+            userName: string;
+            validUntil: number | null;
+          }>;
+          pageStatus?: "SplitRecommended" | "SplitRequired" | null;
+          splitCursor?: string | null;
+        }
+      >;
+      rejectIdentityVerification: FunctionReference<
+        "mutation",
+        "public",
+        { id: Id<"identityVerifications">; reason: string },
+        {
+          _creationTime: number;
+          _id: Id<"identityVerifications">;
+          consentVersion: string;
+          idNumberMask: string;
+          provider: "MANUAL_REVIEW" | "TENCENT_FACEID";
+          realNameMasked: string;
+          reviewNote: string;
+          reviewedAt: number | null;
+          reviewedBy: string;
+          status: "PENDING" | "REJECTED" | "VERIFIED";
+          submittedAt: number;
+          updatedAt: number;
+          userId: Id<"users">;
+          userName: string;
+          verifiedAt: number | null;
+        }
+      >;
+      rejectStudentVerification: FunctionReference<
+        "mutation",
+        "public",
+        { id: Id<"studentVerifications">; reason: string },
+        {
+          _creationTime: number;
+          _id: Id<"studentVerifications">;
+          chsiCode: string;
+          enrollmentYear: number;
+          major: string;
+          realName: string;
+          reviewNote: string;
+          reviewedAt: number | null;
+          reviewedBy: string;
+          school: string;
+          status: "EXPIRED" | "PENDING" | "REJECTED" | "VERIFIED";
+          studentNo: string;
+          studentNoMasked: string;
+          submittedAt: number;
+          updatedAt: number;
+          userId: Id<"users">;
+          userName: string;
+          validUntil: number | null;
+        }
+      >;
+      revealIdentityPii: FunctionReference<
+        "mutation",
+        "public",
+        { id: Id<"identityVerifications"> },
+        { id: Id<"identityVerifications">; idNumber: string; realName: string }
+      >;
+    };
   };
 };
 export type InternalApiType = {};

@@ -1,0 +1,329 @@
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
+import { v } from "convex/values";
+
+import { query } from "../_generated/server";
+import { recordAuditLog } from "../lib/audit";
+import { requireAdmin } from "../lib/auth";
+import { createAppError } from "../lib/errors";
+import { mutation } from "../lib/functions";
+import { normalizeTrimmed } from "../lib/text";
+import {
+  identityVerificationStatusValidator,
+  studentVerificationStatusValidator,
+} from "../lib/validators";
+import {
+  buildIdentityVerificationsStream,
+  buildStudentVerificationsStream,
+  getIdentityVerificationOrThrow,
+  getStudentVerificationOrThrow,
+  hydrateIdentityVerification,
+  hydrateStudentVerification,
+  identityPiiValidator,
+  identityVerificationItemValidator,
+  parseValidUntilMs,
+  studentVerificationItemValidator,
+  validateRejectReason,
+} from "./model";
+
+export const listStudentVerifications = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    status: v.optional(studentVerificationStatusValidator),
+  },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+
+    const result = await buildStudentVerificationsStream(ctx, {
+      status: args.status,
+    }).paginate(args.paginationOpts);
+
+    const page = await Promise.all(
+      result.page.map((doc) => hydrateStudentVerification(ctx, doc)),
+    );
+
+    return {
+      ...result,
+      page,
+    };
+  },
+  returns: paginationResultValidator(studentVerificationItemValidator),
+});
+
+export const approveStudentVerification = mutation({
+  args: {
+    id: v.id("studentVerifications"),
+    validUntilDate: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const admin = await requireAdmin(ctx);
+    const now = Date.now();
+    const trimmedDate = normalizeTrimmed(args.validUntilDate);
+    const validUntil = parseValidUntilMs(
+      trimmedDate.length > 0 ? trimmedDate : undefined,
+      now,
+    );
+    const existing = await getStudentVerificationOrThrow(ctx, args.id);
+
+    if (existing.status !== "PENDING") {
+      throw createAppError("CONFLICT", "该学籍认证申请已处理");
+    }
+
+    const user = await ctx.db.get("users", existing.userId);
+
+    if (!user) {
+      throw createAppError("NOT_FOUND", "关联用户不存在");
+    }
+
+    const verificationPatch = {
+      reviewedAt: now,
+      reviewedBy: admin.actor,
+      reviewNote: "",
+      status: "VERIFIED" as const,
+      updatedAt: now,
+      validUntil,
+    };
+
+    await ctx.db.patch("studentVerifications", existing._id, verificationPatch);
+
+    await ctx.db.patch("users", user._id, {
+      school: existing.school,
+      studentStatus: "VERIFIED",
+      studentVerified: true,
+      updatedAt: now,
+      verificationExpiresAt: validUntil,
+    });
+
+    await recordAuditLog(ctx, {
+      action: "STUDENT_VERIFICATION_APPROVED",
+      actor: admin.actor,
+      detail:
+        trimmedDate.length > 0 ? `有效期至 ${trimmedDate}` : "默认一年有效期",
+      resourceId: existing._id,
+      resourceType: "student_verification",
+    });
+
+    return await hydrateStudentVerification(
+      ctx,
+      {
+        ...existing,
+        ...verificationPatch,
+      },
+      user.name,
+    );
+  },
+  returns: studentVerificationItemValidator,
+});
+
+export const rejectStudentVerification = mutation({
+  args: {
+    id: v.id("studentVerifications"),
+    reason: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const admin = await requireAdmin(ctx);
+    const reason = validateRejectReason(args.reason);
+    const existing = await getStudentVerificationOrThrow(ctx, args.id);
+
+    if (existing.status !== "PENDING") {
+      throw createAppError("CONFLICT", "该学籍认证申请已处理");
+    }
+
+    const user = await ctx.db.get("users", existing.userId);
+
+    if (!user) {
+      throw createAppError("NOT_FOUND", "关联用户不存在");
+    }
+
+    const now = Date.now();
+    const verificationPatch = {
+      reviewedAt: now,
+      reviewedBy: admin.actor,
+      reviewNote: reason,
+      status: "REJECTED" as const,
+      updatedAt: now,
+    };
+
+    await ctx.db.patch("studentVerifications", existing._id, verificationPatch);
+
+    await ctx.db.patch("users", user._id, {
+      studentStatus: "REJECTED",
+      studentVerified: false,
+      updatedAt: now,
+      verificationExpiresAt: null,
+    });
+
+    await recordAuditLog(ctx, {
+      action: "STUDENT_VERIFICATION_REJECTED",
+      actor: admin.actor,
+      detail: reason,
+      resourceId: existing._id,
+      resourceType: "student_verification",
+    });
+
+    return await hydrateStudentVerification(
+      ctx,
+      {
+        ...existing,
+        ...verificationPatch,
+      },
+      user.name,
+    );
+  },
+  returns: studentVerificationItemValidator,
+});
+
+export const listIdentityVerifications = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    status: v.optional(identityVerificationStatusValidator),
+  },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+
+    const result = await buildIdentityVerificationsStream(ctx, {
+      status: args.status,
+    }).paginate(args.paginationOpts);
+
+    const page = await Promise.all(
+      result.page.map((doc) => hydrateIdentityVerification(ctx, doc)),
+    );
+
+    return {
+      ...result,
+      page,
+    };
+  },
+  returns: paginationResultValidator(identityVerificationItemValidator),
+});
+
+export const revealIdentityPii = mutation({
+  args: {
+    id: v.id("identityVerifications"),
+  },
+  handler: async (ctx, args) => {
+    const admin = await requireAdmin(ctx);
+    const existing = await getIdentityVerificationOrThrow(ctx, args.id);
+
+    await recordAuditLog(ctx, {
+      action: "IDENTITY_PII_VIEWED",
+      actor: admin.actor,
+      detail: "管理员查看实名核验敏感证件号",
+      resourceId: existing._id,
+      resourceType: "identity_verification",
+    });
+
+    return {
+      id: existing._id,
+      idNumber: existing.idNumber,
+      realName: existing.realName,
+    };
+  },
+  returns: identityPiiValidator,
+});
+
+export const approveIdentityVerification = mutation({
+  args: {
+    id: v.id("identityVerifications"),
+  },
+  handler: async (ctx, args) => {
+    const admin = await requireAdmin(ctx);
+    const existing = await getIdentityVerificationOrThrow(ctx, args.id);
+
+    if (existing.status !== "PENDING") {
+      throw createAppError("CONFLICT", "该实名认证申请已处理");
+    }
+
+    const user = await ctx.db.get("users", existing.userId);
+
+    if (!user) {
+      throw createAppError("NOT_FOUND", "关联用户不存在");
+    }
+
+    const now = Date.now();
+    const verificationPatch = {
+      reviewedAt: now,
+      reviewedBy: admin.actor,
+      reviewNote: "",
+      status: "VERIFIED" as const,
+      updatedAt: now,
+      verifiedAt: now,
+    };
+
+    await ctx.db.patch(
+      "identityVerifications",
+      existing._id,
+      verificationPatch,
+    );
+
+    await ctx.db.patch("users", user._id, {
+      ownerVerified: true,
+      updatedAt: now,
+    });
+
+    await recordAuditLog(ctx, {
+      action: "IDENTITY_VERIFICATION_APPROVED",
+      actor: admin.actor,
+      detail: "人工核验通过",
+      resourceId: existing._id,
+      resourceType: "identity_verification",
+    });
+
+    return await hydrateIdentityVerification(
+      ctx,
+      {
+        ...existing,
+        ...verificationPatch,
+      },
+      user.name,
+    );
+  },
+  returns: identityVerificationItemValidator,
+});
+
+export const rejectIdentityVerification = mutation({
+  args: {
+    id: v.id("identityVerifications"),
+    reason: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const admin = await requireAdmin(ctx);
+    const reason = validateRejectReason(args.reason);
+    const existing = await getIdentityVerificationOrThrow(ctx, args.id);
+
+    if (existing.status !== "PENDING") {
+      throw createAppError("CONFLICT", "该实名认证申请已处理");
+    }
+
+    const now = Date.now();
+    const verificationPatch = {
+      reviewedAt: now,
+      reviewedBy: admin.actor,
+      reviewNote: reason,
+      status: "REJECTED" as const,
+      updatedAt: now,
+    };
+
+    await ctx.db.patch(
+      "identityVerifications",
+      existing._id,
+      verificationPatch,
+    );
+
+    await recordAuditLog(ctx, {
+      action: "IDENTITY_VERIFICATION_REJECTED",
+      actor: admin.actor,
+      detail: reason,
+      resourceId: existing._id,
+      resourceType: "identity_verification",
+    });
+
+    return await hydrateIdentityVerification(ctx, {
+      ...existing,
+      ...verificationPatch,
+    });
+  },
+  returns: identityVerificationItemValidator,
+});

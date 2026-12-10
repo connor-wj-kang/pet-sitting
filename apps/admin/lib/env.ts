@@ -58,6 +58,17 @@ export const parsePublicEnv = (env: {
   };
 };
 
+export const isSecureCookieEnv = (
+  convexUrl: string | undefined,
+  nodeEnv: string | undefined,
+): boolean => {
+  if (convexUrl) {
+    return convexUrl.startsWith("https://");
+  }
+
+  return nodeEnv === "production";
+};
+
 export const publicEnv = parsePublicEnv({
   NEXT_PUBLIC_CONVEX_MOCK: process.env.NEXT_PUBLIC_CONVEX_MOCK,
   NEXT_PUBLIC_CONVEX_URL: process.env.NEXT_PUBLIC_CONVEX_URL,

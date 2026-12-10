@@ -5,6 +5,8 @@ import {
 import { v } from "convex/values";
 
 import { query } from "../_generated/server";
+import { recordAuditLog } from "../lib/audit";
+import { requireAdmin } from "../lib/auth";
 import { mutation } from "../lib/functions";
 import {
   buildLeadsStream,
@@ -21,6 +23,8 @@ export const get = query({
     id: v.id("leads"),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+
     return await ctx.db.get("leads", args.id);
   },
   returns: v.union(leadDocValidator, v.null()),
@@ -34,6 +38,8 @@ export const list = query({
     status: v.optional(leadStatusValidator),
   },
   handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+
     return await buildLeadsStream(ctx, {
       role: args.role,
       search: args.search,
@@ -46,6 +52,8 @@ export const list = query({
 export const stats = query({
   args: {},
   handler: async (ctx) => {
+    await requireAdmin(ctx);
+
     return await getLeadStats(ctx);
   },
   returns: leadStatsValidator,
@@ -58,6 +66,7 @@ export const update = mutation({
     status: v.optional(leadStatusValidator),
   },
   handler: async (ctx, args) => {
+    const admin = await requireAdmin(ctx);
     const existing = await getLeadOrThrow(ctx, args.id);
     const nextAdminNote =
       args.adminNote !== undefined
@@ -85,6 +94,19 @@ export const update = mutation({
 
     await ctx.db.patch("leads", existing._id, patch);
 
+    const detail =
+      nextAdminNote.length > 0
+        ? `状态 ${existing.status} -> ${nextStatus}；备注：${nextAdminNote}`
+        : `状态 ${existing.status} -> ${nextStatus}`;
+
+    await recordAuditLog(ctx, {
+      action: "LEAD_UPDATED",
+      actor: admin.actor,
+      detail,
+      resourceId: existing._id,
+      resourceType: "lead",
+    });
+
     return {
       ...existing,
       ...patch,
@@ -98,9 +120,18 @@ export const remove = mutation({
     id: v.id("leads"),
   },
   handler: async (ctx, args) => {
+    const admin = await requireAdmin(ctx);
     const existing = await getLeadOrThrow(ctx, args.id);
 
     await ctx.db.delete("leads", existing._id);
+
+    await recordAuditLog(ctx, {
+      action: "LEAD_REMOVED",
+      actor: admin.actor,
+      detail: `删除线索 ${existing.name}（${existing.role}）`,
+      resourceId: existing._id,
+      resourceType: "lead",
+    });
 
     return {
       deleted: true as const,

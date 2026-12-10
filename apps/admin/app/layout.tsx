@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 
 import { Geist, Geist_Mono, Noto_Sans_SC } from "next/font/google";
+import { Suspense } from "react";
 
-import AdminShell from "@/components/admin-shell";
+import LiveConvexAuthServerProvider from "@/components/auth/live-convex-auth-server-provider";
 import ConvexClientProvider from "@/components/convex-client-provider";
 import { StoreProvider } from "@/components/store-provider";
 import ThemeProvider from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { isLiveAuthEnabled } from "@/lib/convex-auth";
 
 import "./globals.css";
 
@@ -28,7 +30,7 @@ const notoSansSC = Noto_Sans_SC({
 });
 
 export const metadata: Metadata = {
-  description: "喂宠到家运营管理后台与试点留资跟进工作台",
+  description: "喂宠到家综合运营管理后台：留资、审核、履约、资金与风控治理",
   title: {
     default: "喂宠到家管理后台",
     template: "%s｜喂宠到家管理后台",
@@ -36,6 +38,14 @@ export const metadata: Metadata = {
 };
 
 const RootLayout = ({ children }: LayoutProps<"/">) => {
+  const appProviders = (
+    <StoreProvider>
+      <TooltipProvider>
+        <Toaster>{children}</Toaster>
+      </TooltipProvider>
+    </StoreProvider>
+  );
+
   return (
     <html
       className={`
@@ -54,15 +64,15 @@ const RootLayout = ({ children }: LayoutProps<"/">) => {
           disableTransitionOnChange
           enableSystem
         >
-          <ConvexClientProvider>
-            <StoreProvider>
-              <TooltipProvider>
-                <Toaster>
-                  <AdminShell>{children}</AdminShell>
-                </Toaster>
-              </TooltipProvider>
-            </StoreProvider>
-          </ConvexClientProvider>
+          {isLiveAuthEnabled() ? (
+            <Suspense fallback={<div className="min-h-screen bg-background" />}>
+              <LiveConvexAuthServerProvider>
+                {appProviders}
+              </LiveConvexAuthServerProvider>
+            </Suspense>
+          ) : (
+            <ConvexClientProvider>{appProviders}</ConvexClientProvider>
+          )}
         </ThemeProvider>
       </body>
     </html>

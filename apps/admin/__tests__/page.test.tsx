@@ -1,11 +1,11 @@
 import { screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 
-import Home from "@/app/page";
+import Home from "@/app/(console)/page";
 import { createDefaultMockConvexClient } from "@/lib/convex-mock-fixtures";
 import { renderWithProviders } from "@/test-utils/render";
 
-test("renders the operations overview with live lead stats and pending queue", () => {
+test("renders the operations overview with live metrics, action queues, and pending leads", () => {
   renderWithProviders(<Home />, {
     convexClient: createDefaultMockConvexClient(),
   });
