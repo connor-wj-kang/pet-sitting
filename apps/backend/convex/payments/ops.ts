@@ -31,13 +31,13 @@ import {
 
 export const preparePayment = internalMutation({
   args: {
-    now: v.optional(v.number()),
+    now: v.number(),
     orderId: v.string(),
     ownerId: v.id("users"),
   },
   handler: async (ctx, args) => {
     return await preparePaymentTx(ctx, {
-      now: args.now ?? Date.now(),
+      now: args.now,
       orderId: args.orderId,
       ownerId: args.ownerId,
     });
@@ -47,13 +47,13 @@ export const preparePayment = internalMutation({
 
 export const markPaymentPrepared = internalMutation({
   args: {
-    now: v.optional(v.number()),
+    now: v.number(),
     paymentId: v.id("payments"),
     prepayId: v.string(),
   },
   handler: async (ctx, args) => {
     return await markPaymentPreparedTx(ctx, {
-      now: args.now ?? Date.now(),
+      now: args.now,
       paymentId: args.paymentId,
       prepayId: args.prepayId,
     });
@@ -65,14 +65,14 @@ export const markPaymentFailed = internalMutation({
   args: {
     allowPrepared: v.optional(v.boolean()),
     message: v.string(),
-    now: v.optional(v.number()),
+    now: v.number(),
     paymentId: v.id("payments"),
   },
   handler: async (ctx, args) => {
     return await markPaymentFailedTx(ctx, {
       allowPrepared: args.allowPrepared,
       message: args.message,
-      now: args.now ?? Date.now(),
+      now: args.now,
       paymentId: args.paymentId,
     });
   },
@@ -94,7 +94,7 @@ export const getPaymentForOwner = internalQuery({
 export const applyPaymentNotice = internalMutation({
   args: {
     amountFen: v.number(),
-    now: v.optional(v.number()),
+    now: v.number(),
     outTradeNo: v.string(),
     successAt: v.union(v.number(), v.null()),
     tradeState: v.string(),
@@ -103,7 +103,7 @@ export const applyPaymentNotice = internalMutation({
   handler: async (ctx, args) => {
     return await applyPaymentNoticeTx(ctx, {
       amountFen: args.amountFen,
-      now: args.now ?? Date.now(),
+      now: args.now,
       outTradeNo: args.outTradeNo,
       successAt: args.successAt,
       tradeState: args.tradeState,
@@ -119,7 +119,7 @@ export const applyPaymentNotice = internalMutation({
 
 export const requestRefund = internalMutation({
   args: {
-    now: v.optional(v.number()),
+    now: v.number(),
     orderId: v.string(),
     ownerId: v.id("users"),
     reason: v.optional(v.string()),
@@ -133,7 +133,7 @@ export const requestRefund = internalMutation({
     }
 
     return await requestRefundTx(ctx, {
-      now: args.now ?? Date.now(),
+      now: args.now,
       orderId: args.orderId,
       ownerId: args.ownerId,
       reason: args.reason,
@@ -145,7 +145,7 @@ export const requestRefund = internalMutation({
 export const applyRefundResult = internalMutation({
   args: {
     amountFen: v.number(),
-    now: v.optional(v.number()),
+    now: v.number(),
     refundId: v.id("refunds"),
     status: v.string(),
     successAt: v.union(v.number(), v.null()),
@@ -154,7 +154,7 @@ export const applyRefundResult = internalMutation({
   handler: async (ctx, args) => {
     return await applyRefundResultTx(ctx, {
       amountFen: args.amountFen,
-      now: args.now ?? Date.now(),
+      now: args.now,
       refundId: args.refundId,
       status: args.status,
       successAt: args.successAt,
@@ -206,12 +206,12 @@ export const listExpiredPendingPayments = internalQuery({
 
 export const expirePendingPayment = internalMutation({
   args: {
-    now: v.optional(v.number()),
+    now: v.number(),
     orderId: v.id("orders"),
   },
   handler: async (ctx, args) => {
     return await expirePendingPaymentTx(ctx, {
-      now: args.now ?? Date.now(),
+      now: args.now,
       orderId: args.orderId,
     });
   },

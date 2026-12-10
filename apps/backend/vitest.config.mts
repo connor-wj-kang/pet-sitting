@@ -110,6 +110,7 @@ export default defineConfig({
               ],
             },
           },
+          setupFiles: ["./vitest.setup.ts"],
         },
       },
       {
@@ -118,6 +119,7 @@ export default defineConfig({
           environment: "node",
           include: ["convex/**/*.node.test.{ts,js}"],
           name: "convex-node",
+          setupFiles: ["./vitest.setup.ts"],
         },
       },
       {

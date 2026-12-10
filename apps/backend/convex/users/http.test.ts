@@ -719,7 +719,7 @@ describe("users HTTP router & ops", () => {
   test("covers validation branches, student verification labels, expired session cleanup, and tie-breaking", async () => {
     const t = createTestConvex();
     const fetchUsers = createUsersFetcher(t);
-    const now = Date.UTC(2026, 11, 10, 12, 0, 0);
+    const now = Date.now();
 
     await expect(
       t.mutation(internal.users.ops.login, {

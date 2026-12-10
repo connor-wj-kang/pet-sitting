@@ -1089,7 +1089,6 @@ export const verifyContentSecurityUrl = internalAction({
   args: {
     echostr: v.string(),
     nonce: v.string(),
-    now: v.optional(v.number()),
     signature: v.string(),
     timestamp: v.string(),
   },
@@ -1120,7 +1119,7 @@ export const verifyContentSecurityUrl = internalAction({
           signature: args.signature,
           timestamp: args.timestamp,
         },
-        args.now ?? Date.now(),
+        Date.now(),
       );
 
       return { body: echo, status: 200 as const };
@@ -1145,7 +1144,6 @@ export const handleContentSecurityCallback = internalAction({
     encryptType: v.string(),
     msgSignature: v.string(),
     nonce: v.string(),
-    now: v.optional(v.number()),
     signature: v.string(),
     timestamp: v.string(),
   },
@@ -1167,7 +1165,7 @@ export const handleContentSecurityCallback = internalAction({
       return { body: "Not Found", status: 404 as const };
     }
 
-    const now = args.now ?? Date.now();
+    const now = Date.now();
     let notification: WeChatCallbackNotification;
 
     try {
@@ -1222,12 +1220,11 @@ export const handleContentSecurityCallback = internalAction({
 
 export const runMachineReview = internalAction({
   args: {
-    now: v.optional(v.number()),
     openId: v.string(),
     postId: v.id("communityPosts"),
   },
   handler: async (ctx, args): Promise<CommunityPostView | null> => {
-    const now = args.now ?? Date.now();
+    const now = Date.now();
     const postInfo: null | {
       authorId: Id<"users">;
       content: string;
@@ -1358,7 +1355,6 @@ export const runMachineReview = internalAction({
 
 export const moderateMomentWithAi = internalAction({
   args: {
-    now: v.optional(v.number()),
     postId: v.id("communityPosts"),
   },
   handler: async (
@@ -1415,7 +1411,7 @@ export const moderateMomentWithAi = internalAction({
       {
         decision: verdict.decision,
         model: verdict.model,
-        now: args.now ?? Date.now(),
+        now: Date.now(),
         postId: args.postId,
         reason: verdict.reason,
         riskLevel: verdict.riskLevel,
@@ -1445,7 +1441,7 @@ export const generateDailyPetTipForPet = internalAction({
     latitude: v.optional(v.number()),
     longitude: v.optional(v.number()),
     note: v.string(),
-    now: v.optional(v.number()),
+    now: v.number(),
     ownerId: v.id("users"),
     petId: v.id("pets"),
     petName: v.string(),
@@ -1463,7 +1459,7 @@ export const generateDailyPetTipForPet = internalAction({
     tipDate: string;
     title: string;
   }> => {
-    const now = args.now ?? Date.now();
+    const { now } = args;
     const config = getZhipuClientConfigFromEnv();
     let title = "";
     let tip = "";

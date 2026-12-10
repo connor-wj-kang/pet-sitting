@@ -924,10 +924,11 @@ describe("community/node internalActions end-to-end with convex-test", () => {
   });
 
   test("executes verifyContentSecurityUrl and handleContentSecurityCallback actions", async () => {
-    const t = createTestConvex();
-    const { userId } = await createTestUserSession(t);
     const nowSec = 1_800_000_000;
     const nowMs = nowSec * 1000;
+    vi.setSystemTime(nowMs);
+    const t = createTestConvex();
+    const { userId } = await createTestUserSession(t);
     const timestamp = String(nowSec);
     const nonce = "nonce-act";
 
@@ -936,7 +937,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
       await t.action(internal.community.node.verifyContentSecurityUrl, {
         echostr: "hi",
         nonce,
-        now: nowMs,
         signature: "any",
         timestamp,
       }),
@@ -947,7 +947,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
         encryptType: "",
         msgSignature: "",
         nonce,
-        now: nowMs,
         signature: "any",
         timestamp,
       }),
@@ -966,7 +965,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
       await t.action(internal.community.node.verifyContentSecurityUrl, {
         echostr: "hi",
         nonce,
-        now: nowMs,
         signature: "any",
         timestamp,
       }),
@@ -977,7 +975,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
         encryptType: "",
         msgSignature: "",
         nonce,
-        now: nowMs,
         signature: "any",
         timestamp,
       }),
@@ -992,7 +989,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
       await t.action(internal.community.node.verifyContentSecurityUrl, {
         echostr: "ready-echo",
         nonce,
-        now: nowMs,
         signature: sig,
         timestamp,
       }),
@@ -1002,7 +998,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
       await t.action(internal.community.node.verifyContentSecurityUrl, {
         echostr: "ready-echo",
         nonce,
-        now: nowMs,
         signature: "wrong",
         timestamp,
       }),
@@ -1014,7 +1009,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
         encryptType: "",
         msgSignature: "",
         nonce,
-        now: nowMs,
         signature: "wrong",
         timestamp,
       }),
@@ -1026,7 +1020,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
         encryptType: "",
         msgSignature: "",
         nonce,
-        now: nowMs,
         signature: sig,
         timestamp,
       }),
@@ -1084,7 +1077,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
         encryptType: "",
         msgSignature: "",
         nonce,
-        now: nowMs,
         signature: sig,
         timestamp,
       }),
@@ -1101,9 +1093,14 @@ describe("community/node internalActions end-to-end with convex-test", () => {
   });
 
   test("executes runMachineReview across missing post, missing creds, text failure, image submission, and fallbacks", async () => {
-    const t = createTestConvex();
-    const { openId, userId } = await createTestUserSession(t);
     const nowMs = 1_800_000_000_000;
+    vi.setSystemTime(nowMs - 10 * 24 * 60 * 60 * 1000);
+    const t = createTestConvex();
+    const olderUser = await createTestUserSession(t, {
+      now: nowMs - 10 * 24 * 60 * 60 * 1000,
+    });
+    vi.setSystemTime(nowMs);
+    const { openId, userId } = await createTestUserSession(t, { now: nowMs });
     const warnSpy = vi
       .spyOn(console, "warn")
       .mockImplementation(() => undefined);
@@ -1148,7 +1145,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
 
     expect(
       await t.action(internal.community.node.runMachineReview, {
-        now: nowMs,
         openId,
         postId: deletedPostId,
       }),
@@ -1168,9 +1164,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
       return created.post.id;
     };
 
-    const olderUser = await createTestUserSession(t, {
-      now: nowMs - 10 * 24 * 60 * 60 * 1000,
-    });
     const olderStorageId = await t.run(async (ctx) => {
       const id = await ctx.storage.store(
         new Blob(["pic"], { type: "image/jpeg" }),
@@ -1207,7 +1200,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
     const noCredsResult = await t.action(
       internal.community.node.runMachineReview,
       {
-        now: nowMs,
         openId,
         postId: noCredsPostId,
       },
@@ -1230,7 +1222,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
     const failTextResult = await t.action(
       internal.community.node.runMachineReview,
       {
-        now: nowMs,
         openId: olderUser.openId,
         postId: failTextPostId,
       },
@@ -1267,7 +1258,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
     const noCallbackResult = await t.action(
       internal.community.node.runMachineReview,
       {
-        now: nowMs,
         openId: olderUser.openId,
         postId: noCallbackPostId,
       },
@@ -1284,7 +1274,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
     const fullImgResult = await t.action(
       internal.community.node.runMachineReview,
       {
-        now: nowMs,
         openId: olderUser.openId,
         postId: fullImgPostId,
       },
@@ -1319,7 +1308,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
     const imgSubmitFailRes = await t.action(
       internal.community.node.runMachineReview,
       {
-        now: nowMs,
         openId: olderUser.openId,
         postId: imgSubmitFailPostId,
       },
@@ -1353,7 +1341,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
     const textApproved = await t.action(
       internal.community.node.runMachineReview,
       {
-        now: nowMs,
         openId: olderUser.openId,
         postId: textOnlyPostId,
       },
@@ -1384,7 +1371,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
     });
 
     const badUrlRes = await t.action(internal.community.node.runMachineReview, {
-      now: nowMs,
       openId: olderUser.openId,
       postId: badUrlPostId,
     });
@@ -1395,9 +1381,10 @@ describe("community/node internalActions end-to-end with convex-test", () => {
   });
 
   test("executes moderateMomentWithAi and generateDailyPetTipForPet with ZhipuAI and fallback", async () => {
+    const nowMs = Date.UTC(2026, 11, 10, 4, 0, 0);
+    vi.setSystemTime(nowMs);
     const t = createTestConvex();
     const { userId } = await createTestUserSession(t);
-    const nowMs = Date.UTC(2026, 11, 10, 4, 0, 0);
     const warnSpy = vi
       .spyOn(console, "warn")
       .mockImplementation(() => undefined);
@@ -1440,7 +1427,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
     vi.stubEnv("ZHIPU_API_KEY", "");
     expect(
       await t.action(internal.community.node.moderateMomentWithAi, {
-        now: nowMs,
         postId,
       }),
     ).toMatchObject({ applied: false, decision: null });
@@ -1507,7 +1493,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
     const modRes = await t.action(
       internal.community.node.moderateMomentWithAi,
       {
-        now: nowMs,
         postId,
       },
     );
@@ -1521,7 +1506,6 @@ describe("community/node internalActions end-to-end with convex-test", () => {
     const repeatModRes = await t.action(
       internal.community.node.moderateMomentWithAi,
       {
-        now: nowMs,
         postId,
       },
     );

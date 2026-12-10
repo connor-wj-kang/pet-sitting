@@ -1507,16 +1507,17 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
       ],
     });
 
+    vi.setSystemTime(now + 2000);
     const expiredBatch = await t.mutation(
       internal.community.ops.expireMachineReviews,
-      { batchSize: 1, now: now + 2000 },
+      { batchSize: 1 },
     );
 
     expect(expiredBatch).toEqual({ expiredCount: 1, hasMore: true });
 
     const expiredSecond = await t.mutation(
       internal.community.ops.expireMachineReviews,
-      { batchSize: 50, now: now + 2000 },
+      { batchSize: 50 },
     );
 
     expect(expiredSecond).toEqual({ expiredCount: 1, hasMore: false });
@@ -1710,8 +1711,9 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
   });
 
   test("manages wechatTokens cache, AI moderation verdicts, pending sweep, and daily pet tips crons", async () => {
-    const t = createTestConvex();
     const now = Date.UTC(2026, 11, 10, 6, 0, 0);
+    vi.setSystemTime(now);
+    const t = createTestConvex();
     const activeOwner = await createTestUserSession(t, { now });
     const disabledOwner = await createTestUserSession(t, {
       now,
@@ -1847,7 +1849,7 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
       await t.mutation(internal.community.ops.enqueuePendingMomentsForAi, {}),
     ).toEqual({ enqueuedCount: 0, skippedUnconfigured: true });
     expect(
-      await t.mutation(internal.community.ops.enqueueDailyPetTips, { now }),
+      await t.mutation(internal.community.ops.enqueueDailyPetTips, {}),
     ).toEqual({ enqueuedCount: 0, hasMore: false, skippedUnconfigured: true });
 
     expect(
@@ -1960,7 +1962,7 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
 
     const tipsBatch1 = await t.mutation(
       internal.community.ops.enqueueDailyPetTips,
-      { batchSize: 1, now, tipDate: "2026-12-10" },
+      { batchSize: 1, tipDate: "2026-12-10" },
     );
 
     expect(tipsBatch1).toEqual({
@@ -1987,14 +1989,14 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
 
     const tipsSkipped = await t.mutation(
       internal.community.ops.enqueueDailyPetTips,
-      { now, tipDate: "2026-12-10" },
+      { tipDate: "2026-12-10" },
     );
 
     expect(tipsSkipped.enqueuedCount).toBe(0);
 
     const tipsForced = await t.mutation(
       internal.community.ops.enqueueDailyPetTips,
-      { force: true, now },
+      { force: true },
     );
 
     expect(tipsForced.enqueuedCount).toBe(1);
@@ -2013,7 +2015,7 @@ describe("community HTTP router (communityHttp)", () => {
 
   test("handles all 4 authenticated MiniProgram routes and 2 public WeChat webhooks", async () => {
     const t = createTestConvex();
-    const now = Date.UTC(2026, 11, 10, 8, 0, 0);
+    const now = Date.now();
     const { token, userId } = await createTestUserSession(t, { now });
     const app = createApiRouter();
 
@@ -2263,5 +2265,9 @@ describe("community HTTP router (communityHttp)", () => {
 
     expect(oversizedWebhook.status).toBe(400);
     expect(await oversizedWebhook.text()).toBe("fail");
+
+    await t.run(async (ctx) => {
+      await cancelAllWorkpools(ctx);
+    });
   });
 });

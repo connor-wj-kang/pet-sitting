@@ -37,7 +37,7 @@ export const openDispute = internalMutation({
     category: v.optional(v.string()),
     description: v.string(),
     evidencePhotos: v.optional(v.array(v.string())),
-    now: v.optional(v.number()),
+    now: v.number(),
     orderId: v.string(),
   },
   handler: async (ctx, args) => {
@@ -46,7 +46,7 @@ export const openDispute = internalMutation({
       category: args.category,
       description: args.description,
       evidencePhotos: args.evidencePhotos,
-      now: args.now ?? Date.now(),
+      now: args.now,
       orderId: args.orderId,
     });
   },
@@ -94,13 +94,13 @@ export const getStudentEarnings = internalQuery({
 export const requestWithdrawal = internalMutation({
   args: {
     note: v.optional(v.string()),
-    now: v.optional(v.number()),
+    now: v.number(),
     sitterId: v.id("users"),
   },
   handler: async (ctx, args) => {
     return await requestWithdrawalTx(ctx, {
       note: args.note,
-      now: args.now ?? Date.now(),
+      now: args.now,
       sitterId: args.sitterId,
     });
   },
@@ -124,12 +124,11 @@ export const listSitterWithdrawals = internalQuery({
 export const releaseEligibleSettlements = internalMutation({
   args: {
     batchSize: v.optional(v.number()),
-    now: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     return await releaseEligibleSettlementsTx(ctx, {
       batchSize: args.batchSize ?? 50,
-      now: args.now ?? Date.now(),
+      now: Date.now(),
     });
   },
   returns: v.object({

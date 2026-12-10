@@ -196,7 +196,7 @@ export const createPost = internalMutation({
     images: v.array(v.string()),
     milestoneText: v.optional(v.string()),
     mood: v.optional(v.string()),
-    now: v.optional(v.number()),
+    now: v.number(),
     petBreed: v.optional(v.string()),
     petId: v.optional(v.string()),
     petName: v.optional(v.string()),
@@ -206,7 +206,7 @@ export const createPost = internalMutation({
     ctx,
     args,
   ): Promise<{ needsMachineReview: boolean; post: CommunityPostView }> => {
-    const now = args.now ?? Date.now();
+    const { now } = args;
     const author = await ctx.db.get("users", args.authorId);
 
     if (!author) {
@@ -685,13 +685,12 @@ export const handleMachineMediaResult = internalMutation({
 export const expireMachineReviews = internalMutation({
   args: {
     batchSize: v.optional(v.number()),
-    now: v.optional(v.number()),
   },
   handler: async (
     ctx,
     args,
   ): Promise<{ expiredCount: number; hasMore: boolean }> => {
-    const now = args.now ?? Date.now();
+    const now = Date.now();
     const batchSize = clampBatchSize(
       args.batchSize,
       DEFAULT_EXPIRE_BATCH_SIZE,
@@ -1061,7 +1060,6 @@ export const enqueueDailyPetTips = internalMutation({
     batchSize: v.optional(v.number()),
     cursor: v.optional(v.union(v.string(), v.null())),
     force: v.optional(v.boolean()),
-    now: v.optional(v.number()),
     tipDate: v.optional(v.string()),
   },
   handler: async (
@@ -1080,7 +1078,7 @@ export const enqueueDailyPetTips = internalMutation({
       };
     }
 
-    const now = args.now ?? Date.now();
+    const now = Date.now();
     const tipDate =
       args.tipDate !== undefined && args.tipDate.trim().length > 0
         ? args.tipDate.trim()

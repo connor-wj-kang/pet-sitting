@@ -173,6 +173,7 @@ describe("verifications HTTP router & ops", () => {
   });
 
   test("handles manual identity verification, validation, and transparent admin revealIdentityPii", async () => {
+    vi.setSystemTime(Date.UTC(2026, 11, 10, 8, 0, 0));
     const t = createTestConvex();
     const fetchVerif = createVerificationsFetcher(t);
     const { asAdmin } = await signUpTestAdmin(t);

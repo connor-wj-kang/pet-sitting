@@ -34,5 +34,6 @@ export default defineConfig({
     },
     environment: "node",
     include: ["__tests__/**/*.test.ts"],
+    setupFiles: ["./vitest.setup.ts"],
   },
 });

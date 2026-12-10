@@ -8,6 +8,28 @@ import {
 } from "@pet-sitting/eslint-config";
 import { defineConfig, globalIgnores } from "eslint/config";
 
+const forbiddenWallClockInModelSyntax = [
+  {
+    message:
+      "Do not read wall-clock time (`Date.now()`) inside domain model modules. Pass `now: number` explicitly from the entrypoint.",
+    selector:
+      'CallExpression[callee.type="MemberExpression"][callee.object.name="Date"][callee.property.name="now"]',
+  },
+  {
+    message:
+      "Do not read wall-clock time (`new Date()`) inside domain model modules. Pass `now: number` explicitly from the entrypoint.",
+    selector:
+      'NewExpression[callee.type="Identifier"][callee.name="Date"][arguments.length=0]',
+  },
+];
+
+const optionalNowArgSyntax = {
+  message:
+    "Do not declare optional `now` args that silently fall back to `Date.now()`. Either require `now: v.number()` or omit `now` and rely on the ambient clock.",
+  selector:
+    'CallExpression[callee.type="Identifier"][callee.name=/^(?:query|mutation|action|internalQuery|internalMutation|internalAction|testingMutation)$/] > ObjectExpression > Property[key.name="args"] > ObjectExpression > Property[key.name="now"] > CallExpression[callee.type="MemberExpression"][callee.object.name="v"][callee.property.name="optional"]',
+};
+
 const missingReturnsValidatorSyntax = {
   message:
     "Define an explicit `returns` validator on every registered Convex function so `api-spec/api.ts` generates complete end-to-end types.",
@@ -46,22 +68,33 @@ const eslintConfig = defineConfig([
         "error",
         doubleTypeAssertionSyntax,
         missingReturnsValidatorSyntax,
+        optionalNowArgSyntax,
       ],
     },
   },
   {
-    files: [
-      "convex/*/model.ts",
-      "convex/*/model/**/*.ts",
-      "convex/*/schema.ts",
-      "convex/*/http.ts",
-    ],
+    files: ["convex/*/model.ts", "convex/*/model/**/*.ts"],
     ignores: ["convex/**/*.test.{ts,js}"],
     rules: {
       "no-restricted-syntax": [
         "error",
         doubleTypeAssertionSyntax,
         missingReturnsValidatorSyntax,
+        optionalNowArgSyntax,
+        forbiddenFunctionRegistrationSyntax,
+        ...forbiddenWallClockInModelSyntax,
+      ],
+    },
+  },
+  {
+    files: ["convex/*/schema.ts", "convex/*/http.ts"],
+    ignores: ["convex/**/*.test.{ts,js}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        doubleTypeAssertionSyntax,
+        missingReturnsValidatorSyntax,
+        optionalNowArgSyntax,
         forbiddenFunctionRegistrationSyntax,
       ],
     },

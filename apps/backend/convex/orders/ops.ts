@@ -191,7 +191,7 @@ export const publishTask = internalMutation({
     longitude: v.number(),
     mode: v.string(),
     note: v.optional(v.string()),
-    now: v.optional(v.number()),
+    now: v.number(),
     ownerId: v.id("users"),
     petId: v.optional(v.string()),
     petIds: v.optional(v.array(v.string())),
@@ -207,10 +207,7 @@ export const publishTask = internalMutation({
     walkDurationMinutes: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    return await publishTaskTx(ctx, {
-      ...args,
-      now: args.now ?? Date.now(),
-    });
+    return await publishTaskTx(ctx, args);
   },
   returns: taskViewValidator,
 });
@@ -222,17 +219,14 @@ export const submitBid = internalMutation({
     agreementVersion: v.string(),
     clientIp: v.string(),
     message: v.optional(v.string()),
-    now: v.optional(v.number()),
+    now: v.number(),
     priceFen: v.optional(v.number()),
     studentId: v.id("users"),
     taskId: v.string(),
     userAgent: v.string(),
   },
   handler: async (ctx, args) => {
-    return await submitBidTx(ctx, {
-      ...args,
-      now: args.now ?? Date.now(),
-    });
+    return await submitBidTx(ctx, args);
   },
   returns: taskViewValidator,
 });
@@ -240,14 +234,14 @@ export const submitBid = internalMutation({
 export const awardTask = internalMutation({
   args: {
     bidId: v.string(),
-    now: v.optional(v.number()),
+    now: v.number(),
     ownerId: v.id("users"),
     taskId: v.string(),
   },
   handler: async (ctx, args) => {
     return await awardTaskTx(ctx, {
       bidId: args.bidId,
-      now: args.now ?? Date.now(),
+      now: args.now,
       ownerId: args.ownerId,
       taskId: args.taskId,
     });
@@ -257,13 +251,13 @@ export const awardTask = internalMutation({
 
 export const reopenTask = internalMutation({
   args: {
-    now: v.optional(v.number()),
+    now: v.number(),
     ownerId: v.id("users"),
     taskId: v.string(),
   },
   handler: async (ctx, args) => {
     return await reopenTaskTx(ctx, {
-      now: args.now ?? Date.now(),
+      now: args.now,
       ownerId: args.ownerId,
       taskId: args.taskId,
     });
@@ -277,13 +271,13 @@ export const reopenTask = internalMutation({
 
 export const cancelTask = internalMutation({
   args: {
-    now: v.optional(v.number()),
+    now: v.number(),
     ownerId: v.id("users"),
     taskId: v.string(),
   },
   handler: async (ctx, args) => {
     return await cancelTaskTx(ctx, {
-      now: args.now ?? Date.now(),
+      now: args.now,
       ownerId: args.ownerId,
       taskId: args.taskId,
     });
@@ -301,15 +295,12 @@ export const checkIn = internalMutation({
     dayIndex: v.optional(v.number()),
     latitude: v.optional(v.number()),
     longitude: v.optional(v.number()),
-    now: v.optional(v.number()),
+    now: v.number(),
     orderId: v.string(),
     studentId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    return await checkInOrderTx(ctx, {
-      ...args,
-      now: args.now ?? Date.now(),
-    });
+    return await checkInOrderTx(ctx, args);
   },
   returns: taskViewValidator,
 });
@@ -318,15 +309,12 @@ export const updateVisitChecklist = internalMutation({
   args: {
     checklistDone: v.array(v.string()),
     dayIndex: v.optional(v.number()),
-    now: v.optional(v.number()),
+    now: v.number(),
     orderId: v.string(),
     studentId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    return await updateVisitChecklistTx(ctx, {
-      ...args,
-      now: args.now ?? Date.now(),
-    });
+    return await updateVisitChecklistTx(ctx, args);
   },
   returns: taskViewValidator,
 });
@@ -337,29 +325,26 @@ export const completeOrder = internalMutation({
     leaveLatitude: v.optional(v.number()),
     leaveLongitude: v.optional(v.number()),
     leavePhoto: v.optional(v.string()),
-    now: v.optional(v.number()),
+    now: v.number(),
     orderId: v.string(),
     photos: v.array(v.string()),
     studentId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    return await completeOrderTx(ctx, {
-      ...args,
-      now: args.now ?? Date.now(),
-    });
+    return await completeOrderTx(ctx, args);
   },
   returns: taskViewValidator,
 });
 
 export const confirmOrder = internalMutation({
   args: {
-    now: v.optional(v.number()),
+    now: v.number(),
     orderId: v.string(),
     ownerId: v.id("users"),
   },
   handler: async (ctx, args) => {
     return await confirmOrderTx(ctx, {
-      now: args.now ?? Date.now(),
+      now: args.now,
       orderId: args.orderId,
       ownerId: args.ownerId,
     });
@@ -371,17 +356,14 @@ export const rateOrder = internalMutation({
   args: {
     comment: v.optional(v.string()),
     dimensions: v.optional(v.record(v.string(), v.number())),
-    now: v.optional(v.number()),
+    now: v.number(),
     orderId: v.string(),
     reviewerId: v.id("users"),
     role: v.optional(v.string()),
     stars: v.number(),
   },
   handler: async (ctx, args) => {
-    return await rateOrderTx(ctx, {
-      ...args,
-      now: args.now ?? Date.now(),
-    });
+    return await rateOrderTx(ctx, args);
   },
   returns: taskViewValidator,
 });
@@ -402,16 +384,17 @@ export const sendOrderMessage = internalMutation({
 export const expireBiddingTasks = internalMutation({
   args: {
     batchSize: v.optional(v.number()),
-    now: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const now = args.now ?? Date.now();
-    const result = await expireBiddingTasksBatchTx(ctx, now, args.batchSize);
+    const result = await expireBiddingTasksBatchTx(
+      ctx,
+      Date.now(),
+      args.batchSize,
+    );
 
     if (result.hasMore) {
       await ctx.scheduler.runAfter(0, internal.orders.ops.expireBiddingTasks, {
         batchSize: args.batchSize,
-        now: args.now,
       });
     }
 
@@ -426,16 +409,17 @@ export const expireBiddingTasks = internalMutation({
 export const autoConfirmOrders = internalMutation({
   args: {
     batchSize: v.optional(v.number()),
-    now: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const now = args.now ?? Date.now();
-    const result = await autoConfirmOrdersBatchTx(ctx, now, args.batchSize);
+    const result = await autoConfirmOrdersBatchTx(
+      ctx,
+      Date.now(),
+      args.batchSize,
+    );
 
     if (result.hasMore) {
       await ctx.scheduler.runAfter(0, internal.orders.ops.autoConfirmOrders, {
         batchSize: args.batchSize,
-        now: args.now,
       });
     }
 
@@ -450,15 +434,11 @@ export const autoConfirmOrders = internalMutation({
 
 export const expirePendingPayment = internalMutation({
   args: {
-    now: v.optional(v.number()),
+    now: v.number(),
     orderId: v.id("orders"),
   },
   handler: async (ctx, args) => {
-    return await expirePendingPaymentTx(
-      ctx,
-      args.orderId,
-      args.now ?? Date.now(),
-    );
+    return await expirePendingPaymentTx(ctx, args.orderId, args.now);
   },
   returns: v.object({
     expired: v.boolean(),
@@ -470,13 +450,11 @@ export const expirePendingPayment = internalMutation({
 export const expireOverduePendingPayments = internalMutation({
   args: {
     batchSize: v.optional(v.number()),
-    now: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const now = args.now ?? Date.now();
     const result = await expireOverduePendingPaymentsBatchTx(
       ctx,
-      now,
+      Date.now(),
       args.batchSize,
     );
 
@@ -486,7 +464,6 @@ export const expireOverduePendingPayments = internalMutation({
         internal.orders.ops.expireOverduePendingPayments,
         {
           batchSize: args.batchSize,
-          now: args.now,
         },
       );
     }

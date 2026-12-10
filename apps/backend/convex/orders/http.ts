@@ -180,6 +180,7 @@ ordersHttp.post("/tasks", requireUserMiddleware, async (c) => {
     longitude: body.longitude,
     mode: body.mode,
     note: body.note,
+    now: Date.now(),
     ownerId: user._id,
     petId: body.petId,
     petIds: body.petIds,
@@ -221,6 +222,7 @@ ordersHttp.post("/tasks/:id/bids", requireUserMiddleware, async (c) => {
     agreementVersion: body.agreementVersion,
     clientIp: metadata.clientIp,
     message: body.message,
+    now: Date.now(),
     priceFen: body.priceFen,
     studentId: user._id,
     taskId: c.req.param("id"),
@@ -235,6 +237,7 @@ ordersHttp.post("/tasks/:id/award", requireUserMiddleware, async (c) => {
   const body = await parseJsonBody(c, awardTaskBodySchema);
   const view = await c.env.runMutation(internal.orders.ops.awardTask, {
     bidId: body.bidId,
+    now: Date.now(),
     ownerId: user._id,
     taskId: c.req.param("id"),
   });
@@ -245,6 +248,7 @@ ordersHttp.post("/tasks/:id/award", requireUserMiddleware, async (c) => {
 ordersHttp.post("/tasks/:id/reopen", requireUserMiddleware, async (c) => {
   const user = getCurrentUser(c);
   const result = await c.env.runMutation(internal.orders.ops.reopenTask, {
+    now: Date.now(),
     ownerId: user._id,
     taskId: c.req.param("id"),
   });
@@ -264,6 +268,7 @@ ordersHttp.post("/tasks/:id/reopen", requireUserMiddleware, async (c) => {
 ordersHttp.post("/tasks/:id/cancel", requireUserMiddleware, async (c) => {
   const user = getCurrentUser(c);
   const result = await c.env.runMutation(internal.orders.ops.cancelTask, {
+    now: Date.now(),
     ownerId: user._id,
     taskId: c.req.param("id"),
   });
@@ -301,6 +306,7 @@ ordersHttp.post("/orders/:id/checkin", requireUserMiddleware, async (c) => {
     dayIndex: body.dayIndex,
     latitude: body.latitude,
     longitude: body.longitude,
+    now: Date.now(),
     orderId: c.req.param("id"),
     studentId: user._id,
   });
@@ -316,6 +322,7 @@ ordersHttp.post("/orders/:id/checklist", requireUserMiddleware, async (c) => {
     {
       checklistDone: body.checklistDone,
       dayIndex: body.dayIndex,
+      now: Date.now(),
       orderId: c.req.param("id"),
       studentId: user._id,
     },
@@ -332,6 +339,7 @@ ordersHttp.post("/orders/:id/complete", requireUserMiddleware, async (c) => {
     leaveLatitude: body.leaveLatitude,
     leaveLongitude: body.leaveLongitude,
     leavePhoto: body.leavePhoto,
+    now: Date.now(),
     orderId: c.req.param("id"),
     photos: body.photos,
     studentId: user._id,
@@ -343,6 +351,7 @@ ordersHttp.post("/orders/:id/complete", requireUserMiddleware, async (c) => {
 ordersHttp.post("/orders/:id/confirm", requireUserMiddleware, async (c) => {
   const user = getCurrentUser(c);
   const view = await c.env.runMutation(internal.orders.ops.confirmOrder, {
+    now: Date.now(),
     orderId: c.req.param("id"),
     ownerId: user._id,
   });
@@ -356,6 +365,7 @@ ordersHttp.post("/orders/:id/rate", requireUserMiddleware, async (c) => {
   const view = await c.env.runMutation(internal.orders.ops.rateOrder, {
     comment: body.comment,
     dimensions: body.dimensions,
+    now: Date.now(),
     orderId: c.req.param("id"),
     reviewerId: user._id,
     role: body.role,

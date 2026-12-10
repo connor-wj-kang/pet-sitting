@@ -133,6 +133,11 @@ jobs:
       - name: Run Vitest unit tests with coverage
         run: npx turbo run test:coverage --filter=${{ matrix.workspace }}
 
+      - name: Run Vitest clock-skew verification (shifted future epoch)
+        env:
+          VITEST_SYSTEM_TIME_ISO: "2035-11-20T15:59:59.000Z"
+        run: npx turbo run test --filter=${{ matrix.workspace }}
+
   backend-integration:
     name: Backend Local Integration & API Spec
     runs-on: ubuntu-latest
