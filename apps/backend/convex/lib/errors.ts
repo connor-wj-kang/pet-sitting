@@ -1,29 +1,62 @@
 import { ConvexError } from "convex/values";
 
 export type AppErrorCode =
+  | "ADDRESS_REQUIRED"
+  | "AUTH_NOT_CONFIGURED"
   | "CONFLICT"
+  | "DEVICE_ID_REQUIRED"
+  | "FACEID_NOT_CONFIGURED"
+  | "FACEID_QUERY_FAILED"
+  | "FACEID_START_FAILED"
   | "FORBIDDEN"
   | "INTERNAL_ERROR"
+  | "INVALID_JSON"
+  | "INVALID_NOTIFICATION"
+  | "LOCATION_REQUIRED"
   | "NOT_FOUND"
+  | "NOTIFICATION_FAILED"
+  | "PAYMENT_NOT_CONFIGURED"
   | "RATE_LIMITED"
+  | "STATE_CONFLICT"
   | "UNAUTHORIZED"
-  | "VALIDATION_ERROR";
+  | "UPLOAD_ERROR"
+  | "VALIDATION_ERROR"
+  | "WECHAT_CODE_REQUIRED"
+  | "WECHAT_LOGIN_FAILED"
+  | "WECHAT_PAY_FAILED";
 
 export type AppErrorData = {
   code: AppErrorCode;
   message: string;
 };
 
-export type AppHttpStatus = 400 | 401 | 403 | 404 | 409 | 429 | 500;
+export type AppHttpStatus =
+  400 | 401 | 403 | 404 | 409 | 422 | 429 | 500 | 502 | 503;
 
 const APP_ERROR_CODES = new Set<string>([
+  "ADDRESS_REQUIRED",
+  "AUTH_NOT_CONFIGURED",
   "CONFLICT",
+  "DEVICE_ID_REQUIRED",
+  "FACEID_NOT_CONFIGURED",
+  "FACEID_QUERY_FAILED",
+  "FACEID_START_FAILED",
   "FORBIDDEN",
   "INTERNAL_ERROR",
+  "INVALID_JSON",
+  "INVALID_NOTIFICATION",
+  "LOCATION_REQUIRED",
   "NOT_FOUND",
+  "NOTIFICATION_FAILED",
+  "PAYMENT_NOT_CONFIGURED",
   "RATE_LIMITED",
+  "STATE_CONFLICT",
   "UNAUTHORIZED",
+  "UPLOAD_ERROR",
   "VALIDATION_ERROR",
+  "WECHAT_CODE_REQUIRED",
+  "WECHAT_LOGIN_FAILED",
+  "WECHAT_PAY_FAILED",
 ]);
 
 const isAppErrorCode = (value: unknown): value is AppErrorCode => {
@@ -69,26 +102,48 @@ export const parseAppError = (error: unknown): AppErrorData | null => {
 
 export const getAppErrorHttpStatus = (code: AppErrorCode): AppHttpStatus => {
   switch (code) {
-    case "CONFLICT": {
+    case "ADDRESS_REQUIRED":
+    case "DEVICE_ID_REQUIRED":
+    case "INVALID_JSON":
+    case "UPLOAD_ERROR":
+    case "VALIDATION_ERROR":
+    case "WECHAT_CODE_REQUIRED": {
+      return 400;
+    }
+    case "AUTH_NOT_CONFIGURED":
+    case "FACEID_NOT_CONFIGURED":
+    case "PAYMENT_NOT_CONFIGURED": {
+      return 503;
+    }
+    case "CONFLICT":
+    case "STATE_CONFLICT": {
       return 409;
+    }
+    case "FACEID_QUERY_FAILED":
+    case "FACEID_START_FAILED":
+    case "WECHAT_LOGIN_FAILED":
+    case "WECHAT_PAY_FAILED": {
+      return 502;
     }
     case "FORBIDDEN": {
       return 403;
     }
-    case "INTERNAL_ERROR": {
+    case "INTERNAL_ERROR":
+    case "NOTIFICATION_FAILED": {
       return 500;
+    }
+    case "INVALID_NOTIFICATION":
+    case "UNAUTHORIZED": {
+      return 401;
+    }
+    case "LOCATION_REQUIRED": {
+      return 422;
     }
     case "NOT_FOUND": {
       return 404;
     }
     case "RATE_LIMITED": {
       return 429;
-    }
-    case "UNAUTHORIZED": {
-      return 401;
-    }
-    case "VALIDATION_ERROR": {
-      return 400;
     }
   }
 };

@@ -1,0 +1,20 @@
+<view class="tabbar {{role === 'student' ? 'tabbar-student' : ''}}">
+    <view
+        wx:for="{{tabs}}"
+        wx:key="key"
+        class="tab-item {{active === item.key ? 'tab-active' : ''}}"
+        data-url="{{item.url}}"
+        data-key="{{item.key}}"
+        bindtap="onTap"
+    >
+        <view class="tab-icon-halo {{active === item.key ? 'tab-icon-halo-active' : ''}}">
+            <image
+                class="tab-icon-img"
+                src="{{active === item.key ? item.activeIcon : item.icon}}"
+                mode="aspectFit"
+            />
+        </view>
+        <text class="tab-label">{{item.label}}</text>
+    </view>
+</view>
+<view class="tabbar-space"></view>

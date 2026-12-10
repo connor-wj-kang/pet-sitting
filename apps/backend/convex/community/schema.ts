@@ -5,6 +5,7 @@ import {
   communityModerationStatusValidator,
   communityRiskLevelValidator,
   communityVisibilityValidator,
+  mediaReviewStatusValidator,
 } from "../lib/validators";
 
 export const communityPostsTable = defineTable({
@@ -19,6 +20,7 @@ export const communityPostsTable = defineTable({
   moderationStatus: communityModerationStatusValidator,
   mood: v.string(),
   petBreed: v.string(),
+  petId: v.optional(v.union(v.id("pets"), v.null())),
   petName: v.string(),
   reviewedAt: v.union(v.number(), v.null()),
   reviewedBy: v.string(),
@@ -30,4 +32,43 @@ export const communityPostsTable = defineTable({
     "moderationStatus",
     "riskPriority",
   ])
-  .index("by_author_id", ["authorId"]);
+  .index("by_visibility_and_moderation_status", [
+    "visibility",
+    "moderationStatus",
+  ])
+  .index("by_mood_and_visibility_and_moderation_status", [
+    "mood",
+    "visibility",
+    "moderationStatus",
+  ])
+  .index("by_author_id", ["authorId"])
+  .index("by_mood_and_author_id", ["mood", "authorId"]);
+
+export const communityPostHugsTable = defineTable({
+  postId: v.id("communityPosts"),
+  userId: v.id("users"),
+}).index("by_post_id_and_user_id", ["postId", "userId"]);
+
+export const communityMediaReviewsTable = defineTable({
+  errcode: v.number(),
+  errmsg: v.string(),
+  expiresAt: v.number(),
+  imagePath: v.string(),
+  label: v.number(),
+  postId: v.id("communityPosts"),
+  status: mediaReviewStatusValidator,
+  storageId: v.union(v.id("_storage"), v.null()),
+  suggest: v.string(),
+  traceId: v.string(),
+  updatedAt: v.number(),
+})
+  .index("by_trace_id", ["traceId"])
+  .index("by_post_id_and_status", ["postId", "status"])
+  .index("by_status_and_expires_at", ["status", "expiresAt"]);
+
+export const wechatTokensTable = defineTable({
+  accessToken: v.string(),
+  expiresAt: v.number(),
+  key: v.string(),
+  updatedAt: v.number(),
+}).index("by_key", ["key"]);

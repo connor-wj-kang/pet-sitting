@@ -6,16 +6,22 @@ import { v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import type { pricingBreakdownValidator } from "../lib/validators";
 
+import { env } from "../_generated/server";
 import { recordAuditLog } from "../lib/audit";
 import { createAppError } from "../lib/errors";
 import { charLength, normalizeTrimmed, truncateChars } from "../lib/text";
+import { toIsoString, toNullableIsoString } from "../lib/time";
 import {
   disputeOpenedRoleValidator,
   disputeStatusValidator,
   orderStatusValidator,
+  withdrawalChannelValidator,
+  withdrawalStatusValidator,
 } from "../lib/validators";
 import schema from "../schema";
+import { resolveOwnedStorageIds } from "../uploads/model";
 
 type DisputeResolutionAction = Infer<typeof disputeResolutionActionValidator>;
 type DisputeStatus = Doc<"disputes">["status"];
@@ -1005,5 +1011,1166 @@ export const processWithdrawalTx = async (
   return {
     ...withdrawal,
     ...patch,
+  };
+};
+
+export type PricingBreakdown = Infer<typeof pricingBreakdownValidator>;
+
+const COMPLETED_REPEAT_ORDER_STATUSES = ["COMPLETED", "SETTLED"] as const;
+
+export const computeOrderPricing = async (
+  ctx: MutationCtx | QueryCtx,
+  params: {
+    baseAmountFen: number;
+    ownerId?: Id<"users">;
+    serviceCategory: ServiceCategory;
+    sitterId?: Id<"users">;
+  },
+): Promise<PricingBreakdown> => {
+  const configuredRule = await ctx.db
+    .query("feeRules")
+    .withIndex("by_service_category", (q) =>
+      q.eq("serviceCategory", params.serviceCategory),
+    )
+    .unique();
+
+  if (configuredRule !== null && !configuredRule.active) {
+    throw createAppError("VALIDATION_ERROR", "当前服务品类未配置有效费率规则");
+  }
+
+  const rule = configuredRule ?? DEFAULT_FEE_RULES[params.serviceCategory];
+  const ruleId =
+    configuredRule !== null
+      ? configuredRule._id
+      : params.serviceCategory === "WALKING"
+        ? "fee_walking"
+        : "fee_feeding";
+
+  let repeatCompletedOrders = 0;
+
+  if (params.ownerId !== undefined && params.sitterId !== undefined) {
+    const { ownerId, sitterId } = params;
+
+    for (const status of COMPLETED_REPEAT_ORDER_STATUSES) {
+      for await (const order of ctx.db
+        .query("orders")
+        .withIndex("by_owner_and_student_and_status", (q) =>
+          q
+            .eq("ownerId", ownerId)
+            .eq("studentId", sitterId)
+            .eq("status", status),
+        )) {
+        if (order.status === status) {
+          repeatCompletedOrders += 1;
+        }
+      }
+    }
+  }
+
+  let earlyBirdEligible = false;
+
+  if (params.sitterId !== undefined) {
+    const sitter = await ctx.db.get("users", params.sitterId);
+
+    if (
+      sitter !== null &&
+      sitter.earlyBird &&
+      sitter.earlyBirdUsed < sitter.earlyBirdQuota
+    ) {
+      earlyBirdEligible = true;
+    }
+  }
+
+  const preview = calculatePricingPreview({
+    baseAmountFen: params.baseAmountFen,
+    earlyBirdEligible,
+    repeatCompletedOrders,
+    rule,
+  });
+
+  return {
+    baseAmountFen: preview.baseAmountFen,
+    earlyBirdApplied: preview.earlyBirdApplied,
+    ownerFeeBps: preview.ownerFeeBps,
+    ownerFeeCapFen: preview.ownerFeeCapFen,
+    ownerFeeFen: preview.ownerFeeFen,
+    ownerPayFen: preview.ownerPayFen,
+    platformRevenueFen: preview.platformRevenueFen,
+    repeatOrderCount: preview.repeatCompletedOrders,
+    ruleId,
+    serviceCategory: preview.serviceCategory,
+    sitterFeeBps: preview.sitterFeeBps,
+    sitterFeeFen: preview.sitterFeeFen,
+    sitterPayoutFen: preview.sitterPayoutFen,
+    tierLabel: preview.tierLabel,
+  };
+};
+
+export const createFrozenSettlementTx = async (
+  ctx: MutationCtx,
+  params: {
+    now: number;
+    orderId: Id<"orders">;
+  },
+): Promise<Doc<"settlementRecords">> => {
+  const existing = await ctx.db
+    .query("settlementRecords")
+    .withIndex("by_order_id", (q) => q.eq("orderId", params.orderId))
+    .first();
+
+  if (existing !== null) {
+    return existing;
+  }
+
+  const order = await ctx.db.get("orders", params.orderId);
+
+  if (order === null) {
+    throw createAppError("NOT_FOUND", "订单不存在");
+  }
+
+  const legacyFallback = order.baseAmountFen === 0 && order.amountFen > 0;
+  const baseAmountFen = legacyFallback ? order.amountFen : order.baseAmountFen;
+  const ownerFeeFen = legacyFallback ? 0 : order.ownerFeeFen;
+  const sitterFeeFen = legacyFallback ? order.feeFen : order.sitterFeeFen;
+  const ownerPayFen = order.amountFen;
+  const platformRevenueFen = order.feeFen;
+  const sitterPayoutFen = order.studentFen;
+
+  assertSettlementAccountingInvariants({
+    baseAmountFen,
+    ownerFeeFen,
+    ownerPayFen,
+    platformRevenueFen,
+    sitterFeeFen,
+    sitterPayoutFen,
+  });
+
+  const settlementId = await ctx.db.insert("settlementRecords", {
+    baseAmountFen,
+    channel: "WECHAT_PARTNER_PENDING",
+    channelOrderId: "",
+    earlyBirdApplied: order.pricingSnapshot?.earlyBirdApplied ?? false,
+    eligibleAt: null,
+    holdReason: "",
+    lastError: "",
+    orderId: order._id,
+    outOrderNo: `zooS_${order._id}`,
+    ownerFeeFen,
+    ownerPayFen,
+    platformRevenueFen,
+    settledAt: null,
+    sitterFeeFen,
+    sitterId: order.studentId,
+    sitterPayoutFen,
+    status: "NOT_READY",
+    taskId: order.taskId,
+    updatedAt: params.now,
+    version: 1,
+    withdrawalId: null,
+  });
+
+  const created = await ctx.db.get("settlementRecords", settlementId);
+
+  if (created === null) {
+    throw createAppError("INTERNAL_ERROR", "创建结算单失败");
+  }
+
+  return created;
+};
+
+export const markSettlementEligibleTx = async (
+  ctx: MutationCtx,
+  params: {
+    now: number;
+    orderId: Id<"orders">;
+    sitterId: Id<"users">;
+  },
+): Promise<Doc<"settlementRecords">> => {
+  const openDispute = await hasOpenDisputeForOrder(ctx, params.orderId);
+  let record = await ctx.db
+    .query("settlementRecords")
+    .withIndex("by_order_id", (q) => q.eq("orderId", params.orderId))
+    .first();
+
+  if (openDispute) {
+    if (record === null) {
+      record = await createFrozenSettlementTx(ctx, {
+        now: params.now,
+        orderId: params.orderId,
+      });
+    }
+
+    if (record.status === "NOT_READY" || record.status === "ELIGIBLE") {
+      const holdPatch = {
+        holdReason: "存在未决争议，冻结结算",
+        status: "ON_HOLD" as const,
+        updatedAt: params.now,
+        version: (record.version ?? 1) + 1,
+      };
+
+      await ctx.db.patch("settlementRecords", record._id, holdPatch);
+
+      return {
+        ...record,
+        ...holdPatch,
+      };
+    }
+
+    return record;
+  }
+
+  if (record === null) {
+    record = await createFrozenSettlementTx(ctx, {
+      now: params.now,
+      orderId: params.orderId,
+    });
+  }
+
+  if (record.status !== "NOT_READY") {
+    return record;
+  }
+
+  const eligiblePatch = {
+    eligibleAt: record.eligibleAt ?? params.now,
+    holdReason: "",
+    status: "ELIGIBLE" as const,
+    updatedAt: params.now,
+    version: (record.version ?? 1) + 1,
+  };
+
+  await ctx.db.patch("settlementRecords", record._id, eligiblePatch);
+
+  if (record.earlyBirdApplied) {
+    const sitter = await ctx.db.get("users", params.sitterId);
+
+    if (
+      sitter !== null &&
+      sitter.earlyBird &&
+      sitter.earlyBirdUsed < sitter.earlyBirdQuota
+    ) {
+      await ctx.db.patch("users", sitter._id, {
+        earlyBirdUsed: sitter.earlyBirdUsed + 1,
+        updatedAt: params.now,
+      });
+    }
+  }
+
+  return {
+    ...record,
+    ...eligiblePatch,
+  };
+};
+
+const DEFAULT_DISPUTE_CATEGORY = "SERVICE_ISSUE";
+const DEFAULT_WITHDRAWAL_COOLING_HOURS = 24;
+const DEFAULT_WITHDRAWAL_MAX_DAILY_FEN = 500_000;
+const DEFAULT_WITHDRAWAL_MIN_FEN = 5000;
+const DEFAULT_WITHDRAWAL_WEEKLY_LIMIT = 2;
+const DISPUTABLE_ORDER_STATUSES = new Set<Doc<"orders">["status"]>([
+  "COMPLETED",
+  "IN_SERVICE",
+  "PAID",
+  "PENDING_CONFIRM",
+]);
+const EARNING_PENDING_ORDER_STATUSES = new Set<Doc<"orders">["status"]>([
+  "DISPUTED",
+  "IN_SERVICE",
+  "PAID",
+  "PENDING_CONFIRM",
+]);
+const FREEZABLE_SETTLEMENT_STATUSES = new Set<SettlementStatus>([
+  "ELIGIBLE",
+  "FAILED",
+  "NOT_READY",
+]);
+const HOUR_MS = 60 * 60 * 1000;
+const MAX_DISPUTE_CATEGORY_CHARS = 64;
+const MAX_DISPUTE_DESCRIPTION_CHARS = 500;
+const MIN_PRICING_BASE_AMOUNT_FEN = 2000;
+const ONE_DAY_MS = 24 * HOUR_MS;
+const SEVEN_DAYS_MS = 7 * ONE_DAY_MS;
+const WITHDRAWAL_ARRIVAL_TEXT = "T+1 工作日到账微信零钱（0 手续费）";
+
+export const disputeViewValidator = v.object({
+  category: v.string(),
+  createdAt: v.string(),
+  description: v.string(),
+  evidencePhotos: v.array(v.string()),
+  id: v.id("disputes"),
+  openedBy: v.id("users"),
+  openedRole: disputeOpenedRoleValidator,
+  orderId: v.id("orders"),
+  resolution: v.optional(v.string()),
+  resolvedAt: v.optional(v.string()),
+  resolvedBy: v.optional(v.string()),
+  status: disputeStatusValidator,
+  taskId: v.id("tasks"),
+});
+
+export const withdrawalPolicyViewValidator = v.object({
+  arrivalText: v.string(),
+  coolingHours: v.number(),
+  maxDailyFen: v.number(),
+  minAmountFen: v.number(),
+  scheduleText: v.string(),
+  weeklyFreeLimit: v.number(),
+  weeklyUsed: v.number(),
+});
+
+export const withdrawalRecordViewValidator = v.object({
+  amountFen: v.number(),
+  channel: withdrawalChannelValidator,
+  channelOrderId: v.optional(v.string()),
+  createdAt: v.string(),
+  feeFen: v.number(),
+  id: v.id("withdrawalRequests"),
+  netAmountFen: v.number(),
+  note: v.optional(v.string()),
+  processedAt: v.optional(v.string()),
+  settlementIds: v.array(v.id("settlementRecords")),
+  sitterId: v.id("users"),
+  status: withdrawalStatusValidator,
+});
+
+export const earningRecordViewValidator = v.object({
+  amountFen: v.number(),
+  completedAt: v.optional(v.string()),
+  feeFen: v.number(),
+  orderId: v.id("orders"),
+  petName: v.string(),
+  serviceDate: v.string(),
+  status: orderStatusValidator,
+  studentFen: v.number(),
+  taskId: v.id("tasks"),
+  timeWindow: v.string(),
+});
+
+export const studentEarningsViewValidator = v.object({
+  availableFen: v.number(),
+  completedOrders: v.number(),
+  coolingFen: v.number(),
+  pendingFen: v.number(),
+  policy: withdrawalPolicyViewValidator,
+  records: v.array(earningRecordViewValidator),
+  studentId: v.id("users"),
+  totalFen: v.number(),
+  withdrawals: v.array(withdrawalRecordViewValidator),
+  withdrawingFen: v.number(),
+  withdrawnFen: v.number(),
+});
+
+export type DisputeView = Infer<typeof disputeViewValidator>;
+export type EarningRecordView = Infer<typeof earningRecordViewValidator>;
+export type StudentEarningsView = Infer<typeof studentEarningsViewValidator>;
+export type WithdrawalPolicyLimits = {
+  coolingHours: number;
+  coolingMs: number;
+  maxDailyFen: number;
+  minFen: number;
+  weeklyLimit: number;
+};
+export type WithdrawalRecordView = Infer<typeof withdrawalRecordViewValidator>;
+
+const parseEnvInt = (raw: string | undefined, fallback: number): number => {
+  const trimmed = (raw ?? "").trim();
+
+  if (trimmed.length === 0 || !/^-?\d+$/.test(trimmed)) {
+    return fallback;
+  }
+
+  const parsed = Number.parseInt(trimmed, 10);
+
+  return Number.isSafeInteger(parsed) ? parsed : fallback;
+};
+
+export const getWithdrawalPolicyLimits = (): WithdrawalPolicyLimits => {
+  const rawCoolingHours = parseEnvInt(
+    env.WITHDRAWAL_COOLING_HOURS,
+    DEFAULT_WITHDRAWAL_COOLING_HOURS,
+  );
+  const coolingHours = rawCoolingHours < 0 ? 0 : rawCoolingHours;
+  const rawMinFen = parseEnvInt(
+    env.WITHDRAWAL_MIN_FEN,
+    DEFAULT_WITHDRAWAL_MIN_FEN,
+  );
+  const minFen = rawMinFen > 0 ? rawMinFen : DEFAULT_WITHDRAWAL_MIN_FEN;
+  const rawMaxDailyFen = parseEnvInt(
+    env.WITHDRAWAL_MAX_DAILY_FEN,
+    DEFAULT_WITHDRAWAL_MAX_DAILY_FEN,
+  );
+  const maxDailyFen =
+    rawMaxDailyFen > 0 ? rawMaxDailyFen : DEFAULT_WITHDRAWAL_MAX_DAILY_FEN;
+  const rawWeeklyLimit = parseEnvInt(
+    env.WITHDRAWAL_WEEKLY_LIMIT,
+    DEFAULT_WITHDRAWAL_WEEKLY_LIMIT,
+  );
+  const weeklyLimit =
+    rawWeeklyLimit > 0 ? rawWeeklyLimit : DEFAULT_WITHDRAWAL_WEEKLY_LIMIT;
+
+  return {
+    coolingHours,
+    coolingMs: coolingHours * HOUR_MS,
+    maxDailyFen,
+    minFen,
+    weeklyLimit,
+  };
+};
+
+export const normalizeServiceCategoryInput = (
+  raw: string | undefined,
+): ServiceCategory => {
+  const upper = (raw ?? "").trim().toUpperCase();
+
+  if (upper.length === 0 || upper === "FEEDING") {
+    return "FEEDING";
+  }
+
+  if (upper === "WALKING") {
+    return "WALKING";
+  }
+
+  throw createAppError("VALIDATION_ERROR", "当前服务品类未配置有效费率规则");
+};
+
+export const previewPricingQuery = async (
+  ctx: QueryCtx,
+  params: {
+    baseAmountFen: number;
+    currentUserId: Id<"users">;
+    ownerId?: string;
+    serviceCategory?: string;
+    sitterId?: string;
+  },
+): Promise<PricingBreakdown> => {
+  if (
+    !Number.isInteger(params.baseAmountFen) ||
+    params.baseAmountFen < MIN_PRICING_BASE_AMOUNT_FEN
+  ) {
+    throw createAppError("VALIDATION_ERROR", "基础服务费不能低于 ¥20 底价");
+  }
+
+  const serviceCategory = normalizeServiceCategoryInput(params.serviceCategory);
+  const rawOwnerId = (params.ownerId ?? "").trim();
+  const resolvedOwnerId =
+    rawOwnerId.length > 0
+      ? (ctx.db.normalizeId("users", rawOwnerId) ?? undefined)
+      : params.currentUserId;
+  const rawSitterId = (params.sitterId ?? "").trim();
+  const resolvedSitterId =
+    rawSitterId.length > 0
+      ? (ctx.db.normalizeId("users", rawSitterId) ?? undefined)
+      : undefined;
+
+  return await computeOrderPricing(ctx, {
+    baseAmountFen: params.baseAmountFen,
+    ownerId: resolvedOwnerId,
+    serviceCategory,
+    sitterId: resolvedSitterId,
+  });
+};
+
+export const formatDisputeView = async (
+  ctx: MutationCtx | QueryCtx,
+  dispute: Doc<"disputes">,
+): Promise<DisputeView> => {
+  const evidencePhotos = await resolveDisputeEvidenceUrls(ctx, dispute);
+  const resolvedAt = toNullableIsoString(dispute.resolvedAt);
+  const resolution = dispute.resolution.trim();
+  const resolvedBy = dispute.resolvedBy.trim();
+
+  return {
+    category: dispute.category,
+    createdAt: toIsoString(dispute._creationTime),
+    description: dispute.description,
+    evidencePhotos,
+    id: dispute._id,
+    openedBy: dispute.openedBy,
+    openedRole: dispute.openedRole,
+    orderId: dispute.orderId,
+    ...(resolution.length > 0 ? { resolution } : {}),
+    ...(resolvedAt !== null ? { resolvedAt } : {}),
+    ...(resolvedBy.length > 0 ? { resolvedBy } : {}),
+    status: dispute.status,
+    taskId: dispute.taskId,
+  };
+};
+
+export const openDisputeTx = async (
+  ctx: MutationCtx,
+  params: {
+    actorId: Id<"users">;
+    category?: string;
+    description: string;
+    evidencePhotos?: readonly string[];
+    now: number;
+    orderId: string;
+  },
+): Promise<DisputeView> => {
+  const category = (params.category ?? "").trim() || DEFAULT_DISPUTE_CATEGORY;
+
+  if (charLength(category) > MAX_DISPUTE_CATEGORY_CHARS) {
+    throw createAppError("VALIDATION_ERROR", "争议分类不能超过 64 字");
+  }
+
+  const description = params.description.trim();
+
+  if (
+    description.length === 0 ||
+    charLength(description) > MAX_DISPUTE_DESCRIPTION_CHARS
+  ) {
+    throw createAppError("VALIDATION_ERROR", "请填写 1–500 字的异常/争议说明");
+  }
+
+  const normalizedOrderId = ctx.db.normalizeId("orders", params.orderId.trim());
+
+  if (normalizedOrderId === null) {
+    throw createAppError("NOT_FOUND", "订单不存在");
+  }
+
+  const order = await ctx.db.get("orders", normalizedOrderId);
+
+  if (order === null) {
+    throw createAppError("NOT_FOUND", "订单不存在");
+  }
+
+  const task = await ctx.db.get("tasks", order.taskId);
+
+  if (task === null) {
+    throw createAppError("NOT_FOUND", "订单不存在");
+  }
+
+  let openedRole: Doc<"disputes">["openedRole"];
+
+  if (params.actorId === order.ownerId) {
+    openedRole = "OWNER";
+  } else if (params.actorId === order.studentId) {
+    openedRole = "SITTER";
+  } else {
+    throw createAppError("FORBIDDEN", "无权对该订单发起争议");
+  }
+
+  if (order.status === "SETTLED") {
+    throw createAppError("CONFLICT", "订单已完成资金结算，请联系人工客服处理");
+  }
+
+  if (order.status === "DISPUTED") {
+    throw createAppError("CONFLICT", "该订单已有处理中的争议工单");
+  }
+
+  if (!DISPUTABLE_ORDER_STATUSES.has(order.status)) {
+    throw createAppError("CONFLICT", "当前订单状态不能发起争议");
+  }
+
+  if (await hasOpenDisputeForOrder(ctx, order._id)) {
+    throw createAppError("CONFLICT", "该订单已有处理中的争议工单");
+  }
+
+  const orderSettlements: Doc<"settlementRecords">[] = [];
+
+  for await (const settlement of ctx.db
+    .query("settlementRecords")
+    .withIndex("by_order_id", (q) => q.eq("orderId", order._id))) {
+    if (settlement.status === "SETTLED" || settlement.status === "PROCESSING") {
+      throw createAppError(
+        "CONFLICT",
+        "订单结算已进入出款阶段，请联系人工客服介入",
+      );
+    }
+
+    orderSettlements.push(settlement);
+  }
+
+  const resolvedMedia = await resolveOwnedStorageIds(
+    ctx,
+    params.evidencePhotos ?? [],
+    params.actorId,
+  );
+
+  const disputeId = await ctx.db.insert("disputes", {
+    category,
+    description,
+    evidenceStorageIds: resolvedMedia.imageStorageIds,
+    evidenceUrls: resolvedMedia.imageUrls,
+    openedBy: params.actorId,
+    openedRole,
+    orderId: order._id,
+    resolution: "",
+    resolvedAt: null,
+    resolvedBy: "",
+    status: "OPEN",
+    taskId: task._id,
+  });
+
+  await ctx.db.patch("orders", order._id, {
+    autoConfirmAt: null,
+    status: "DISPUTED",
+    version: (order.version ?? 1) + 1,
+  });
+  await ctx.db.patch("tasks", task._id, {
+    status: "DISPUTED",
+    version: (task.version ?? 1) + 1,
+  });
+
+  const holdReason = truncateChars(`争议冻结：${category}`, MAX_NOTE_CHARS);
+
+  for (const settlement of orderSettlements) {
+    if (FREEZABLE_SETTLEMENT_STATUSES.has(settlement.status)) {
+      await ctx.db.patch("settlementRecords", settlement._id, {
+        holdReason,
+        status: "ON_HOLD",
+        updatedAt: params.now,
+        version: (settlement.version ?? 1) + 1,
+      });
+    }
+  }
+
+  const created = await ctx.db.get("disputes", disputeId);
+
+  if (created === null) {
+    throw createAppError("INTERNAL_ERROR", "创建争议工单失败");
+  }
+
+  return await formatDisputeView(ctx, created);
+};
+
+export const listDisputesForUserQuery = async (
+  ctx: QueryCtx,
+  params: {
+    limit: number;
+    orderId?: string;
+    userId: Id<"users">;
+  },
+): Promise<DisputeView[]> => {
+  const clampedLimit = Math.max(1, Math.min(params.limit, 100));
+
+  if (params.orderId !== undefined && params.orderId.trim().length > 0) {
+    const normalizedOrderId = ctx.db.normalizeId(
+      "orders",
+      params.orderId.trim(),
+    );
+
+    if (normalizedOrderId === null) {
+      throw createAppError("NOT_FOUND", "订单不存在");
+    }
+
+    const order = await ctx.db.get("orders", normalizedOrderId);
+
+    if (order === null) {
+      throw createAppError("NOT_FOUND", "订单不存在");
+    }
+
+    if (order.ownerId !== params.userId && order.studentId !== params.userId) {
+      throw createAppError("FORBIDDEN", "无权查看该订单争议");
+    }
+
+    const disputes = await ctx.db
+      .query("disputes")
+      .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
+      .order("desc")
+      .take(clampedLimit);
+
+    return await Promise.all(
+      disputes.map(async (item) => await formatDisputeView(ctx, item)),
+    );
+  }
+
+  const seenDisputeIds = new Set<Id<"disputes">>();
+  const collected: Doc<"disputes">[] = [];
+
+  const collectForOrder = async (orderId: Id<"orders">): Promise<void> => {
+    for await (const dispute of ctx.db
+      .query("disputes")
+      .withIndex("by_order_id", (q) => q.eq("orderId", orderId))) {
+      if (!seenDisputeIds.has(dispute._id)) {
+        seenDisputeIds.add(dispute._id);
+        collected.push(dispute);
+      }
+    }
+  };
+
+  for await (const order of ctx.db
+    .query("orders")
+    .withIndex("by_owner_id_and_status", (q) =>
+      q.eq("ownerId", params.userId),
+    )) {
+    await collectForOrder(order._id);
+  }
+
+  for await (const order of ctx.db
+    .query("orders")
+    .withIndex("by_student_id_and_status", (q) =>
+      q.eq("studentId", params.userId),
+    )) {
+    await collectForOrder(order._id);
+  }
+
+  collected.sort((a, b) => b._creationTime - a._creationTime);
+
+  return await Promise.all(
+    collected
+      .slice(0, clampedLimit)
+      .map(async (item) => await formatDisputeView(ctx, item)),
+  );
+};
+
+export const getDisputeDetailQuery = async (
+  ctx: QueryCtx,
+  params: {
+    disputeId: string;
+    viewerId: Id<"users">;
+  },
+): Promise<DisputeView> => {
+  const normalizedDisputeId = ctx.db.normalizeId(
+    "disputes",
+    params.disputeId.trim(),
+  );
+
+  if (normalizedDisputeId === null) {
+    throw createAppError("NOT_FOUND", "争议工单不存在");
+  }
+
+  const dispute = await ctx.db.get("disputes", normalizedDisputeId);
+
+  if (dispute === null) {
+    throw createAppError("NOT_FOUND", "争议工单不存在");
+  }
+
+  const order = await ctx.db.get("orders", dispute.orderId);
+
+  if (order === null) {
+    throw createAppError("NOT_FOUND", "关联订单不存在");
+  }
+
+  if (
+    order.ownerId !== params.viewerId &&
+    order.studentId !== params.viewerId
+  ) {
+    throw createAppError("FORBIDDEN", "无权查看该争议工单");
+  }
+
+  return await formatDisputeView(ctx, dispute);
+};
+
+export const formatWithdrawalRecordView = (
+  withdrawal: Doc<"withdrawalRequests">,
+): WithdrawalRecordView => {
+  const channelOrderId = withdrawal.channelOrderId.trim();
+  const note = withdrawal.note.trim();
+  const processedAt = toNullableIsoString(withdrawal.processedAt);
+
+  return {
+    amountFen: withdrawal.amountFen,
+    channel: withdrawal.channel,
+    ...(channelOrderId.length > 0 ? { channelOrderId } : {}),
+    createdAt: toIsoString(withdrawal._creationTime),
+    feeFen: withdrawal.feeFen,
+    id: withdrawal._id,
+    netAmountFen: withdrawal.netAmountFen,
+    ...(note.length > 0 ? { note } : {}),
+    ...(processedAt !== null ? { processedAt } : {}),
+    settlementIds: withdrawal.settlementIds,
+    sitterId: withdrawal.sitterId,
+    status: withdrawal.status,
+  };
+};
+
+const extractPetName = (task: Doc<"tasks"> | null): string => {
+  if (task === null) {
+    return "";
+  }
+
+  const objName = (task.petSnapshotObj?.name ?? "").trim();
+
+  if (objName.length > 0) {
+    return objName;
+  }
+
+  const raw = task.petSnapshot.trim();
+
+  if (raw.startsWith("{")) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+
+      if (
+        typeof parsed === "object" &&
+        parsed !== null &&
+        "name" in parsed &&
+        typeof parsed.name === "string"
+      ) {
+        return parsed.name.trim();
+      }
+    } catch {
+      return raw;
+    }
+  }
+
+  return raw;
+};
+
+export const listSitterWithdrawalsQuery = async (
+  ctx: QueryCtx,
+  params: {
+    limit: number;
+    sitterId: Id<"users">;
+  },
+): Promise<WithdrawalRecordView[]> => {
+  const clampedLimit = Math.max(1, Math.min(params.limit, 100));
+  const withdrawals = await ctx.db
+    .query("withdrawalRequests")
+    .withIndex("by_sitter_id", (q) => q.eq("sitterId", params.sitterId))
+    .order("desc")
+    .take(clampedLimit);
+
+  return withdrawals.map(formatWithdrawalRecordView);
+};
+
+export const getStudentEarningsQuery = async (
+  ctx: QueryCtx,
+  params: {
+    now: number;
+    studentId: Id<"users">;
+  },
+): Promise<StudentEarningsView> => {
+  const user = await ctx.db.get("users", params.studentId);
+
+  if (user === null) {
+    throw createAppError("NOT_FOUND", "用户不存在");
+  }
+
+  const limits = getWithdrawalPolicyLimits();
+  const sitterOrders: Doc<"orders">[] = [];
+
+  for await (const order of ctx.db
+    .query("orders")
+    .withIndex("by_student_id_and_status", (q) =>
+      q.eq("studentId", params.studentId),
+    )) {
+    sitterOrders.push(order);
+  }
+
+  sitterOrders.sort((a, b) => b._creationTime - a._creationTime);
+
+  let totalFen = 0;
+  let pendingFen = 0;
+  let coolingFen = 0;
+  let availableFen = 0;
+  let withdrawingFen = 0;
+  let withdrawnFen = 0;
+  let completedOrders = 0;
+  const records: EarningRecordView[] = [];
+
+  for (const order of sitterOrders) {
+    const isPending = EARNING_PENDING_ORDER_STATUSES.has(order.status);
+    const isCompleted = order.status === "COMPLETED";
+    const isSettled = order.status === "SETTLED";
+
+    if (!isPending && !isCompleted && !isSettled) {
+      continue;
+    }
+
+    const [task, settlement] = await Promise.all([
+      ctx.db.get("tasks", order.taskId),
+      ctx.db
+        .query("settlementRecords")
+        .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
+        .first(),
+    ]);
+
+    if (isPending) {
+      pendingFen += order.studentFen;
+    } else if (isCompleted) {
+      completedOrders += 1;
+
+      if (settlement?.status === "ON_HOLD") {
+        pendingFen += order.studentFen;
+      } else if (
+        settlement?.status === "PROCESSING" ||
+        (settlement !== null && settlement.withdrawalId !== null)
+      ) {
+        withdrawingFen += order.studentFen;
+      } else if (settlement?.status === "SETTLED") {
+        withdrawnFen += order.studentFen;
+      } else {
+        const eligibleAt = settlement?.eligibleAt ?? null;
+
+        if (
+          limits.coolingMs > 0 &&
+          eligibleAt !== null &&
+          params.now < eligibleAt + limits.coolingMs
+        ) {
+          coolingFen += order.studentFen;
+        } else {
+          availableFen += order.studentFen;
+        }
+      }
+    } else {
+      completedOrders += 1;
+      withdrawnFen += order.studentFen;
+    }
+
+    totalFen += order.studentFen;
+
+    const completedAt = toNullableIsoString(order.completedAt);
+
+    records.push({
+      amountFen: order.amountFen,
+      ...(completedAt !== null ? { completedAt } : {}),
+      feeFen: order.feeFen,
+      orderId: order._id,
+      petName: extractPetName(task),
+      serviceDate: (task?.serviceDateText ?? "").trim() || order.serviceDate,
+      status: order.status,
+      studentFen: order.studentFen,
+      taskId: order.taskId,
+      timeWindow: task?.timeWindow ?? order.timeWindow,
+    });
+  }
+
+  const weekAgo = params.now - SEVEN_DAYS_MS;
+  let weeklyUsed = 0;
+  const recentWithdrawals: WithdrawalRecordView[] = [];
+
+  for await (const withdrawal of ctx.db
+    .query("withdrawalRequests")
+    .withIndex("by_sitter_id", (q) => q.eq("sitterId", params.studentId))
+    .order("desc")) {
+    if (recentWithdrawals.length < 20) {
+      recentWithdrawals.push(formatWithdrawalRecordView(withdrawal));
+    }
+
+    if (
+      withdrawal._creationTime >= weekAgo &&
+      (withdrawal.status === "PENDING" || withdrawal.status === "PAID")
+    ) {
+      weeklyUsed += 1;
+    }
+
+    if (recentWithdrawals.length >= 20 && withdrawal._creationTime < weekAgo) {
+      break;
+    }
+  }
+
+  return {
+    availableFen,
+    completedOrders,
+    coolingFen,
+    pendingFen,
+    policy: {
+      arrivalText: WITHDRAWAL_ARRIVAL_TEXT,
+      coolingHours: limits.coolingHours,
+      maxDailyFen: limits.maxDailyFen,
+      minAmountFen: limits.minFen,
+      scheduleText: `验收后 ${String(Math.max(limits.coolingHours, 24))} 小时冷静期自动解冻 · 每周二统一批结，满 ¥${String(Math.floor(limits.minFen / 100))} 也可随时申请提现（每周限 ${String(limits.weeklyLimit)} 次）`,
+      weeklyFreeLimit: limits.weeklyLimit,
+      weeklyUsed,
+    },
+    records,
+    studentId: params.studentId,
+    totalFen,
+    withdrawals: recentWithdrawals,
+    withdrawingFen,
+    withdrawnFen,
+  };
+};
+
+export const requestWithdrawalTx = async (
+  ctx: MutationCtx,
+  params: {
+    note?: string;
+    now: number;
+    sitterId: Id<"users">;
+  },
+): Promise<WithdrawalRecordView> => {
+  const user = await ctx.db.get("users", params.sitterId);
+
+  if (user === null) {
+    throw createAppError("NOT_FOUND", "用户不存在");
+  }
+
+  if (!user.ownerVerified) {
+    throw createAppError("FORBIDDEN", "请先完成实名认证后再申请提现");
+  }
+
+  const limits = getWithdrawalPolicyLimits();
+  const weekAgo = params.now - SEVEN_DAYS_MS;
+  const dayAgo = params.now - ONE_DAY_MS;
+  let weeklyUsed = 0;
+  let dailyWithdrawn = 0;
+
+  for await (const existing of ctx.db
+    .query("withdrawalRequests")
+    .withIndex("by_sitter_id", (q) => q.eq("sitterId", params.sitterId))
+    .order("desc")) {
+    if (existing._creationTime < weekAgo) {
+      break;
+    }
+
+    if (existing.status === "PENDING" || existing.status === "PAID") {
+      weeklyUsed += 1;
+
+      if (existing._creationTime >= dayAgo) {
+        dailyWithdrawn += existing.amountFen;
+      }
+    }
+  }
+
+  if (weeklyUsed >= limits.weeklyLimit) {
+    throw createAppError(
+      "CONFLICT",
+      `近 7 天免费提现次数已达上限（${String(limits.weeklyLimit)} 次），请下周再试`,
+    );
+  }
+
+  const cutoff = params.now - limits.coolingMs;
+  const claimable: Doc<"settlementRecords">[] = [];
+
+  for await (const record of ctx.db
+    .query("settlementRecords")
+    .withIndex("by_sitter_id_and_status_and_eligible_at", (q) =>
+      q
+        .eq("sitterId", params.sitterId)
+        .eq("status", "ELIGIBLE")
+        .gte("eligibleAt", 0)
+        .lte("eligibleAt", cutoff),
+    )
+    .order("asc")) {
+    if (record.withdrawalId !== null) {
+      continue;
+    }
+
+    if (await hasOpenDisputeForOrder(ctx, record.orderId)) {
+      continue;
+    }
+
+    claimable.push(record);
+  }
+
+  let totalFen = 0;
+  const selected: Doc<"settlementRecords">[] = [];
+
+  for (const item of claimable) {
+    if (
+      dailyWithdrawn + totalFen + item.sitterPayoutFen > limits.maxDailyFen &&
+      selected.length > 0
+    ) {
+      break;
+    }
+
+    totalFen += item.sitterPayoutFen;
+    selected.push(item);
+  }
+
+  if (totalFen <= 0) {
+    if (limits.coolingMs > 0) {
+      throw createAppError(
+        "CONFLICT",
+        `暂无已过 ${String(limits.coolingHours)} 小时冷静期的可提现余额`,
+      );
+    }
+
+    throw createAppError("CONFLICT", "当前暂无可提现余额");
+  }
+
+  if (totalFen < limits.minFen) {
+    throw createAppError(
+      "VALIDATION_ERROR",
+      `可提现余额需满 ¥${String(Math.floor(limits.minFen / 100))} 方可提现（当前可提 ¥${(totalFen / 100).toFixed(2)}）`,
+    );
+  }
+
+  if (dailyWithdrawn + totalFen > limits.maxDailyFen) {
+    throw createAppError(
+      "CONFLICT",
+      `超出单日提现上限 ¥${String(Math.floor(limits.maxDailyFen / 100))}`,
+    );
+  }
+
+  const trimmedNote = truncateChars(
+    normalizeTrimmed(params.note),
+    MAX_NOTE_CHARS,
+  );
+  const selectedIds = selected.map((item) => item._id);
+  const withdrawalId = await ctx.db.insert("withdrawalRequests", {
+    amountFen: totalFen,
+    channel: "WECHAT_CHANGE",
+    channelOrderId: "",
+    feeFen: 0,
+    netAmountFen: totalFen,
+    note: trimmedNote,
+    processedAt: null,
+    settlementIds: selectedIds,
+    sitterId: params.sitterId,
+    status: "PENDING",
+    updatedAt: params.now,
+  });
+
+  for (const settlement of selected) {
+    assertSettlementAccountingInvariants(settlement);
+    await ctx.db.patch("settlementRecords", settlement._id, {
+      channel: "WECHAT_CHANGE",
+      status: "PROCESSING",
+      updatedAt: params.now,
+      version: (settlement.version ?? 1) + 1,
+      withdrawalId,
+    });
+  }
+
+  const created = await ctx.db.get("withdrawalRequests", withdrawalId);
+
+  if (created === null) {
+    throw createAppError("INTERNAL_ERROR", "创建提现申请失败");
+  }
+
+  return formatWithdrawalRecordView(created);
+};
+
+export const releaseEligibleSettlementsTx = async (
+  ctx: MutationCtx,
+  params: {
+    batchSize: number;
+    now: number;
+  },
+): Promise<{
+  checked: number;
+  held: number;
+  released: number;
+}> => {
+  const clampedBatch = Math.max(1, Math.min(params.batchSize, 100));
+  const candidates = await ctx.db
+    .query("settlementRecords")
+    .withIndex("by_status", (q) => q.eq("status", "NOT_READY"))
+    .order("asc")
+    .take(clampedBatch);
+
+  let checked = 0;
+  let held = 0;
+  let released = 0;
+
+  for (const record of candidates) {
+    checked += 1;
+
+    const order = await ctx.db.get("orders", record.orderId);
+
+    if (order === null || order.status !== "COMPLETED") {
+      continue;
+    }
+
+    const updated = await markSettlementEligibleTx(ctx, {
+      now: params.now,
+      orderId: record.orderId,
+      sitterId: record.sitterId,
+    });
+
+    if (updated.status === "ELIGIBLE") {
+      released += 1;
+    } else if (updated.status === "ON_HOLD") {
+      held += 1;
+    }
+  }
+
+  return {
+    checked,
+    held,
+    released,
   };
 };

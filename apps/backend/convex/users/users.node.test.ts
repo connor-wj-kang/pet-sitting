@@ -1,0 +1,161 @@
+import { describe, expect, test, vi } from "vitest";
+
+import { parseAppError } from "../lib/errors";
+import { resolveWeChatLoginOpenId } from "./node";
+
+describe("users/node resolveWeChatLoginOpenId", () => {
+  test("exchanges WeChat js_code for openid and handles upstream errors", async () => {
+    const fetchOk = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ openid: "wx_open_123" }), {
+        status: 200,
+      }),
+    );
+
+    const openId = await resolveWeChatLoginOpenId({
+      code: "code_abc",
+      config: {
+        allowDevAuth: false,
+        appId: "wx_app_1",
+        appSecret: "wx_sec_1",
+      },
+      deviceId: "",
+      fetchFn: fetchOk,
+    });
+    expect(openId).toBe("wx_open_123");
+    expect(fetchOk).toHaveBeenCalledTimes(1);
+
+    await expect(
+      resolveWeChatLoginOpenId({
+        code: "   ",
+        config: {
+          allowDevAuth: false,
+          appId: "wx_app_1",
+          appSecret: "wx_sec_1",
+        },
+        deviceId: "",
+        fetchFn: fetchOk,
+      }),
+    ).rejects.toSatisfy((error: unknown) => {
+      return parseAppError(error)?.code === "WECHAT_CODE_REQUIRED";
+    });
+
+    const fetchNetworkErr = vi
+      .fn<typeof fetch>()
+      .mockRejectedValue(new Error("timeout"));
+    await expect(
+      resolveWeChatLoginOpenId({
+        code: "code_abc",
+        config: {
+          allowDevAuth: false,
+          appId: "wx_app_1",
+          appSecret: "wx_sec_1",
+        },
+        deviceId: "",
+        fetchFn: fetchNetworkErr,
+      }),
+    ).rejects.toSatisfy((error: unknown) => {
+      return parseAppError(error)?.code === "WECHAT_LOGIN_FAILED";
+    });
+
+    const fetchBadJson = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response("not json", { status: 200 }));
+    await expect(
+      resolveWeChatLoginOpenId({
+        code: "code_abc",
+        config: {
+          allowDevAuth: false,
+          appId: "wx_app_1",
+          appSecret: "wx_sec_1",
+        },
+        deviceId: "",
+        fetchFn: fetchBadJson,
+      }),
+    ).rejects.toSatisfy((error: unknown) => {
+      return parseAppError(error)?.code === "WECHAT_LOGIN_FAILED";
+    });
+
+    const fetchInvalidSchema = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ openid: 123 }), { status: 200 }),
+      );
+    await expect(
+      resolveWeChatLoginOpenId({
+        code: "code_abc",
+        config: {
+          allowDevAuth: false,
+          appId: "wx_app_1",
+          appSecret: "wx_sec_1",
+        },
+        deviceId: "",
+        fetchFn: fetchInvalidSchema,
+      }),
+    ).rejects.toSatisfy((error: unknown) => {
+      return parseAppError(error)?.code === "WECHAT_LOGIN_FAILED";
+    });
+
+    const fetchWeChatErr = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ errcode: 40029, errmsg: "invalid code" }), {
+        status: 200,
+      }),
+    );
+    await expect(
+      resolveWeChatLoginOpenId({
+        code: "code_abc",
+        config: {
+          allowDevAuth: false,
+          appId: "wx_app_1",
+          appSecret: "wx_sec_1",
+        },
+        deviceId: "",
+        fetchFn: fetchWeChatErr,
+      }),
+    ).rejects.toSatisfy((error: unknown) => {
+      const parsed = parseAppError(error);
+
+      return (
+        parsed?.code === "WECHAT_LOGIN_FAILED" &&
+        parsed.message.includes("invalid code")
+      );
+    });
+  });
+
+  test("supports dev auth when enabled and rejects when auth is unconfigured", async () => {
+    expect(
+      await resolveWeChatLoginOpenId({
+        code: "",
+        config: { allowDevAuth: true, appId: "", appSecret: "" },
+        deviceId: "iphone_15",
+      }),
+    ).toBe("dev:iphone_15");
+
+    expect(
+      await resolveWeChatLoginOpenId({
+        code: "dev_code_1",
+        config: { allowDevAuth: true, appId: "", appSecret: "" },
+        deviceId: "",
+      }),
+    ).toBe("dev:dev_code_1");
+
+    await expect(
+      resolveWeChatLoginOpenId({
+        code: "",
+        config: { allowDevAuth: true, appId: "", appSecret: "" },
+        deviceId: "",
+      }),
+    ).rejects.toSatisfy((error: unknown) => {
+      return parseAppError(error)?.code === "DEVICE_ID_REQUIRED";
+    });
+
+    await expect(
+      resolveWeChatLoginOpenId({
+        code: "abc",
+        config: { allowDevAuth: false, appId: "", appSecret: "" },
+        deviceId: "dev1",
+      }),
+    ).rejects.toSatisfy((error: unknown) => {
+      return parseAppError(error)?.code === "AUTH_NOT_CONFIGURED";
+    });
+  });
+});

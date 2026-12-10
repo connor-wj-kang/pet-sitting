@@ -84,6 +84,7 @@ jobs:
           - "@pet-sitting/backend"
           - "@pet-sitting/web"
           - "@pet-sitting/admin"
+          - "@pet-sitting/miniprogram"
           - "@pet-sitting/e2e"
     steps:
       - name: Checkout repository
@@ -103,6 +104,10 @@ jobs:
       - name: Run TypeScript typecheck
         run: npx turbo run typecheck --filter=${{ matrix.workspace }}
 
+      - name: Validate miniprogram bundle structure
+        if: matrix.workspace == '@pet-sitting/miniprogram'
+        run: npx turbo run build --filter=@pet-sitting/miniprogram
+
   unit-tests:
     name: Unit Tests (${{ matrix.workspace }})
     runs-on: ubuntu-latest
@@ -114,6 +119,7 @@ jobs:
           - "@pet-sitting/backend"
           - "@pet-sitting/web"
           - "@pet-sitting/admin"
+          - "@pet-sitting/miniprogram"
           - "@pet-sitting/e2e"
     steps:
       - name: Checkout repository

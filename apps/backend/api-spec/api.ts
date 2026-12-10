@@ -710,6 +710,7 @@ export type PublicApiType = {
               | "SETTLED";
             taskId: Id<"tasks">;
             updatedAt: number;
+            version?: number;
             withdrawalId: Id<"withdrawalRequests"> | null;
           }>;
           pageStatus?: "SplitRecommended" | "SplitRequired" | null;
@@ -871,6 +872,7 @@ export type PublicApiType = {
             | "SETTLED";
           taskId: Id<"tasks">;
           updatedAt: number;
+          version?: number;
           withdrawalId: Id<"withdrawalRequests"> | null;
         }
       >;
@@ -1565,6 +1567,7 @@ export type PublicApiType = {
           _creationTime: number;
           _id: Id<"studentVerifications">;
           chsiCode: string;
+          chsiCodeHash?: string;
           enrollmentYear: number;
           major: string;
           realName: string;
@@ -1641,6 +1644,7 @@ export type PublicApiType = {
             _creationTime: number;
             _id: Id<"studentVerifications">;
             chsiCode: string;
+            chsiCodeHash?: string;
             enrollmentYear: number;
             major: string;
             realName: string;
@@ -1691,6 +1695,7 @@ export type PublicApiType = {
           _creationTime: number;
           _id: Id<"studentVerifications">;
           chsiCode: string;
+          chsiCodeHash?: string;
           enrollmentYear: number;
           major: string;
           realName: string;

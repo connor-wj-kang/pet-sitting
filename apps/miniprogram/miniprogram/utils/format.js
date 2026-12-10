@@ -1,0 +1,372 @@
+import { mediaUrl } from "./api.js";
+import { formatDateStamp, getMoodTheme } from "./moment-card.js";
+
+const STATUS_META = {
+  BIDDING: { text: "竞价中", tone: "primary" },
+  BOOKED: { text: "已预约", tone: "secondary" },
+  CANCELLED: { text: "已取消", tone: "neutral" },
+  CLOSED: { text: "支付已关闭", tone: "neutral" },
+  COMPLETED: { text: "已完成", tone: "secondary" },
+  DISPUTED: { text: "争议冻结中", tone: "danger" },
+  ELIGIBLE: { text: "待结算打款", tone: "accent" },
+  EXPIRED: { text: "已过期", tone: "neutral" },
+  FAILED: { text: "处理失败", tone: "neutral" },
+  IN_SERVICE: { text: "服务中", tone: "secondary" },
+  NOT_READY: { text: "渠道托管中", tone: "secondary" },
+  ON_HOLD: { text: "争议冻结", tone: "danger" },
+  PAID: { text: "已支付", tone: "secondary" },
+  PAID_LATE: { text: "超时支付待退款", tone: "accent" },
+  PENDING_CONFIRM: { text: "待验收", tone: "accent" },
+  PENDING_PAYMENT: { text: "待付款", tone: "accent" },
+  PREPARED: { text: "待微信支付", tone: "accent" },
+  PREPARING: { text: "支付准备中", tone: "accent" },
+  PROCESSING: { text: "退款处理中", tone: "accent" },
+  REFUNDED: { text: "已退款", tone: "neutral" },
+  REFUNDING: { text: "退款中", tone: "accent" },
+  REJECTED: { text: "退款已驳回", tone: "neutral" },
+  REQUESTED: { text: "退款待审核", tone: "accent" },
+  SETTLED: { text: "已结算", tone: "neutral" },
+  SUCCESS: { text: "退款成功", tone: "secondary" },
+  UNPAID: { text: "待支付", tone: "accent" },
+};
+
+const money = (fen) => {
+  const value = Number(fen || 0) / 100;
+
+  return Number.isInteger(value) ? String(value) : value.toFixed(2);
+};
+
+const fmtTime = (seconds) => {
+  const total = Math.max(0, Number(seconds) || 0);
+  const minutes = Math.floor(total / 60);
+  const secs = Math.floor(total % 60);
+
+  return `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+};
+
+const formatClock = (value) => {
+  if (!value) {
+    return "";
+  }
+
+  const date = new Date(value);
+
+  if (!Number.isFinite(date.getTime())) {
+    return "";
+  }
+
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+};
+
+const formatDurationText = (seconds) => {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+
+  if (total === 0) {
+    return "刚到场";
+  }
+
+  if (total < 60) {
+    return `${total} 秒`;
+  }
+
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+
+  if (secs === 0 || mins >= 60) {
+    return `${mins} 分钟`;
+  }
+
+  return `${mins} 分 ${secs} 秒`;
+};
+
+const BADGE_LABELS = {
+  COLLEGE_VERIFIED: "高校学籍徽章",
+  EARLY_BIRD: "早鸟宠护师",
+  GOLD_SITTER: "金牌宠护师",
+  IDENTITY_VERIFIED: "实名核验",
+};
+
+const decorateFulfillment = (task) => {
+  const raw = task.fulfillment;
+  const photos = (task.photos || []).map(mediaUrl);
+
+  if (!raw) {
+    return null;
+  }
+
+  const arrivePhotoUrl = raw.arrivePhoto ? mediaUrl(raw.arrivePhoto) : "";
+  const leavePhotoUrl = raw.leavePhoto ? mediaUrl(raw.leavePhoto) : "";
+  const processPhotoUrls =
+    raw.processPhotos && raw.processPhotos.length
+      ? raw.processPhotos.map(mediaUrl)
+      : photos;
+  const durationSeconds = Math.max(0, Number(raw.durationSeconds || 0));
+  const minDurationSeconds = Math.max(
+    60,
+    Number(raw.minDurationSeconds || 1200),
+  );
+  const checklistDone = Array.isArray(raw.checklistDone)
+    ? raw.checklistDone
+    : [];
+  const checklistDoneMap = {};
+
+  for (const item of checklistDone) {
+    checklistDoneMap[item] = true;
+  }
+
+  const checklistStatus = (task.checklist || []).map((label) => ({
+    done:
+      Boolean(checklistDoneMap[label]) ||
+      (["COMPLETED", "PENDING_CONFIRM", "SETTLED"].includes(task.status) &&
+        checklistDone.length === 0),
+    label,
+  }));
+  const allProofPhotos = [
+    arrivePhotoUrl,
+    ...processPhotoUrls,
+    leavePhotoUrl,
+  ].filter(Boolean);
+
+  return {
+    ...raw,
+    allProofPhotos,
+    arriveDistanceText:
+      raw.arriveDistanceM > 0 ? `${raw.arriveDistanceM}m` : "≤500m 现场",
+    arrivedTimeText: formatClock(raw.arrivedAt),
+    arrivePhotoUrl,
+    checklistDone,
+    checklistDoneCount: checklistStatus.filter((i) => i.done).length,
+    checklistStatus,
+    checklistTotalCount: checklistStatus.length,
+    durationSeconds,
+    durationText: formatDurationText(durationSeconds),
+    hasAnyProof: Boolean(
+      raw.arrivedAt ||
+      arrivePhotoUrl ||
+      processPhotoUrls.length ||
+      leavePhotoUrl,
+    ),
+    leaveDistanceText:
+      raw.leaveDistanceM > 0 ? `${raw.leaveDistanceM}m` : "≤500m 现场",
+    leavePhotoUrl,
+    leftTimeText: formatClock(raw.leftAt),
+    minDurationMinutes: Math.max(1, Math.round(minDurationSeconds / 60)),
+    minDurationSeconds,
+    processPhotoUrls,
+  };
+};
+
+const decorateTask = (task) => {
+  const meta = STATUS_META[task.status] || {
+    text: task.status,
+    tone: "neutral",
+  };
+  const refundMeta = task.refund
+    ? STATUS_META[task.refund.status] || {
+        text: task.refund.status,
+        tone: "neutral",
+      }
+    : null;
+  const settleMeta = task.settlement
+    ? STATUS_META[task.settlement.status] || {
+        text: task.settlement.status,
+        tone: "neutral",
+      }
+    : null;
+  const services = task.services || [];
+  const isWalking = task.serviceCategory === "WALKING";
+  const visitDays = Number(task.visitDays || 1);
+  const fulfillment = decorateFulfillment(task);
+  const winner = task.winner
+    ? {
+        ...task.winner,
+        avatar: mediaUrl(task.winner.avatar),
+      }
+    : task.winner;
+
+  return {
+    ...task,
+    amountText: task.order ? money(task.order.amountFen) : money(task.priceFen),
+    baseAmountText: task.order
+      ? money(task.order.baseAmountFen || task.order.amountFen)
+      : money(task.priceFen),
+    budgetText: money(task.budgetFen),
+    canDispute:
+      ["BOOKED", "COMPLETED", "IN_SERVICE", "PENDING_CONFIRM"].includes(
+        task.status,
+      ) && !task.dispute,
+    canPay: task.status === "PENDING_PAYMENT",
+    canRefund:
+      task.status === "BOOKED" &&
+      task.order &&
+      task.order.status === "PAID" &&
+      !task.refund,
+    categoryLabel: isWalking ? "上门遛狗" : "上门喂养",
+    distanceText:
+      task.distanceKm !== undefined && task.distanceKm !== null
+        ? Number(task.distanceKm).toFixed(1)
+        : "",
+    feeText: task.order ? money(task.order.feeFen) : "",
+    fulfillment,
+    hasOrder: Boolean(task.order),
+    isDone: ["COMPLETED", "SETTLED"].includes(task.status),
+    isFulfilling: [
+      "BOOKED",
+      "DISPUTED",
+      "IN_SERVICE",
+      "PENDING_CONFIRM",
+    ].includes(task.status),
+    isWalking,
+    orderStatusText: task.order
+      ? (STATUS_META[task.order.status] || { text: task.order.status }).text
+      : "",
+    ownerFeeText: task.order ? money(task.order.ownerFeeFen || 0) : "0",
+    paymentStatusText:
+      task.order && task.order.paymentStatus
+        ? (
+            STATUS_META[task.order.paymentStatus] || {
+              text: task.order.paymentStatus,
+            }
+          ).text
+        : "",
+    payRemainingText: fmtTime(task.payRemainingSec),
+    pet: {
+      ...(task.pet || {}),
+      image: mediaUrl(task.pet && task.pet.image),
+    },
+    photos: (task.photos || []).map(mediaUrl),
+    priceText: money(task.priceFen),
+    refundAmountText: task.refund ? money(task.refund.amountFen) : "",
+    refundStatusClass: refundMeta ? `status-${refundMeta.tone}` : "",
+    refundStatusText: refundMeta ? refundMeta.text : "",
+    remainingText: fmtTime(task.remainingSec),
+    servicesInline: services.join("、"),
+    servicesText: services.join(" · "),
+    serviceTitle: isWalking
+      ? `上门遛狗${task.walkDurationMinutes ? ` ${task.walkDurationMinutes}分钟` : ""}`
+      : services.length
+        ? `${services[0]}等${services.length}项`
+        : "上门照护",
+    settlementStatusClass: settleMeta ? `status-${settleMeta.tone}` : "",
+    settlementStatusText: settleMeta ? settleMeta.text : "",
+    sitterFeeText: task.order ? money(task.order.sitterFeeFen || 0) : "0",
+    statusClass: `status-${meta.tone}`,
+    statusText: meta.text,
+    studentReceiveText: task.order ? money(task.order.studentFen) : "",
+    visitDays,
+    visitDaysText: visitDays > 1 ? `连约 ${visitDays} 天` : "单日服务",
+    winner,
+    winnerAvatar: winner ? winner.avatar : "",
+    winnerName: winner ? winner.name : "",
+  };
+};
+
+const decorateBid = (bid) => ({
+  ...bid,
+  avatar: mediaUrl(bid.student.avatar),
+  distanceText: Number(bid.student.distanceKm || 0).toFixed(1),
+  priceText: money(bid.priceFen),
+  ratingText: Number(bid.student.rating || 0).toFixed(1),
+  student: {
+    ...bid.student,
+    avatar: mediaUrl(bid.student.avatar),
+  },
+});
+
+const tapFeedback = () => {
+  if (wx.vibrateShort) {
+    wx.vibrateShort({ type: "light" });
+  }
+};
+
+const relativeTime = (value) => {
+  const time = new Date(value).getTime();
+
+  if (!Number.isFinite(time)) {
+    return "";
+  }
+
+  const seconds = Math.max(0, Math.floor((Date.now() - time) / 1000));
+
+  if (seconds < 60) {
+    return "刚刚";
+  }
+
+  if (seconds < 3600) {
+    return `${Math.floor(seconds / 60)} 分钟前`;
+  }
+
+  if (seconds < 86400) {
+    return `${Math.floor(seconds / 3600)} 小时前`;
+  }
+
+  if (seconds < 7 * 86400) {
+    return `${Math.floor(seconds / 86400)} 天前`;
+  }
+
+  const date = new Date(value);
+
+  return `${date.getMonth() + 1}月${date.getDate()}日`;
+};
+
+const decoratePost = (post) => {
+  const author = post.author || {};
+  const moderationStatus = post.moderationStatus || "APPROVED";
+  const statusText =
+    moderationStatus === "PENDING"
+      ? "审核中"
+      : moderationStatus === "MACHINE_REVIEWING"
+        ? "机审中"
+        : moderationStatus === "REJECTED"
+          ? "未通过"
+          : "";
+  const statusClass =
+    moderationStatus === "MACHINE_REVIEWING"
+      ? "machine-reviewing"
+      : moderationStatus.toLowerCase();
+  const moodTheme = getMoodTheme(post.mood);
+  const dateStamp = formatDateStamp(post.createdAt);
+
+  return {
+    ...post,
+    author: {
+      ...author,
+      avatarUrl: mediaUrl(author.avatar),
+      initial: (author.name || "宠").slice(0, 1),
+      verified: Boolean(author.ownerVerified || author.studentVerified),
+    },
+    dateStamp,
+    hugCount: Number(post.hugCount || 0),
+    huggedByMe: Boolean(post.huggedByMe),
+    images: (post.images || []).map((raw) => ({
+      path: String(raw).split("?")[0],
+      url: mediaUrl(raw),
+    })),
+    isPrivate: (post.visibility || "PUBLIC") === "PRIVATE",
+    moderationStatus,
+    mood: moodTheme.code,
+    moodAccent: moodTheme.accent,
+    moodAccentSoft: moodTheme.accentSoft,
+    moodBg: moodTheme.bg,
+    moodIcon: moodTheme.icon,
+    moodName: moodTheme.name,
+    moodPrompt: moodTheme.prompt,
+    moodStamp: moodTheme.stamp,
+    statusClass,
+    statusText,
+    timeText: relativeTime(post.createdAt),
+    visibility: post.visibility || "PUBLIC",
+  };
+};
+
+export {
+  BADGE_LABELS,
+  decorateBid,
+  decoratePost,
+  decorateTask,
+  fmtTime,
+  money,
+  relativeTime,
+  STATUS_META,
+  tapFeedback,
+};

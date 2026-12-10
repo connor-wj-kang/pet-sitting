@@ -1,0 +1,222 @@
+.task-page {
+  padding-top: 20rpx;
+}
+
+.summary-card {
+  display: flex;
+  gap: 20rpx;
+}
+
+.summary-img {
+  width: 128rpx;
+  height: 128rpx;
+  flex-shrink: 0;
+  border-radius: 26rpx;
+}
+
+.summary-main {
+  min-width: 0;
+}
+
+.summary-name {
+  max-width: 330rpx;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 29rpx;
+  font-weight: 800;
+}
+
+.summary-line {
+  margin-top: 7rpx;
+  color: #6b7280;
+  font-size: 22rpx;
+}
+
+.summary-services {
+  margin-top: 9rpx;
+  font-size: 22rpx;
+  line-height: 1.45;
+}
+
+.bidding-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 24rpx;
+  padding: 24rpx 28rpx;
+  border-radius: 28rpx;
+  color: #a86b22;
+  background: #fbf3e4;
+  font-size: 24rpx;
+}
+
+.banner-left {
+  display: flex;
+  align-items: center;
+  gap: 9rpx;
+  font-weight: 700;
+}
+
+.flame {
+  font-size: 28rpx;
+}
+
+.banner-time {
+  font-family: Menlo, monospace;
+  font-size: 31rpx;
+  font-weight: 800;
+}
+
+.bid-section {
+  margin-top: 28rpx;
+}
+
+.bid-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+}
+
+.bid-head {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+}
+
+.bid-person {
+  min-width: 0;
+}
+
+.bid-name-row {
+  gap: 10rpx;
+}
+
+.star {
+  color: #fbbf24;
+}
+
+.bid-price-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.bid-price {
+  color: #df7a4b;
+  font-size: 38rpx;
+  font-weight: 800;
+}
+
+.lowest-tag {
+  color: #4e8a6e;
+  font-size: 22rpx;
+}
+
+.bid-message {
+  margin-top: 18rpx;
+  padding: 18rpx 20rpx;
+  border-radius: 20rpx;
+  color: #6f635b;
+  background: #faf6f0;
+  font-size: 23rpx;
+  line-height: 1.5;
+}
+
+.pick-button {
+  min-height: 72rpx;
+  margin-top: 20rpx;
+  font-size: 25rpx;
+}
+
+.no-bid {
+  padding: 60rpx 20rpx;
+}
+
+.student-view-button {
+  width: 300rpx;
+  min-height: 72rpx;
+  margin: 28rpx auto 0;
+  font-size: 24rpx;
+}
+
+.cancel-link {
+  width: 100%;
+  margin-top: 28rpx;
+  color: #6b7280;
+  font-size: 22rpx;
+  text-decoration: underline;
+}
+
+.payment-card {
+  position: relative;
+}
+
+.winner-row {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+}
+
+.pay-amount {
+  color: #df7a4b;
+  font-size: 40rpx;
+  font-weight: 800;
+}
+
+.countdown-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 22rpx;
+  padding: 20rpx;
+  border-radius: 18rpx;
+  color: #92400e;
+  background: #fef3c7;
+  font-size: 22rpx;
+}
+
+.countdown-value {
+  font-family: Menlo, monospace;
+  font-size: 31rpx;
+  font-weight: 800;
+}
+
+.pay-note {
+  margin-top: 13rpx;
+  line-height: 1.5;
+}
+
+.pay-button {
+  margin-top: 24rpx;
+  min-height: 82rpx;
+  font-size: 27rpx;
+}
+
+.reopen-button {
+  margin-top: 16rpx;
+  min-height: 78rpx;
+  font-size: 25rpx;
+}
+
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 28rpx;
+  padding: 14rpx 0;
+  font-size: 26rpx;
+}
+
+.sheet-tip {
+  margin-top: 20rpx;
+  padding: 20rpx;
+  border-radius: 18rpx;
+  color: #92400e;
+  background: #fef3c7;
+  font-size: 22rpx;
+  line-height: 1.55;
+}
+
+.sheet-submit {
+  margin-top: 30rpx;
+}

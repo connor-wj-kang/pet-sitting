@@ -1,0 +1,172 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+type AppInstance = {
+  authPromise?: null | Promise<string>;
+  clearSession: () => void;
+  ensureAuth: (force?: boolean) => Promise<string>;
+  globalData: {
+    apiBase: string;
+    authError: string;
+    authReady: null | Promise<string>;
+    profile: null | Record<string, unknown>;
+    token: string;
+  };
+  login: () => Promise<string>;
+  logout: () => Promise<void>;
+  onLaunch: () => void;
+  setProfile: (profile: Record<string, unknown>) => void;
+  setSession: (session: {
+    profile?: null | Record<string, unknown>;
+    token: string;
+  }) => void;
+};
+
+type WxLoginOptions = {
+  fail?: () => void;
+  success?: (res: { code?: string }) => void;
+};
+
+type WxRequestOptions = {
+  complete?: () => void;
+  data?: unknown;
+  fail?: (err: { errMsg?: string }) => void;
+  header?: Record<string, string>;
+  method?: string;
+  success?: (res: { data?: unknown; statusCode: number }) => void;
+  url: string;
+};
+
+const loadAppModule = async ({
+  envVersion = "release",
+  platform = "ios",
+  storage = {},
+  wxRequest = vi.fn<(options: WxRequestOptions) => void>(),
+}: {
+  envVersion?: string;
+  platform?: string;
+  storage?: Record<string, unknown>;
+  wxRequest?: ReturnType<typeof vi.fn<(options: WxRequestOptions) => void>>;
+} = {}) => {
+  vi.resetModules();
+  const store = new Map<string, unknown>(Object.entries(storage));
+  let registered: AppInstance | null = null;
+
+  Object.assign(globalThis, {
+    App: (config: AppInstance) => {
+      registered = config;
+    },
+    wx: {
+      getAccountInfoSync: () => ({ miniProgram: { envVersion } }),
+      getStorageSync: (key: string) => store.get(key) ?? "",
+      getSystemInfoSync: () => ({ platform }),
+      login: (options: WxLoginOptions) => {
+        options.success?.({ code: "wx-code-123" });
+      },
+      removeStorageSync: (key: string) => {
+        store.delete(key);
+      },
+      request: wxRequest,
+      setStorageSync: (key: string, value: unknown) => {
+        store.set(key, value);
+      },
+    },
+  });
+
+  await import("@miniprogram/app.js");
+
+  if (!registered) {
+    throw new Error("App() was not invoked");
+  }
+
+  return { app: registered as AppInstance, store, wxRequest };
+};
+
+describe("miniprogram app.js", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, "App");
+    Reflect.deleteProperty(globalThis, "wx");
+    vi.restoreAllMocks();
+  });
+
+  it("selects Convex HTTP site URLs for devtools, production, and apiBase override", async () => {
+    const dev = await loadAppModule({
+      envVersion: "develop",
+      platform: "devtools",
+    });
+    expect(dev.app.globalData.apiBase).toBe("http://127.0.0.1:3211");
+
+    const prod = await loadAppModule({
+      envVersion: "release",
+      platform: "ios",
+    });
+    expect(prod.app.globalData.apiBase).toBe("https://site.homepet.cn");
+
+    const custom = await loadAppModule({
+      storage: { apiBase: "https://staging.homepet.cn" },
+    });
+    expect(custom.app.globalData.apiBase).toBe("https://staging.homepet.cn");
+  });
+
+  it("logs in with nested or flat session payloads, deduplicates auth, and logs out", async () => {
+    const wxRequest = vi.fn<(options: WxRequestOptions) => void>((options) => {
+      if (options.url.endsWith("/v1/auth/wechat/login")) {
+        options.success?.({
+          data: {
+            data: {
+              profile: { id: "u1", name: "小橘" },
+              token: "tok-1",
+            },
+          },
+          statusCode: 200,
+        });
+        return;
+      }
+
+      options.complete?.();
+    });
+
+    const { app, store } = await loadAppModule({ wxRequest });
+    app.onLaunch();
+    const token = await app.globalData.authReady;
+
+    expect(token).toBe("tok-1");
+    expect(store.get("zoo.authToken")).toBe("tok-1");
+    expect(wxRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "POST",
+        url: "https://site.homepet.cn/v1/auth/wechat/login",
+      }),
+    );
+
+    await app.logout();
+    expect(app.globalData.token).toBe("");
+    expect(store.has("zoo.authToken")).toBe(false);
+    expect(wxRequest).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        header: {
+          Authorization: "Bearer tok-1",
+          "content-type": "application/json",
+        },
+        method: "POST",
+        url: "https://site.homepet.cn/v1/auth/logout",
+      }),
+    );
+  });
+
+  it("handles flat login error payloads cleanly", async () => {
+    const wxRequest = vi.fn<(options: WxRequestOptions) => void>((options) => {
+      options.success?.({
+        data: { code: "WECHAT_LOGIN_FAILED", message: "微信登录失败" },
+        statusCode: 401,
+      });
+    });
+
+    const { app } = await loadAppModule({ wxRequest });
+
+    await expect(app.login()).rejects.toMatchObject({
+      code: "WECHAT_LOGIN_FAILED",
+      message: "微信登录失败",
+      statusCode: 401,
+    });
+  });
+});

@@ -1,0 +1,326 @@
+import { z } from "zod";
+
+import { internal } from "../_generated/api";
+import { createAppError } from "../lib/errors";
+import {
+  createDomainRouter,
+  extractBearerToken,
+  getCurrentUser,
+  okData,
+  parseJsonBody,
+  requireUserMiddleware,
+} from "../lib/http";
+
+const loginRequestSchema = z.object({
+  avatar: z.string().optional().default(""),
+  code: z.string().optional().default(""),
+  deviceId: z.string().optional().default(""),
+  nickname: z.string().optional().default(""),
+});
+
+const updateProfileRequestSchema = z.object({
+  avatar: z.string().optional(),
+  name: z.string().optional().default(""),
+});
+
+const saveOwnerAddressRequestSchema = z.object({
+  community: z.string().optional().default(""),
+  detail: z.string().optional().default(""),
+  latitude: z.number(),
+  locationName: z.string().optional().default(""),
+  longitude: z.number(),
+});
+
+const createPetRequestSchema = z.object({
+  age: z.string().optional().default(""),
+  breed: z.string().optional().default(""),
+  flags: z.array(z.string()).optional().default([]),
+  image: z.string().optional().default(""),
+  name: z.string().optional().default(""),
+  note: z.string().optional().default(""),
+  species: z.string().optional().default(""),
+});
+
+const updateSitterProfileRequestSchema = z.object({
+  acceptedCategories: z.array(z.string()).optional(),
+  intro: z.string().optional().default(""),
+  maxDogWeightKg: z.number().optional(),
+});
+
+const updateLocationRequestSchema = z.object({
+  latitude: z.number(),
+  longitude: z.number(),
+  radiusKm: z.number().optional(),
+});
+
+const parseFiniteQueryNumber = (raw: string | undefined): null | number => {
+  if (raw === undefined) {
+    return null;
+  }
+
+  const trimmed = raw.trim();
+
+  if (trimmed.length === 0) {
+    return null;
+  }
+
+  const parsed = Number(trimmed);
+
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const parseLimitQuery = (raw: string | undefined, fallback: number): number => {
+  const parsed = parseFiniteQueryNumber(raw);
+
+  if (parsed === null) {
+    return fallback;
+  }
+
+  return Math.trunc(parsed);
+};
+
+export const usersHttp = createDomainRouter();
+
+usersHttp.post("/auth/wechat/login", async (c) => {
+  const body = await parseJsonBody(c, loginRequestSchema);
+  const { openId } = await c.env.runAction(
+    internal.users.node.resolveLoginOpenId,
+    {
+      code: body.code,
+      deviceId: body.deviceId,
+    },
+  );
+  const session = await c.env.runMutation(internal.users.ops.login, {
+    avatar: body.avatar,
+    nickname: body.nickname,
+    now: Date.now(),
+    openId,
+    phoneMask: "",
+  });
+
+  return okData(c, session, 200);
+});
+
+usersHttp.get("/auth/me", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  const profile = await c.env.runQuery(internal.users.ops.getProfile, {
+    now: Date.now(),
+    userId: user._id,
+  });
+
+  return okData(c, profile, 200);
+});
+
+usersHttp.post("/auth/logout", requireUserMiddleware, async (c) => {
+  const result = await c.env.runMutation(internal.users.ops.logout, {
+    token: extractBearerToken(c),
+  });
+
+  return okData(c, result, 200);
+});
+
+usersHttp.post("/profile", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  const body = await parseJsonBody(c, updateProfileRequestSchema);
+  const profile = await c.env.runMutation(internal.users.ops.updateProfile, {
+    ...(body.avatar !== undefined ? { avatar: body.avatar } : {}),
+    name: body.name,
+    now: Date.now(),
+    userId: user._id,
+  });
+
+  return okData(c, profile, 200);
+});
+
+usersHttp.get("/owner/address", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  const address = await c.env.runQuery(internal.users.ops.getOwnerAddress, {
+    ownerId: user._id,
+  });
+
+  return okData(c, address, 200);
+});
+
+usersHttp.post("/owner/address", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  const body = await parseJsonBody(c, saveOwnerAddressRequestSchema);
+  const address = await c.env.runMutation(internal.users.ops.saveOwnerAddress, {
+    community: body.community,
+    detail: body.detail,
+    latitude: body.latitude,
+    locationName: body.locationName,
+    longitude: body.longitude,
+    now: Date.now(),
+    ownerId: user._id,
+  });
+
+  return okData(c, address, 200);
+});
+
+usersHttp.get("/owner/profile", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  const profile = await c.env.runQuery(internal.users.ops.getProfile, {
+    now: Date.now(),
+    userId: user._id,
+  });
+
+  return okData(c, profile, 200);
+});
+
+usersHttp.get("/owner/pets", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  const pets = await c.env.runQuery(internal.users.ops.listPets, {
+    ownerId: user._id,
+  });
+
+  return okData(c, pets, 200);
+});
+
+usersHttp.post("/pets", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  const body = await parseJsonBody(c, createPetRequestSchema);
+  const pet = await c.env.runMutation(internal.users.ops.createPet, {
+    age: body.age,
+    breed: body.breed,
+    flags: body.flags,
+    image: body.image,
+    name: body.name,
+    note: body.note,
+    now: Date.now(),
+    ownerId: user._id,
+    species: body.species,
+  });
+
+  return okData(c, pet, 201);
+});
+
+usersHttp.get("/sitters/nearby", requireUserMiddleware, async (c) => {
+  const lat = parseFiniteQueryNumber(c.req.query("lat"));
+
+  if (lat === null) {
+    throw createAppError("VALIDATION_ERROR", "请提供有效纬度 lat");
+  }
+
+  const lng = parseFiniteQueryNumber(c.req.query("lng"));
+
+  if (lng === null) {
+    throw createAppError("VALIDATION_ERROR", "请提供有效经度 lng");
+  }
+
+  const radiusKm = parseFiniteQueryNumber(c.req.query("radiusKm")) ?? undefined;
+  const category = c.req.query("category");
+  const sitters = await c.env.runQuery(internal.users.ops.nearbySitters, {
+    ...(category !== undefined ? { category } : {}),
+    lat,
+    lng,
+    now: Date.now(),
+    ...(radiusKm !== undefined ? { radiusKm } : {}),
+  });
+
+  return okData(c, sitters, 200);
+});
+
+usersHttp.get("/sitters/match", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  let lat = parseFiniteQueryNumber(c.req.query("lat"));
+  let lng = parseFiniteQueryNumber(c.req.query("lng"));
+  let originName = "";
+
+  if (lat === null || lng === null) {
+    const address = await c.env.runQuery(internal.users.ops.getOwnerAddress, {
+      ownerId: user._id,
+    });
+
+    if (address !== null && address.latitude !== 0 && address.longitude !== 0) {
+      lat = address.latitude;
+      lng = address.longitude;
+      originName =
+        address.locationName.length > 0
+          ? address.locationName
+          : address.community;
+    } else {
+      throw createAppError(
+        "ADDRESS_REQUIRED",
+        "请先在「我的 → 地址管理」中设置服务地址",
+      );
+    }
+  }
+
+  const category = c.req.query("category");
+  const result = await c.env.runQuery(internal.users.ops.matchSitters, {
+    ...(category !== undefined ? { category } : {}),
+    lat,
+    lng,
+    now: Date.now(),
+    originName,
+  });
+
+  return okData(c, result, 200);
+});
+
+usersHttp.get("/sitters/:id/reviews", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  const targetId = c.req.param("id");
+
+  if (targetId === user._id) {
+    return okData(c, [], 200);
+  }
+
+  const role = c.req.query("role") ?? "OWNER";
+  const limit = parseLimitQuery(c.req.query("limit"), 20);
+  const reviews = await c.env.runQuery(internal.users.ops.getSitterReviews, {
+    limit,
+    role,
+    targetId,
+  });
+
+  return okData(c, reviews, 200);
+});
+
+usersHttp.post("/sitter/profile", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  const body = await parseJsonBody(c, updateSitterProfileRequestSchema);
+  const student = await c.env.runMutation(
+    internal.users.ops.updateSitterProfile,
+    {
+      ...(body.acceptedCategories !== undefined
+        ? { acceptedCategories: body.acceptedCategories }
+        : {}),
+      intro: body.intro,
+      ...(body.maxDogWeightKg !== undefined
+        ? { maxDogWeightKg: body.maxDogWeightKg }
+        : {}),
+      now: Date.now(),
+      userId: user._id,
+    },
+  );
+
+  return okData(c, student, 200);
+});
+
+usersHttp.post("/student/location", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  const body = await parseJsonBody(c, updateLocationRequestSchema);
+  const location = await c.env.runMutation(
+    internal.users.ops.updateStudentLocation,
+    {
+      latitude: body.latitude,
+      longitude: body.longitude,
+      now: Date.now(),
+      ...(body.radiusKm !== undefined ? { radiusKm: body.radiusKm } : {}),
+      userId: user._id,
+    },
+  );
+
+  return okData(c, location, 200);
+});
+
+usersHttp.get("/student/profile", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  const student = await c.env.runQuery(internal.users.ops.getStudentProfile, {
+    now: Date.now(),
+    userId: user._id,
+  });
+
+  return okData(c, { ...student, rating: 0 }, 200);
+});

@@ -66,6 +66,66 @@ export const taskStatusValidator = v.union(
   v.literal("SETTLED"),
 );
 
+export const bidStatusValidator = v.union(
+  v.literal("ACTIVE"),
+  v.literal("EXPIRED"),
+  v.literal("INVALIDATED"),
+  v.literal("LOST"),
+  v.literal("WITHDRAWN"),
+  v.literal("WON"),
+);
+
+export const taskVisitStatusValidator = v.union(
+  v.literal("COMPLETED"),
+  v.literal("IN_SERVICE"),
+  v.literal("PENDING"),
+);
+
+export const agreementRoleValidator = v.union(
+  v.literal("OWNER"),
+  v.literal("SITTER"),
+);
+
+export const agreementAcceptanceSnapshotValidator = v.object({
+  acceptedAt: v.number(),
+  clientIp: v.string(),
+  contentHash: v.string(),
+  id: v.string(),
+  requiredItems: v.array(v.string()),
+  role: agreementRoleValidator,
+  userAgent: v.string(),
+  userId: v.id("users"),
+});
+
+export const petSnapshotValidator = v.object({
+  age: v.string(),
+  breed: v.string(),
+  flags: v.array(v.string()),
+  id: v.id("pets"),
+  imageStorageId: v.union(v.id("_storage"), v.null()),
+  imageUrl: v.string(),
+  name: v.string(),
+  note: v.string(),
+  species: v.string(),
+});
+
+export const pricingBreakdownValidator = v.object({
+  baseAmountFen: v.number(),
+  earlyBirdApplied: v.boolean(),
+  ownerFeeBps: v.number(),
+  ownerFeeCapFen: v.number(),
+  ownerFeeFen: v.number(),
+  ownerPayFen: v.number(),
+  platformRevenueFen: v.number(),
+  repeatOrderCount: v.number(),
+  ruleId: v.string(),
+  serviceCategory: serviceCategoryValidator,
+  sitterFeeBps: v.number(),
+  sitterFeeFen: v.number(),
+  sitterPayoutFen: v.number(),
+  tierLabel: v.string(),
+});
+
 export const orderStatusValidator = v.union(
   v.literal("CANCELLED"),
   v.literal("COMPLETED"),
@@ -112,6 +172,15 @@ export const communityRiskLevelValidator = v.union(
 export const communityVisibilityValidator = v.union(
   v.literal("PRIVATE"),
   v.literal("PUBLIC"),
+);
+
+export const mediaReviewStatusValidator = v.union(
+  v.literal("ERROR"),
+  v.literal("EXPIRED"),
+  v.literal("PASS"),
+  v.literal("PENDING"),
+  v.literal("REVIEW"),
+  v.literal("RISKY"),
 );
 
 export const disputeOpenedRoleValidator = v.union(
