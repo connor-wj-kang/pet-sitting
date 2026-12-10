@@ -1,4 +1,7 @@
 import { ConvexTestingHelper } from "convex-helpers/testing";
+import { ConvexHttpClient } from "convex/browser";
+
+import { api } from "@/convex/_generated/api";
 
 import { getLocalTestBackendUrl } from "./urlGuard";
 
@@ -21,4 +24,29 @@ export const createBackendTestHelper = (): ConvexTestingHelper => {
   };
 
   return helper;
+};
+
+export const createAuthenticatedAdminClient = async (
+  credentials: {
+    password?: string;
+    username?: string;
+  } = {},
+): Promise<ConvexHttpClient> => {
+  const client = new ConvexHttpClient(getLocalTestBackendUrl(), {
+    skipConvexDeploymentUrlCheck: true,
+  });
+  const result = await client.mutation(api.auth.signUpWithUsernamePassword, {
+    password: credentials.password ?? "Str0ng!AdminPass2026",
+    username: credentials.username ?? "admin",
+  });
+
+  if (result.status !== "complete") {
+    throw new Error(
+      `Failed to sign up admin for backend integration test: ${JSON.stringify(result.userError)}`,
+    );
+  }
+
+  client.setAuth(result.tokens.accessToken);
+
+  return client;
 };

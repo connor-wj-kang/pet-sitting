@@ -1,0 +1,68 @@
+import { getAuthUserId } from "@convex-dev/auth/server";
+
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+
+import { components } from "../_generated/api";
+import { createAppError } from "./errors";
+
+export type AdminActor = {
+  account: Doc<"adminAccounts">;
+  actor: string;
+  userId: Id<"adminAccounts">;
+};
+
+export const getOptionalAdmin = async (
+  ctx: MutationCtx | QueryCtx,
+): Promise<AdminActor | null> => {
+  const userId = await getAuthUserId<"adminAccounts">(ctx);
+
+  if (userId === null) {
+    return null;
+  }
+
+  const account = await ctx.db.get("adminAccounts", userId);
+
+  if (!account) {
+    return null;
+  }
+
+  const username = await ctx.runQuery(
+    components.authUsername.public.getUsername,
+    { userId },
+  );
+
+  return {
+    account,
+    actor: username ?? account.displayName,
+    userId,
+  };
+};
+
+export const requireAdmin = async (
+  ctx: MutationCtx | QueryCtx,
+): Promise<AdminActor> => {
+  const admin = await getOptionalAdmin(ctx);
+
+  if (!admin) {
+    throw createAppError("UNAUTHORIZED", "请先登录管理后台");
+  }
+
+  if (admin.account.status !== "ACTIVE") {
+    throw createAppError("FORBIDDEN", "管理员账号已停用，无权访问");
+  }
+
+  return admin;
+};
+
+export const requireSuperAdmin = async (
+  ctx: MutationCtx | QueryCtx,
+): Promise<AdminActor> => {
+  const admin = await requireAdmin(ctx);
+
+  if (admin.account.role !== "SUPER_ADMIN") {
+    throw createAppError("FORBIDDEN", "需要超级管理员权限");
+  }
+
+  return admin;
+};
