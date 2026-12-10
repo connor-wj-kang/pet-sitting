@@ -12,7 +12,7 @@ This repository is a single npm-workspaces monorepo orchestrated with **Turborep
 | `e2e`                    | `@pet-sitting/e2e`           | Consolidated Playwright E2E suite (backendless web UI, backendless admin UI, and full-stack real Convex + web + admin) | [`e2e/AGENTS.md`](e2e/AGENTS.md)                                                                                                                          |
 | `packages/eslint-config` | `@pet-sitting/eslint-config` | Shared strict flat ESLint builders and anti-workaround AST guardrails                                                  | This document                                                                                                                                             |
 
-Read the workspace-specific `AGENTS.md` (and `apps/backend/convex/_generated/ai/guidelines.md` for Convex changes) whenever working inside a workspace. Project agent skills live in `.agents/skills/` (symlinked into `.claude/skills/` and locked in `skills-lock.json`); `.mcp.json` configures `next-devtools-mcp`.
+Read the workspace-specific `AGENTS.md` (and `apps/backend/convex/_generated/ai/guidelines.md` for Convex changes) whenever working inside a workspace. Project agent skills live in `.agents/skills/` (symlinked into `.claude/skills/` and locked in `skills-lock.json`); `.mcp.json` configures `next-devtools` (`next-devtools-mcp`) and `convex-prod` (read-only self-hosted Convex production MCP server at `apps/backend/scripts/mcp-server.ts` targeting `https://api.homepet.cn` and `https://site.homepet.cn` using `apps/backend/.env.production`).
 
 ## Direct Workspace API Contract (Zero Sync Boilerplate)
 
@@ -55,6 +55,7 @@ Never import `@playwright/test` directly in `e2e/tests/**/*.spec.ts`; always imp
 - `npm run test:e2e:admin` / `npm run test:e2e:admin:prod` — run backendless admin UI E2E suite (dev / prod)
 - `npm run test:e2e:fullstack` / `npm run test:e2e:fullstack:prod` — run real full-stack E2E suite (dev / prod)
 - `npm run deploy:backend:prod` — deploy Convex functions to self-hosted production via `apps/backend/.env.production`
+- `npm run mcp:backend:prod` — start the read-only self-hosted Convex production MCP server (`apps/backend/scripts/mcp-server.ts`) against `https://api.homepet.cn` and `https://site.homepet.cn`
 - `npm run skills:update` — refresh Convex AI guidelines (`apps/backend`) and root project agent skills
 
 ## Universal Guardrails & Anti-Workaround Rules

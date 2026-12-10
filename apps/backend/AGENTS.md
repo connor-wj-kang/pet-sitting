@@ -25,6 +25,7 @@ This workspace (`@pet-sitting/backend`) is the self-hosted Convex backend inside
 - `npm run test` / `npm run test:coverage` / `npm run test:watch` / `npm run test:debug` — run Vitest `convex-test` unit tests (and V8 coverage with thresholds)
 - `npm run test:integration` — start a fresh ephemeral Convex CLI anonymous local backend in an isolated temp workspace (ports `3220`/`3221`), push functions with typecheck, set `IS_TEST=true`, run `tests/backend/` integration tests (`vitest.backend.config.mts`) + `test:smoke`, and clean up automatically (supports `-- --keep`, `-- --no-smoke`, `-- --check-api-spec`, and `-- --exec "<cmd>"` to run an external command in the caller's cwd with `CONVEX_SELF_HOSTED_URL`, `CONVEX_SELF_HOSTED_ADMIN_KEY`, and `CONVEX_SELF_HOSTED_SITE_URL` exported)
 - `npm run test:smoke` — run strictly read-only post-deploy smoke tests (`tests/smoke/`) against local dev/test or deployed `production`
+- `npm run mcp:prod` — run the read-only self-hosted Convex MCP server (`scripts/mcp-server.ts`, also registered as `convex-prod` in root `.mcp.json`) against `https://api.homepet.cn` and `https://site.homepet.cn` using `apps/backend/.env.production` (no Convex Cloud account required)
 - `npm run skills:update` — update Convex AI files (`npx --yes convex ai-files update`)
 - Root monorepo verification gates: `npm run check` (`lint` + `lint:workflows` + `format:check` + `knip` + `arch:check` + `typecheck` + `test:coverage` + `build`), `npm run test:backend:integration -- --check-api-spec`, and `npm run test:e2e:fullstack:prod`
 

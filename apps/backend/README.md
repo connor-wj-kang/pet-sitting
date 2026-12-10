@@ -73,3 +73,15 @@ For local CLI deploys, create a gitignored `apps/backend/.env.production` and ru
 ```bash
 npm run deploy:backend:prod
 ```
+
+## Read-Only Production MCP Server (`convex-prod`)
+
+Root `.mcp.json` registers a self-hosted-native, strictly read-only MCP server (`convex-prod`, `scripts/mcp-server.ts`) that connects directly to `https://api.homepet.cn` (Convex API) and `https://site.homepet.cn` (Convex HTTP actions) without requiring a Convex Cloud login:
+
+1. Create the gitignored `apps/backend/.env.production` (copy from `apps/backend/.env.example`) with:
+   ```dotenv
+   CONVEX_SELF_HOSTED_URL=https://api.homepet.cn
+   CONVEX_SELF_HOSTED_SITE_URL=https://site.homepet.cn
+   CONVEX_SELF_HOSTED_ADMIN_KEY=<your-production-admin-key>
+   ```
+2. Reload MCP servers in your editor/agent. The `convex-prod` server exposes read-only inspection tools (`status`, `health`, `tables`, `data`, `functionSpec`, `runQuery`, `runOneoffQuery`, `logs`, `envNames`) and intentionally omits mutations, actions, env writes, and secret env values.
