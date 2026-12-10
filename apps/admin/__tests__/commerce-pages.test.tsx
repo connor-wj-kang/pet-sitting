@@ -34,8 +34,12 @@ describe("OrdersPageClient", () => {
     expect(screen.getByText("燕园社区")).toBeVisible();
     expect(screen.getByText("实付 ¥106.00")).toBeVisible();
 
-    const firstRow = screen.getByText("order_mock_01").closest("tr");
-    expect(firstRow).not.toBeNull();
+    const firstRow = screen
+      .getAllByRole("row")
+      .find(
+        (candidate) => within(candidate).queryByText("order_mock_01") !== null,
+      );
+    expect(firstRow).toBeDefined();
 
     if (firstRow) {
       await user.click(within(firstRow).getByRole("button", { name: "详情" }));

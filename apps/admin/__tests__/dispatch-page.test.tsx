@@ -113,7 +113,9 @@ describe("DispatchPageClient", () => {
       });
 
       await user.click(screen.getByRole("combobox", { name: "测算任务上限" }));
-      await user.click(screen.getByRole("option", { name: "最多 100 单" }));
+      await user.click(
+        await screen.findByRole("option", { name: "最多 100 单" }),
+      );
 
       expect(seenArgs.at(-1)).toEqual({
         asOfMs: Date.UTC(2026, 11, 7, 9, 30, 0),
@@ -141,7 +143,7 @@ describe("DispatchPageClient", () => {
   });
 
   test("renders loading skeletons while dispatch comparison query is pending", () => {
-    const { container } = renderWithProviders(<DispatchPageClient />, {
+    renderWithProviders(<DispatchPageClient />, {
       convexMocks: [],
     });
 
@@ -149,7 +151,11 @@ describe("DispatchPageClient", () => {
       screen.getByRole("heading", { level: 1, name: "5km 派单对比" }),
     ).toBeVisible();
     expect(
-      container.querySelectorAll('[data-slot="skeleton"]').length,
-    ).toBeGreaterThan(0);
+      screen.getByRole("status", { name: "KM 全局最优加载中" }),
+    ).toBeVisible();
+    expect(screen.queryByText("匹配数")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("KM 全局最优暂无匹配结果"),
+    ).not.toBeInTheDocument();
   });
 });

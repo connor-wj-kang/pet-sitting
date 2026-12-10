@@ -89,7 +89,12 @@ const renderAssignmentsContent = (
 ) => {
   if (assignments === undefined) {
     return (
-      <div className="flex flex-col gap-3">
+      <div
+        aria-busy="true"
+        aria-label={`${strategyLabel}加载中`}
+        className="flex flex-col gap-3"
+        role="status"
+      >
         <Skeleton className="h-10 w-full" />
         <Skeleton className="h-10 w-full" />
         <Skeleton className="h-10 w-full" />

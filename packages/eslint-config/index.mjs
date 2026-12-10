@@ -2,8 +2,24 @@ import js from "@eslint/js";
 import eslintConfigPrettier from "eslint-config-prettier";
 import noComments from "eslint-plugin-no-comments";
 import perfectionist from "eslint-plugin-perfectionist";
+import testingLibrary from "eslint-plugin-testing-library";
 import turbo from "eslint-plugin-turbo";
 import tseslint from "typescript-eslint";
+
+export const asyncOverlayRoleQuerySyntax = [
+  {
+    message:
+      "Base UI popups and portals (Select, Menu, Dialog, AlertDialog, Sheet, Tooltip) may open asynchronously via requestAnimationFrame. Use `await ...findByRole(...)` / `await ...findAllByRole(...)` instead of synchronous `getByRole` / `getAllByRole` for overlay roles.",
+    selector:
+      'CallExpression[callee.type="MemberExpression"][callee.property.name=/^get(?:All)?ByRole$/][arguments.0.type="Literal"][arguments.0.value=/^(?:alertdialog|dialog|listbox|menu|menuitem|menuitemcheckbox|menuitemradio|option|tooltip)$/]',
+  },
+  {
+    message:
+      "Base UI popups and portals (Select, Menu, Dialog, AlertDialog, Sheet, Tooltip) may open asynchronously via requestAnimationFrame. Use `await ...findByRole(...)` / `await ...findAllByRole(...)` instead of synchronous `getByRole` / `getAllByRole` for overlay roles.",
+    selector:
+      'CallExpression[callee.type="Identifier"][callee.name=/^get(?:All)?ByRole$/][arguments.0.type="Literal"][arguments.0.value=/^(?:alertdialog|dialog|listbox|menu|menuitem|menuitemcheckbox|menuitemradio|option|tooltip)$/]',
+  },
+];
 
 export const createBaseConfig = ({
   extraCommentExceptions = [],
@@ -63,6 +79,25 @@ export const createTestGuardConfig = ({
         ...restrictedSyntax,
         ...skippedOrFocusedTestSyntax,
       ],
+    },
+  };
+};
+
+export const createTestingLibraryReactConfig = ({
+  files = ["__tests__/**/*.{js,jsx,ts,tsx}"],
+  rules = {},
+} = {}) => {
+  const reactConfig = testingLibrary.configs["flat/react"];
+
+  return {
+    ...reactConfig,
+    files,
+    rules: {
+      ...reactConfig.rules,
+      "testing-library/no-debugging-utils": "error",
+      "testing-library/prefer-user-event": "error",
+      "testing-library/prefer-user-event-setup": "error",
+      ...rules,
     },
   };
 };
