@@ -1,7 +1,5 @@
 import type { McpConfig } from "./mcp-config.ts";
 
-export type ConvexLogStatusFilter = "all" | "failure" | "success";
-
 export type ConvexReadOnlyClient = {
   getFunctionSpec: () => Promise<unknown>;
   getHealth: () => Promise<HealthCheckResult>;
@@ -17,6 +15,8 @@ export type FetchLike = (
   input: RequestInfo | URL,
   init?: RequestInit,
 ) => Promise<Response>;
+
+type ConvexLogStatusFilter = "all" | "failure" | "success";
 
 type EndpointHealth = {
   body?: unknown;
