@@ -194,6 +194,30 @@ const config = {
     },
     {
       comment:
+        "MiniProgram miniprogram/utils/* is a leaf layer and must not import upward from app.js, components/, or pages/.",
+      from: {
+        path: "^miniprogram/utils/",
+      },
+      name: "miniprogram-utils-no-upward-imports",
+      severity: "error",
+      to: {
+        path: "^miniprogram/(?:app\\.js|components/|pages/)",
+      },
+    },
+    {
+      comment:
+        "MiniProgram miniprogram/components/* must not import upward from app.js or pages/.",
+      from: {
+        path: "^miniprogram/components/",
+      },
+      name: "miniprogram-components-no-pages-imports",
+      severity: "error",
+      to: {
+        path: "^miniprogram/(?:app\\.js|pages/)",
+      },
+    },
+    {
+      comment:
         "Production modules must not import test files, __tests__/*, test-utils/*, or tests/*.",
       from: {
         pathNot: [
@@ -232,12 +256,12 @@ const config = {
     },
     {
       comment:
-        "Workspaces must not import directly across sibling app directories (apps/web, apps/admin, apps/backend/scripts).",
+        "Workspaces must not import directly across sibling app directories (apps/web, apps/admin, apps/miniprogram, apps/backend/scripts).",
       from: {},
       name: "no-cross-app-relative-imports",
       severity: "error",
       to: {
-        path: "^\\.\\./(?:(?:apps/)?(?:admin|backend/scripts|web)|e2e)/",
+        path: "^\\.\\./(?:(?:apps/)?(?:admin|backend/scripts|miniprogram|web)|e2e)/",
       },
     },
   ],

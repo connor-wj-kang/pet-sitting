@@ -1,21 +1,29 @@
 import { TableAggregate } from "@convex-dev/aggregate";
 import { Triggers } from "convex-helpers/server/triggers";
 
-import type { DataModel, Doc } from "../_generated/dataModel";
+import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 
 import { components } from "../_generated/api";
 
+type AgreementRole = Doc<"reviews">["role"];
+type BidsByTaskNamespace = `${Id<"tasks">}:${BidStatus}`;
+type BidStatus = Doc<"bids">["status"];
 type CommunityStatus = Doc<"communityPosts">["moderationStatus"];
+type CommunityVisibility = Doc<"communityPosts">["visibility"];
 type DisputeStatus = Doc<"disputes">["status"];
 type IdentityStatus = Doc<"identityVerifications">["status"];
 type LeadRole = Doc<"leads">["role"];
 type LeadStatsNamespace = `${LeadStatus}:${LeadRole}`;
 type LeadStatus = Doc<"leads">["status"];
 type OrderStatus = Doc<"orders">["status"];
+type OwnerTasksNamespace = `${Id<"users">}:${TaskStatus}`;
+type PublicCommunityNamespace = `${CommunityVisibility}:${CommunityStatus}`;
 type RefundStatus = Doc<"refunds">["status"];
+type ReviewsByRevieweeNamespace = `${Id<"users">}:${AgreementRole}`;
 type SettlementStatus = Doc<"settlementRecords">["status"];
 type StudentVerificationStatus = Doc<"studentVerifications">["status"];
+type TaskStatus = Doc<"tasks">["status"];
 type UserAccountStatus = Doc<"users">["accountStatus"];
 type UserStatsNamespace = `${UserAccountStatus}:${"OTHER" | "VERIFIED"}`;
 type WithdrawalStatus = Doc<"withdrawalRequests">["status"];
@@ -128,6 +136,17 @@ export const communityPostsAggregate = new TableAggregate<{
   sortKey: () => null,
 });
 
+export const publicCommunityPostsAggregate = new TableAggregate<{
+  DataModel: DataModel;
+  Key: null;
+  Namespace: PublicCommunityNamespace;
+  TableName: "communityPosts";
+}>(components.aggregate, {
+  name: "publicCommunityPosts",
+  namespace: (doc) => `${doc.visibility}:${doc.moderationStatus}`,
+  sortKey: () => null,
+});
+
 export const disputesAggregate = new TableAggregate<{
   DataModel: DataModel;
   Key: null;
@@ -163,6 +182,40 @@ export const withdrawalsAggregate = new TableAggregate<{
   sumValue: (doc) => doc.amountFen,
 });
 
+export const reviewsByRevieweeAggregate = new TableAggregate<{
+  DataModel: DataModel;
+  Key: null;
+  Namespace: ReviewsByRevieweeNamespace;
+  TableName: "reviews";
+}>(components.aggregate, {
+  name: "reviewsByReviewee",
+  namespace: (doc) => `${doc.revieweeId}:${doc.role}`,
+  sortKey: () => null,
+  sumValue: (doc) => doc.stars,
+});
+
+export const ownerTasksByStatusAggregate = new TableAggregate<{
+  DataModel: DataModel;
+  Key: null;
+  Namespace: OwnerTasksNamespace;
+  TableName: "tasks";
+}>(components.aggregate, {
+  name: "ownerTasksByStatus",
+  namespace: (doc) => `${doc.ownerId}:${doc.status}`,
+  sortKey: () => null,
+});
+
+export const bidsByTaskAggregate = new TableAggregate<{
+  DataModel: DataModel;
+  Key: null;
+  Namespace: BidsByTaskNamespace;
+  TableName: "bids";
+}>(components.aggregate, {
+  name: "bidsByTask",
+  namespace: (doc) => `${doc.taskId}:${doc.status}`,
+  sortKey: () => null,
+});
+
 const leadsAggregateTrigger = leadsAggregate.idempotentTrigger();
 const usersAggregateTrigger = usersAggregate.idempotentTrigger();
 const studentVerificationsTrigger =
@@ -175,9 +228,15 @@ const ordersByCreationTimeTrigger =
   ordersByCreationTimeAggregate.idempotentTrigger();
 const refundsTrigger = refundsAggregate.idempotentTrigger();
 const communityPostsTrigger = communityPostsAggregate.idempotentTrigger();
+const publicCommunityPostsTrigger =
+  publicCommunityPostsAggregate.idempotentTrigger();
 const disputesTrigger = disputesAggregate.idempotentTrigger();
 const settlementsTrigger = settlementsAggregate.idempotentTrigger();
 const withdrawalsTrigger = withdrawalsAggregate.idempotentTrigger();
+const reviewsByRevieweeTrigger = reviewsByRevieweeAggregate.idempotentTrigger();
+const ownerTasksByStatusTrigger =
+  ownerTasksByStatusAggregate.idempotentTrigger();
+const bidsByTaskTrigger = bidsByTaskAggregate.idempotentTrigger();
 
 export const triggers = new Triggers<DataModel>();
 
@@ -262,14 +321,22 @@ triggers.register("refunds", async (ctx, change) => {
 });
 
 triggers.register("communityPosts", async (ctx, change) => {
-  if (
-    change.operation === "update" &&
-    change.oldDoc.moderationStatus === change.newDoc.moderationStatus
-  ) {
-    return;
+  const statusChanged =
+    change.operation !== "update" ||
+    change.oldDoc.moderationStatus !== change.newDoc.moderationStatus;
+
+  if (statusChanged) {
+    await communityPostsTrigger(ctx, change);
   }
 
-  await communityPostsTrigger(ctx, change);
+  const visibilityOrStatusChanged =
+    statusChanged ||
+    (change.operation === "update" &&
+      change.oldDoc.visibility !== change.newDoc.visibility);
+
+  if (visibilityOrStatusChanged) {
+    await publicCommunityPostsTrigger(ctx, change);
+  }
 });
 
 triggers.register("disputes", async (ctx, change) => {
@@ -307,6 +374,43 @@ triggers.register("withdrawalRequests", async (ctx, change) => {
   await withdrawalsTrigger(ctx, change);
 });
 
+triggers.register("reviews", async (ctx, change) => {
+  if (
+    change.operation === "update" &&
+    change.oldDoc.revieweeId === change.newDoc.revieweeId &&
+    change.oldDoc.role === change.newDoc.role &&
+    change.oldDoc.stars === change.newDoc.stars
+  ) {
+    return;
+  }
+
+  await reviewsByRevieweeTrigger(ctx, change);
+});
+
+triggers.register("tasks", async (ctx, change) => {
+  if (
+    change.operation === "update" &&
+    change.oldDoc.ownerId === change.newDoc.ownerId &&
+    change.oldDoc.status === change.newDoc.status
+  ) {
+    return;
+  }
+
+  await ownerTasksByStatusTrigger(ctx, change);
+});
+
+triggers.register("bids", async (ctx, change) => {
+  if (
+    change.operation === "update" &&
+    change.oldDoc.taskId === change.newDoc.taskId &&
+    change.oldDoc.status === change.newDoc.status
+  ) {
+    return;
+  }
+
+  await bidsByTaskTrigger(ctx, change);
+});
+
 export const clearAllAggregates = async (ctx: MutationCtx): Promise<void> => {
   await Promise.all([
     leadsAggregate.clearAll(ctx),
@@ -318,8 +422,12 @@ export const clearAllAggregates = async (ctx: MutationCtx): Promise<void> => {
     ordersByCreationTimeAggregate.clearAll(ctx),
     refundsAggregate.clearAll(ctx),
     communityPostsAggregate.clearAll(ctx),
+    publicCommunityPostsAggregate.clearAll(ctx),
     disputesAggregate.clearAll(ctx),
     settlementsAggregate.clearAll(ctx),
     withdrawalsAggregate.clearAll(ctx),
+    reviewsByRevieweeAggregate.clearAll(ctx),
+    ownerTasksByStatusAggregate.clearAll(ctx),
+    bidsByTaskAggregate.clearAll(ctx),
   ]);
 };

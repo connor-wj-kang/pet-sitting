@@ -1,0 +1,87 @@
+name: MiniProgram Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/miniprogram/miniprogram/**"
+      - "scripts/upload-miniprogram.mjs"
+      - "scripts/validate-miniprogram.mjs"
+      - ".github/workflows/miniprogram-release.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Upload version (empty = YYYY.MMDD.HHmm + short sha)"
+        required: false
+        type: string
+      desc:
+        description: "Upload description"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: miniprogram-release
+  cancel-in-progress: true
+
+jobs:
+  upload:
+    name: Upload MiniProgram
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Check system Node.js
+        run: |
+          command -v node
+          command -v npm
+          node -v
+          major="$(node -p 'process.versions.node.split(".")[0]')"
+          if [[ "$major" -lt 18 ]]; then
+            echo "need Node.js 18+ on the self-hosted runner (found $(node -v))" >&2
+            exit 1
+          fi
+
+      - name: Validate miniprogram
+        run: node scripts/validate-miniprogram.mjs
+
+      - name: Resolve version and desc
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DESC: ${{ inputs.desc }}
+          SHA: ${{ github.sha }}
+        run: |
+          short_sha="${SHA:0:7}"
+          if [[ -n "${INPUT_VERSION:-}" ]]; then
+            version="$(printf '%s' "$INPUT_VERSION" | tr -d '\r\n')"
+          else
+            version="$(date -u +%Y.%m%d.%H%M)-${short_sha}"
+          fi
+          if [[ -n "${INPUT_DESC:-}" ]]; then
+            desc="$(printf '%s' "$INPUT_DESC" | tr -d '\r\n' | cut -c1-100)"
+          else
+            desc="$(git log -1 --pretty=%s | tr -d '\r\n' | cut -c1-100)"
+            desc="${desc:-ci upload ${short_sha}}"
+          fi
+          {
+            echo "version=${version}"
+            echo "desc=${desc}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install miniprogram-ci and upload to WeChat
+        env:
+          WECHAT_APPID: ${{ secrets.WECHAT_APPID }}
+          WECHAT_MINIPROGRAM_PRIVATE_KEY: ${{ secrets.WECHAT_MINIPROGRAM_PRIVATE_KEY }}
+          MINIPROGRAM_VERSION: ${{ steps.meta.outputs.version }}
+          MINIPROGRAM_DESC: ${{ steps.meta.outputs.desc }}
+          MINIPROGRAM_ROBOT: ${{ vars.MINIPROGRAM_ROBOT || '1' }}
+        run: |
+          ci_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/miniprogram-ci.XXXXXX")"
+          trap 'rm -rf "$ci_dir"' EXIT
+          npm install --prefix "$ci_dir" --no-save --registry=https://registry.npmmirror.com miniprogram-ci@2
+          MINIPROGRAM_CI_DIR="$ci_dir" node scripts/upload-miniprogram.mjs

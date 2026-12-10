@@ -12,6 +12,7 @@ import { env, mutation } from "./_generated/server";
 import { maskIdNumber } from "./lib/pii";
 import { clearAllRateLimits } from "./lib/rateLimit";
 import { clearAllAggregates, triggers } from "./lib/triggers";
+import { cancelAllWorkpools } from "./lib/workpool";
 import schema from "./schema";
 
 export const isTestEnvironment = (): boolean => env.IS_TEST === "true";
@@ -69,6 +70,7 @@ export const clearAll = testingMutation({
 
     await clearAllAggregates(ctx);
     await clearAllRateLimits(ctx);
+    await cancelAllWorkpools(ctx);
 
     for await (const job of ctx.db.system.query("_scheduled_functions")) {
       if (job.state.kind === "pending" || job.state.kind === "inProgress") {

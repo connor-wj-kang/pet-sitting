@@ -94,6 +94,7 @@ export default defineConfig({
             CONVEX_CLOUD_URL: "http://127.0.0.1:3210",
           },
           environment: "edge-runtime",
+          exclude: ["convex/**/*.node.test.{ts,js}"],
           include: ["convex/**/*.test.{ts,js}"],
           name: "convex",
           server: {
@@ -101,12 +102,22 @@ export default defineConfig({
               inline: [
                 "@convex-dev/aggregate",
                 "@convex-dev/auth",
+                "@convex-dev/batch-worker",
                 "@convex-dev/rate-limiter",
+                "@convex-dev/workpool",
                 "convex-test",
                 "password-hash-wasm",
               ],
             },
           },
+        },
+      },
+      {
+        extends: true,
+        test: {
+          environment: "node",
+          include: ["convex/**/*.node.test.{ts,js}"],
+          name: "convex-node",
         },
       },
       {

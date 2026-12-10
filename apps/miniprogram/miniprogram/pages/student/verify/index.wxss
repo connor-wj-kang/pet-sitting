@@ -1,0 +1,301 @@
+.verify-page {
+  padding-top: 16rpx;
+}
+
+.profile-hero {
+  display: flex;
+  align-items: center;
+  gap: 22rpx;
+  padding: 30rpx 28rpx;
+  border-radius: 36rpx;
+  background: linear-gradient(145deg, #edf5f0 0%, #fffdf9 75%);
+  box-shadow: 0 12rpx 32rpx rgba(78, 138, 110, 0.08);
+}
+
+.verify-avatar {
+  width: 116rpx;
+  height: 116rpx;
+  flex-shrink: 0;
+  border: 6rpx solid #fffdf9;
+  border-radius: 50%;
+  box-shadow: 0 8rpx 20rpx rgba(92, 68, 50, 0.1);
+}
+
+.avatar-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fffdf9;
+  background: #4e8a6e;
+  font-size: 42rpx;
+  font-weight: 700;
+}
+
+.name-row {
+  gap: 10rpx;
+  flex-wrap: wrap;
+}
+
+.verify-name {
+  color: #2e2622;
+  font-size: 36rpx;
+  font-weight: 700;
+}
+
+.school {
+  margin-top: 6rpx;
+}
+
+.verify-stats {
+  display: flex;
+  gap: 14rpx;
+  margin-top: 18rpx;
+}
+
+.stat-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6rpx;
+  padding: 8rpx 16rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 253, 249, 0.9);
+}
+
+.stat-num {
+  color: #2e2622;
+  font-size: 26rpx;
+  font-weight: 700;
+}
+
+.stat-num-sage {
+  color: #386a52;
+}
+
+.trust-card {
+  margin-top: 24rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.trust-head {
+  margin-bottom: 4rpx;
+}
+
+.trust-row {
+  padding: 22rpx 24rpx;
+}
+
+.arrow-sage {
+  color: #386a52;
+}
+
+.menu-card {
+  padding: 8rpx 30rpx;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  padding: 26rpx 0;
+  border-bottom: 1rpx solid rgba(111, 99, 91, 0.08);
+}
+
+.menu-item:last-child {
+  border-bottom: 0;
+}
+
+.menu-dot {
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  background: #4e8a6e;
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+
+.menu-label {
+  color: #2e2622;
+  font-size: 28rpx;
+  font-weight: 600;
+}
+
+.menu-desc {
+  margin-top: 4rpx;
+}
+
+.menu-arrow {
+  color: #9a8d84;
+  font-size: 34rpx;
+}
+
+.switch-owner-card {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  margin-top: 26rpx;
+  padding: 26rpx 28rpx;
+  border-radius: 32rpx;
+  background: #fdf0e8;
+}
+
+.switch-owner-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 24rpx;
+  background: #fffdf9;
+  flex-shrink: 0;
+}
+
+.switch-svg {
+  width: 42rpx;
+  height: 42rpx;
+}
+
+.switch-owner-desc {
+  margin-top: 4rpx;
+}
+
+.switch-arrow {
+  color: #df7a4b;
+  font-size: 36rpx;
+  font-weight: 600;
+}
+
+.policy-note {
+  margin-top: 34rpx;
+  color: #9a8d84;
+  text-align: center;
+  font-size: 22rpx;
+}
+
+/* 学籍认证抽屉 */
+.sheet-status-box {
+  padding: 28rpx;
+  border-radius: 26rpx;
+}
+
+.sheet-status-done {
+  background: #edf5f0;
+}
+
+.sheet-status-pending {
+  background: #fbf3e4;
+}
+
+.sheet-status-desc {
+  margin-top: 8rpx;
+}
+
+.sheet-intro {
+  margin-bottom: 18rpx;
+}
+
+.pending-note {
+  margin-bottom: 16rpx;
+  padding: 18rpx 22rpx;
+  border-radius: 20rpx;
+  color: #a86b22;
+  background: #fbf2de;
+  font-size: 23rpx;
+}
+
+.rejected-note {
+  margin-bottom: 16rpx;
+  padding: 18rpx 22rpx;
+  border-radius: 20rpx;
+  color: #c9544d;
+  background: #fceeeb;
+  font-size: 23rpx;
+}
+
+.help-card {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 10rpx;
+  padding: 22rpx 24rpx;
+  border-radius: 24rpx;
+  background: #edf5f0;
+}
+
+.help-svg {
+  width: 38rpx;
+  height: 38rpx;
+  flex-shrink: 0;
+}
+
+.help-title {
+  color: #2e2622;
+}
+
+.help-desc {
+  margin-top: 4rpx;
+  color: #386a52;
+}
+
+.help-arrow {
+  color: #4e8a6e;
+  font-size: 32rpx;
+}
+
+.field-prompt {
+  margin: 22rpx 0 12rpx;
+  color: #2e2622;
+  font-size: 25rpx;
+  font-weight: 700;
+}
+
+.code-input {
+  letter-spacing: 2rpx;
+  text-transform: uppercase;
+}
+
+.form-row {
+  display: flex;
+  gap: 16rpx;
+}
+
+.form-column {
+  flex: 1;
+  min-width: 0;
+}
+
+.form-column.narrow {
+  flex: 0 0 210rpx;
+}
+
+.agree-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  margin-top: 24rpx;
+}
+
+.agree-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38rpx;
+  height: 38rpx;
+  margin-top: 2rpx;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #f3ece2;
+  color: transparent;
+  font-size: 22rpx;
+  font-weight: 700;
+}
+
+.agree-dot-on {
+  background: #4e8a6e;
+  color: #fffdf9;
+}
+
+.verify-submit {
+  margin-top: 26rpx;
+}

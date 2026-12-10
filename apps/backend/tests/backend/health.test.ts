@@ -31,18 +31,27 @@ describe("health.check (local backend)", () => {
     expect(externalResult).toEqual({ status: "ok" });
   });
 
-  test("serves GET /v1/health and structured 404 via Hono HTTP router", async () => {
+  test("serves GET /v1/health, GET /v1/healthz, and structured 404 via Hono HTTP router", async () => {
     const siteUrl = getLocalTestSiteUrl();
 
     const okResponse = await fetch(`${siteUrl}/v1/health`);
     expect(okResponse.status).toBe(200);
     expect(await okResponse.json()).toEqual({ status: "ok" });
 
+    const healthzResponse = await fetch(`${siteUrl}/v1/healthz`);
+    expect(healthzResponse.status).toBe(200);
+    expect(await healthzResponse.json()).toEqual({
+      status: "ok",
+      time: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+    });
+
     const notFoundResponse = await fetch(`${siteUrl}/v1/not-a-route`);
     expect(notFoundResponse.status).toBe(404);
     expect(await notFoundResponse.json()).toEqual({
-      code: "NOT_FOUND",
-      message: "Endpoint not found",
+      error: {
+        code: "NOT_FOUND",
+        message: "Endpoint not found",
+      },
     });
   });
 });

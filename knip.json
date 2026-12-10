@@ -33,6 +33,16 @@
         ]
       }
     },
+    "apps/miniprogram": {
+      "entry": [
+        "miniprogram/app.js",
+        "miniprogram/components/*/index.js",
+        "miniprogram/pages/**/index.js"
+      ],
+      "vitest": {
+        "config": ["vitest.config.mts"]
+      }
+    },
     "apps/web": {
       "entry": ["lib/utils.ts"],
       "ignore": ["components/ui/**"],

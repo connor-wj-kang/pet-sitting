@@ -2,13 +2,14 @@
 
 ## Monorepo Architecture & Workspaces
 
-This repository is a single npm-workspaces monorepo orchestrated with **Turborepo** (`Node >= 24`, `npm >= 11`, `turbo.json` + per-app `apps/*/turbo.json`) uniting the marketing site, admin portal, self-hosted Convex backend, consolidated Playwright E2E suite, and shared ESLint configuration:
+This repository is a single npm-workspaces monorepo orchestrated with **Turborepo** (`Node >= 24`, `npm >= 11`, `turbo.json` + per-app `apps/*/turbo.json`) uniting the marketing site, admin portal, WeChat MiniProgram, self-hosted Convex backend, consolidated Playwright E2E suite, and shared ESLint configuration:
 
 | Workspace                | Package Name                 | Purpose & Local Dev Port                                                                                               | Workspace Contract                                                                                                                                        |
 | :----------------------- | :--------------------------- | :--------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/backend`           | `@pet-sitting/backend`       | Self-hosted Convex backend (`:3210` / `:3211`), schema, triggers, aggregates, VPS `deploy/` stack                      | [`apps/backend/AGENTS.md`](apps/backend/AGENTS.md) & [`apps/backend/convex/_generated/ai/guidelines.md`](apps/backend/convex/_generated/ai/guidelines.md) |
 | `apps/web`               | `@pet-sitting/web`           | Next.js 16.5 public marketing site & lead capture (`:3000`)                                                            | [`apps/web/AGENTS.md`](apps/web/AGENTS.md)                                                                                                                |
 | `apps/admin`             | `@pet-sitting/admin`         | Next.js 16.5 pilot leads admin portal (`:3002`)                                                                        | [`apps/admin/AGENTS.md`](apps/admin/AGENTS.md)                                                                                                            |
+| `apps/miniprogram`       | `@pet-sitting/miniprogram`   | WeChat MiniProgram (`apps/miniprogram/miniprogram/`, connects to Convex HTTP Actions `:3211` / `site.homepet.cn`)      | [`apps/miniprogram/AGENTS.md`](apps/miniprogram/AGENTS.md)                                                                                                |
 | `e2e`                    | `@pet-sitting/e2e`           | Consolidated Playwright E2E suite (backendless web UI, backendless admin UI, and full-stack real Convex + web + admin) | [`e2e/AGENTS.md`](e2e/AGENTS.md)                                                                                                                          |
 | `packages/eslint-config` | `@pet-sitting/eslint-config` | Shared strict flat ESLint builders and anti-workaround AST guardrails                                                  | This document                                                                                                                                             |
 
@@ -36,18 +37,18 @@ Never import `@playwright/test` directly in `e2e/tests/**/*.spec.ts`; always imp
 
 - `npm run dev` — run `backend`, `web`, and `admin` dev servers concurrently via Turborepo (`turbo run dev`)
 - `npm run dev:backend` / `npm run dev:web` / `npm run dev:admin` — run an individual workspace dev server via Turborepo (`--filter`)
-- `npm run lint` / `npm run lint:fix` — run ESLint (`--max-warnings 0`) in parallel via Turborepo across root (`//#lint:root`) and all 4 workspaces
+- `npm run lint` / `npm run lint:fix` — run ESLint (`--max-warnings 0`) in parallel via Turborepo across root (`//#lint:root`) and all 5 workspaces
 - `npm run lint:root` — run root ESLint (`*.mjs`, `scripts/*.mjs`, `packages/eslint-config/*.mjs`)
 - `npm run lint:workflows` — lint `.github/workflows/*.yml` with pinned, SHA-256-verified `actionlint` (`scripts/run-actionlint.mjs`, with ShellCheck enabled in CI)
 - `npm run format` / `npm run format:check` — format / verify formatting with Prettier across the monorepo
 - `npm run knip` — run unified workspace-aware dead-code and dependency checks
-- `npm run arch:check` — run `dependency-cruiser` circular dependency and layering boundary checks in parallel via Turborepo across all 4 workspaces (`dependency-cruiser.config.mjs`)
-- `npm run typecheck` — run strict TypeScript checks in parallel via Turborepo across all 4 workspaces (`next typegen && tsc --noEmit` for Next.js apps, root + `convex/tsconfig.json` for backend)
-- `npm run test` — run Vitest unit test suites in parallel via Turborepo across all 4 workspaces
-- `npm run test:coverage` — run Vitest unit tests with V8 code coverage (`@vitest/coverage-v8`) and enforce per-workspace coverage thresholds across all 4 workspaces
+- `npm run arch:check` — run `dependency-cruiser` circular dependency and layering boundary checks in parallel via Turborepo across all 5 workspaces (`dependency-cruiser.config.mjs`)
+- `npm run typecheck` — run strict TypeScript checks in parallel via Turborepo across all 5 workspaces (`next typegen && tsc --noEmit` for Next.js apps, root + `convex/tsconfig.json` for backend)
+- `npm run test` — run Vitest unit test suites in parallel via Turborepo across all 5 workspaces
+- `npm run test:coverage` — run Vitest unit tests with V8 code coverage (`@vitest/coverage-v8`) and enforce per-workspace coverage thresholds across all 5 workspaces
 - `npm run test:backend:integration` — run ephemeral Convex CLI local backend integration + smoke tests (pass `-- --check-api-spec` to enforce `api-spec/api.ts` freshness)
 - `npm run test:backend:smoke` — run read-only Convex smoke tests against configured backend URL
-- `npm run build` / `npm run build:web` / `npm run build:admin` — cached Next.js production builds via Turborepo (`turbo run build`)
+- `npm run build` / `npm run build:web` / `npm run build:admin` / `npm run build:miniprogram` — cached Next.js production builds and MiniProgram bundle validation (`scripts/validate-miniprogram.mjs`) via Turborepo (`turbo run build`)
 - `npm run check` — full static, unit, and build verification gate (`lint && lint:workflows && format:check && knip && arch:check && typecheck && test:coverage && build`)
 - `npm run api-spec:refresh` — regenerate `apps/backend/convex/_generated/` and `apps/backend/api-spec/api.ts` via an isolated ephemeral backend
 - `npm run test:e2e` / `npm run test:e2e:prod` — run all Playwright suites (`web` + `admin` + `fullstack`) against dev servers / production builds
@@ -74,6 +75,7 @@ Never import `@playwright/test` directly in `e2e/tests/**/*.spec.ts`; always imp
   - Zero circular dependencies across all workspaces (including `import type` cycles).
   - `apps/backend`: vertical domain folders (`convex/<domain>/{schema,model,public,admin,ops,http,node}.ts`) + shared foundation (`convex/lib/*`, root `convex/schema.ts`, root Hono `convex/http.ts`). Domain `model.ts` (or `model/*`) must never import upward from RPC/HTTP endpoints or `convex/_generated/api`; domain `http.ts` runs in `ActionCtx` and must delegate via `internal.*` (never importing `model.ts`); RPC/internal/node modules must never import HTTP routers; `convex/lib/*` and domain `schema.ts` must never import domain models or endpoints; root `convex/schema.ts` only composes `convex/<domain>/schema.ts`.
   - `apps/web` & `apps/admin`: strict top-down DAG `app/ → components/ → hooks/ & stores/ → lib/` (`components/ui/*` must not depend on feature components, `app/`, or `stores/`; `lib/*` is a leaf layer).
+  - `apps/miniprogram`: top-down DAG `miniprogram/pages/ & miniprogram/components/ → miniprogram/utils/` (`miniprogram/utils/*` is a leaf layer; `miniprogram/components/*` must not import `app.js` or `pages/`).
   - Production modules must never import `__tests__/`, `test-utils/`, `tests/`, `*.test.*`, `*.spec.*`, or `convex/test.setup.ts` / `convex/testingFunctions.ts`.
 - **Git & editor hooks**:
   - Husky runs `lint-staged` on `pre-commit` (Prettier + workspace-scoped ESLint `--max-warnings 0`), `commitlint --strict` (Conventional Commits) on `commit-msg`, and `npm run check` on `pre-push`.

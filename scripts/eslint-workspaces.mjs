@@ -4,7 +4,13 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-const WORKSPACE_PREFIXES = ["apps/admin", "apps/backend", "apps/web", "e2e"];
+const WORKSPACE_PREFIXES = [
+  "apps/admin",
+  "apps/backend",
+  "apps/miniprogram",
+  "apps/web",
+  "e2e",
+];
 
 export const MONOREPO_ROOT = path.resolve(import.meta.dirname, "..");
 

@@ -65,12 +65,17 @@ export const settlementRecordsTable = defineTable({
   status: settlementStatusValidator,
   taskId: v.id("tasks"),
   updatedAt: v.number(),
+  version: v.optional(v.number()),
   withdrawalId: v.union(v.id("withdrawalRequests"), v.null()),
 })
   .index("by_status", ["status"])
   .index("by_order_id", ["orderId"])
   .index("by_withdrawal_id", ["withdrawalId"])
-  .index("by_sitter_id_and_status", ["sitterId", "status"]);
+  .index("by_sitter_id_and_status_and_eligible_at", [
+    "sitterId",
+    "status",
+    "eligibleAt",
+  ]);
 
 export const withdrawalRequestsTable = defineTable({
   amountFen: v.number(),

@@ -2,11 +2,40 @@ import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Id } from "../_generated/dataModel";
+import type { ActionCtx } from "../_generated/server";
 import type { TestConvexInstance } from "../test.setup";
 
-import { api } from "../_generated/api";
-import { createTestConvex, signUpTestAdmin } from "../test.setup";
-import { getRiskPriority, RISK_PRIORITY } from "./model";
+import { api, internal } from "../_generated/api";
+import { createApiRouter } from "../lib/http";
+import { publicCommunityPostsAggregate } from "../lib/triggers";
+import { cancelAllWorkpools } from "../lib/workpool";
+import {
+  createTestConvex,
+  createTestUserSession,
+  signUpTestAdmin,
+} from "../test.setup";
+import { communityHttp } from "./http";
+import {
+  compactModerationText,
+  getDefaultModerationPolicy,
+  getModerationPolicyFromEnv,
+  getRiskPriority,
+  higherRisk,
+  isWeChatMachineReviewEnabled,
+  isZhipuAiConfigured,
+  normalizeMood,
+  normalizeOptionalMoodFilter,
+  normalizeVisibility,
+  parseBlockedTermsEnv,
+  parseEnvBool,
+  pickMachineReason,
+  reconcileMachinePost,
+  reviewContent,
+  reviewLocalContent,
+  RISK_PRIORITY,
+  validateStreamCursor,
+  widthNormalizeText,
+} from "./model";
 
 const expectConvexError = async (
   promise: Promise<unknown>,
@@ -514,5 +543,1725 @@ describe("community moderation admin", () => {
       resourceId: pendingPostId,
       resourceType: "community_post",
     });
+  });
+});
+
+const createRouterActionCtx = (
+  t: TestConvexInstance,
+  runActionImpl?: ActionCtx["runAction"],
+): ActionCtx => {
+  return {
+    runAction: runActionImpl ?? vi.fn(async () => null),
+    runMutation: t.mutation.bind(t),
+    runQuery: t.query.bind(t),
+  } as ActionCtx;
+};
+
+const insertOwnedUpload = async (
+  t: TestConvexInstance,
+  ownerId: Id<"users">,
+  filename = "photo.jpg",
+): Promise<Id<"_storage">> => {
+  return await t.run(async (ctx) => {
+    const storageId = await ctx.storage.store(
+      new Blob([filename], { type: "image/jpeg" }),
+    );
+
+    await ctx.db.insert("uploads", {
+      mimeType: "image/jpeg",
+      originalName: filename,
+      ownerId,
+      sizeBytes: filename.length,
+      storageId,
+    });
+
+    return storageId;
+  });
+};
+
+describe("community local moderation engine and pure model helpers", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  test("normalizes text, moods, visibility, env flags, risk levels, and cursors", () => {
+    expect(compactModerationText("ＡＢＣ\u200b　！加 微\ufeff信 123")).toBe(
+      "abc加微信123",
+    );
+    expect(
+      widthNormalizeText("ＨＴＴＰＳ：／／ＥＸＡＭＰＬＥ．ＣＯＭ　test"),
+    ).toBe("https://example.com test");
+
+    expect(normalizeMood("birthday")).toBe("BIRTHDAY");
+    expect(normalizeMood("ANNIVERSARY")).toBe("ANNIVERSARY");
+    expect(normalizeMood("happy")).toBe("HAPPY");
+    expect(normalizeMood("SAD")).toBe("SAD");
+    expect(normalizeMood("sick")).toBe("SICK");
+    expect(normalizeMood("low")).toBe("LOW");
+    expect(normalizeMood("unknown")).toBe("DAILY");
+    expect(normalizeMood(undefined)).toBe("DAILY");
+
+    expect(normalizeOptionalMoodFilter("")).toBeUndefined();
+    expect(normalizeOptionalMoodFilter("all")).toBeUndefined();
+    expect(normalizeOptionalMoodFilter("HAPPY")).toBe("HAPPY");
+
+    expect(normalizeVisibility("private")).toBe("PRIVATE");
+    expect(normalizeVisibility("PUBLIC")).toBe("PUBLIC");
+    expect(normalizeVisibility(undefined)).toBe("PUBLIC");
+
+    expect(parseEnvBool(undefined, true)).toBe(true);
+    expect(parseEnvBool("  ", false)).toBe(false);
+    expect(parseEnvBool("1", false)).toBe(true);
+    expect(parseEnvBool("TRUE", false)).toBe(true);
+    expect(parseEnvBool("yes", false)).toBe(true);
+    expect(parseEnvBool("false", true)).toBe(false);
+
+    expect(parseBlockedTermsEnv(undefined)).toEqual([]);
+    expect(parseBlockedTermsEnv(" 违禁词A , , 违禁词B ")).toEqual([
+      "违禁词A",
+      "违禁词B",
+    ]);
+
+    expect(higherRisk("LOW", "MEDIUM")).toBe("MEDIUM");
+    expect(higherRisk("MEDIUM", "HIGH")).toBe("HIGH");
+    expect(higherRisk("HIGH", "LOW")).toBe("HIGH");
+
+    expect(pickMachineReason(["  ", "具体原因"], "默认")).toBe("具体原因");
+    expect(pickMachineReason(undefined, "默认")).toBe("默认");
+    expect(pickMachineReason(["  "], "默认")).toBe("默认");
+
+    expect(() => validateStreamCursor(null)).not.toThrow();
+    expect(() => validateStreamCursor("[]")).not.toThrow();
+    expect(() => validateStreamCursor('[1700000000000,"id_1"]')).not.toThrow();
+    expect(() => validateStreamCursor("{bad")).toThrow();
+    expect(() => validateStreamCursor("{}")).toThrow();
+    expect(() => validateStreamCursor("[123]")).toThrow();
+    expect(() => validateStreamCursor('["not-num","id_1"]')).toThrow();
+    expect(() => validateStreamCursor('[123,""]')).toThrow();
+
+    vi.stubEnv("UGC_MACHINE_REVIEW_ENABLED", "true");
+    vi.stubEnv("WECHAT_APP_ID", "wx-id");
+    vi.stubEnv("WECHAT_APP_SECRET", "wx-sec");
+    vi.stubEnv("ZHIPU_API_KEY", "z-key");
+    vi.stubEnv("UGC_AUTO_APPROVE_TEXT", "true");
+    vi.stubEnv("UGC_REQUIRE_IMAGE_REVIEW", "false");
+    vi.stubEnv("UGC_BLOCKED_TERMS", "自定义违禁词");
+
+    expect(isWeChatMachineReviewEnabled()).toBe(true);
+    expect(isZhipuAiConfigured()).toBe(true);
+
+    const envPolicy = getModerationPolicyFromEnv();
+
+    expect(envPolicy.autoApproveText).toBe(true);
+    expect(envPolicy.requireImageReview).toBe(false);
+    expect(envPolicy.blockedTerms).toContain("自定义违禁词");
+  });
+
+  test("applies local moderation rules across blocked terms, URLs, phones, IDs, review terms, and image policy", () => {
+    const defaultPolicy = getDefaultModerationPolicy();
+
+    const blocked = reviewContent(
+      defaultPolicy,
+      "加 微 信 赌\u200b博，私聊我",
+      0,
+    );
+
+    expect(blocked.action).toBe("REJECT");
+    expect(blocked.level).toBe("HIGH");
+    expect(blocked.matches).toContain("赌博");
+
+    const emptyBlockedFallback = reviewLocalContent(
+      { autoApproveText: true, blockedTerms: [], requireImageReview: false },
+      "这里有虐猫信息",
+      0,
+    );
+
+    expect(emptyBlockedFallback.action).toBe("REJECT");
+
+    const urlReview = reviewLocalContent(
+      defaultPolicy,
+      "详情看 https://example.com/a",
+      0,
+    );
+
+    expect(urlReview.action).toBe("REVIEW");
+    expect(urlReview.level).toBe("MEDIUM");
+    expect(urlReview.reasons).toContain("包含外部链接或站外导流信息");
+
+    const phoneReview = reviewLocalContent(
+      defaultPolicy,
+      "联系我 13800138000",
+      0,
+    );
+
+    expect(phoneReview.action).toBe("REVIEW");
+    expect(phoneReview.level).toBe("MEDIUM");
+    expect(phoneReview.reasons).toContain("疑似包含手机号等联系方式");
+
+    const idReview = reviewLocalContent(
+      defaultPolicy,
+      "身份证 11010519900101123X 请查收",
+      0,
+    );
+
+    expect(idReview.action).toBe("REVIEW");
+    expect(idReview.level).toBe("HIGH");
+    expect(idReview.reasons).toContain("疑似包含身份证号等敏感个人信息");
+
+    const contactTerm = reviewLocalContent(defaultPolicy, "加我vx聊", 0);
+
+    expect(contactTerm.action).toBe("REVIEW");
+    expect(contactTerm.reasons).toContain("包含站外联系或交易引导");
+
+    const imageHold = reviewLocalContent(defaultPolicy, "今天猫猫很乖", 2);
+
+    expect(imageHold.action).toBe("REVIEW");
+    expect(imageHold.level).toBe("MEDIUM");
+    expect(imageHold.reasons).toContain("包含图片，需人工复核图片内容");
+
+    const manualClean = reviewContent(defaultPolicy, "今天猫猫很乖", 0);
+
+    expect(manualClean.action).toBe("REVIEW");
+    expect(manualClean.reasons).toEqual(["新动态需人工审核"]);
+
+    const autoApproveClean = reviewContent(
+      { ...defaultPolicy, autoApproveText: true },
+      "今天猫猫很乖",
+      0,
+    );
+
+    expect(autoApproveClean.action).toBe("APPROVE");
+    expect(autoApproveClean.level).toBe("LOW");
+  });
+});
+
+describe("community moments ops, feed pagination, hugs, rate limits, and summary", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  test("creates moments with pet linking, IDOR checks, moderation stripping, feed dedup, mood filter, and hugs", async () => {
+    vi.useFakeTimers();
+    const baseMs = Date.UTC(2026, 11, 10, 2, 0, 0);
+
+    vi.setSystemTime(baseMs);
+    vi.stubEnv("UGC_AUTO_APPROVE_TEXT", "true");
+    vi.stubEnv("UGC_REQUIRE_IMAGE_REVIEW", "true");
+
+    const t = createTestConvex();
+    const ownerA = await createTestUserSession(t, {
+      now: baseMs,
+      user: { name: "年糕麻麻", ownerVerified: true },
+    });
+    const ownerB = await createTestUserSession(t, {
+      now: baseMs,
+      user: { name: "可乐麻麻", studentVerified: true },
+    });
+    const disabledUser = await createTestUserSession(t, {
+      now: baseMs,
+      user: { accountStatus: "DISABLED", name: "停用用户" },
+    });
+
+    const { foreignPetId, ownPetId, ownPetNoBreedId } = await t.run(
+      async (ctx) => {
+        const p1 = await ctx.db.insert("pets", {
+          age: "2岁",
+          breed: "英短",
+          name: "年糕",
+          note: "",
+          ownerId: ownerA.userId,
+          species: "猫",
+          updatedAt: baseMs,
+        });
+        const p2 = await ctx.db.insert("pets", {
+          age: "1岁",
+          breed: "",
+          name: "汤圆",
+          note: "",
+          ownerId: ownerA.userId,
+          species: "猫",
+          updatedAt: baseMs,
+        });
+        const p3 = await ctx.db.insert("pets", {
+          age: "3岁",
+          breed: "柯基",
+          name: "可乐",
+          note: "",
+          ownerId: ownerB.userId,
+          species: "狗",
+          updatedAt: baseMs,
+        });
+
+        return { foreignPetId: p3, ownPetId: p1, ownPetNoBreedId: p2 };
+      },
+    );
+
+    const ownUploadId = await insertOwnedUpload(t, ownerA.userId, "a.jpg");
+    const otherUploadId = await insertOwnedUpload(t, ownerB.userId, "b.jpg");
+    const deletedAuthorId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("users", {
+        acceptedCategories: ["FEEDING"],
+        accountStatus: "ACTIVE",
+        avatarStorageId: null,
+        avatarUrl: "",
+        disabledAt: null,
+        disabledReason: "",
+        doneCount: 0,
+        earlyBird: false,
+        earlyBirdQuota: 10,
+        earlyBirdUsed: 0,
+        intro: "",
+        locationUpdatedAt: null,
+        maxDogWeightKg: 10,
+        name: "已删除用户",
+        openId: "deleted_comm_author",
+        ownerVerified: false,
+        phoneMask: "",
+        rating: 0,
+        school: "",
+        serviceLatitude: null,
+        serviceLongitude: null,
+        serviceRadiusKm: 5,
+        studentStatus: "UNVERIFIED",
+        studentVerified: false,
+        updatedAt: baseMs,
+        verificationExpiresAt: null,
+      });
+
+      await ctx.db.delete("users", id);
+
+      return id;
+    });
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.createPost, {
+        authorId: deletedAuthorId,
+        content: "不存在用户",
+        images: [],
+        now: baseMs,
+      }),
+      { code: "NOT_FOUND", message: "用户不存在" },
+    );
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.createPost, {
+        authorId: disabledUser.userId,
+        content: "停用测试",
+        images: [],
+        now: baseMs,
+      }),
+      { code: "FORBIDDEN", message: "账号已被停用，无法发布动态" },
+    );
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.createPost, {
+        authorId: ownerA.userId,
+        content: "   ",
+        images: [],
+        now: baseMs,
+      }),
+      { code: "VALIDATION_ERROR", message: "动态内容和图片至少填写一项" },
+    );
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.createPost, {
+        authorId: ownerA.userId,
+        content: "猫".repeat(501),
+        images: [],
+        now: baseMs,
+      }),
+      { code: "VALIDATION_ERROR", message: "动态内容不能超过 500 字" },
+    );
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.createPost, {
+        authorId: ownerA.userId,
+        content: "十张图",
+        images: Array.from({ length: 10 }, () => `storage:${ownUploadId}`),
+        now: baseMs,
+      }),
+      { code: "VALIDATION_ERROR", message: "每条动态最多 9 张图片" },
+    );
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.createPost, {
+        authorId: ownerA.userId,
+        content: "偷用别人图",
+        images: [`storage:${otherUploadId}`],
+        now: baseMs,
+      }),
+      { code: "FORBIDDEN", message: "无权使用该图片资源" },
+    );
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.createPost, {
+        authorId: ownerA.userId,
+        content: "外链绕过",
+        images: ["https://evil.example.com/x.jpg"],
+        now: baseMs,
+      }),
+      { code: "VALIDATION_ERROR", message: "图片必须先上传到平台" },
+    );
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.createPost, {
+        authorId: ownerA.userId,
+        content: "不要发赌博内容",
+        images: [],
+        now: baseMs,
+      }),
+      {
+        code: "VALIDATION_ERROR",
+        message: "内容包含平台禁止的信息，请修改后重试",
+      },
+    );
+
+    vi.setSystemTime(baseMs + 1000);
+    const publicPost = await t.mutation(internal.community.ops.createPost, {
+      authorId: ownerA.userId,
+      content: "年糕两岁啦，愿你岁岁平安！",
+      images: [],
+      milestoneText: "一二三四五六七八九十一二三四五六七八九十一二三四五六",
+      mood: "BIRTHDAY",
+      now: baseMs + 1000,
+      petId: ownPetId,
+      visibility: "PUBLIC",
+    });
+
+    expect(publicPost.needsMachineReview).toBe(false);
+    expect(publicPost.post.moderationStatus).toBe("APPROVED");
+    expect(publicPost.post.petName).toBe("年糕");
+    expect(publicPost.post.petBreed).toBe("英短");
+    expect(publicPost.post.milestoneText).toHaveLength(24);
+    expect(publicPost.post.moderationReason).toBeUndefined();
+    expect(publicPost.post.riskLevel).toBeUndefined();
+
+    vi.setSystemTime(baseMs + 2000);
+    const privatePost = await t.mutation(internal.community.ops.createPost, {
+      authorId: ownerA.userId,
+      content: "私密日记，今天加班有点累。",
+      images: [],
+      mood: "LOW",
+      now: baseMs + 2000,
+      petId: ownPetNoBreedId,
+      visibility: "PRIVATE",
+    });
+
+    expect(privatePost.post.visibility).toBe("PRIVATE");
+    expect(privatePost.post.petName).toBe("汤圆");
+    expect(privatePost.post.petBreed).toBe("猫");
+
+    vi.setSystemTime(baseMs + 3000);
+    const pendingImgPost = await t.mutation(internal.community.ops.createPost, {
+      authorId: ownerA.userId,
+      content: "带图待审核动态",
+      images: [`storage:${ownUploadId}`, `storage:${ownUploadId}`],
+      mood: "HAPPY",
+      now: baseMs + 3000,
+      petId: foreignPetId,
+      visibility: "PUBLIC",
+    });
+
+    expect(pendingImgPost.post.moderationStatus).toBe("PENDING");
+    expect(pendingImgPost.post.petId).toBeUndefined();
+    expect(pendingImgPost.post.images).toHaveLength(1);
+    expect(pendingImgPost.post.riskLevel).toBe("MEDIUM");
+    expect(pendingImgPost.post.moderationReason).toContain("图片");
+
+    const feedForA = await t.query(internal.community.ops.listPosts, {
+      paginationOpts: { cursor: null, numItems: 10 },
+      viewerId: ownerA.userId,
+    });
+
+    expect(feedForA.page.map((item) => item.id)).toEqual([
+      pendingImgPost.post.id,
+      privatePost.post.id,
+      publicPost.post.id,
+    ]);
+
+    const feedForAPage1 = await t.query(internal.community.ops.listPosts, {
+      paginationOpts: { cursor: null, numItems: 2 },
+      viewerId: ownerA.userId,
+    });
+    const feedForAPage2 = await t.query(internal.community.ops.listPosts, {
+      paginationOpts: { cursor: feedForAPage1.continueCursor, numItems: 2 },
+      viewerId: ownerA.userId,
+    });
+
+    expect(feedForAPage1.page.map((item) => item.id)).toEqual([
+      pendingImgPost.post.id,
+      privatePost.post.id,
+    ]);
+    expect(feedForAPage2.page.map((item) => item.id)).toEqual([
+      publicPost.post.id,
+    ]);
+    expect(feedForAPage2.isDone).toBe(true);
+
+    const feedForB = await t.query(internal.community.ops.listPosts, {
+      paginationOpts: { cursor: null, numItems: 10 },
+      viewerId: ownerB.userId,
+    });
+
+    expect(feedForB.page.map((item) => item.id)).toEqual([publicPost.post.id]);
+    expect(feedForB.page[0]?.mine).toBe(false);
+
+    const moodFeed = await t.query(internal.community.ops.listPosts, {
+      mood: "BIRTHDAY",
+      paginationOpts: { cursor: null, numItems: 10 },
+      viewerId: ownerA.userId,
+    });
+
+    expect(moodFeed.page.map((item) => item.id)).toEqual([publicPost.post.id]);
+
+    await expectConvexError(
+      t.query(internal.community.ops.listPosts, {
+        paginationOpts: { cursor: "bad-cursor", numItems: 10 },
+        viewerId: ownerA.userId,
+      }),
+      { code: "VALIDATION_ERROR", message: "分页游标无效" },
+    );
+
+    const summary = await t.query(internal.community.ops.getCommunitySummary, {
+      limit: 5,
+      viewerId: ownerB.userId,
+    });
+
+    expect(summary.total).toBe(1);
+    expect(summary.latest.map((item) => item.id)).toEqual([publicPost.post.id]);
+
+    const aggCount = await t.run(async (ctx) => {
+      return await publicCommunityPostsAggregate.count(ctx, {
+        namespace: "PUBLIC:APPROVED",
+      });
+    });
+
+    expect(aggCount).toBe(1);
+
+    await expectConvexError(
+      t.query(internal.community.ops.getPostDetail, {
+        id: "   ",
+        viewerId: ownerB.userId,
+      }),
+      { code: "VALIDATION_ERROR", message: "时光卡 ID 无效" },
+    );
+    await expectConvexError(
+      t.query(internal.community.ops.getPostDetail, {
+        id: "not-a-valid-id",
+        viewerId: ownerB.userId,
+      }),
+      { code: "NOT_FOUND", message: "这张时光卡不存在" },
+    );
+    await expectConvexError(
+      t.query(internal.community.ops.getPostDetail, {
+        id: privatePost.post.id,
+        viewerId: ownerB.userId,
+      }),
+      { code: "NOT_FOUND", message: "这张时光卡未公开" },
+    );
+    await expectConvexError(
+      t.query(internal.community.ops.getPostDetail, {
+        id: pendingImgPost.post.id,
+        viewerId: ownerB.userId,
+      }),
+      { code: "NOT_FOUND", message: "这张时光卡未公开" },
+    );
+
+    const ownerPrivateDetail = await t.query(
+      internal.community.ops.getPostDetail,
+      {
+        id: privatePost.post.id,
+        viewerId: ownerA.userId,
+      },
+    );
+
+    expect(ownerPrivateDetail.mine).toBe(true);
+
+    const hugOn = await t.mutation(internal.community.ops.toggleHug, {
+      id: publicPost.post.id,
+      userId: ownerB.userId,
+    });
+
+    expect(hugOn).toEqual({ hugCount: 1, huggedByMe: true });
+
+    const detailAfterHug = await t.query(internal.community.ops.getPostDetail, {
+      id: publicPost.post.id,
+      viewerId: ownerB.userId,
+    });
+
+    expect(detailAfterHug.hugCount).toBe(1);
+    expect(detailAfterHug.huggedByMe).toBe(true);
+
+    const hugOff = await t.mutation(internal.community.ops.toggleHug, {
+      id: publicPost.post.id,
+      userId: ownerB.userId,
+    });
+
+    expect(hugOff).toEqual({ hugCount: 0, huggedByMe: false });
+  });
+
+  test("enforces new-user (3/day) and regular-user (10/day) rate limits and Asia/Shanghai day rollover", async () => {
+    vi.useFakeTimers();
+    const day1Start = Date.UTC(2026, 11, 10, 1, 0, 0);
+
+    vi.setSystemTime(day1Start);
+    const t = createTestConvex();
+    const newUser = await createTestUserSession(t, { now: day1Start });
+
+    for (let index = 0; index < 3; index += 1) {
+      await t.mutation(internal.community.ops.createPost, {
+        authorId: newUser.userId,
+        content: `新用户第 ${String(index + 1)} 条`,
+        images: [],
+        now: day1Start + index * 1000,
+      });
+    }
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.createPost, {
+        authorId: newUser.userId,
+        content: "新用户第 4 条被限流",
+        images: [],
+        now: day1Start + 5000,
+      }),
+      {
+        code: "RATE_LIMITED",
+        message: "新用户每天最多发布 3 条动态，请明天再试",
+      },
+    );
+
+    const nextShanghaiDay = Date.UTC(2026, 11, 10, 16, 1, 0);
+
+    const nextDayCreated = await t.mutation(internal.community.ops.createPost, {
+      authorId: newUser.userId,
+      content: "次日可继续发帖",
+      images: [],
+      now: nextShanghaiDay,
+    });
+
+    expect(nextDayCreated.post.content).toBe("次日可继续发帖");
+
+    const tenDaysLater = day1Start + 10 * 24 * 60 * 60 * 1000;
+
+    for (let index = 0; index < 10; index += 1) {
+      await t.mutation(internal.community.ops.createPost, {
+        authorId: newUser.userId,
+        content: `老用户第 ${String(index + 1)} 条`,
+        images: [],
+        now: tenDaysLater + index * 1000,
+      });
+    }
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.createPost, {
+        authorId: newUser.userId,
+        content: "老用户第 11 条被限流",
+        images: [],
+        now: tenDaysLater + 20_000,
+      }),
+      { code: "RATE_LIMITED", message: "每天最多发布 10 条动态，请明天再试" },
+    );
+  });
+
+  test("handles machine-review creation flag and ZhipuAI workpool enqueue on createPost", async () => {
+    const t = createTestConvex();
+    const now = Date.UTC(2026, 11, 10, 4, 0, 0);
+    const user = await createTestUserSession(t, { now });
+
+    vi.stubEnv("UGC_MACHINE_REVIEW_ENABLED", "true");
+    vi.stubEnv("WECHAT_APP_ID", "wx-id");
+    vi.stubEnv("WECHAT_APP_SECRET", "wx-sec");
+
+    const machineCreated = await t.mutation(internal.community.ops.createPost, {
+      authorId: user.userId,
+      content: "等待机审动态",
+      images: [],
+      now,
+    });
+
+    expect(machineCreated.needsMachineReview).toBe(true);
+    expect(machineCreated.post.moderationStatus).toBe("PENDING");
+    expect(machineCreated.post.moderationReason).toBe("等待机器审核");
+    expect(machineCreated.post.riskLevel).toBe("MEDIUM");
+
+    vi.stubEnv("UGC_MACHINE_REVIEW_ENABLED", "false");
+    vi.stubEnv("ZHIPU_API_KEY", "z-key");
+
+    const aiQueued = await t.mutation(internal.community.ops.createPost, {
+      authorId: user.userId,
+      content: "进入AI审核池",
+      images: [],
+      now: now + 1000,
+    });
+
+    expect(aiQueued.needsMachineReview).toBe(false);
+    expect(aiQueued.post.moderationStatus).toBe("PENDING");
+
+    await t.run(async (ctx) => {
+      await cancelAllWorkpools(ctx);
+    });
+  });
+});
+
+describe("community machine review lifecycle, wechatTokens, and cron ops", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  test("handles applyMachineTextReview, markMachineReviewing, handleMachineMediaResult, and expireMachineReviews", async () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 11, 10, 5, 0, 0);
+
+    vi.setSystemTime(now - 10 * 24 * 60 * 60 * 1000);
+    const t = createTestConvex();
+    const owner = await createTestUserSession(t, {
+      now: now - 10 * 24 * 60 * 60 * 1000,
+    });
+
+    vi.setSystemTime(now);
+    const img1 = await insertOwnedUpload(t, owner.userId, "m1.jpg");
+    const img2 = await insertOwnedUpload(t, owner.userId, "m2.jpg");
+
+    const createdMulti = await t.mutation(internal.community.ops.createPost, {
+      authorId: owner.userId,
+      content: "两张萌猫照",
+      images: [`storage:${img1}`, `storage:${img2}`],
+      now,
+    });
+
+    const textPassed = await t.mutation(
+      internal.community.ops.applyMachineTextReview,
+      {
+        now,
+        postId: createdMulti.post.id,
+        verdict: "PASS",
+      },
+    );
+
+    expect(textPassed.needsImages).toBe(true);
+    expect(textPassed.submissionImages).toHaveLength(2);
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.markMachineReviewing, {
+        expiresAt: now + 60_000,
+        now,
+        postId: createdMulti.post.id,
+        submissions: [
+          { imagePath: "storage:invalid", storageId: null, traceId: "t-bad" },
+        ],
+      }),
+      { code: "VALIDATION_ERROR", message: "图片机器审核记录无效" },
+    );
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.markMachineReviewing, {
+        expiresAt: now + 60_000,
+        now,
+        postId: createdMulti.post.id,
+        submissions: [
+          { imagePath: `storage:${img1}`, storageId: img1, traceId: "tr-dup" },
+          { imagePath: `storage:${img2}`, storageId: img2, traceId: "tr-dup" },
+        ],
+      }),
+      { code: "CONFLICT", message: "图片机器审核记录已存在" },
+    );
+
+    const marked = await t.mutation(
+      internal.community.ops.markMachineReviewing,
+      {
+        expiresAt: now + 30 * 60 * 1000,
+        now,
+        postId: createdMulti.post.id,
+        submissions: [
+          { imagePath: `storage:${img1}`, storageId: img1, traceId: "tr-1" },
+          { imagePath: `storage:${img2}`, storageId: img2, traceId: "tr-2" },
+        ],
+      },
+    );
+
+    expect(marked.moderationStatus).toBe("MACHINE_REVIEWING");
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.markMachineReviewing, {
+        expiresAt: now + 30 * 60 * 1000,
+        now,
+        postId: createdMulti.post.id,
+        submissions: [
+          { imagePath: `storage:${img1}`, storageId: img1, traceId: "tr-1" },
+        ],
+      }),
+      { code: "CONFLICT", message: "图片机器审核记录已存在" },
+    );
+
+    const idempotentText = await t.mutation(
+      internal.community.ops.applyMachineTextReview,
+      {
+        now,
+        postId: createdMulti.post.id,
+        verdict: "RISKY",
+      },
+    );
+
+    expect(idempotentText.needsImages).toBe(false);
+    expect(idempotentText.post.moderationStatus).toBe("MACHINE_REVIEWING");
+
+    const firstPass = await t.mutation(
+      internal.community.ops.handleMachineMediaResult,
+      {
+        errcode: 0,
+        errmsg: "ok",
+        label: 100,
+        now,
+        traceId: "tr-1",
+        verdict: "PASS",
+      },
+    );
+
+    expect(firstPass).toEqual({
+      postStatus: "MACHINE_REVIEWING",
+      reviewStatus: "PASS",
+    });
+
+    const secondPass = await t.mutation(
+      internal.community.ops.handleMachineMediaResult,
+      {
+        errcode: 0,
+        errmsg: "ok",
+        label: 100,
+        now: now + 1000,
+        traceId: "tr-2",
+        verdict: "PASS",
+      },
+    );
+
+    expect(secondPass).toEqual({
+      postStatus: "APPROVED",
+      reviewStatus: "PASS",
+    });
+
+    const duplicateRisky = await t.mutation(
+      internal.community.ops.handleMachineMediaResult,
+      {
+        errcode: 0,
+        errmsg: "dup",
+        label: 20002,
+        now: now + 2000,
+        traceId: "tr-2",
+        verdict: "RISKY",
+      },
+    );
+
+    expect(duplicateRisky).toEqual({
+      postStatus: "APPROVED",
+      reviewStatus: "PASS",
+    });
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.handleMachineMediaResult, {
+        errcode: 0,
+        errmsg: "",
+        label: 0,
+        now,
+        traceId: "unknown-trace",
+        verdict: "PASS",
+      }),
+      { code: "NOT_FOUND", message: "图片审核记录不存在" },
+    );
+
+    const riskyPost = await t.mutation(internal.community.ops.createPost, {
+      authorId: owner.userId,
+      content: "风险图",
+      images: [`storage:${img1}`],
+      now,
+    });
+
+    await t.mutation(internal.community.ops.markMachineReviewing, {
+      expiresAt: now + 60_000,
+      now,
+      postId: riskyPost.post.id,
+      submissions: [
+        { imagePath: `storage:${img1}`, storageId: img1, traceId: "tr-risky" },
+      ],
+    });
+
+    expect(
+      await t.mutation(internal.community.ops.handleMachineMediaResult, {
+        errcode: 0,
+        errmsg: "risky",
+        label: 20002,
+        now,
+        traceId: "tr-risky",
+        verdict: "RISKY",
+      }),
+    ).toEqual({ postStatus: "REJECTED", reviewStatus: "RISKY" });
+
+    const reviewPost = await t.mutation(internal.community.ops.createPost, {
+      authorId: owner.userId,
+      content: "不确定图",
+      images: [`storage:${img1}`],
+      now,
+    });
+
+    await t.mutation(internal.community.ops.markMachineReviewing, {
+      expiresAt: now + 60_000,
+      now,
+      postId: reviewPost.post.id,
+      submissions: [
+        { imagePath: `storage:${img1}`, storageId: img1, traceId: "tr-rev" },
+      ],
+    });
+    expect(
+      await t.mutation(internal.community.ops.handleMachineMediaResult, {
+        errcode: 0,
+        errmsg: "review",
+        label: 20001,
+        now,
+        traceId: "tr-rev",
+        verdict: "REVIEW",
+      }),
+    ).toEqual({ postStatus: "PENDING", reviewStatus: "REVIEW" });
+
+    const latePost = await t.mutation(internal.community.ops.createPost, {
+      authorId: owner.userId,
+      content: "迟到回调",
+      images: [`storage:${img1}`],
+      now,
+    });
+
+    await t.mutation(internal.community.ops.markMachineReviewing, {
+      expiresAt: now + 1000,
+      now,
+      postId: latePost.post.id,
+      submissions: [
+        { imagePath: `storage:${img1}`, storageId: img1, traceId: "tr-late" },
+      ],
+    });
+    expect(
+      await t.mutation(internal.community.ops.handleMachineMediaResult, {
+        errcode: 0,
+        errmsg: "ok",
+        label: 100,
+        now: now + 5000,
+        traceId: "tr-late",
+        verdict: "PASS",
+      }),
+    ).toEqual({ postStatus: "PENDING", reviewStatus: "EXPIRED" });
+
+    const errPost = await t.mutation(internal.community.ops.createPost, {
+      authorId: owner.userId,
+      content: "回调错误",
+      images: [`storage:${img1}`],
+      now,
+    });
+
+    await t.mutation(internal.community.ops.markMachineReviewing, {
+      expiresAt: now + 60_000,
+      now,
+      postId: errPost.post.id,
+      submissions: [
+        { imagePath: `storage:${img1}`, storageId: img1, traceId: "tr-err" },
+      ],
+    });
+    expect(
+      await t.mutation(internal.community.ops.handleMachineMediaResult, {
+        errcode: 500,
+        errmsg: "internal",
+        label: 0,
+        now,
+        traceId: "tr-err",
+        verdict: "UNKNOWN",
+      }),
+    ).toEqual({ postStatus: "PENDING", reviewStatus: "ERROR" });
+
+    const expPost1 = await t.mutation(internal.community.ops.createPost, {
+      authorId: owner.userId,
+      content: "超时1",
+      images: [`storage:${img1}`],
+      now,
+    });
+    const expPost2 = await t.mutation(internal.community.ops.createPost, {
+      authorId: owner.userId,
+      content: "超时2",
+      images: [`storage:${img2}`],
+      now,
+    });
+
+    await t.mutation(internal.community.ops.markMachineReviewing, {
+      expiresAt: now + 1000,
+      now,
+      postId: expPost1.post.id,
+      submissions: [
+        { imagePath: `storage:${img1}`, storageId: img1, traceId: "tr-exp-1" },
+      ],
+    });
+    await t.mutation(internal.community.ops.markMachineReviewing, {
+      expiresAt: now + 1000,
+      now,
+      postId: expPost2.post.id,
+      submissions: [
+        { imagePath: `storage:${img2}`, storageId: img2, traceId: "tr-exp-2" },
+      ],
+    });
+
+    const expiredBatch = await t.mutation(
+      internal.community.ops.expireMachineReviews,
+      { batchSize: 1, now: now + 2000 },
+    );
+
+    expect(expiredBatch).toEqual({ expiredCount: 1, hasMore: true });
+
+    const expiredSecond = await t.mutation(
+      internal.community.ops.expireMachineReviews,
+      { batchSize: 50, now: now + 2000 },
+    );
+
+    expect(expiredSecond).toEqual({ expiredCount: 1, hasMore: false });
+
+    const contactPost = await t.mutation(internal.community.ops.createPost, {
+      authorId: owner.userId,
+      content: "加微信聊 13800138000",
+      images: [],
+      now,
+    });
+    const contactApplied = await t.mutation(
+      internal.community.ops.applyMachineTextReview,
+      {
+        now,
+        postId: contactPost.post.id,
+        verdict: "PASS",
+      },
+    );
+
+    expect(contactApplied.needsImages).toBe(false);
+    expect(contactApplied.post.moderationStatus).toBe("PENDING");
+    expect(contactApplied.post.moderationReason).toContain("联系方式");
+
+    const manualTextPost = await t.mutation(internal.community.ops.createPost, {
+      authorId: owner.userId,
+      content: "干净文字人工复核",
+      images: [],
+      now,
+    });
+
+    vi.stubEnv("UGC_AUTO_APPROVE_TEXT", "false");
+    const manualApplied = await t.mutation(
+      internal.community.ops.applyMachineTextReview,
+      {
+        now,
+        postId: manualTextPost.post.id,
+        verdict: "PASS",
+      },
+    );
+
+    expect(manualApplied.post.moderationStatus).toBe("PENDING");
+    expect(manualApplied.post.moderationReason).toBe(
+      "文字机审通过，等待人工复核",
+    );
+
+    const riskyTextPost = await t.run(async (ctx) => {
+      return await ctx.db.insert("communityPosts", {
+        authorId: owner.userId,
+        content: "文本风险",
+        hugCount: 0,
+        imageStorageIds: [],
+        imageUrls: [],
+        milestoneText: "",
+        moderationReason: "",
+        moderationRisk: "LOW",
+        moderationStatus: "PENDING",
+        mood: "DAILY",
+        petBreed: "",
+        petName: "",
+        reviewedAt: null,
+        reviewedBy: "",
+        reviewNote: "",
+        riskPriority: 2,
+        visibility: "PUBLIC",
+      });
+    });
+
+    expect(
+      (
+        await t.mutation(internal.community.ops.applyMachineTextReview, {
+          now,
+          postId: riskyTextPost,
+          verdict: "RISKY",
+        })
+      ).post.moderationStatus,
+    ).toBe("REJECTED");
+
+    const localBlockedPost = await t.run(async (ctx) => {
+      return await ctx.db.insert("communityPosts", {
+        authorId: owner.userId,
+        content: "色情违禁词",
+        hugCount: 0,
+        imageStorageIds: [],
+        imageUrls: [],
+        milestoneText: "",
+        moderationReason: "",
+        moderationRisk: "LOW",
+        moderationStatus: "PENDING",
+        mood: "DAILY",
+        petBreed: "",
+        petName: "",
+        reviewedAt: null,
+        reviewedBy: "",
+        reviewNote: "",
+        riskPriority: 2,
+        visibility: "PUBLIC",
+      });
+    });
+
+    expect(
+      (
+        await t.mutation(internal.community.ops.applyMachineTextReview, {
+          now,
+          postId: localBlockedPost,
+          verdict: "PASS",
+        })
+      ).post.moderationStatus,
+    ).toBe("REJECTED");
+
+    const deletedPostId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("communityPosts", {
+        authorId: owner.userId,
+        content: "gone",
+        hugCount: 0,
+        imageStorageIds: [],
+        imageUrls: [],
+        milestoneText: "",
+        moderationReason: "",
+        moderationRisk: "LOW",
+        moderationStatus: "MACHINE_REVIEWING",
+        mood: "DAILY",
+        petBreed: "",
+        petName: "",
+        reviewedAt: null,
+        reviewedBy: "",
+        reviewNote: "",
+        riskPriority: 2,
+        visibility: "PUBLIC",
+      });
+
+      await ctx.db.delete("communityPosts", id);
+
+      return id;
+    });
+
+    await t.run(async (ctx) => {
+      expect(await reconcileMachinePost(ctx, deletedPostId, now)).toBeNull();
+    });
+
+    const emptyMarkRes = await t.mutation(
+      internal.community.ops.markMachineReviewing,
+      {
+        expiresAt: now + 60_000,
+        now,
+        postId: createdMulti.post.id,
+        submissions: [],
+      },
+    );
+
+    expect(emptyMarkRes.id).toBe(createdMulti.post.id);
+
+    const legacyUrlPostId = await t.run(async (ctx) => {
+      return await ctx.db.insert("communityPosts", {
+        authorId: owner.userId,
+        content: "外链图机审",
+        hugCount: 0,
+        imageStorageIds: [],
+        imageUrls: ["https://cdn.example.com/legacy.jpg"],
+        milestoneText: "",
+        moderationReason: "",
+        moderationRisk: "LOW",
+        moderationStatus: "PENDING",
+        mood: "DAILY",
+        petBreed: "",
+        petName: "",
+        reviewedAt: null,
+        reviewedBy: "",
+        reviewNote: "",
+        riskPriority: 2,
+        visibility: "PUBLIC",
+      });
+    });
+
+    const legacyMarked = await t.mutation(
+      internal.community.ops.markMachineReviewing,
+      {
+        expiresAt: now + 60_000,
+        now,
+        postId: legacyUrlPostId,
+        submissions: [
+          {
+            imagePath: "https://cdn.example.com/legacy.jpg",
+            storageId: null,
+            traceId: "tr-legacy-1",
+          },
+        ],
+      },
+    );
+
+    expect(legacyMarked.moderationStatus).toBe("MACHINE_REVIEWING");
+  });
+
+  test("manages wechatTokens cache, AI moderation verdicts, pending sweep, and daily pet tips crons", async () => {
+    const t = createTestConvex();
+    const now = Date.UTC(2026, 11, 10, 6, 0, 0);
+    const activeOwner = await createTestUserSession(t, { now });
+    const disabledOwner = await createTestUserSession(t, {
+      now,
+      user: { accountStatus: "DISABLED" },
+    });
+
+    expect(
+      await t.query(internal.community.ops.getCachedWeChatToken, {
+        key: "miniprogram",
+        now,
+      }),
+    ).toBeNull();
+
+    await t.mutation(internal.community.ops.upsertWeChatToken, {
+      accessToken: "tok-1",
+      expiresAt: now + 7200_000,
+      key: "miniprogram",
+      now,
+    });
+    expect(
+      await t.query(internal.community.ops.getCachedWeChatToken, {
+        key: "miniprogram",
+        now,
+      }),
+    ).toEqual({ accessToken: "tok-1", expiresAt: now + 7200_000 });
+
+    await t.mutation(internal.community.ops.upsertWeChatToken, {
+      accessToken: "tok-2",
+      expiresAt: now + 120_000,
+      key: "miniprogram",
+      now,
+    });
+    expect(
+      await t.query(internal.community.ops.getCachedWeChatToken, {
+        key: "miniprogram",
+        now: now + 70_000,
+      }),
+    ).toBeNull();
+
+    await t.mutation(internal.community.ops.invalidateWeChatToken, {
+      accessToken: "tok-wrong",
+      key: "miniprogram",
+    });
+    expect(
+      await t.query(internal.community.ops.getCachedWeChatToken, {
+        key: "miniprogram",
+        now,
+      }),
+    ).not.toBeNull();
+
+    await t.mutation(internal.community.ops.invalidateWeChatToken, {
+      accessToken: "tok-2",
+      key: "miniprogram",
+    });
+    expect(
+      await t.query(internal.community.ops.getCachedWeChatToken, {
+        key: "miniprogram",
+        now,
+      }),
+    ).toBeNull();
+
+    const { petActiveId, postApproveId, postManualId, postRejectId } =
+      await t.run(async (ctx) => {
+        await ctx.db.insert("ownerAddresses", {
+          community: "朗润园",
+          detail: "1号楼",
+          latitude: 40.02,
+          locationName: "朗润园",
+          longitude: 116.29,
+          ownerId: activeOwner.userId,
+          updatedAt: now,
+        });
+        const pActive = await ctx.db.insert("pets", {
+          age: "2岁",
+          breed: "英短",
+          flags: ["怕生"],
+          name: "年糕",
+          note: "",
+          ownerId: activeOwner.userId,
+          species: "猫",
+          updatedAt: now,
+        });
+        await ctx.db.insert("pets", {
+          age: "3岁",
+          breed: "柴犬",
+          name: "豆豆",
+          note: "",
+          ownerId: disabledOwner.userId,
+          species: "狗",
+          updatedAt: now,
+        });
+        const basePost = {
+          authorId: activeOwner.userId,
+          hugCount: 0,
+          imageStorageIds: [] as Id<"_storage">[],
+          imageUrls: [] as string[],
+          milestoneText: "",
+          moderationReason: "待审核",
+          moderationRisk: "MEDIUM" as const,
+          moderationStatus: "PENDING" as const,
+          mood: "DAILY",
+          petBreed: "英短",
+          petName: "年糕",
+          reviewedAt: null,
+          reviewedBy: "",
+          reviewNote: "",
+          riskPriority: 1,
+          visibility: "PUBLIC" as const,
+        };
+        const id1 = await ctx.db.insert("communityPosts", {
+          ...basePost,
+          content: "正常动态1",
+        });
+        const id2 = await ctx.db.insert("communityPosts", {
+          ...basePost,
+          content: "模糊动态2",
+        });
+        const id3 = await ctx.db.insert("communityPosts", {
+          ...basePost,
+          content: "违规动态3",
+        });
+
+        return {
+          petActiveId: pActive,
+          postApproveId: id1,
+          postManualId: id2,
+          postRejectId: id3,
+        };
+      });
+
+    vi.stubEnv("ZHIPU_API_KEY", "");
+    expect(
+      await t.mutation(internal.community.ops.enqueuePendingMomentsForAi, {}),
+    ).toEqual({ enqueuedCount: 0, skippedUnconfigured: true });
+    expect(
+      await t.mutation(internal.community.ops.enqueueDailyPetTips, { now }),
+    ).toEqual({ enqueuedCount: 0, hasMore: false, skippedUnconfigured: true });
+
+    expect(
+      await t.mutation(internal.community.ops.applyAiModerationResult, {
+        decision: "MANUAL_REVIEW",
+        model: "",
+        now,
+        postId: postManualId,
+        reason: "画面模糊",
+        riskLevel: "MEDIUM",
+        userFacingNote: "",
+      }),
+    ).toEqual({ applied: true });
+    expect(
+      await t.mutation(internal.community.ops.applyAiModerationResult, {
+        decision: "APPROVE",
+        model: "glm-4-flash",
+        now: now + 1000,
+        postId: postManualId,
+        reason: "并发覆盖应跳过",
+        riskLevel: "LOW",
+        userFacingNote: "",
+      }),
+    ).toEqual({ applied: false });
+    expect(
+      (
+        await t.query(internal.community.ops.getPostDetail, {
+          id: postManualId,
+          viewerId: activeOwner.userId,
+        })
+      ).moderationStatus,
+    ).toBe("PENDING");
+    expect(
+      await t.query(internal.community.ops.getPostForAiModeration, {
+        postId: postManualId,
+      }),
+    ).toBeNull();
+
+    expect(
+      await t.mutation(internal.community.ops.applyAiModerationResult, {
+        decision: "REJECT",
+        model: "glm-4-flash",
+        now,
+        postId: postRejectId,
+        reason: "站外引流",
+        riskLevel: "HIGH",
+        userFacingNote: "",
+      }),
+    ).toEqual({ applied: true });
+    expect(
+      await t.mutation(internal.community.ops.applyAiModerationResult, {
+        decision: "APPROVE",
+        model: "glm-4-flash",
+        now,
+        postId: postRejectId,
+        reason: "重入应跳过",
+        riskLevel: "LOW",
+        userFacingNote: "",
+      }),
+    ).toEqual({ applied: false });
+
+    const rejectedDetail = await t.query(internal.community.ops.getPostDetail, {
+      id: postRejectId,
+      viewerId: activeOwner.userId,
+    });
+
+    expect(rejectedDetail.reviewNote).toBe(
+      "内容暂不符合社区规范，请修改后重新发布",
+    );
+    expect(rejectedDetail.reviewedAt).toBeTruthy();
+
+    vi.stubEnv("ZHIPU_API_KEY", "z-key");
+    const sweepRes = await t.mutation(
+      internal.community.ops.enqueuePendingMomentsForAi,
+      { limit: 1 },
+    );
+
+    expect(sweepRes).toEqual({ enqueuedCount: 1, skippedUnconfigured: false });
+
+    expect(
+      await t.mutation(internal.community.ops.applyAiModerationResult, {
+        decision: "APPROVE",
+        model: "glm-4-flash",
+        now,
+        postId: postApproveId,
+        reason: "合规内容",
+        riskLevel: "LOW",
+        userFacingNote: "",
+      }),
+    ).toEqual({ applied: true });
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.upsertDailyPetTip, {
+        humidityPct: 40,
+        model: "glm-4-flash",
+        now,
+        ownerId: activeOwner.userId,
+        petId: petActiveId,
+        petName: "年糕",
+        species: "猫",
+        tags: ["补水"],
+        temperatureC: 5,
+        tip: "多喝水",
+        tipDate: "  ",
+        title: "今日贴士",
+        weather: "晴",
+      }),
+      { code: "VALIDATION_ERROR", message: "tipDate 不能为空" },
+    );
+
+    const tipsBatch1 = await t.mutation(
+      internal.community.ops.enqueueDailyPetTips,
+      { batchSize: 1, now, tipDate: "2026-12-10" },
+    );
+
+    expect(tipsBatch1).toEqual({
+      enqueuedCount: 1,
+      hasMore: true,
+      skippedUnconfigured: false,
+    });
+
+    await t.mutation(internal.community.ops.upsertDailyPetTip, {
+      humidityPct: 40,
+      model: "glm-4-flash",
+      now,
+      ownerId: activeOwner.userId,
+      petId: petActiveId,
+      petName: "年糕",
+      species: "猫",
+      tags: ["补水"],
+      temperatureC: 5,
+      tip: "第一版",
+      tipDate: "2026-12-10",
+      title: "贴士1",
+      weather: "晴",
+    });
+
+    const tipsSkipped = await t.mutation(
+      internal.community.ops.enqueueDailyPetTips,
+      { now, tipDate: "2026-12-10" },
+    );
+
+    expect(tipsSkipped.enqueuedCount).toBe(0);
+
+    const tipsForced = await t.mutation(
+      internal.community.ops.enqueueDailyPetTips,
+      { force: true, now },
+    );
+
+    expect(tipsForced.enqueuedCount).toBe(1);
+
+    await t.run(async (ctx) => {
+      await cancelAllWorkpools(ctx);
+    });
+  });
+});
+
+describe("community HTTP router (communityHttp)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  test("handles all 4 authenticated MiniProgram routes and 2 public WeChat webhooks", async () => {
+    const t = createTestConvex();
+    const now = Date.UTC(2026, 11, 10, 8, 0, 0);
+    const { token, userId } = await createTestUserSession(t, { now });
+    const app = createApiRouter();
+
+    app.route("/v1", communityHttp);
+
+    const runActionSpy = vi.fn(async (ref: unknown, args: unknown) => {
+      const argRecord = args as Record<string, unknown>;
+
+      if ("echostr" in argRecord) {
+        return {
+          body: String(argRecord.echostr || "empty"),
+          status: 200,
+        };
+      }
+
+      if ("body" in argRecord) {
+        return { body: "success", status: 200 };
+      }
+
+      if ("postId" in argRecord) {
+        return null;
+      }
+
+      return ref;
+    });
+    const ctx = createRouterActionCtx(
+      t,
+      runActionSpy as ActionCtx["runAction"],
+    );
+    const httpUploadId = await insertOwnedUpload(t, userId, "http.jpg");
+
+    const unauthFeed = await app.fetch(
+      new Request("https://site.test/v1/community/posts"),
+      ctx,
+    );
+
+    expect(unauthFeed.status).toBe(401);
+
+    const strictReject = await app.fetch(
+      new Request("https://site.test/v1/community/posts", {
+        body: JSON.stringify({ content: "ok", extraField: true }),
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        method: "POST",
+      }),
+      ctx,
+    );
+
+    expect(strictReject.status).toBe(400);
+
+    vi.stubEnv("UGC_AUTO_APPROVE_TEXT", "true");
+    const createdResp = await app.fetch(
+      new Request("https://site.test/v1/community/posts", {
+        body: JSON.stringify({
+          content: "HTTP 创建动态",
+          images: [],
+          mood: "HAPPY",
+          visibility: "PUBLIC",
+        }),
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        method: "POST",
+      }),
+      ctx,
+    );
+
+    expect(createdResp.status).toBe(201);
+    const createdBody = (await createdResp.json()) as {
+      data: { id: string; moderationStatus: string };
+    };
+
+    expect(createdBody.data.moderationStatus).toBe("APPROVED");
+
+    const feedResp = await app.fetch(
+      new Request("https://site.test/v1/community/posts?limit=1&mood=HAPPY", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      ctx,
+    );
+
+    expect(feedResp.status).toBe(200);
+    const feedBody = (await feedResp.json()) as {
+      data: { hasMore: boolean; items: { id: string }[]; nextCursor?: string };
+    };
+
+    expect(feedBody.data.items).toHaveLength(1);
+    expect(feedBody.data.hasMore).toBe(true);
+    expect(feedBody.data.nextCursor).toBeTruthy();
+
+    const feedPage2 = await app.fetch(
+      new Request(
+        `https://site.test/v1/community/posts?limit=100&cursor=${encodeURIComponent(feedBody.data.nextCursor ?? "")}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      ),
+      ctx,
+    );
+
+    expect(feedPage2.status).toBe(200);
+    const feedPage2Body = (await feedPage2.json()) as {
+      data: { hasMore: boolean; items: unknown[]; nextCursor?: string };
+    };
+
+    expect(feedPage2Body.data.hasMore).toBe(false);
+    expect(feedPage2Body.data.nextCursor).toBeUndefined();
+
+    const detailResp = await app.fetch(
+      new Request(
+        `https://site.test/v1/community/posts/${createdBody.data.id}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      ),
+      ctx,
+    );
+
+    expect(detailResp.status).toBe(200);
+
+    const hugResp = await app.fetch(
+      new Request(
+        `https://site.test/v1/community/posts/${createdBody.data.id}/hug`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          method: "POST",
+        },
+      ),
+      ctx,
+    );
+
+    expect(hugResp.status).toBe(200);
+    expect(await hugResp.json()).toEqual({
+      data: { hugCount: 1, huggedByMe: true },
+    });
+
+    vi.stubEnv("UGC_MACHINE_REVIEW_ENABLED", "true");
+    vi.stubEnv("WECHAT_APP_ID", "wx-id");
+    vi.stubEnv("WECHAT_APP_SECRET", "wx-sec");
+    const defaultFeedResp = await app.fetch(
+      new Request("https://site.test/v1/community/posts", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      ctx,
+    );
+
+    expect(defaultFeedResp.status).toBe(200);
+
+    const machineResp = await app.fetch(
+      new Request("https://site.test/v1/community/posts", {
+        body: JSON.stringify({ images: [`storage:${httpUploadId}`] }),
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        method: "POST",
+      }),
+      ctx,
+    );
+
+    expect(machineResp.status).toBe(201);
+    expect(runActionSpy).toHaveBeenCalledTimes(1);
+
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const failingCtx = createRouterActionCtx(
+      t,
+      vi.fn(async () => {
+        throw new Error("machine review action crashed");
+      }),
+    );
+    const machineFailResp = await app.fetch(
+      new Request("https://site.test/v1/community/posts", {
+        body: JSON.stringify({ content: "机审异常仍返回201" }),
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        method: "POST",
+      }),
+      failingCtx,
+    );
+
+    expect(machineFailResp.status).toBe(201);
+    const machineFailBody = (await machineFailResp.json()) as {
+      data: { content: string; moderationStatus: string };
+    };
+
+    expect(machineFailBody.data).toMatchObject({
+      content: "机审异常仍返回201",
+      moderationStatus: "PENDING",
+    });
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+
+    const webhookGet = await app.fetch(
+      new Request(
+        "https://site.test/v1/wechat/content-security/notify?timestamp=1&nonce=2&signature=3&echostr=ok_echo",
+      ),
+      ctx,
+    );
+
+    expect(webhookGet.status).toBe(200);
+    expect(await webhookGet.text()).toBe("ok_echo");
+
+    const webhookGetEmpty = await app.fetch(
+      new Request("https://site.test/v1/wechat/content-security/notify"),
+      ctx,
+    );
+
+    expect(webhookGetEmpty.status).toBe(200);
+
+    const webhookPost = await app.fetch(
+      new Request(
+        "https://site.test/v1/wechat/content-security/notify?timestamp=1&nonce=2&signature=3&encrypt_type=aes&msg_signature=4",
+        {
+          body: "<xml><Event>wxa_media_check</Event></xml>",
+          method: "POST",
+        },
+      ),
+      ctx,
+    );
+
+    expect(webhookPost.status).toBe(200);
+    expect(await webhookPost.text()).toBe("success");
+
+    const webhookPostEmptyQuery = await app.fetch(
+      new Request("https://site.test/v1/wechat/content-security/notify", {
+        body: "<xml></xml>",
+        method: "POST",
+      }),
+      ctx,
+    );
+
+    expect(webhookPostEmptyQuery.status).toBe(200);
+
+    const oversizedWebhook = await app.fetch(
+      new Request("https://site.test/v1/wechat/content-security/notify", {
+        body: "a".repeat(1024 * 1024 + 1),
+        method: "POST",
+      }),
+      ctx,
+    );
+
+    expect(oversizedWebhook.status).toBe(400);
+    expect(await oversizedWebhook.text()).toBe("fail");
   });
 });

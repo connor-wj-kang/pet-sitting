@@ -1,0 +1,3099 @@
+import { ConvexError } from "convex/values";
+import { afterEach, describe, expect, test, vi } from "vitest";
+
+import type { Id } from "../_generated/dataModel";
+import type { TestConvexInstance } from "../test.setup";
+
+import { internal } from "../_generated/api";
+import {
+  AGREEMENT_VERSION,
+  OWNER_REQUIRED_ITEMS,
+  SITTER_REQUIRED_ITEMS,
+} from "../lib/agreement";
+import { createFrozenSettlementTx } from "../marketplace/model";
+import { createTestConvex, createTestUserSession } from "../test.setup";
+import {
+  computeReservationSlots,
+  getMinServiceDurationSeconds,
+  isStrictFulfillment,
+} from "./model";
+
+const OWNER_ITEMS = OWNER_REQUIRED_ITEMS.map((item) => item.code);
+const SITTER_ITEMS = SITTER_REQUIRED_ITEMS.map((item) => item.code);
+const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+
+const expectAppError = async (
+  promise: Promise<unknown>,
+  code: string,
+  messageSubstring?: string,
+): Promise<void> => {
+  try {
+    await promise;
+    expect.unreachable(`Expected ConvexError(${code}) to be thrown`);
+  } catch (error) {
+    expect(error).toBeInstanceOf(ConvexError);
+    const data = (error as ConvexError<{ code: string; message: string }>).data;
+    expect(data.code).toBe(code);
+
+    if (messageSubstring !== undefined) {
+      expect(data.message).toContain(messageSubstring);
+    }
+  }
+};
+
+const createPetDoc = async (
+  t: TestConvexInstance,
+  ownerId: Id<"users">,
+  species: "狗" | "猫",
+  name: string,
+): Promise<Id<"pets">> => {
+  return await t.run(async (ctx) => {
+    return await ctx.db.insert("pets", {
+      age: "3岁",
+      breed: species === "狗" ? "柯基" : "美短",
+      flags: ["亲人"],
+      imageStorageId: null,
+      imageUrl:
+        species === "狗" ? "/assets/pets/dog.jpg" : "/assets/pets/cat.jpg",
+      name,
+      note: "健康",
+      ownerId,
+      species,
+      updatedAt: Date.now(),
+    });
+  });
+};
+
+const createUploadForUser = async (
+  t: TestConvexInstance,
+  ownerId: Id<"users">,
+  name: string,
+): Promise<string> => {
+  return await t.run(async (ctx) => {
+    const storageId = await ctx.storage.store(new Blob([JPEG_BYTES]));
+
+    await ctx.db.insert("uploads", {
+      mimeType: "image/jpeg",
+      originalName: name,
+      ownerId,
+      sizeBytes: JPEG_BYTES.byteLength,
+      storageId,
+    });
+
+    return `storage:${storageId}`;
+  });
+};
+
+const basePublishArgs = (
+  ownerId: Id<"users">,
+  petId: Id<"pets">,
+  now: number,
+) => {
+  return {
+    addressDetail: "1号楼101",
+    agreementAccepted: true,
+    agreementItems: OWNER_ITEMS,
+    agreementVersion: AGREEMENT_VERSION,
+    bidDurationMinutes: 60,
+    budgetFen: 6000,
+    clientIp: "127.0.0.1",
+    community: "马连洼·朗润园附近",
+    latitude: 39.9998,
+    locationName: "朗润园",
+    longitude: 116.3269,
+    mode: "bid",
+    note: "请照看好",
+    now,
+    ownerId,
+    petId,
+    petIds: [petId],
+    safetyConfirmed: true,
+    serviceCategory: "FEEDING",
+    serviceDate: "2026-12-12",
+    services: ["喂食", "换水"],
+    timeWindow: "09:00-10:00",
+    userAgent: "TestAgent",
+    visitDays: 1,
+  };
+};
+
+describe("orders domain ops, crons, and edge cases", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  test("validates pure helpers for fulfillment policy and reservation slots", () => {
+    vi.stubEnv("STRICT_FULFILLMENT", "");
+    expect(isStrictFulfillment()).toBe(true);
+    vi.stubEnv("STRICT_FULFILLMENT", "false");
+    expect(isStrictFulfillment()).toBe(false);
+    vi.stubEnv("STRICT_FULFILLMENT", "1");
+    expect(isStrictFulfillment()).toBe(true);
+    vi.stubEnv("STRICT_FULFILLMENT", "yes");
+    expect(isStrictFulfillment()).toBe(true);
+
+    vi.stubEnv("MIN_FEEDING_SERVICE_MINUTES", "");
+    expect(getMinServiceDurationSeconds("FEEDING", 0)).toBe(1200);
+    expect(getMinServiceDurationSeconds("WALKING", 30)).toBe(1440);
+    expect(getMinServiceDurationSeconds("WALKING", 45)).toBe(2160);
+    expect(getMinServiceDurationSeconds("WALKING", 60)).toBe(2880);
+
+    vi.stubEnv("MIN_FEEDING_SERVICE_MINUTES", "15");
+    expect(getMinServiceDurationSeconds("FEEDING", 0)).toBe(900);
+    vi.stubEnv("MIN_FEEDING_SERVICE_MINUTES", "0");
+    expect(getMinServiceDurationSeconds("FEEDING", 0)).toBe(1200);
+
+    const start = Date.UTC(2026, 11, 12, 1, 0, 0);
+    expect(computeReservationSlots(start, "09:00-10:00", 2)).toHaveLength(4);
+    expect(computeReservationSlots(start, "23:30-00:30", 1)).toHaveLength(2);
+    expect(() => computeReservationSlots(start, "bad-window", 1)).toThrow(
+      ConvexError,
+    );
+    expect(() => computeReservationSlots(start, "25:00-26:00", 1)).toThrow(
+      ConvexError,
+    );
+  });
+
+  test("covers publishTask validation matrix including walking, direct mode, pets, address fallback, and dates", async () => {
+    const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    const t = createTestConvex();
+    const unverifiedOwner = await createTestUserSession(t, {
+      user: { name: "未实名主人", ownerVerified: false },
+    });
+    const owner = await createTestUserSession(t, {
+      user: { name: "已实名主人", ownerVerified: true },
+    });
+    const unverifiedSitter = await createTestUserSession(t, {
+      user: { name: "未实名宠护", ownerVerified: false },
+    });
+    const feedingOnlySitter = await createTestUserSession(t, {
+      user: {
+        acceptedCategories: ["FEEDING"],
+        name: "仅喂养宠护",
+        ownerVerified: true,
+      },
+    });
+    const walkingSitter = await createTestUserSession(t, {
+      user: {
+        acceptedCategories: ["FEEDING", "WALKING"],
+        name: "全能宠护",
+        ownerVerified: true,
+        serviceLatitude: 39.9999,
+        serviceLongitude: 116.327,
+        serviceRadiusKm: 5,
+      },
+    });
+
+    const cat1 = await createPetDoc(t, owner.userId, "猫", "猫1");
+    const cat2 = await createPetDoc(t, owner.userId, "猫", "猫2");
+    const cat3 = await createPetDoc(t, owner.userId, "猫", "猫3");
+    const dog1 = await createPetDoc(t, owner.userId, "狗", "豆豆");
+    const otherCat = await createPetDoc(
+      t,
+      walkingSitter.userId,
+      "猫",
+      "他人猫",
+    );
+
+    await expectAppError(
+      t.mutation(
+        internal.orders.ops.publishTask,
+        basePublishArgs(unverifiedOwner.userId, cat1, now),
+      ),
+      "FORBIDDEN",
+      "18+ 实名认证",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, cat1, now),
+        serviceCategory: "GROOMING",
+      }),
+      "VALIDATION_ERROR",
+      "不支持的服务品类",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, cat1, now),
+        petId: "",
+        petIds: [],
+      }),
+      "VALIDATION_ERROR",
+      "请选择有效的宠物",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, cat1, now),
+        petIds: [cat1, cat2, cat3, dog1],
+      }),
+      "VALIDATION_ERROR",
+      "最多选择 3 只宠物",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, cat1, now),
+        petIds: ["not_a_pet_id"],
+      }),
+      "VALIDATION_ERROR",
+      "请选择有效的宠物",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, cat1, now),
+        petIds: [otherCat],
+      }),
+      "VALIDATION_ERROR",
+      "请选择有效的宠物",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, cat1, now),
+        serviceCategory: "WALKING",
+        services: ["牵绳遛狗"],
+      }),
+      "VALIDATION_ERROR",
+      "需选择狗狗宠物档案",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        dogWeightKg: 20,
+        serviceCategory: "WALKING",
+        services: ["牵绳遛狗"],
+      }),
+      "VALIDATION_ERROR",
+      "15kg",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        dogWeightKg: 8,
+        serviceCategory: "WALKING",
+        services: ["牵绳遛狗"],
+        walkDurationMinutes: 90,
+      }),
+      "VALIDATION_ERROR",
+      "30 / 45 / 60",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        services: [],
+      }),
+      "VALIDATION_ERROR",
+      "请至少选择一项服务",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        services: ["非法项目"],
+      }),
+      "VALIDATION_ERROR",
+      "不支持的服务项目",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        timeWindow: "07:00-08:00",
+      }),
+      "VALIDATION_ERROR",
+      "有效的服务时段",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        mode: "auction",
+      }),
+      "VALIDATION_ERROR",
+      "竞价、一口价或指定直约",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        visitDays: 8,
+      }),
+      "VALIDATION_ERROR",
+      "1–7 天",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        mode: "direct",
+        targetSitterId: "",
+      }),
+      "VALIDATION_ERROR",
+      "必须选择宠护师",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        mode: "direct",
+        targetSitterId: owner.userId,
+      }),
+      "VALIDATION_ERROR",
+      "不能指定自己",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        mode: "direct",
+        targetSitterId: "bad_user",
+      }),
+      "VALIDATION_ERROR",
+      "指定的宠护师不存在",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        mode: "direct",
+        targetSitterId: unverifiedSitter.userId,
+      }),
+      "CONFLICT",
+      "尚未完成实名认证",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        dogWeightKg: 8,
+        mode: "direct",
+        serviceCategory: "WALKING",
+        services: ["牵绳遛狗"],
+        targetSitterId: feedingOnlySitter.userId,
+      }),
+      "CONFLICT",
+      "暂未开启该服务品类",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        budgetFen: 1000,
+      }),
+      "VALIDATION_ERROR",
+      "预算需在",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        safetyConfirmed: false,
+      }),
+      "VALIDATION_ERROR",
+      "请确认宠物安全情况",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        community: "未知小区",
+      }),
+      "VALIDATION_ERROR",
+      "不在开放服务区",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        latitude: 0,
+        longitude: 0,
+      }),
+      "VALIDATION_ERROR",
+      "地图中选择服务地址位置",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        locationName: "地".repeat(121),
+      }),
+      "VALIDATION_ERROR",
+      "120 字",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        addressDetail: "",
+      }),
+      "VALIDATION_ERROR",
+      "有效门牌地址",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        serviceDate: "invalid",
+      }),
+      "VALIDATION_ERROR",
+      "服务日期格式不正确",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        serviceDate: "2026-12-10",
+        timeWindow: "12:00-13:00",
+      }),
+      "VALIDATION_ERROR",
+      "至少提前 6 小时",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        bidDurationMinutes: 45,
+      }),
+      "VALIDATION_ERROR",
+      "竞价时长无效",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        bidDurationMinutes: 720,
+        serviceDate: "2026-12-10",
+        timeWindow: "18:00-19:00",
+      }),
+      "VALIDATION_ERROR",
+      "竞价截止时间必须早于服务开始时间",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        note: "备".repeat(301),
+      }),
+      "VALIDATION_ERROR",
+      "备注不能超过 300 字",
+    );
+
+    const walkingTask = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, dog1, now),
+      community: "",
+      dogWeightKg: 8,
+      locationName: "",
+      mode: "direct",
+      note: "",
+      serviceCategory: "WALKING",
+      services: ["牵绳遛狗", "拍照反馈"],
+      targetSitterId: walkingSitter.userId,
+      walkDurationMinutes: 0,
+    });
+    expect(walkingTask.serviceCategory).toBe("WALKING");
+    expect(walkingTask.walkDurationMinutes).toBe(30);
+    expect(walkingTask.dogWeightKg).toBe(8);
+    expect(walkingTask.targetSitterId).toBe(walkingSitter.userId);
+
+    const fallbackAddressTask = await t.mutation(
+      internal.orders.ops.publishTask,
+      {
+        ...basePublishArgs(owner.userId, cat1, now),
+        addressDetail: "",
+        bidDurationMinutes: 0,
+        petId: cat1,
+        petIds: undefined,
+        timeWindow: "12:00-13:00",
+        visitDays: 0,
+      },
+    );
+    expect(fallbackAddressTask.addressDetail).toBe("1号楼101");
+  });
+
+  test("enforces bid/award multi-day studentSlots conflict, revision cap, discovery filters, and error branches", async () => {
+    const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    const t = createTestConvex();
+    const owner = await createTestUserSession(t, {
+      user: { name: "吴主人", ownerVerified: true },
+    });
+    const sitter = await createTestUserSession(t, {
+      user: {
+        acceptedCategories: ["FEEDING", "WALKING"],
+        maxDogWeightKg: 10,
+        name: "郑宠护",
+        ownerVerified: true,
+        serviceLatitude: 39.9999,
+        serviceLongitude: 116.327,
+        serviceRadiusKm: 5,
+      },
+    });
+    const unlocatedSitter = await createTestUserSession(t, {
+      user: { name: "无定位宠护", ownerVerified: true },
+    });
+    const farSitter = await createTestUserSession(t, {
+      user: {
+        name: "远距离宠护",
+        ownerVerified: true,
+        serviceLatitude: 40.2,
+        serviceLongitude: 116.5,
+        serviceRadiusKm: 5,
+      },
+    });
+    const unverifiedSitter = await createTestUserSession(t, {
+      user: {
+        name: "未实名宠护",
+        ownerVerified: false,
+        serviceLatitude: 39.9999,
+        serviceLongitude: 116.327,
+        serviceRadiusKm: 5,
+      },
+    });
+
+    const dog = await createPetDoc(t, owner.userId, "狗", "旺财");
+
+    const task1 = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, dog, now),
+      visitDays: 2,
+    });
+    const task2 = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, dog, now),
+      serviceDate: "2026-12-13",
+      visitDays: 1,
+    });
+    const heavyDogTask = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, dog, now),
+      dogWeightKg: 14,
+      serviceCategory: "WALKING",
+      services: ["牵绳遛狗"],
+      timeWindow: "15:00-16:00",
+    });
+    const directOtherTask = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, dog, now),
+      mode: "direct",
+      targetSitterId: farSitter.userId,
+      timeWindow: "18:00-19:00",
+    });
+
+    await expectAppError(
+      t.query(internal.orders.ops.listAvailableTasks, {
+        now,
+        studentId: unlocatedSitter.userId,
+      }),
+      "LOCATION_REQUIRED",
+    );
+
+    const available = await t.query(internal.orders.ops.listAvailableTasks, {
+      now,
+      studentId: sitter.userId,
+    });
+    expect(available.map((item) => item.id)).toEqual([task1.id, task2.id]);
+
+    await expectAppError(
+      t.query(internal.orders.ops.getTask, {
+        now,
+        role: "student",
+        taskId: task1.id,
+        viewerId: unlocatedSitter.userId,
+      }),
+      "LOCATION_REQUIRED",
+    );
+
+    await expectAppError(
+      t.query(internal.orders.ops.getTask, {
+        now,
+        role: "student",
+        taskId: task1.id,
+        viewerId: farSitter.userId,
+      }),
+      "FORBIDDEN",
+    );
+
+    await expectAppError(
+      t.query(internal.orders.ops.getTask, {
+        now,
+        role: "owner",
+        taskId: task1.id,
+        viewerId: sitter.userId,
+      }),
+      "FORBIDDEN",
+    );
+
+    await expectAppError(
+      t.query(internal.orders.ops.getTask, {
+        now,
+        role: "owner",
+        taskId: "bad_id",
+        viewerId: owner.userId,
+      }),
+      "NOT_FOUND",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: false,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 5000,
+        studentId: sitter.userId,
+        taskId: task1.id,
+        userAgent: "",
+      }),
+      "VALIDATION_ERROR",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 5000,
+        studentId: unverifiedSitter.userId,
+        taskId: task1.id,
+        userAgent: "",
+      }),
+      "FORBIDDEN",
+      "18+ 实名认证",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 5000,
+        studentId: owner.userId,
+        taskId: task1.id,
+        userAgent: "",
+      }),
+      "FORBIDDEN",
+      "不能给自己的任务报价",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 5000,
+        studentId: sitter.userId,
+        taskId: directOtherTask.id,
+        userAgent: "",
+      }),
+      "FORBIDDEN",
+      "指定直约单",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 5000,
+        studentId: sitter.userId,
+        taskId: heavyDogTask.id,
+        userAgent: "",
+      }),
+      "FORBIDDEN",
+      "狗狗体重超出",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 5000,
+        studentId: unlocatedSitter.userId,
+        taskId: task1.id,
+        userAgent: "",
+      }),
+      "LOCATION_REQUIRED",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 5000,
+        studentId: farSitter.userId,
+        taskId: task1.id,
+        userAgent: "",
+      }),
+      "FORBIDDEN",
+      "超过接单范围",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 1500,
+        studentId: sitter.userId,
+        taskId: task1.id,
+        userAgent: "",
+      }),
+      "VALIDATION_ERROR",
+      "底价",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 9000,
+        studentId: sitter.userId,
+        taskId: task1.id,
+        userAgent: "",
+      }),
+      "VALIDATION_ERROR",
+      "不能超过主人预算",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        message: "长".repeat(201),
+        now,
+        priceFen: 5000,
+        studentId: sitter.userId,
+        taskId: task1.id,
+        userAgent: "",
+      }),
+      "VALIDATION_ERROR",
+      "200 字",
+    );
+
+    const b0 = await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 5000,
+      studentId: sitter.userId,
+      taskId: task1.id,
+      userAgent: "",
+    });
+    const bid1Id = b0.myBid?.id ?? "";
+    expect(bid1Id.length).toBeGreaterThan(0);
+
+    await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 4800,
+      studentId: sitter.userId,
+      taskId: task1.id,
+      userAgent: "",
+    });
+    await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 4700,
+      studentId: sitter.userId,
+      taskId: task1.id,
+      userAgent: "",
+    });
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 4600,
+        studentId: sitter.userId,
+        taskId: task1.id,
+        userAgent: "",
+      }),
+      "CONFLICT",
+      "最多修改 2 次",
+    );
+
+    const task2Bid = await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 4500,
+      studentId: sitter.userId,
+      taskId: task2.id,
+      userAgent: "",
+    });
+    const bid2Id = task2Bid.myBid?.id ?? "";
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.awardTask, {
+        bidId: bid1Id,
+        now,
+        ownerId: sitter.userId,
+        taskId: task1.id,
+      }),
+      "FORBIDDEN",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.awardTask, {
+        bidId: "bad_bid",
+        now,
+        ownerId: owner.userId,
+        taskId: task1.id,
+      }),
+      "CONFLICT",
+      "报价已失效",
+    );
+
+    await t.mutation(internal.orders.ops.awardTask, {
+      bidId: bid1Id,
+      now,
+      ownerId: owner.userId,
+      taskId: task1.id,
+    });
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.awardTask, {
+        bidId: bid2Id,
+        now,
+        ownerId: owner.userId,
+        taskId: task2.id,
+      }),
+      "CONFLICT",
+      "已有其他有效订单",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 4400,
+        studentId: sitter.userId,
+        taskId: task2.id,
+        userAgent: "",
+      }),
+      "CONFLICT",
+      "冲突订单",
+    );
+  });
+
+  test("executes cron ops: expireBiddingTasks, autoConfirmOrders (with dispute skip), and pay deadline expiration (reopen vs expire)", async () => {
+    vi.stubEnv("STRICT_FULFILLMENT", "false");
+    const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    const t = createTestConvex();
+    const owner = await createTestUserSession(t, {
+      user: { name: "冯主人", ownerVerified: true },
+    });
+    const sitter = await createTestUserSession(t, {
+      user: {
+        name: "陈宠护",
+        ownerVerified: true,
+        serviceLatitude: 39.9999,
+        serviceLongitude: 116.327,
+        serviceRadiusKm: 5,
+      },
+    });
+    const pet = await createPetDoc(t, owner.userId, "猫", "雪球");
+
+    const expTask1 = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, pet, now),
+      bidDurationMinutes: 15,
+    });
+    const expTask2 = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, pet, now),
+      bidDurationMinutes: 15,
+      timeWindow: "12:00-13:00",
+    });
+    await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 4000,
+      studentId: sitter.userId,
+      taskId: expTask1.id,
+      userAgent: "",
+    });
+
+    const expiredBatch = await t.mutation(
+      internal.orders.ops.expireBiddingTasks,
+      {
+        batchSize: 1,
+        now: now + 20 * 60 * 1000,
+      },
+    );
+    expect(expiredBatch).toEqual({ expired: 1, hasMore: true });
+
+    const expiredBatch2 = await t.mutation(
+      internal.orders.ops.expireBiddingTasks,
+      {
+        batchSize: 10,
+        now: now + 20 * 60 * 1000,
+      },
+    );
+    expect(expiredBatch2).toEqual({ expired: 1, hasMore: false });
+
+    const expStates = await t.run(async (ctx) => {
+      const t1 = await ctx.db.get("tasks", expTask1.id);
+      const t2 = await ctx.db.get("tasks", expTask2.id);
+      const b1 = await ctx.db
+        .query("bids")
+        .withIndex("by_task_id_and_student_id", (q) =>
+          q.eq("taskId", expTask1.id).eq("studentId", sitter.userId),
+        )
+        .first();
+
+      return { b1, t1, t2 };
+    });
+    expect(expStates.t1?.status).toBe("EXPIRED");
+    expect(expStates.t2?.status).toBe("EXPIRED");
+    expect(expStates.b1?.status).toBe("EXPIRED");
+
+    const payTaskReopen = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, pet, now),
+      timeWindow: "15:00-16:00",
+    });
+    const payBidReopen = await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 4500,
+      studentId: sitter.userId,
+      taskId: payTaskReopen.id,
+      userAgent: "",
+    });
+    const payAwardReopen = await t.mutation(internal.orders.ops.awardTask, {
+      bidId: payBidReopen.myBid?.id ?? "",
+      now,
+      ownerId: owner.userId,
+      taskId: payTaskReopen.id,
+    });
+    const reopenOrderId = payAwardReopen.orderId as Id<"orders">;
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("payments", {
+        amountFen: 4770,
+        lastError: "",
+        orderId: reopenOrderId,
+        outTradeNo: "zp_pay_reopen",
+        paidAt: null,
+        status: "PREPARED",
+        updatedAt: now,
+        wechatTransactionId: "",
+      });
+    });
+
+    const overdueList = await t.query(
+      internal.orders.ops.listExpiredPendingPayments,
+      {
+        limit: 10,
+        now: now + 15 * 60 * 1000,
+      },
+    );
+    expect(overdueList).toEqual([
+      {
+        orderId: reopenOrderId,
+        outTradeNo: "zp_pay_reopen",
+        taskId: payTaskReopen.id,
+      },
+    ]);
+
+    const notYetDue = await t.mutation(
+      internal.orders.ops.expirePendingPayment,
+      {
+        now: now + 5 * 60 * 1000,
+        orderId: reopenOrderId,
+      },
+    );
+    expect(notYetDue).toEqual({
+      expired: false,
+      outTradeNo: null,
+      reopened: false,
+    });
+
+    const expiredReopen = await t.mutation(
+      internal.orders.ops.expireOverduePendingPayments,
+      {
+        batchSize: 10,
+        now: now + 15 * 60 * 1000,
+      },
+    );
+    expect(expiredReopen).toEqual({
+      expired: 1,
+      hasMore: false,
+      outTradeNos: ["zp_pay_reopen"],
+    });
+
+    const reopenedTaskDoc = await t.run(async (ctx) => {
+      return await ctx.db.get("tasks", payTaskReopen.id);
+    });
+    expect(reopenedTaskDoc?.status).toBe("BIDDING");
+
+    const reAwardNearStart = await t.mutation(internal.orders.ops.awardTask, {
+      bidId: payBidReopen.myBid?.id ?? "",
+      now: now + 16 * 60 * 1000,
+      ownerId: owner.userId,
+      taskId: payTaskReopen.id,
+    });
+    const nearStartOrderId = reAwardNearStart.orderId as Id<"orders">;
+    const nearStartAt = Date.parse(payTaskReopen.startAt);
+
+    const expireCloseToStart = await t.mutation(
+      internal.orders.ops.expirePendingPayment,
+      {
+        now: nearStartAt - 30 * 60 * 1000,
+        orderId: nearStartOrderId,
+      },
+    );
+    expect(expireCloseToStart).toEqual({
+      expired: true,
+      outTradeNo: null,
+      reopened: false,
+    });
+
+    const expiredTaskFinal = await t.run(async (ctx) => {
+      return await ctx.db.get("tasks", payTaskReopen.id);
+    });
+    expect(expiredTaskFinal?.status).toBe("EXPIRED");
+
+    const autoTask1 = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, pet, now),
+      timeWindow: "18:00-19:00",
+    });
+    const autoTask2 = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, pet, now),
+      timeWindow: "20:00-21:00",
+    });
+    const autoBid1 = await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 5000,
+      studentId: sitter.userId,
+      taskId: autoTask1.id,
+      userAgent: "",
+    });
+    const autoBid2 = await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 5000,
+      studentId: sitter.userId,
+      taskId: autoTask2.id,
+      userAgent: "",
+    });
+    const autoAward1 = await t.mutation(internal.orders.ops.awardTask, {
+      bidId: autoBid1.myBid?.id ?? "",
+      now,
+      ownerId: owner.userId,
+      taskId: autoTask1.id,
+    });
+    const autoAward2 = await t.mutation(internal.orders.ops.awardTask, {
+      bidId: autoBid2.myBid?.id ?? "",
+      now,
+      ownerId: owner.userId,
+      taskId: autoTask2.id,
+    });
+    const orderAuto1 = autoAward1.orderId as Id<"orders">;
+    const orderAuto2 = autoAward2.orderId as Id<"orders">;
+
+    await t.run(async (ctx) => {
+      for (const ordId of [orderAuto1, orderAuto2]) {
+        const ord = await ctx.db.get("orders", ordId);
+
+        if (ord !== null) {
+          await ctx.db.patch("orders", ordId, { paidAt: now, status: "PAID" });
+          await ctx.db.patch("tasks", ord.taskId, { status: "BOOKED" });
+          await createFrozenSettlementTx(ctx, { now, orderId: ordId });
+        }
+      }
+    });
+
+    const p1 = await createUploadForUser(t, sitter.userId, "a1.jpg");
+    const p2 = await createUploadForUser(t, sitter.userId, "a2.jpg");
+
+    for (const ordId of [orderAuto1, orderAuto2]) {
+      await t.mutation(internal.orders.ops.checkIn, {
+        now,
+        orderId: ordId,
+        studentId: sitter.userId,
+      });
+      await t.mutation(internal.orders.ops.completeOrder, {
+        now: now + 30 * 60 * 1000,
+        orderId: ordId,
+        photos: [p1, p2],
+        studentId: sitter.userId,
+      });
+    }
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("disputes", {
+        category: "SERVICE_ISSUE",
+        description: "有争议暂停自动验收",
+        evidenceStorageIds: [],
+        evidenceUrls: [],
+        openedBy: owner.userId,
+        openedRole: "OWNER",
+        orderId: orderAuto2,
+        resolution: "",
+        resolvedAt: null,
+        resolvedBy: "",
+        status: "OPEN",
+        taskId: autoTask2.id,
+      });
+    });
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.confirmOrder, {
+        now: now + 35 * 60 * 1000,
+        orderId: orderAuto2,
+        ownerId: owner.userId,
+      }),
+      "CONFLICT",
+      "争议处理中",
+    );
+
+    const autoConfirmBatch1 = await t.mutation(
+      internal.orders.ops.autoConfirmOrders,
+      {
+        batchSize: 1,
+        now: now + 25 * 60 * 60 * 1000,
+      },
+    );
+    expect(autoConfirmBatch1.hasMore).toBe(true);
+    expect(autoConfirmBatch1.confirmed + autoConfirmBatch1.skipped).toBe(1);
+
+    const autoConfirmBatch2 = await t.mutation(
+      internal.orders.ops.autoConfirmOrders,
+      {
+        batchSize: 10,
+        now: now + 25 * 60 * 60 * 1000,
+      },
+    );
+    expect(autoConfirmBatch2.hasMore).toBe(false);
+
+    const postAuto = await t.run(async (ctx) => {
+      const o1 = await ctx.db.get("orders", orderAuto1);
+      const o2 = await ctx.db.get("orders", orderAuto2);
+
+      return { o1, o2 };
+    });
+    expect(postAuto.o1?.status).toBe("COMPLETED");
+    expect(postAuto.o1?.autoConfirmAt).toBeNull();
+    expect(postAuto.o2?.status).toBe("PENDING_CONFIRM");
+    expect(postAuto.o2?.autoConfirmAt).toBeNull();
+  });
+
+  test("covers superseded order views, hydration details, rating averages, and chat/agreement error branches", async () => {
+    vi.stubEnv("STRICT_FULFILLMENT", "false");
+    const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    const t = createTestConvex();
+    const owner = await createTestUserSession(t, {
+      user: { name: "卫主人", ownerVerified: true },
+    });
+    const sitter = await createTestUserSession(t, {
+      user: {
+        doneCount: 20,
+        earlyBird: true,
+        earlyBirdQuota: 5,
+        earlyBirdUsed: 0,
+        name: "蒋宠护",
+        ownerVerified: true,
+        rating: 4.9,
+        serviceLatitude: 39.9999,
+        serviceLongitude: 116.327,
+        serviceRadiusKm: 5,
+        studentStatus: "VERIFIED",
+        studentVerified: true,
+        verificationExpiresAt: now - 1000,
+      },
+    });
+    const stranger = await createTestUserSession(t, {
+      user: { name: "路人", ownerVerified: true },
+    });
+    const pet = await createPetDoc(t, owner.userId, "猫", "麻薯");
+
+    const task = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, pet, now),
+    });
+    const bid = await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 5000,
+      studentId: sitter.userId,
+      taskId: task.id,
+      userAgent: "",
+    });
+    const firstAward = await t.mutation(internal.orders.ops.awardTask, {
+      bidId: bid.myBid?.id ?? "",
+      now,
+      ownerId: owner.userId,
+      taskId: task.id,
+    });
+    const oldOrderId = firstAward.orderId as Id<"orders">;
+
+    await t.mutation(internal.orders.ops.reopenTask, {
+      now: now + 60_000,
+      ownerId: owner.userId,
+      taskId: task.id,
+    });
+
+    const secondAward = await t.mutation(internal.orders.ops.awardTask, {
+      bidId: bid.myBid?.id ?? "",
+      now: now + 120_000,
+      ownerId: owner.userId,
+      taskId: task.id,
+    });
+    const liveOrderId = secondAward.orderId as Id<"orders">;
+
+    const historicalView = await t.query(internal.orders.ops.getOrder, {
+      now: now + 120_000,
+      orderId: oldOrderId,
+      role: "owner",
+      viewerId: owner.userId,
+    });
+    expect(historicalView.orderId).toBe(oldOrderId);
+    expect(historicalView.status).toBe("CANCELLED");
+
+    await expectAppError(
+      t.query(internal.orders.ops.getOrder, {
+        now,
+        orderId: "bad_order",
+        role: "owner",
+        viewerId: owner.userId,
+      }),
+      "NOT_FOUND",
+    );
+
+    await expectAppError(
+      t.query(internal.orders.ops.getOrder, {
+        now,
+        orderId: liveOrderId,
+        role: "owner",
+        viewerId: stranger.userId,
+      }),
+      "FORBIDDEN",
+    );
+
+    await expectAppError(
+      t.query(internal.orders.ops.getOrder, {
+        now,
+        orderId: liveOrderId,
+        role: "student",
+        viewerId: stranger.userId,
+      }),
+      "FORBIDDEN",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.checkIn, {
+        now,
+        orderId: liveOrderId,
+        studentId: sitter.userId,
+      }),
+      "CONFLICT",
+      "仅已支付订单可签到",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.updateVisitChecklist, {
+        checklistDone: ["喂食"],
+        now,
+        orderId: liveOrderId,
+        studentId: sitter.userId,
+      }),
+      "CONFLICT",
+      "仅服务进行中",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.completeOrder, {
+        now,
+        orderId: liveOrderId,
+        photos: [],
+        studentId: sitter.userId,
+      }),
+      "CONFLICT",
+      "请先到场签到",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.confirmOrder, {
+        now,
+        orderId: liveOrderId,
+        ownerId: owner.userId,
+      }),
+      "CONFLICT",
+      "订单尚未提交验收",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.rateOrder, {
+        now,
+        orderId: liveOrderId,
+        reviewerId: owner.userId,
+        stars: 6,
+      }),
+      "VALIDATION_ERROR",
+      "1–5 星",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.rateOrder, {
+        comment: "评".repeat(501),
+        now,
+        orderId: liveOrderId,
+        reviewerId: owner.userId,
+        stars: 5,
+      }),
+      "VALIDATION_ERROR",
+      "500 字",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.rateOrder, {
+        dimensions: { bad: 0 },
+        now,
+        orderId: liveOrderId,
+        reviewerId: owner.userId,
+        stars: 5,
+      }),
+      "VALIDATION_ERROR",
+      "细分维度",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.rateOrder, {
+        now,
+        orderId: liveOrderId,
+        reviewerId: owner.userId,
+        role: "ADMIN",
+        stars: 5,
+      }),
+      "VALIDATION_ERROR",
+      "评价角色无效",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.rateOrder, {
+        now,
+        orderId: liveOrderId,
+        reviewerId: stranger.userId,
+        role: "OWNER",
+        stars: 5,
+      }),
+      "FORBIDDEN",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.rateOrder, {
+        now,
+        orderId: liveOrderId,
+        reviewerId: owner.userId,
+        role: "OWNER",
+        stars: 5,
+      }),
+      "CONFLICT",
+      "仅已完成订单可评价",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.sendOrderMessage, {
+        content: "   ",
+        orderId: liveOrderId,
+        senderId: owner.userId,
+      }),
+      "VALIDATION_ERROR",
+      "不能同时为空",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.sendOrderMessage, {
+        content: "话".repeat(501),
+        orderId: liveOrderId,
+        senderId: owner.userId,
+      }),
+      "VALIDATION_ERROR",
+      "500 字",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.sendOrderMessage, {
+        content: "你好",
+        orderId: liveOrderId,
+        senderId: stranger.userId,
+      }),
+      "FORBIDDEN",
+    );
+
+    await expectAppError(
+      t.query(internal.orders.ops.listOrderMessages, {
+        limit: 50,
+        orderId: liveOrderId,
+        viewerId: stranger.userId,
+      }),
+      "FORBIDDEN",
+    );
+
+    await t.run(async (ctx) => {
+      const snap = await ctx.db
+        .query("orderAgreementSnapshots")
+        .withIndex("by_order_id", (q) => q.eq("orderId", oldOrderId))
+        .first();
+
+      if (snap !== null) {
+        await ctx.db.delete("orderAgreementSnapshots", snap._id);
+      }
+    });
+
+    await expectAppError(
+      t.query(internal.orders.ops.getOrderAgreement, {
+        orderId: oldOrderId,
+        viewerId: owner.userId,
+      }),
+      "CONFLICT",
+      "缺少协议签署快照",
+    );
+  });
+
+  test("hydrates rich views: multi-pet, legacy snapshots, verification labels, refunds, disputes, live duration, activeTrack fallbacks, and discovery sorting", async () => {
+    vi.stubEnv("STRICT_FULFILLMENT", "false");
+    const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    const t = createTestConvex();
+
+    const emptyOwner = await createTestUserSession(t, {
+      user: {
+        earlyBird: true,
+        earlyBirdQuota: 5,
+        earlyBirdUsed: 2,
+        intro: "爱宠人士",
+        name: "空档案主人",
+        ownerVerified: true,
+      },
+    });
+    const owner = await createTestUserSession(t, {
+      user: { name: "严主人", ownerVerified: true },
+    });
+    const pendingSitter = await createTestUserSession(t, {
+      user: {
+        name: "待审核学籍宠护",
+        ownerVerified: true,
+        serviceLatitude: 39.9999,
+        serviceLongitude: 116.327,
+        serviceRadiusKm: 5,
+        studentStatus: "PENDING",
+      },
+    });
+    const rejectedSitter = await createTestUserSession(t, {
+      user: {
+        name: "被拒学籍宠护",
+        ownerVerified: true,
+        serviceLatitude: 39.9999,
+        serviceLongitude: 116.327,
+        serviceRadiusKm: 5,
+        studentStatus: "REJECTED",
+      },
+    });
+    const expiredSitter = await createTestUserSession(t, {
+      user: {
+        name: "过期学籍宠护",
+        ownerVerified: true,
+        serviceLatitude: 39.9999,
+        serviceLongitude: 116.327,
+        serviceRadiusKm: 5,
+        studentStatus: "EXPIRED",
+      },
+    });
+    const unverifiedSitter = await createTestUserSession(t, {
+      user: {
+        name: "未实名宠护",
+        ownerVerified: false,
+        serviceLatitude: 39.9999,
+        serviceLongitude: 116.327,
+        serviceRadiusKm: 5,
+        studentStatus: "UNVERIFIED",
+      },
+    });
+    const deletedSitter = await createTestUserSession(t, {
+      user: {
+        name: "已注销宠护",
+        ownerVerified: true,
+        serviceLatitude: 39.9999,
+        serviceLongitude: 116.327,
+        serviceRadiusKm: 5,
+      },
+    });
+    const feedingOnlySitter = await createTestUserSession(t, {
+      user: {
+        acceptedCategories: ["FEEDING"],
+        name: "只接喂养",
+        ownerVerified: true,
+        serviceLatitude: 39.9998,
+        serviceLongitude: 116.3269,
+        serviceRadiusKm: 5,
+      },
+    });
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("identityVerifications", {
+        bizToken: "",
+        consentHash: "hash1",
+        consentVersion: AGREEMENT_VERSION,
+        faceVerifyUrl: "",
+        idNumber: "110101199001011234",
+        idNumberHash: "hash_empty_owner",
+        idNumberMask: "1101**********1234",
+        provider: "MANUAL_REVIEW",
+        realName: "空档案主人",
+        reviewedAt: now,
+        reviewedBy: "admin",
+        reviewNote: "",
+        status: "VERIFIED",
+        submittedAt: now,
+        updatedAt: now,
+        userId: emptyOwner.userId,
+        verifiedAt: now,
+      });
+    });
+
+    const emptyHome = await t.query(internal.orders.ops.getOwnerHome, {
+      now,
+      ownerId: emptyOwner.userId,
+    });
+    expect(emptyHome.address).toBeUndefined();
+    expect(emptyHome.area.name).toBe("");
+    expect(emptyHome.pets).toHaveLength(0);
+    expect(emptyHome.dailyTips).toHaveLength(1);
+    expect(emptyHome.profile.identityMasked).toBe("1101**********1234");
+    expect(emptyHome.profile.intro).toBe("爱宠人士");
+    expect(emptyHome.profile.earlyBirdQuota).toBe(5);
+    expect(emptyHome.profile.earlyBirdUsed).toBe(2);
+
+    const cat1 = await createPetDoc(t, owner.userId, "猫", "团子");
+    const dog1 = await createPetDoc(t, owner.userId, "狗", "乐乐");
+
+    const multiPetTask = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, dog1, now),
+      dogWeightKg: 8,
+      petIds: [dog1, cat1],
+      serviceCategory: "WALKING",
+      services: ["牵绳遛狗", "拍照反馈"],
+      walkDurationMinutes: 30,
+    });
+    expect(multiPetTask.pets).toHaveLength(2);
+    expect(multiPetTask.pet.name).toBe("乐乐");
+
+    await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 4200,
+      studentId: pendingSitter.userId,
+      taskId: multiPetTask.id,
+      userAgent: "",
+    });
+    await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 4300,
+      studentId: rejectedSitter.userId,
+      taskId: multiPetTask.id,
+      userAgent: "",
+    });
+    await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 4400,
+      studentId: expiredSitter.userId,
+      taskId: multiPetTask.id,
+      userAgent: "",
+    });
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("bids", {
+        message: "未实名历史报价",
+        priceFen: 4500,
+        revision: 0,
+        status: "ACTIVE",
+        studentId: unverifiedSitter.userId,
+        taskId: multiPetTask.id,
+        updatedAt: now,
+      });
+      await ctx.db.insert("bids", {
+        message: "已注销账号报价",
+        priceFen: 4600,
+        revision: 0,
+        status: "ACTIVE",
+        studentId: deletedSitter.userId,
+        taskId: multiPetTask.id,
+        updatedAt: now,
+      });
+      await ctx.db.delete("users", deletedSitter.userId);
+    });
+
+    const ownerTaskWithLabels = await t.query(internal.orders.ops.getTask, {
+      now,
+      role: "owner",
+      taskId: multiPetTask.id,
+      viewerId: owner.userId,
+    });
+    const labels = (ownerTaskWithLabels.bids ?? []).map(
+      (b) => b.student.verification,
+    );
+    expect(labels).toEqual([
+      "高校徽章审核中",
+      "实名核验（高校徽章未通过）",
+      "实名核验（高校徽章已过期）",
+      "待实名认证",
+    ]);
+
+    const winnerBidId = ownerTaskWithLabels.bids?.[0]?.id ?? "";
+    const awarded = await t.mutation(internal.orders.ops.awardTask, {
+      bidId: winnerBidId,
+      now,
+      ownerId: owner.userId,
+      taskId: multiPetTask.id,
+    });
+    const orderId = awarded.orderId as Id<"orders">;
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("orders", orderId, {
+        paidAt: now,
+        paymentKey: "pk_test_1",
+        status: "PAID",
+      });
+      await ctx.db.patch("tasks", multiPetTask.id, { status: "BOOKED" });
+      const paymentId = await ctx.db.insert("payments", {
+        amountFen: awarded.priceFen,
+        lastError: "",
+        orderId,
+        outTradeNo: "zp_rich_1",
+        paidAt: now,
+        status: "PAID",
+        updatedAt: now,
+        wechatTransactionId: "wx_rich_1",
+      });
+      await createFrozenSettlementTx(ctx, { now, orderId });
+      await ctx.db.insert("refunds", {
+        amountFen: awarded.priceFen,
+        lastError: "",
+        orderId,
+        outRefundNo: "rf_rich_1",
+        paymentId,
+        reason: "测试退款展示",
+        requestedBy: owner.userId,
+        reviewedBy: "admin",
+        status: "SUCCESS",
+        succeededAt: now + 1000,
+        totalFen: awarded.priceFen,
+        updatedAt: now + 1000,
+        wechatRefundId: "wx_rf_1",
+      });
+      await ctx.db.insert("disputes", {
+        category: "SERVICE_ISSUE",
+        description: "测试争议展示",
+        evidenceStorageIds: [],
+        evidenceUrls: ["https://cdn.example/ev1.jpg"],
+        openedBy: owner.userId,
+        openedRole: "OWNER",
+        orderId,
+        resolution: "协商解决",
+        resolvedAt: now + 2000,
+        resolvedBy: "admin",
+        status: "RESOLVED_RELEASE",
+        taskId: multiPetTask.id,
+      });
+    });
+
+    await t.mutation(internal.orders.ops.checkIn, {
+      now,
+      orderId,
+      studentId: pendingSitter.userId,
+    });
+
+    const liveDurationView = await t.query(internal.orders.ops.getOrder, {
+      now: now + 90_000,
+      orderId,
+      role: "owner",
+      viewerId: owner.userId,
+    });
+    expect(liveDurationView.fulfillment?.durationSeconds).toBe(90);
+    expect(liveDurationView.refund?.wechatRefundId).toBe("wx_rf_1");
+    expect(liveDurationView.dispute?.resolution).toBe("协商解决");
+    expect(liveDurationView.settlement?.orderId).toBe(orderId);
+
+    const idleTask = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, cat1, now),
+      timeWindow: "12:00-13:00",
+    });
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("tasks", multiPetTask.id, {
+        latitude: 0,
+        longitude: 0,
+      });
+      await ctx.db.patch("users", pendingSitter.userId, {
+        serviceLatitude: 0,
+        serviceLongitude: 0,
+      });
+      const addr = await ctx.db
+        .query("ownerAddresses")
+        .withIndex("by_owner_id", (q) => q.eq("ownerId", owner.userId))
+        .first();
+
+      if (addr !== null) {
+        await ctx.db.patch("ownerAddresses", addr._id, {
+          latitude: 0,
+          longitude: 0,
+        });
+      }
+
+      const visit1 = await ctx.db
+        .query("taskVisits")
+        .withIndex("by_task_id_and_day_index", (q) =>
+          q.eq("taskId", multiPetTask.id).eq("dayIndex", 1),
+        )
+        .first();
+
+      if (visit1 !== null) {
+        await ctx.db.patch("taskVisits", visit1._id, {
+          checkInLat: 0,
+          checkInLng: 0,
+          notes: "狗狗很开心",
+        });
+      }
+    });
+
+    const homeFallbackCoords = await t.query(internal.orders.ops.getOwnerHome, {
+      now,
+      ownerId: owner.userId,
+    });
+    expect(homeFallbackCoords.activeTrack?.categoryLabel).toBe("上门遛狗");
+    expect(homeFallbackCoords.activeTrack?.homeLatitude).toBeCloseTo(39.9998);
+    expect(homeFallbackCoords.activeTrack?.sitterLatitude).toBeGreaterThan(
+      39.9998,
+    );
+
+    const legacyTaskId = await t.run(async (ctx) => {
+      const tid = await ctx.db.insert("tasks", {
+        addressMasked: "马连洼·朗润园附近",
+        bidDeadlineAt: now + 3_600_000,
+        budgetFen: 5000,
+        community: "马连洼·朗润园附近",
+        dogWeightKg: null,
+        latitude: 39.9998,
+        longitude: 116.3269,
+        mode: "bid",
+        note: "旧数据",
+        orderId: null,
+        ownerId: owner.userId,
+        petId: cat1,
+        petSnapshot: "老团子",
+        priceFen: 5000,
+        serviceCategory: "FEEDING",
+        serviceDate: "2026-12-12",
+        startAt: Date.UTC(2026, 11, 12, 4, 0, 0),
+        status: "PENDING_CONFIRM",
+        timeWindow: "12:00-13:00",
+        visitDays: 1,
+        walkDurationMin: null,
+      });
+      const oid = await ctx.db.insert("orders", {
+        amountFen: 5000,
+        autoConfirmAt: null,
+        baseAmountFen: 5000,
+        checkInAt: now,
+        community: "马连洼·朗润园附近",
+        completedAt: now + 1800 * 1000,
+        confirmedAt: null,
+        feeFen: 0,
+        ownerFeeFen: 0,
+        ownerId: owner.userId,
+        paidAt: now,
+        petId: cat1,
+        ratingStars: null,
+        serviceCategory: "FEEDING",
+        serviceDate: "2026-12-12",
+        sitterFeeFen: 0,
+        status: "PENDING_CONFIRM",
+        studentFen: 5000,
+        studentId: rejectedSitter.userId,
+        taskId: tid,
+        timeWindow: "12:00-13:00",
+      });
+
+      await ctx.db.patch("tasks", tid, { orderId: oid });
+
+      return tid;
+    });
+
+    const legacyView = await t.query(internal.orders.ops.getTask, {
+      now: now + 2000 * 1000,
+      role: "owner",
+      taskId: legacyTaskId,
+      viewerId: owner.userId,
+    });
+    expect(legacyView.pet.name).toBe("老团子");
+    expect(legacyView.serviceDateText.length).toBeGreaterThan(0);
+    expect(legacyView.fulfillment?.durationSeconds).toBe(1800);
+
+    await t.mutation(internal.orders.ops.cancelTask, {
+      now,
+      ownerId: owner.userId,
+      taskId: idleTask.id,
+    });
+    await expectAppError(
+      t.query(internal.orders.ops.getTask, {
+        now,
+        role: "student",
+        taskId: idleTask.id,
+        viewerId: feedingOnlySitter.userId,
+      }),
+      "FORBIDDEN",
+    );
+
+    const nearLater = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, cat1, now),
+      latitude: 39.9998,
+      longitude: 116.3269,
+      serviceDate: "2026-12-14",
+      timeWindow: "12:00-13:00",
+    });
+    const nearEarlier1 = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, cat1, now),
+      latitude: 39.9998,
+      longitude: 116.3269,
+      serviceDate: "2026-12-12",
+      timeWindow: "15:00-16:00",
+    });
+    const nearEarlier2 = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, cat1, now),
+      latitude: 39.9998,
+      longitude: 116.3269,
+      serviceDate: "2026-12-12",
+      timeWindow: "15:00-16:00",
+    });
+    const fartherTask = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, cat1, now),
+      latitude: 40.015,
+      longitude: 116.335,
+      serviceDate: "2026-12-12",
+      timeWindow: "18:00-19:00",
+    });
+    const outOfRangeTask = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, cat1, now),
+      latitude: 40.2,
+      longitude: 116.5,
+      serviceDate: "2026-12-12",
+      timeWindow: "20:00-21:00",
+    });
+    const walkSkipTask = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, dog1, now),
+      dogWeightKg: 5,
+      serviceCategory: "WALKING",
+      services: ["牵绳遛狗"],
+      timeWindow: "20:00-21:00",
+    });
+    const invalidCoordTask = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, cat1, now),
+      timeWindow: "18:00-19:00",
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch("tasks", invalidCoordTask.id, {
+        latitude: 0,
+        longitude: 0,
+      });
+    });
+
+    const ownerOwnAvailable = await t.query(
+      internal.orders.ops.listAvailableTasks,
+      {
+        now,
+        studentId: feedingOnlySitter.userId,
+      },
+    );
+    const ids = ownerOwnAvailable.map((item) => item.id);
+    expect(ids).not.toContain(outOfRangeTask.id);
+    expect(ids).not.toContain(walkSkipTask.id);
+    expect(ids).not.toContain(invalidCoordTask.id);
+    expect(ids).toEqual([
+      nearEarlier2.id,
+      nearEarlier1.id,
+      nearLater.id,
+      fartherTask.id,
+    ]);
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("users", owner.userId, {
+        serviceLatitude: 39.9998,
+        serviceLongitude: 116.3269,
+        serviceRadiusKm: 5,
+      });
+    });
+    const ownerSelfList = await t.query(
+      internal.orders.ops.listAvailableTasks,
+      {
+        now,
+        studentId: owner.userId,
+      },
+    );
+    expect(ownerSelfList).toHaveLength(0);
+
+    await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 4000,
+      studentId: feedingOnlySitter.userId,
+      taskId: nearLater.id,
+      userAgent: "",
+    });
+    await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 4000,
+      studentId: feedingOnlySitter.userId,
+      taskId: nearEarlier1.id,
+      userAgent: "",
+    });
+    const studentTaskList = await t.query(
+      internal.orders.ops.listStudentTasks,
+      {
+        now,
+        studentId: feedingOnlySitter.userId,
+      },
+    );
+    expect(studentTaskList.map((item) => item.id)).toEqual([
+      nearEarlier1.id,
+      nearLater.id,
+    ]);
+  });
+
+  test("enforces guardrails across bid/award/reopen/cancel/fulfillment/rate/cron edge cases and default timestamps", async () => {
+    vi.stubEnv("STRICT_FULFILLMENT", "false");
+    const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    const t = createTestConvex();
+
+    const owner = await createTestUserSession(t, {
+      user: { name: "华主人", ownerVerified: true },
+    });
+    const sitter = await createTestUserSession(t, {
+      user: {
+        acceptedCategories: ["FEEDING"],
+        name: "金宠护",
+        ownerVerified: true,
+        serviceLatitude: 39.9999,
+        serviceLongitude: 116.327,
+        serviceRadiusKm: 5,
+      },
+    });
+    const stranger = await createTestUserSession(t, {
+      user: { name: "魏路人", ownerVerified: true },
+    });
+    const ghostUser = await createTestUserSession(t, {
+      user: { name: "将被删除", ownerVerified: true },
+    });
+    const pet = await createPetDoc(t, owner.userId, "猫", "布丁");
+    const dog = await createPetDoc(t, owner.userId, "狗", "来福");
+
+    await t.run(async (ctx) => {
+      await ctx.db.delete("users", ghostUser.userId);
+    });
+
+    await expectAppError(
+      t.query(internal.orders.ops.getOwnerHome, {
+        now,
+        ownerId: ghostUser.userId,
+      }),
+      "NOT_FOUND",
+      "用户不存在",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, pet, now),
+        mode: "direct",
+        targetSitterId: ghostUser.userId,
+      }),
+      "VALIDATION_ERROR",
+      "指定的宠护师不存在",
+    );
+
+    const walkTask = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, dog, now),
+      dogWeightKg: 5,
+      serviceCategory: "WALKING",
+      services: ["牵绳遛狗"],
+      timeWindow: "09:00-10:00",
+    });
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 4000,
+        studentId: sitter.userId,
+        taskId: walkTask.id,
+        userAgent: "",
+      }),
+      "FORBIDDEN",
+      "未开启该品类",
+    );
+
+    const fixedTask = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, pet, now),
+      mode: "fixed",
+      timeWindow: "12:00-13:00",
+    });
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now: now + 2 * 60 * 60 * 1000,
+        priceFen: 6000,
+        studentId: sitter.userId,
+        taskId: fixedTask.id,
+        userAgent: "",
+      }),
+      "CONFLICT",
+      "报价已截止",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 5000,
+        studentId: sitter.userId,
+        taskId: fixedTask.id,
+        userAgent: "",
+      }),
+      "VALIDATION_ERROR",
+      "一口价任务需按固定价格响应",
+    );
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("tasks", fixedTask.id, { latitude: 0, longitude: 0 });
+    });
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 6000,
+        studentId: sitter.userId,
+        taskId: fixedTask.id,
+        userAgent: "",
+      }),
+      "CONFLICT",
+      "缺少有效服务位置",
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.patch("tasks", fixedTask.id, {
+        latitude: 39.9998,
+        longitude: 116.3269,
+      });
+    });
+
+    const fixedBid = await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 6000,
+      studentId: sitter.userId,
+      taskId: fixedTask.id,
+      userAgent: "",
+    });
+    const fixedBidId = fixedBid.myBid?.id as Id<"bids">;
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("bids", fixedBidId, { status: "WITHDRAWN" });
+    });
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 6000,
+        studentId: sitter.userId,
+        taskId: fixedTask.id,
+        userAgent: "",
+      }),
+      "CONFLICT",
+      "请刷新后修改",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.awardTask, {
+        bidId: fixedBidId,
+        now,
+        ownerId: owner.userId,
+        taskId: fixedTask.id,
+      }),
+      "CONFLICT",
+      "报价已失效",
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.patch("bids", fixedBidId, { status: "ACTIVE" });
+    });
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.awardTask, {
+        bidId: fixedBidId,
+        now: now + 2 * 60 * 60 * 1000,
+        ownerId: owner.userId,
+        taskId: fixedTask.id,
+      }),
+      "CONFLICT",
+      "报价已截止",
+    );
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("users", sitter.userId, { accountStatus: "DISABLED" });
+    });
+    await expectAppError(
+      t.mutation(internal.orders.ops.awardTask, {
+        bidId: fixedBidId,
+        now,
+        ownerId: owner.userId,
+        taskId: fixedTask.id,
+      }),
+      "CONFLICT",
+      "实名或账号状态异常",
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.patch("users", sitter.userId, { accountStatus: "ACTIVE" });
+    });
+
+    const ownerAcceptanceId = await t.run(async (ctx) => {
+      const acc = await ctx.db
+        .query("agreementAcceptances")
+        .withIndex("by_task_id_and_role_and_user_id", (q) =>
+          q
+            .eq("taskId", fixedTask.id)
+            .eq("role", "OWNER")
+            .eq("userId", owner.userId),
+        )
+        .first();
+
+      if (acc !== null) {
+        await ctx.db.patch("agreementAcceptances", acc._id, {
+          agreementVersion: "outdated",
+        });
+      }
+
+      return acc?._id ?? null;
+    });
+    await expectAppError(
+      t.mutation(internal.orders.ops.awardTask, {
+        bidId: fixedBidId,
+        now,
+        ownerId: owner.userId,
+        taskId: fixedTask.id,
+      }),
+      "CONFLICT",
+      "尚未确认当前版本的服务协议",
+    );
+    await t.run(async (ctx) => {
+      if (ownerAcceptanceId !== null) {
+        await ctx.db.patch("agreementAcceptances", ownerAcceptanceId, {
+          agreementVersion: AGREEMENT_VERSION,
+        });
+      }
+    });
+
+    const strayActiveOrderId = await t.run(async (ctx) => {
+      return await ctx.db.insert("orders", {
+        amountFen: 6000,
+        autoConfirmAt: null,
+        baseAmountFen: 6000,
+        checkInAt: null,
+        community: "马连洼·朗润园附近",
+        completedAt: null,
+        confirmedAt: null,
+        feeFen: 0,
+        ownerFeeFen: 0,
+        ownerId: owner.userId,
+        paidAt: null,
+        petId: pet,
+        ratingStars: null,
+        serviceCategory: "FEEDING",
+        serviceDate: "2026-12-12",
+        sitterFeeFen: 0,
+        status: "UNPAID",
+        studentFen: 6000,
+        studentId: sitter.userId,
+        taskId: fixedTask.id,
+        timeWindow: "12:00-13:00",
+      });
+    });
+    await expectAppError(
+      t.mutation(internal.orders.ops.awardTask, {
+        bidId: fixedBidId,
+        now,
+        ownerId: owner.userId,
+        taskId: fixedTask.id,
+      }),
+      "CONFLICT",
+      "任务已经成交",
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.delete("orders", strayActiveOrderId);
+    });
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.reopenTask, {
+        now,
+        ownerId: stranger.userId,
+        taskId: fixedTask.id,
+      }),
+      "FORBIDDEN",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.reopenTask, {
+        now,
+        ownerId: owner.userId,
+        taskId: fixedTask.id,
+      }),
+      "CONFLICT",
+      "仅待付款任务可重新竞价",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.cancelTask, {
+        now,
+        ownerId: stranger.userId,
+        taskId: fixedTask.id,
+      }),
+      "FORBIDDEN",
+    );
+
+    const awarded = await t.mutation(internal.orders.ops.awardTask, {
+      bidId: fixedBidId,
+      now,
+      ownerId: owner.userId,
+      taskId: fixedTask.id,
+    });
+    const orderId = awarded.orderId as Id<"orders">;
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "",
+        now,
+        priceFen: 6000,
+        studentId: sitter.userId,
+        taskId: fixedTask.id,
+        userAgent: "",
+      }),
+      "CONFLICT",
+      "任务已停止竞价",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.awardTask, {
+        bidId: fixedBidId,
+        now,
+        ownerId: owner.userId,
+        taskId: fixedTask.id,
+      }),
+      "CONFLICT",
+      "已停止竞价",
+    );
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("orders", orderId, { paidAt: now, status: "PAID" });
+    });
+    await expectAppError(
+      t.mutation(internal.orders.ops.reopenTask, {
+        now,
+        ownerId: owner.userId,
+        taskId: fixedTask.id,
+      }),
+      "CONFLICT",
+      "订单已支付",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.cancelTask, {
+        now,
+        ownerId: owner.userId,
+        taskId: fixedTask.id,
+      }),
+      "CONFLICT",
+      "订单已支付",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.checkIn, {
+        now,
+        orderId,
+        studentId: stranger.userId,
+      }),
+      "FORBIDDEN",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.checkIn, {
+        latitude: 999,
+        longitude: 999,
+        now,
+        orderId,
+        studentId: sitter.userId,
+      }),
+      "VALIDATION_ERROR",
+      "签到定位坐标无效",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.checkIn, {
+        now,
+        orderId,
+        studentId: sitter.userId,
+      }),
+      "CONFLICT",
+      "订单状态已变化",
+    );
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("tasks", fixedTask.id, { status: "BOOKED" });
+      await createFrozenSettlementTx(ctx, { now, orderId });
+    });
+
+    await t.mutation(internal.orders.ops.checkIn, {
+      now,
+      orderId,
+      studentId: sitter.userId,
+    });
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.updateVisitChecklist, {
+        checklistDone: ["喂食"],
+        now,
+        orderId,
+        studentId: stranger.userId,
+      }),
+      "FORBIDDEN",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.completeOrder, {
+        now,
+        orderId,
+        photos: [],
+        studentId: stranger.userId,
+      }),
+      "FORBIDDEN",
+    );
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("tasks", fixedTask.id, { status: "BOOKED" });
+    });
+    await expectAppError(
+      t.mutation(internal.orders.ops.completeOrder, {
+        now: now + 1800 * 1000,
+        orderId,
+        photos: [],
+        studentId: sitter.userId,
+      }),
+      "CONFLICT",
+      "订单状态已变化",
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.patch("tasks", fixedTask.id, { status: "IN_SERVICE" });
+    });
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.completeOrder, {
+        leaveLatitude: 999,
+        leaveLongitude: 999,
+        now: now + 1800 * 1000,
+        orderId,
+        photos: [],
+        studentId: sitter.userId,
+      }),
+      "VALIDATION_ERROR",
+      "离场定位坐标无效",
+    );
+
+    const tenPhotos = await Promise.all(
+      Array.from(
+        { length: 10 },
+        async (_, idx) =>
+          await createUploadForUser(t, sitter.userId, `p${String(idx)}.jpg`),
+      ),
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.completeOrder, {
+        now: now + 1800 * 1000,
+        orderId,
+        photos: tenPhotos,
+        studentId: sitter.userId,
+      }),
+      "VALIDATION_ERROR",
+      "最多 9 张",
+    );
+
+    await t.mutation(internal.orders.ops.completeOrder, {
+      now: now + 1800 * 1000,
+      orderId,
+      photos: tenPhotos.slice(0, 2),
+      studentId: sitter.userId,
+    });
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.confirmOrder, {
+        now: now + 2000 * 1000,
+        orderId,
+        ownerId: stranger.userId,
+      }),
+      "FORBIDDEN",
+    );
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("tasks", fixedTask.id, { status: "IN_SERVICE" });
+    });
+    await expectAppError(
+      t.mutation(internal.orders.ops.confirmOrder, {
+        now: now + 2000 * 1000,
+        orderId,
+        ownerId: owner.userId,
+      }),
+      "CONFLICT",
+      "订单状态已变化",
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.patch("tasks", fixedTask.id, { status: "PENDING_CONFIRM" });
+    });
+
+    await t.mutation(internal.orders.ops.confirmOrder, {
+      now: now + 2000 * 1000,
+      orderId,
+      ownerId: owner.userId,
+    });
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.rateOrder, {
+        now: now + 2100 * 1000,
+        orderId,
+        reviewerId: stranger.userId,
+        role: "SITTER",
+        stars: 5,
+      }),
+      "FORBIDDEN",
+    );
+
+    await t.mutation(internal.orders.ops.rateOrder, {
+      now: now + 2100 * 1000,
+      orderId,
+      reviewerId: owner.userId,
+      role: "OWNER",
+      stars: 5,
+    });
+    await t.mutation(internal.orders.ops.rateOrder, {
+      now: now + 2200 * 1000,
+      orderId,
+      reviewerId: owner.userId,
+      role: "OWNER",
+      stars: 3,
+    });
+
+    const taskSecond = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, pet, now),
+      mode: "fixed",
+      timeWindow: "15:00-16:00",
+    });
+    const bidSecond = await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 6000,
+      studentId: sitter.userId,
+      taskId: taskSecond.id,
+      userAgent: "",
+    });
+    const awardSecond = await t.mutation(internal.orders.ops.awardTask, {
+      bidId: bidSecond.myBid?.id ?? "",
+      now,
+      ownerId: owner.userId,
+      taskId: taskSecond.id,
+    });
+    const order2Id = awardSecond.orderId as Id<"orders">;
+    await t.run(async (ctx) => {
+      await ctx.db.patch("orders", order2Id, { paidAt: now, status: "PAID" });
+      await ctx.db.patch("tasks", taskSecond.id, { status: "BOOKED" });
+      await createFrozenSettlementTx(ctx, { now, orderId: order2Id });
+    });
+    await t.mutation(internal.orders.ops.checkIn, {
+      now,
+      orderId: order2Id,
+      studentId: sitter.userId,
+    });
+    await t.mutation(internal.orders.ops.completeOrder, {
+      now: now + 1800 * 1000,
+      orderId: order2Id,
+      photos: tenPhotos.slice(0, 2),
+      studentId: sitter.userId,
+    });
+    await t.mutation(internal.orders.ops.confirmOrder, {
+      now: now + 2000 * 1000,
+      orderId: order2Id,
+      ownerId: owner.userId,
+    });
+    const ratedSecond = await t.mutation(internal.orders.ops.rateOrder, {
+      now: now + 2300 * 1000,
+      orderId: order2Id,
+      reviewerId: owner.userId,
+      role: "OWNER",
+      stars: 4,
+    });
+    expect(ratedSecond.winner?.rating).toBe(4.5);
+
+    const orphanTaskId = await t.run(async (ctx) => {
+      await ctx.db.delete("tasks", taskSecond.id);
+
+      return taskSecond.id;
+    });
+    await expectAppError(
+      t.query(internal.orders.ops.getTask, {
+        now,
+        role: "owner",
+        taskId: orphanTaskId,
+        viewerId: owner.userId,
+      }),
+      "NOT_FOUND",
+    );
+    await expectAppError(
+      t.query(internal.orders.ops.getOrder, {
+        now,
+        orderId: order2Id,
+        role: "owner",
+        viewerId: owner.userId,
+      }),
+      "NOT_FOUND",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.checkIn, {
+        now,
+        orderId: order2Id,
+        studentId: sitter.userId,
+      }),
+      "NOT_FOUND",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.updateVisitChecklist, {
+        checklistDone: ["喂食"],
+        now,
+        orderId: order2Id,
+        studentId: sitter.userId,
+      }),
+      "CONFLICT",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.completeOrder, {
+        now,
+        orderId: order2Id,
+        photos: [],
+        studentId: sitter.userId,
+      }),
+      "NOT_FOUND",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.confirmOrder, {
+        now,
+        orderId: order2Id,
+        ownerId: owner.userId,
+      }),
+      "NOT_FOUND",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.rateOrder, {
+        now,
+        orderId: order2Id,
+        reviewerId: owner.userId,
+        stars: 5,
+      }),
+      "NOT_FOUND",
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.patch("orders", order2Id, { status: "IN_SERVICE" });
+    });
+    await expectAppError(
+      t.mutation(internal.orders.ops.updateVisitChecklist, {
+        checklistDone: ["喂食"],
+        now,
+        orderId: order2Id,
+        studentId: sitter.userId,
+      }),
+      "NOT_FOUND",
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.delete("orders", order2Id);
+    });
+    await expectAppError(
+      t.query(internal.orders.ops.getOrder, {
+        now,
+        orderId: order2Id,
+        role: "owner",
+        viewerId: owner.userId,
+      }),
+      "NOT_FOUND",
+    );
+
+    const staleAutoConfirm = await t.run(async (ctx) => {
+      await ctx.db.patch("orders", orderId, { autoConfirmAt: now - 1000 });
+      const nullOrderTaskId = await ctx.db.insert("tasks", {
+        addressMasked: "马连洼·朗润园附近",
+        bidDeadlineAt: now - 5000,
+        budgetFen: 5000,
+        community: "马连洼·朗润园附近",
+        dogWeightKg: null,
+        latitude: 39.9998,
+        longitude: 116.3269,
+        mode: "bid",
+        note: "",
+        orderId: null,
+        ownerId: owner.userId,
+        payDeadlineAt: now - 1000,
+        petId: pet,
+        petSnapshot: "布丁",
+        priceFen: 5000,
+        serviceCategory: "FEEDING",
+        serviceDate: "2026-12-12",
+        startAt: Date.UTC(2026, 11, 12, 4, 0, 0),
+        status: "PENDING_PAYMENT",
+        timeWindow: "12:00-13:00",
+        visitDays: 1,
+        walkDurationMin: null,
+      });
+      const paidPayTaskId = await ctx.db.insert("tasks", {
+        addressMasked: "马连洼·朗润园附近",
+        bidDeadlineAt: now - 5000,
+        budgetFen: 5000,
+        community: "马连洼·朗润园附近",
+        dogWeightKg: null,
+        latitude: 39.9998,
+        longitude: 116.3269,
+        mode: "bid",
+        note: "",
+        orderId,
+        ownerId: owner.userId,
+        payDeadlineAt: now - 500,
+        petId: pet,
+        petSnapshot: "布丁",
+        priceFen: 5000,
+        serviceCategory: "FEEDING",
+        serviceDate: "2026-12-12",
+        startAt: Date.UTC(2026, 11, 12, 4, 0, 0),
+        status: "PENDING_PAYMENT",
+        timeWindow: "12:00-13:00",
+        visitDays: 1,
+        walkDurationMin: null,
+      });
+
+      return { nullOrderTaskId, paidPayTaskId };
+    });
+
+    const staleAutoResult = await t.mutation(
+      internal.orders.ops.autoConfirmOrders,
+      { now },
+    );
+    expect(staleAutoResult.skipped).toBe(1);
+
+    const skippedPending = await t.query(
+      internal.orders.ops.listExpiredPendingPayments,
+      {
+        limit: 0,
+        now,
+      },
+    );
+    expect(skippedPending).toHaveLength(0);
+
+    const nonUnpaidExpire = await t.mutation(
+      internal.orders.ops.expirePendingPayment,
+      { orderId },
+    );
+    expect(nonUnpaidExpire.expired).toBe(false);
+
+    const overdueBatch1 = await t.mutation(
+      internal.orders.ops.expireOverduePendingPayments,
+      { batchSize: 1, now },
+    );
+    expect(overdueBatch1.hasMore).toBe(true);
+
+    const nullOrderTaskAfter = await t.run(async (ctx) => {
+      return await ctx.db.get("tasks", staleAutoConfirm.nullOrderTaskId);
+    });
+    expect(nullOrderTaskAfter?.status).toBe("EXPIRED");
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("tasks", staleAutoConfirm.paidPayTaskId, {
+        status: "COMPLETED",
+      });
+    });
+
+    const defaultNowExpireBidding = await t.mutation(
+      internal.orders.ops.expireBiddingTasks,
+      {},
+    );
+    expect(defaultNowExpireBidding.hasMore).toBe(false);
+
+    const defaultNowAutoConfirm = await t.mutation(
+      internal.orders.ops.autoConfirmOrders,
+      {},
+    );
+    expect(defaultNowAutoConfirm.hasMore).toBe(false);
+
+    const defaultNowExpirePay = await t.mutation(
+      internal.orders.ops.expireOverduePendingPayments,
+      {},
+    );
+    expect(defaultNowExpirePay.hasMore).toBe(false);
+  });
+
+  test("handles poison-pill autoConfirm, stuck overdue pending payments, and expired student verification fields", async () => {
+    vi.stubEnv("STRICT_FULFILLMENT", "false");
+    const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    const t = createTestConvex();
+
+    const owner = await createTestUserSession(t, {
+      user: { name: "唐主人", ownerVerified: true },
+    });
+    const expiredBadgeSitter = await createTestUserSession(t, {
+      user: {
+        name: "过期学籍未同步宠护",
+        ownerVerified: true,
+        school: "中国农业大学",
+        serviceLatitude: 39.9999,
+        serviceLongitude: 116.327,
+        serviceRadiusKm: 5,
+        studentStatus: "VERIFIED",
+        studentVerified: true,
+        verificationExpiresAt: now - 1000,
+      },
+    });
+    const pet = await createPetDoc(t, owner.userId, "猫", "芋圆");
+
+    const expiredProfileHome = await t.query(internal.orders.ops.getOwnerHome, {
+      now,
+      ownerId: expiredBadgeSitter.userId,
+    });
+    expect(expiredProfileHome.profile.studentStatus).toBe("EXPIRED");
+    expect(expiredProfileHome.profile.studentVerified).toBe(false);
+    expect(expiredProfileHome.profile.badges ?? []).not.toContain(
+      "COLLEGE_VERIFIED",
+    );
+
+    const taskPoison = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, pet, now),
+      timeWindow: "09:00-10:00",
+    });
+    const taskHealthy = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, pet, now),
+      timeWindow: "12:00-13:00",
+    });
+
+    const bidPoison = await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 4500,
+      studentId: expiredBadgeSitter.userId,
+      taskId: taskPoison.id,
+      userAgent: "",
+    });
+    const bidHealthy = await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 4500,
+      studentId: expiredBadgeSitter.userId,
+      taskId: taskHealthy.id,
+      userAgent: "",
+    });
+
+    const ownerViewExpiredSitter = await t.query(internal.orders.ops.getTask, {
+      now,
+      role: "owner",
+      taskId: taskPoison.id,
+      viewerId: owner.userId,
+    });
+    expect(ownerViewExpiredSitter.bids?.[0]?.student).toMatchObject({
+      verification: "实名核验（高校徽章已过期）",
+      verificationStatus: "EXPIRED",
+      verified: false,
+    });
+
+    const awardPoison = await t.mutation(internal.orders.ops.awardTask, {
+      bidId: bidPoison.myBid?.id ?? "",
+      now,
+      ownerId: owner.userId,
+      taskId: taskPoison.id,
+    });
+    const awardHealthy = await t.mutation(internal.orders.ops.awardTask, {
+      bidId: bidHealthy.myBid?.id ?? "",
+      now,
+      ownerId: owner.userId,
+      taskId: taskHealthy.id,
+    });
+    const poisonOrderId = awardPoison.orderId as Id<"orders">;
+    const healthyOrderId = awardHealthy.orderId as Id<"orders">;
+
+    await t.run(async (ctx) => {
+      for (const ordId of [poisonOrderId, healthyOrderId]) {
+        const ord = await ctx.db.get("orders", ordId);
+
+        if (ord !== null) {
+          await ctx.db.patch("orders", ordId, { paidAt: now, status: "PAID" });
+          await ctx.db.patch("tasks", ord.taskId, { status: "BOOKED" });
+          await createFrozenSettlementTx(ctx, { now, orderId: ordId });
+        }
+      }
+    });
+
+    const p1 = await createUploadForUser(
+      t,
+      expiredBadgeSitter.userId,
+      "pp1.jpg",
+    );
+    const p2 = await createUploadForUser(
+      t,
+      expiredBadgeSitter.userId,
+      "pp2.jpg",
+    );
+
+    await t.mutation(internal.orders.ops.checkIn, {
+      now,
+      orderId: poisonOrderId,
+      studentId: expiredBadgeSitter.userId,
+    });
+    await t.mutation(internal.orders.ops.completeOrder, {
+      now: now + 1000,
+      orderId: poisonOrderId,
+      photos: [p1, p2],
+      studentId: expiredBadgeSitter.userId,
+    });
+
+    await t.mutation(internal.orders.ops.checkIn, {
+      now,
+      orderId: healthyOrderId,
+      studentId: expiredBadgeSitter.userId,
+    });
+    await t.mutation(internal.orders.ops.completeOrder, {
+      now: now + 2000,
+      orderId: healthyOrderId,
+      photos: [p1, p2],
+      studentId: expiredBadgeSitter.userId,
+    });
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("tasks", taskPoison.id, { status: "BOOKED" });
+    });
+
+    const autoResult = await t.mutation(internal.orders.ops.autoConfirmOrders, {
+      batchSize: 10,
+      now: now + 25 * 60 * 60 * 1000,
+    });
+    expect(autoResult).toEqual({ confirmed: 1, hasMore: false, skipped: 1 });
+
+    const afterAuto = await t.run(async (ctx) => {
+      const poisonOrd = await ctx.db.get("orders", poisonOrderId);
+      const healthyOrd = await ctx.db.get("orders", healthyOrderId);
+
+      return { healthyOrd, poisonOrd };
+    });
+    expect(afterAuto.poisonOrd?.status).toBe("PENDING_CONFIRM");
+    expect(afterAuto.poisonOrd?.autoConfirmAt).toBeNull();
+    expect(afterAuto.healthyOrd?.status).toBe("COMPLETED");
+    expect(afterAuto.healthyOrd?.autoConfirmAt).toBeNull();
+
+    const stuckPaidTask = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, pet, now),
+      timeWindow: "15:00-16:00",
+    });
+    const stuckDeletedOrderTask = await t.mutation(
+      internal.orders.ops.publishTask,
+      {
+        ...basePublishArgs(owner.userId, pet, now),
+        timeWindow: "18:00-19:00",
+      },
+    );
+    const validOverdueTask = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, pet, now),
+      timeWindow: "20:00-21:00",
+    });
+
+    const stuckBid1 = await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 4500,
+      studentId: expiredBadgeSitter.userId,
+      taskId: stuckPaidTask.id,
+      userAgent: "",
+    });
+    const stuckBid2 = await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 4500,
+      studentId: expiredBadgeSitter.userId,
+      taskId: stuckDeletedOrderTask.id,
+      userAgent: "",
+    });
+    const validOverdueBid = await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "",
+      now,
+      priceFen: 4500,
+      studentId: expiredBadgeSitter.userId,
+      taskId: validOverdueTask.id,
+      userAgent: "",
+    });
+
+    const awardStuck1 = await t.mutation(internal.orders.ops.awardTask, {
+      bidId: stuckBid1.myBid?.id ?? "",
+      now,
+      ownerId: owner.userId,
+      taskId: stuckPaidTask.id,
+    });
+    const awardStuck2 = await t.mutation(internal.orders.ops.awardTask, {
+      bidId: stuckBid2.myBid?.id ?? "",
+      now: now + 1000,
+      ownerId: owner.userId,
+      taskId: stuckDeletedOrderTask.id,
+    });
+    await t.mutation(internal.orders.ops.awardTask, {
+      bidId: validOverdueBid.myBid?.id ?? "",
+      now: now + 2000,
+      ownerId: owner.userId,
+      taskId: validOverdueTask.id,
+    });
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("orders", awardStuck1.orderId as Id<"orders">, {
+        status: "PAID",
+      });
+      await ctx.db.delete("orders", awardStuck2.orderId as Id<"orders">);
+    });
+
+    const dueNow = now + 15 * 60 * 1000;
+    let totalExpired = 0;
+    let iterations = 0;
+    let hasMore = true;
+
+    while (hasMore && iterations < 5) {
+      const step = await t.mutation(
+        internal.orders.ops.expireOverduePendingPayments,
+        {
+          batchSize: 1,
+          now: dueNow,
+        },
+      );
+
+      totalExpired += step.expired;
+      hasMore = step.hasMore;
+      iterations += 1;
+    }
+
+    expect(hasMore).toBe(false);
+    expect(iterations).toBe(3);
+    expect(totalExpired).toBe(1);
+
+    const postOverdue = await t.run(async (ctx) => {
+      const t1 = await ctx.db.get("tasks", stuckPaidTask.id);
+      const t2 = await ctx.db.get("tasks", stuckDeletedOrderTask.id);
+      const t3 = await ctx.db.get("tasks", validOverdueTask.id);
+
+      return { t1, t2, t3 };
+    });
+    expect(postOverdue.t1?.payDeadlineAt).toBeNull();
+    expect(postOverdue.t2?.status).toBe("EXPIRED");
+    expect(postOverdue.t2?.payDeadlineAt).toBeNull();
+    expect(postOverdue.t2?.orderId).toBeNull();
+    expect(postOverdue.t3?.status).toBe("BIDDING");
+  });
+});

@@ -35,13 +35,29 @@ describe("lib/errors", () => {
 
   test("maps every AppErrorCode to its expected HTTP status", () => {
     const cases: readonly [AppErrorCode, AppHttpStatus][] = [
-      ["VALIDATION_ERROR", 400],
-      ["UNAUTHORIZED", 401],
-      ["FORBIDDEN", 403],
-      ["NOT_FOUND", 404],
+      ["ADDRESS_REQUIRED", 400],
+      ["AUTH_NOT_CONFIGURED", 503],
       ["CONFLICT", 409],
-      ["RATE_LIMITED", 429],
+      ["DEVICE_ID_REQUIRED", 400],
+      ["FACEID_NOT_CONFIGURED", 503],
+      ["FACEID_QUERY_FAILED", 502],
+      ["FACEID_START_FAILED", 502],
+      ["FORBIDDEN", 403],
       ["INTERNAL_ERROR", 500],
+      ["INVALID_JSON", 400],
+      ["INVALID_NOTIFICATION", 401],
+      ["LOCATION_REQUIRED", 422],
+      ["NOT_FOUND", 404],
+      ["NOTIFICATION_FAILED", 500],
+      ["PAYMENT_NOT_CONFIGURED", 503],
+      ["RATE_LIMITED", 429],
+      ["STATE_CONFLICT", 409],
+      ["UNAUTHORIZED", 401],
+      ["UPLOAD_ERROR", 400],
+      ["VALIDATION_ERROR", 400],
+      ["WECHAT_CODE_REQUIRED", 400],
+      ["WECHAT_LOGIN_FAILED", 502],
+      ["WECHAT_PAY_FAILED", 502],
     ];
 
     for (const [code, expectedStatus] of cases) {
