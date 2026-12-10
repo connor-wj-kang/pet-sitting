@@ -40,7 +40,9 @@
   "devDependencies": {
     "@convex-dev/eslint-plugin": "^6.0.0",
     "@edge-runtime/vm": "^5.0.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "@pet-sitting/eslint-config": "*",
-    "convex-test": "^0.0.76"
+    "convex-test": "^0.0.76",
+    "zod": "^4.6.7"
   }
 }

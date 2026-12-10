@@ -7,7 +7,6 @@ import {
   DEFAULT_PROD_API_URL,
   DEFAULT_PROD_SITE_URL,
   normalizeHttpOrigin,
-  parseEnvFileContent,
   resolveMcpConfig,
 } from "./mcp-config.ts";
 
@@ -26,34 +25,6 @@ afterEach(() => {
       fs.rmSync(dir, { force: true, recursive: true });
     }
   }
-});
-
-describe("parseEnvFileContent", () => {
-  it("parses standard, quoted, exported, and commented dotenv entries", () => {
-    const content = [
-      "# comment line",
-      "",
-      "CONVEX_SELF_HOSTED_URL=https://api.homepet.cn/ # trailing comment",
-      'export CONVEX_SELF_HOSTED_SITE_URL="https://site.homepet.cn"',
-      "CONVEX_SELF_HOSTED_ADMIN_KEY='prod-key|abc#123'",
-      'ESCAPED_VALUE="line1\\nline2\\r\\"quoted\\"\\\\end"',
-      "INVALID-KEY=ignored",
-      "NO_EQUALS_LINE",
-    ].join("\n");
-
-    expect(parseEnvFileContent(content)).toEqual({
-      CONVEX_SELF_HOSTED_ADMIN_KEY: "prod-key|abc#123",
-      CONVEX_SELF_HOSTED_SITE_URL: "https://site.homepet.cn",
-      CONVEX_SELF_HOSTED_URL: "https://api.homepet.cn/",
-      ESCAPED_VALUE: 'line1\nline2\r"quoted"\\end',
-    });
-  });
-
-  it("handles inline hash at start of unquoted value", () => {
-    expect(parseEnvFileContent("EMPTY_VAL=# just comment\n")).toEqual({
-      EMPTY_VAL: "",
-    });
-  });
 });
 
 describe("normalizeHttpOrigin", () => {
@@ -101,9 +72,10 @@ describe("resolveMcpConfig", () => {
     fs.writeFileSync(
       envFilePath,
       [
+        "# production config",
         "CONVEX_SELF_HOSTED_URL=https://api.homepet.cn/",
-        "CONVEX_SELF_HOSTED_SITE_URL=https://site.homepet.cn/",
-        "CONVEX_SELF_HOSTED_ADMIN_KEY=file-admin-key",
+        'CONVEX_SELF_HOSTED_SITE_URL="https://site.homepet.cn/"',
+        "CONVEX_SELF_HOSTED_ADMIN_KEY='file-admin-key|123'",
       ].join("\n"),
       "utf8",
     );
@@ -113,7 +85,7 @@ describe("resolveMcpConfig", () => {
       cwd: backendDir,
       env: {},
     });
-    expect(fromFile.adminKey).toBe("file-admin-key");
+    expect(fromFile.adminKey).toBe("file-admin-key|123");
     expect(fromFile.apiUrl).toBe("https://api.homepet.cn");
     expect(fromFile.siteUrl).toBe("https://site.homepet.cn");
     expect(fromFile.envFileExists).toBe(true);

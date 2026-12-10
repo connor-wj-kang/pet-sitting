@@ -15,6 +15,7 @@ const sendStdioRequests = async (
   scriptPath: string,
   env: NodeJS.ProcessEnv,
   requests: ReadonlyArray<Record<string, unknown>>,
+  expectedResponses: number,
 ): Promise<Array<Record<string, unknown>>> => {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [scriptPath], {
@@ -22,17 +23,51 @@ const sendStdioRequests = async (
       stdio: ["pipe", "pipe", "pipe"],
     });
 
-    let stdout = "";
+    const parsed: Array<Record<string, unknown>> = [];
+    let buffer = "";
     let stderr = "";
+    let stdinClosed = false;
+
+    const closeStdinOnce = (): void => {
+      if (!stdinClosed) {
+        stdinClosed = true;
+        child.stdin.end();
+      }
+    };
+
+    const timeout = setTimeout(() => {
+      child.kill();
+      reject(
+        new Error(
+          `Timed out waiting for ${String(expectedResponses)} stdio responses (got ${String(parsed.length)}): ${stderr.trim()}`,
+        ),
+      );
+    }, 10_000);
 
     child.stdout.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString("utf8");
+      buffer += chunk.toString("utf8");
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed.length === 0) {
+          continue;
+        }
+        parsed.push(JSON.parse(trimmed) as Record<string, unknown>);
+      }
+      if (parsed.length >= expectedResponses) {
+        closeStdinOnce();
+      }
     });
     child.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
     });
-    child.on("error", reject);
+    child.on("error", (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
     child.on("close", (code) => {
+      clearTimeout(timeout);
       if (code !== 0) {
         reject(
           new Error(
@@ -41,18 +76,12 @@ const sendStdioRequests = async (
         );
         return;
       }
-
-      const lines = stdout
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0);
-      resolve(lines.map((line) => JSON.parse(line) as Record<string, unknown>));
+      resolve(parsed);
     });
 
     for (const request of requests) {
       child.stdin.write(`${JSON.stringify(request)}\n`);
     }
-    child.stdin.end();
   });
 };
 
@@ -150,7 +179,11 @@ describe("self-hosted read-only Convex MCP server (local backend)", () => {
           id: 1,
           jsonrpc: "2.0",
           method: "initialize",
-          params: { protocolVersion: "2025-03-26" },
+          params: {
+            capabilities: {},
+            clientInfo: { name: "integration-test", version: "1.0.0" },
+            protocolVersion: "2025-03-26",
+          },
         },
         { jsonrpc: "2.0", method: "notifications/initialized" },
         { id: 2, jsonrpc: "2.0", method: "tools/list" },
@@ -170,18 +203,18 @@ describe("self-hosted read-only Convex MCP server (local backend)", () => {
           },
         },
       ],
+      4,
     );
 
     expect(responses).toHaveLength(4);
-    expect(responses[0]).toMatchObject({
+    const byId = new Map(responses.map((response) => [response.id, response]));
+    expect(byId.get(1)).toMatchObject({
       id: 1,
       result: { serverInfo: { name: "pet-sitting-convex-prod" } },
     });
-    expect(responses[1]).toMatchObject({ id: 2 });
-    expect(responses[2]).toMatchObject({ id: 3 });
-    expect(responses[3]).toMatchObject({ id: 4 });
+    expect(byId.get(2)).toMatchObject({ id: 2 });
 
-    const statusPayload = responses[2]?.result as {
+    const statusPayload = byId.get(3)?.result as {
       content: Array<{ text: string }>;
     };
     const parsedStatus = JSON.parse(statusPayload.content[0]?.text ?? "{}") as {
@@ -193,7 +226,7 @@ describe("self-hosted read-only Convex MCP server (local backend)", () => {
     expect(parsedStatus.mode).toBe("read-only");
     expect(parsedStatus.health.ok).toBe(true);
 
-    const queryPayload = responses[3]?.result as {
+    const queryPayload = byId.get(4)?.result as {
       content: Array<{ text: string }>;
     };
     expect(JSON.parse(queryPayload.content[0]?.text ?? "{}")).toMatchObject({
