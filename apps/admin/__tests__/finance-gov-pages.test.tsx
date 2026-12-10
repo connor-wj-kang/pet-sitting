@@ -17,7 +17,9 @@ type SettlementItem = FunctionReturnType<
 >["page"][number];
 
 const getRowOrThrow = (text: string): HTMLElement => {
-  const row = screen.getByText(text).closest("tr");
+  const row = screen
+    .getAllByRole("row")
+    .find((candidate) => within(candidate).queryByText(text) !== null);
 
   if (!row) {
     throw new Error(`Expected table row containing "${text}"`);
@@ -234,22 +236,12 @@ describe("FeeRulesPageClient", () => {
     expect(screen.getByText("早鸟宠护师 0 佣金")).toBeVisible();
     expect(screen.getByText("¥100.00")).toBeVisible();
 
-    const ownerFeeBpsInput = document.getElementById(
-      "fee-feeding-owner-fee-bps",
-    );
-
-    if (!(ownerFeeBpsInput instanceof HTMLInputElement)) {
-      throw new Error("Expected feeding ownerFeeBps input");
-    }
+    const feedingForm = screen.getByRole("form", { name: "上门喂养费率配置" });
+    const ownerFeeBpsInput =
+      within(feedingForm).getByLabelText("宠主服务费率（bps）");
 
     await user.clear(ownerFeeBpsInput);
     await user.type(ownerFeeBpsInput, "700");
-
-    const feedingForm = ownerFeeBpsInput.closest("form");
-
-    if (!feedingForm) {
-      throw new Error("Expected feeding form");
-    }
 
     await user.click(
       within(feedingForm).getByRole("button", { name: "保存配置" }),

@@ -1,6 +1,8 @@
 import {
+  asyncOverlayRoleQuerySyntax,
   createBaseConfig,
   createTestGuardConfig,
+  createTestingLibraryReactConfig,
   createTypeAwareConfig,
   doubleTypeAssertionSyntax,
   prettierConfig,
@@ -148,9 +150,12 @@ const eslintConfig = defineConfig([
       "no-restricted-syntax": ["error", ...baseRestrictedSyntax],
     },
   },
+  createTestingLibraryReactConfig({
+    files: ["__tests__/**/*.{js,jsx,ts,tsx}"],
+  }),
   createTestGuardConfig({
     files: ["__tests__/**"],
-    restrictedSyntax: baseRestrictedSyntax,
+    restrictedSyntax: [...baseRestrictedSyntax, ...asyncOverlayRoleQuerySyntax],
   }),
   {
     files: ["**/*.{jsx,tsx}"],

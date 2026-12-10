@@ -9,6 +9,18 @@ import { createDefaultMockConvexClient } from "@/lib/convex-mock-fixtures";
 import { buildLeadsCsv } from "@/lib/leads";
 import { renderWithProviders } from "@/test-utils/render";
 
+const getRowOrThrow = (text: string): HTMLElement => {
+  const row = screen
+    .getAllByRole("row")
+    .find((candidate) => within(candidate).queryByText(text) !== null);
+
+  if (!row) {
+    throw new Error(`Expected table row containing "${text}"`);
+  }
+
+  return row;
+};
+
 describe("LeadsPageClient", () => {
   test("renders stats, filters by status and search, and supports follow-up updates", async () => {
     const convexClient = createDefaultMockConvexClient();
@@ -34,11 +46,8 @@ describe("LeadsPageClient", () => {
     await user.click(screen.getByRole("button", { name: "重置" }));
     expect(screen.getByText("王先生")).toBeVisible();
 
-    const row = screen.getByText("张女士").closest("tr");
-    expect(row).not.toBeNull();
-    await user.click(
-      within(row as HTMLElement).getByRole("button", { name: "跟进" }),
-    );
+    const row = getRowOrThrow("张女士");
+    await user.click(within(row).getByRole("button", { name: "跟进" }));
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("张女士 的留资详情")).toBeVisible();
@@ -91,11 +100,8 @@ describe("LeadsPageClient", () => {
     const convexClient = createDefaultMockConvexClient();
     const { user } = renderWithProviders(<LeadsPageClient />, { convexClient });
 
-    const row = screen.getByText("林同学").closest("tr");
-    expect(row).not.toBeNull();
-    await user.click(
-      within(row as HTMLElement).getByRole("button", { name: "跟进" }),
-    );
+    const row = getRowOrThrow("林同学");
+    await user.click(within(row).getByRole("button", { name: "跟进" }));
 
     const sheet = await screen.findByRole("dialog");
     await user.click(within(sheet).getByRole("button", { name: "删除线索" }));

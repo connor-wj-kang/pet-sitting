@@ -384,6 +384,7 @@ const FeeRuleEditorCard = ({ rule }: FeeRuleEditorCardProps) => {
       </CardHeader>
 
       <form
+        aria-label={`${categoryLabel}费率配置`}
         noValidate
         onSubmit={(event) => {
           void handleSubmit(event);
