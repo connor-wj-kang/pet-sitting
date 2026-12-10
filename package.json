@@ -53,6 +53,7 @@
     "test:e2e:fullstack": "npm run test:e2e:fullstack --workspace=@pet-sitting/e2e --",
     "test:e2e:fullstack:prod": "npm run test:e2e:fullstack:prod --workspace=@pet-sitting/e2e --",
     "deploy:backend:prod": "npm run deploy:prod --workspace=@pet-sitting/backend --",
+    "mcp:backend:prod": "node apps/backend/scripts/mcp-server.ts --env-file apps/backend/.env.production",
     "skills:update": "npm run skills:update --workspace=@pet-sitting/backend && npx --yes skills update -p -y",
     "prepare": "husky"
   },

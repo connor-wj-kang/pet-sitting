@@ -55,9 +55,9 @@ Default resource limits in `deploy/infra/.env.example` and `deploy/convex/.env.p
    ```
 3. Open only SSH (`22`) and Caddy (`80/tcp`, `443/tcp`, `443/udp`) in your firewall / cloud security group. Do **not** expose `5432`, `3210`, `3211`, or `6791`.
 4. Point 3 DNS `A` (and optionally `AAAA`) records to your server IP:
-   - `api.example.com`
-   - `site.example.com`
-   - `dashboard.example.com`
+   - `api.homepet.cn`
+   - `site.homepet.cn`
+   - `dashboard.homepet.cn`
 
 ---
 
@@ -115,7 +115,7 @@ Check backend logs to confirm PostgreSQL connection (`Connected to Postgres`) an
 
 ```bash
 docker logs convex-backend-prod --tail 50
-curl -fsS https://api.example.com/version
+curl -fsS https://api.homepet.cn/version
 ```
 
 ---
@@ -135,7 +135,7 @@ Store this securely. Never commit the Admin Key or `INSTANCE_SECRET` to git.
 ### Option A: GitHub Actions CD (Recommended)
 
 1. In GitHub repository **Settings -> Environments**, create the `production` environment, restrict **Deployment branches and tags** to `main` (and optionally enable **Required reviewers** if you want a manual approval click before deploying), and configure:
-   - **Variable** (or Secret) `CONVEX_SELF_HOSTED_URL`: e.g. `https://api.example.com`
+   - **Variable** (or Secret) `CONVEX_SELF_HOSTED_URL`: e.g. `https://api.homepet.cn`
    - **Secret** `CONVEX_SELF_HOSTED_ADMIN_KEY`: the production Admin Key generated above
 2. In **Settings -> Rules -> Rulesets**, protect `main` by requiring pull requests and the `ci-gate` status check from `CI` before merging.
 
@@ -163,7 +163,7 @@ npx convex env --env-file .env.production set MY_API_KEY "value"
 
 To keep idle RAM low and conserve the 2 Mbit/s server bandwidth, the `dashboard` container is gated behind Compose profile `dashboard` and does **not** start by default.
 
-### Option A: Public HTTPS Subdomain via Caddy (`https://dashboard.example.com`)
+### Option A: Public HTTPS Subdomain via Caddy (`https://dashboard.homepet.cn`)
 
 Caddy proxies `{$PROD_DASHBOARD_DOMAIN}` to `convex-dashboard-prod:6791` over the internal `pet_sitting_edge` Docker network, guarded by HTTP Basic Auth (`DASHBOARD_AUTH_USER` / `DASHBOARD_AUTH_HASH`), `X-Robots-Tag: noindex, nofollow`, and upstream `Authorization` header stripping.
 
@@ -172,7 +172,7 @@ Caddy proxies `{$PROD_DASHBOARD_DOMAIN}` to `convex-dashboard-prod:6791` over th
 docker compose -p pet-sitting-prod -f deploy/convex/docker-compose.yml --env-file deploy/convex/.env.prod --profile dashboard up -d dashboard
 ```
 
-Then open `https://dashboard.example.com`, enter your Caddy Basic Auth username/password, and log in with your production Convex Admin Key.
+Then open `https://dashboard.homepet.cn`, enter your Caddy Basic Auth username/password, and log in with your production Convex Admin Key.
 
 > Security & RAM notes:
 >
@@ -184,11 +184,11 @@ Then open `https://dashboard.example.com`, enter your Caddy Basic Auth username/
 
 ### Option B: Run Dashboard Locally on Your Laptop (Zero Server RAM & Bandwidth)
 
-Because the Convex Dashboard connects directly from your browser to `https://api.example.com`, you can run it locally without starting any dashboard container on the VPS (both production and local environments track `:latest`, so keep the server's `backend:latest` updated alongside your local `dashboard:latest`):
+Because the Convex Dashboard connects directly from your browser to `https://api.homepet.cn`, you can run it locally without starting any dashboard container on the VPS (both production and local environments track `:latest`, so keep the server's `backend:latest` updated alongside your local `dashboard:latest`):
 
 ```bash
 docker run --rm --pull always -p 6793:6791 \
-  -e NEXT_PUBLIC_DEPLOYMENT_URL=https://api.example.com \
+  -e NEXT_PUBLIC_DEPLOYMENT_URL=https://api.homepet.cn \
   ghcr.io/convex/convex-dashboard:latest
 ```
 

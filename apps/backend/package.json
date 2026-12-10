@@ -16,6 +16,7 @@
     "api-spec:refresh": "node scripts/refresh-api-spec.ts",
     "deploy": "npm run codegen && convex deploy --typecheck disable",
     "deploy:prod": "npm run typecheck && convex deploy --typecheck disable --env-file .env.production",
+    "mcp:prod": "node scripts/mcp-server.ts --env-file .env.production",
     "lint": "eslint --max-warnings 0",
     "lint:fix": "eslint --fix --max-warnings 0",
     "arch:check": "depcruise --config ../../dependency-cruiser.config.mjs --ts-config tsconfig.json --output-type err-long .",

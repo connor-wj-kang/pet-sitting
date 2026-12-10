@@ -1,5 +1,13 @@
 {
   "mcpServers": {
+    "convex-prod": {
+      "args": [
+        "apps/backend/scripts/mcp-server.ts",
+        "--env-file",
+        "apps/backend/.env.production"
+      ],
+      "command": "node"
+    },
     "next-devtools": {
       "args": ["-y", "next-devtools-mcp@latest"],
       "command": "npx"
