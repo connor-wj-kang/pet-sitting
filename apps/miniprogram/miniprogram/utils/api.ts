@@ -1,0 +1,288 @@
+export type AppInstance = {
+  authPromise?: null | Promise<string>;
+  clearSession: () => void;
+  ensureAuth: (force?: boolean) => Promise<string>;
+  globalData: AppGlobalData;
+  login: () => Promise<string>;
+  logout: () => Promise<void>;
+  setProfile: (profile: AuthProfile) => void;
+  setSession: (session: AuthSession) => void;
+};
+
+export type AuthProfile = {
+  avatar?: string;
+  id?: string;
+  identityMasked?: string;
+  identityStatus?: string;
+  name?: string;
+  verified?: boolean;
+};
+
+export type AuthSession = {
+  profile?: AuthProfile | null;
+  token: string;
+};
+
+type ApiError = Error & {
+  code?: string;
+  statusCode?: number;
+};
+
+type ApiRequestOptions = {
+  auth?: boolean;
+  data?: Record<string, unknown> | string;
+  header?: Record<string, string>;
+  method?: "DELETE" | "GET" | "POST" | "PUT";
+  retried?: boolean;
+  timeout?: number;
+};
+
+type AppGlobalData = {
+  apiBase: string;
+  authError: string;
+  authReady: null | Promise<string>;
+  profile: AuthProfile | null;
+  token: string;
+};
+
+type ErrorPayload = {
+  code?: unknown;
+  error?: unknown;
+  message?: unknown;
+};
+
+type ResponseLike = {
+  data: unknown;
+  statusCode: number;
+};
+
+type UploadResult = {
+  filename?: string;
+  mimeType?: string;
+  path: string;
+  size?: number;
+  storageId?: string;
+  url: string;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const createApiError = (
+  message: string,
+  statusCode?: number,
+  code?: string,
+): ApiError => {
+  const error: ApiError = new Error(message);
+
+  if (code !== undefined) {
+    error.code = code;
+  }
+
+  if (statusCode !== undefined) {
+    error.statusCode = statusCode;
+  }
+
+  return error;
+};
+
+const getErrorCode = (error: unknown): string | undefined => {
+  if (isRecord(error) && typeof error.code === "string") {
+    return error.code;
+  }
+
+  return undefined;
+};
+
+const getErrorMessage = (error: unknown, fallback = "操作失败"): string => {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+
+  if (isRecord(error) && typeof error.message === "string" && error.message) {
+    return error.message;
+  }
+
+  return fallback;
+};
+
+const getErrorStatusCode = (error: unknown): number | undefined => {
+  if (isRecord(error) && typeof error.statusCode === "number") {
+    return error.statusCode;
+  }
+
+  return undefined;
+};
+
+const unwrap = (body: unknown): unknown =>
+  isRecord(body) && Object.prototype.hasOwnProperty.call(body, "data")
+    ? body.data
+    : body;
+
+const errorFromResponse = (response: ResponseLike): ApiError => {
+  const payload: ErrorPayload = isRecord(response.data) ? response.data : {};
+  const nested: ErrorPayload | null = isRecord(payload.error)
+    ? payload.error
+    : null;
+  const rawCode = nested?.code ?? payload.code;
+  const code = typeof rawCode === "string" ? rawCode : undefined;
+  const nestedMessage =
+    typeof nested?.message === "string" ? nested.message : "";
+  const payloadMessage =
+    typeof payload.message === "string" ? payload.message : "";
+  const message =
+    nestedMessage || payloadMessage || `请求失败（${response.statusCode}）`;
+
+  return createApiError(message, response.statusCode, code);
+};
+
+const send = <T>(
+  path: string,
+  options: ApiRequestOptions,
+  token: string,
+): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const app = getApp<AppInstance>();
+    const baseUrl = app.globalData.apiBase.replace(/\/$/, "");
+    wx.request({
+      data: options.data,
+      fail: (error) =>
+        reject(new Error(error.errMsg || "无法连接后端服务，请稍后重试")),
+      header: {
+        "content-type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(options.header || {}),
+      },
+      method: options.method || "GET",
+      success: (response) => {
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          resolve(unwrap(response.data) as T);
+          return;
+        }
+
+        reject(errorFromResponse(response));
+      },
+      timeout: options.timeout || 15000,
+      url: `${baseUrl}${path}`,
+    });
+  });
+
+const request = async <T = unknown>(
+  path: string,
+  options: ApiRequestOptions = {},
+): Promise<T> => {
+  const app = getApp<AppInstance>();
+  let token = options.auth === false ? "" : await app.ensureAuth();
+
+  try {
+    return await send<T>(path, options, token);
+  } catch (error) {
+    if (
+      getErrorStatusCode(error) !== 401 ||
+      options.auth === false ||
+      options.retried
+    ) {
+      throw error;
+    }
+
+    app.clearSession();
+    token = await app.ensureAuth(true);
+
+    return send<T>(path, { ...options, retried: true }, token);
+  }
+};
+
+const upload = async (filePath: string): Promise<UploadResult> => {
+  const app = getApp<AppInstance>();
+  const baseUrl = app.globalData.apiBase.replace(/\/$/, "");
+  const uploadOnce = (token: string): Promise<UploadResult> =>
+    new Promise<UploadResult>((resolve, reject) => {
+      wx.uploadFile({
+        fail: (error) => reject(new Error(error.errMsg || "图片上传失败")),
+        filePath,
+        header: { Authorization: `Bearer ${token}` },
+        name: "file",
+        success: (response) => {
+          let body: unknown = response.data;
+
+          if (typeof body === "string") {
+            try {
+              body = JSON.parse(body);
+            } catch {
+              reject(new Error("上传响应格式不正确"));
+              return;
+            }
+          }
+
+          if (response.statusCode >= 200 && response.statusCode < 300) {
+            resolve(unwrap(body) as UploadResult);
+            return;
+          }
+
+          reject(
+            errorFromResponse({ data: body, statusCode: response.statusCode }),
+          );
+        },
+        timeout: 30000,
+        url: `${baseUrl}/v1/uploads`,
+      });
+    });
+
+  let token = await app.ensureAuth();
+
+  try {
+    return await uploadOnce(token);
+  } catch (error) {
+    if (getErrorStatusCode(error) !== 401) {
+      throw error;
+    }
+
+    app.clearSession();
+    token = await app.ensureAuth(true);
+
+    return uploadOnce(token);
+  }
+};
+
+const q = (
+  params: Record<string, boolean | null | number | string | undefined>,
+): string =>
+  Object.keys(params)
+    .filter((key) => {
+      const value = params[key];
+
+      return value !== undefined && value !== null && value !== "";
+    })
+    .map((key) => {
+      const value = params[key];
+
+      return `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`;
+    })
+    .join("&");
+
+const mediaUrl = (path?: null | string): string => {
+  if (!path) {
+    return "";
+  }
+
+  if (/^https?:\/\//i.test(path) || path.startsWith("wxfile://")) {
+    return path;
+  }
+
+  if (path.startsWith("/uploads/")) {
+    return `${getApp<AppInstance>().globalData.apiBase.replace(/\/$/, "")}${path}`;
+  }
+
+  return path;
+};
+
+export {
+  createApiError,
+  getErrorCode,
+  getErrorMessage,
+  getErrorStatusCode,
+  mediaUrl,
+  q,
+  request,
+  upload,
+};

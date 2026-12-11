@@ -1,4 +1,136 @@
-const MOOD_LIST = [
+export type Canvas2DContextLike = {
+  arc: (
+    x: number,
+    y: number,
+    radius: number,
+    startAngle: number,
+    endAngle: number,
+  ) => void;
+  arcTo: (x1: number, y1: number, x2: number, y2: number, r: number) => void;
+  beginPath: () => void;
+  clip: () => void;
+  closePath: () => void;
+  drawImage: (
+    img: CanvasImageLike,
+    dx: number,
+    dy: number,
+    dw: number,
+    dh: number,
+  ) => void;
+  ellipse: (
+    x: number,
+    y: number,
+    rx: number,
+    ry: number,
+    rotation: number,
+    startAngle: number,
+    endAngle: number,
+  ) => void;
+  fill: () => void;
+  fillRect: (x: number, y: number, w: number, h: number) => void;
+  fillStyle: string;
+  fillText: (text: string, x: number, y: number) => void;
+  font: string;
+  globalAlpha: number;
+  lineTo: (x: number, y: number) => void;
+  lineWidth: number;
+  measureText: (text: string) => { width: number };
+  moveTo: (x: number, y: number) => void;
+  restore: () => void;
+  save: () => void;
+  setLineDash: (segments: number[]) => void;
+  shadowBlur: number;
+  shadowColor: string;
+  shadowOffsetY: number;
+  stroke: () => void;
+  strokeStyle: string;
+  textAlign: string;
+  textBaseline: string;
+};
+
+export type CanvasImageLike = {
+  height: number;
+  onerror: (() => void) | null;
+  onload: (() => void) | null;
+  src: string;
+  width: number;
+};
+
+export type CanvasLike = {
+  createImage: () => CanvasImageLike;
+  getContext: (kind: "2d") => Canvas2DContextLike;
+  height: number;
+  width: number;
+};
+
+export type DateStamp = {
+  day: string;
+  full: string;
+  monthEn: string;
+};
+
+export type MilestoneStyle = "almanac" | "film" | "timeline";
+
+export type MoodCode =
+  "ANNIVERSARY" | "BIRTHDAY" | "DAILY" | "HAPPY" | "LOW" | "SAD" | "SICK";
+
+export type MoodTheme = {
+  accent: string;
+  accentSoft: string;
+  bg: string;
+  cardBg: string;
+  code: MoodCode;
+  icon: string;
+  ink: string;
+  milestoneLabel?: string;
+  milestonePlaceholder?: string;
+  name: string;
+  placeholder: string;
+  prompt: string;
+  sharePrefix: string;
+  stamp: string;
+};
+
+export type PosterStyle = "letter" | "mood" | "polaroid";
+
+type MilestoneCardOptions = {
+  showFooter?: boolean;
+  style?: MilestoneStyle;
+  title?: string;
+};
+
+type MomentPostLike = {
+  author?: { name?: string };
+  content?: string;
+  createdAt?: number | string;
+  images?: Array<string | { url: string }>;
+  milestoneText?: string;
+  mood?: string;
+  petBreed?: string;
+  petName?: string;
+};
+
+type PosterCardOptions = {
+  showFooter?: boolean;
+  style?: PosterStyle;
+};
+
+const DAILY_MOOD_THEME: MoodTheme = {
+  accent: "#8C7E73",
+  accentSoft: "#EFE7DC",
+  bg: "#FAF6F0",
+  cardBg: "#FFFDF9",
+  code: "DAILY",
+  icon: "/assets/icons/mood-daily.svg",
+  ink: "#2E2622",
+  name: "日常",
+  placeholder: "拍一张今天的毛孩子，留住平凡的小确幸…",
+  prompt: "平淡又可爱的一天",
+  sharePrefix: "毛孩子时光",
+  stamp: "平凡日常",
+};
+
+const MOOD_LIST: MoodTheme[] = [
   {
     accent: "#C47B2B",
     accentSoft: "#F8E7C6",
@@ -87,29 +219,17 @@ const MOOD_LIST = [
     sharePrefix: "慢一点也没关系",
     stamp: "有点小低落",
   },
-  {
-    accent: "#8C7E73",
-    accentSoft: "#EFE7DC",
-    bg: "#FAF6F0",
-    cardBg: "#FFFDF9",
-    code: "DAILY",
-    icon: "/assets/icons/mood-daily.svg",
-    ink: "#2E2622",
-    name: "日常",
-    placeholder: "拍一张今天的毛孩子，留住平凡的小确幸…",
-    prompt: "平淡又可爱的一天",
-    sharePrefix: "毛孩子时光",
-    stamp: "平凡日常",
-  },
+  DAILY_MOOD_THEME,
 ];
 
-const MOOD_MAP = MOOD_LIST.reduce((acc, item) => {
-  acc[item.code] = item;
-  return acc;
-}, {});
+const MOOD_MAP: Record<string, MoodTheme> = {};
 
-const getMoodTheme = (code) =>
-  MOOD_MAP[(code || "DAILY").toUpperCase()] || MOOD_MAP.DAILY;
+for (const item of MOOD_LIST) {
+  MOOD_MAP[item.code] = item;
+}
+
+const getMoodTheme = (code?: null | string): MoodTheme =>
+  MOOD_MAP[(code || "DAILY").toUpperCase()] ?? DAILY_MOOD_THEME;
 
 const MONTHS_EN = [
   "JAN",
@@ -126,14 +246,17 @@ const MONTHS_EN = [
   "DEC",
 ];
 
-const formatDateStamp = (value) => {
+const formatDateStamp = (value?: null | number | string): DateStamp => {
   const d = value ? new Date(value) : new Date();
+
   if (!Number.isFinite(d.getTime())) {
     return { day: "01", full: "2026.12.05", monthEn: "TODAY" };
   }
+
   const yyyy = d.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
+
   return {
     day: dd,
     full: `${yyyy}.${mm}.${dd}`,
@@ -141,31 +264,45 @@ const formatDateStamp = (value) => {
   };
 };
 
-const buildShareTitle = (post) => {
+const buildShareTitle = (post: MomentPostLike): string => {
   const theme = getMoodTheme(post.mood);
   const petPart = post.petName ? `${post.petName}` : "毛孩子";
+
   if (post.mood === "BIRTHDAY") {
     return `${petPart}${post.milestoneText ? " " + post.milestoneText : "生日快乐"} · ${theme.stamp}`;
   }
+
   if (post.mood === "ANNIVERSARY") {
     return `和${petPart}${post.milestoneText ? " " + post.milestoneText : "的纪念日"} · ${theme.stamp}`;
   }
+
   if (post.mood === "SICK") {
     return `${petPart}乖乖养病中 · 祝早日康复`;
   }
+
   if (post.mood === "SAD") {
     return `记录一份关于${petPart}的想念`;
   }
+
   if (post.mood === "LOW") {
     return `有点小低落，幸好有${petPart}陪着`;
   }
+
   const snippet = (post.content || "").trim().slice(0, 18);
+
   return snippet
     ? `${petPart}的时光卡｜${snippet}`
     : `${petPart}的时光纪念卡 · ${theme.stamp}`;
 };
 
-const roundRectPath = (ctx, x, y, w, h, r) => {
+const roundRectPath = (
+  ctx: Canvas2DContextLike,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void => {
   const radius = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
   ctx.moveTo(x + radius, y);
@@ -176,42 +313,61 @@ const roundRectPath = (ctx, x, y, w, h, r) => {
   ctx.closePath();
 };
 
-const drawPawMark = (ctx, cx, cy, scale, color) => {
+const drawPawMark = (
+  ctx: Canvas2DContextLike,
+  cx: number,
+  cy: number,
+  scale: number,
+  color: string,
+): void => {
   ctx.save();
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.ellipse(cx, cy + 4 * scale, 7.5 * scale, 5.8 * scale, 0, 0, Math.PI * 2);
   ctx.fill();
-  const toes = [
+  const toes: ReadonlyArray<readonly [number, number]> = [
     [-7.6, -4.4],
     [-2.8, -8.2],
     [2.8, -8.2],
     [7.6, -4.4],
   ];
+
   for (const [dx, dy] of toes) {
     ctx.beginPath();
     ctx.arc(cx + dx * scale, cy + dy * scale, 2.7 * scale, 0, Math.PI * 2);
     ctx.fill();
   }
+
   ctx.restore();
 };
 
-const wrapTextLines = (ctx, text, maxWidth, maxLines) => {
+const wrapTextLines = (
+  ctx: Canvas2DContextLike,
+  text: string,
+  maxWidth: number,
+  maxLines: number,
+): string[] => {
   const raw = String(text || "")
     .replace(/\r/g, "")
     .trim();
+
   if (!raw) {
     return [];
   }
+
   const paragraphs = raw.split("\n");
-  const lines = [];
+  const lines: string[] = [];
+
   for (const para of paragraphs) {
     let current = "";
+
     for (const ch of Array.from(para)) {
       const test = current + ch;
+
       if (ctx.measureText(test).width > maxWidth && current) {
         lines.push(current);
         current = ch;
+
         if (lines.length >= maxLines) {
           break;
         }
@@ -219,35 +375,45 @@ const wrapTextLines = (ctx, text, maxWidth, maxLines) => {
         current = test;
       }
     }
+
     if (current && lines.length < maxLines) {
       lines.push(current);
     }
+
     if (lines.length >= maxLines) {
       break;
     }
   }
+
   if (lines.length === maxLines) {
-    const last = lines[maxLines - 1];
+    const last = lines[maxLines - 1] ?? "";
     const totalChars = lines.join("").length;
+
     if (raw.replace(/\n/g, "").length > totalChars && last.length > 2) {
       lines[maxLines - 1] = `${last.slice(0, -1)}…`;
     }
   }
+
   return lines;
 };
 
-const loadCanvasImage = (canvas, src) => {
-  return new Promise((resolve) => {
+const loadCanvasImage = (
+  canvas: CanvasLike,
+  src: string,
+): Promise<CanvasImageLike | null> =>
+  new Promise((resolve) => {
     if (!src) {
       resolve(null);
       return;
     }
-    const mount = (localPath) => {
+
+    const mount = (localPath: string): void => {
       const img = canvas.createImage();
       img.onload = () => resolve(img);
       img.onerror = () => resolve(null);
       img.src = localPath;
     };
+
     if (/^https?:\/\//i.test(src)) {
       wx.getImageInfo({
         fail: () => resolve(null),
@@ -256,14 +422,23 @@ const loadCanvasImage = (canvas, src) => {
       });
       return;
     }
+
     mount(src);
   });
-};
 
-const drawCoverImage = (ctx, img, x, y, w, h, radius) => {
+const drawCoverImage = (
+  ctx: Canvas2DContextLike,
+  img: CanvasImageLike | null | undefined,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+): void => {
   if (!img) {
     return;
   }
+
   ctx.save();
   roundRectPath(ctx, x, y, w, h, radius);
   ctx.clip();
@@ -278,7 +453,14 @@ const drawCoverImage = (ctx, img, x, y, w, h, radius) => {
   ctx.restore();
 };
 
-const renderPosterCard = async (canvas, post, options = {}) => {
+const timestampOf = (value?: number | string): number =>
+  value !== undefined ? new Date(value).getTime() : 0;
+
+const renderPosterCard = async (
+  canvas: CanvasLike,
+  post: MomentPostLike,
+  options: PosterCardOptions = {},
+): Promise<string> => {
   const W = 750;
   const H = 1040;
   canvas.width = W;
@@ -366,12 +548,13 @@ const renderPosterCard = async (canvas, post, options = {}) => {
     .map((item) => (typeof item === "string" ? item : item.url));
   const loaded = (
     await Promise.all(rawImages.map((src) => loadCanvasImage(canvas, src)))
-  ).filter(Boolean);
+  ).filter((img): img is CanvasImageLike => img !== null);
 
   let cursorY = headerY + 102;
 
   if (loaded.length > 0) {
     const photoH = 448;
+
     if (loaded.length === 1) {
       ctx.save();
       roundRectPath(ctx, contentX, cursorY, contentW, photoH, 26);
@@ -417,6 +600,7 @@ const renderPosterCard = async (canvas, post, options = {}) => {
         20,
       );
       const extra = (post.images || []).length - 3;
+
       if (extra > 0) {
         ctx.save();
         roundRectPath(
@@ -441,6 +625,7 @@ const renderPosterCard = async (canvas, post, options = {}) => {
         ctx.restore();
       }
     }
+
     cursorY += photoH + 34;
 
     const petTitle = post.petName
@@ -461,6 +646,7 @@ const renderPosterCard = async (canvas, post, options = {}) => {
     ctx.fillStyle = "#5E534B";
     ctx.font = '400 26px -apple-system, "PingFang SC", sans-serif';
     const lines = wrapTextLines(ctx, bodyText, contentW, 4);
+
     for (const line of lines) {
       ctx.fillText(line, contentX, cursorY);
       cursorY += 42;
@@ -486,6 +672,7 @@ const renderPosterCard = async (canvas, post, options = {}) => {
     ctx.font = '500 31px -apple-system, "PingFang SC", sans-serif';
     const lines = wrapTextLines(ctx, bodyText, contentW - 84, 7);
     let textY = letterY + 116;
+
     for (const line of lines) {
       ctx.fillText(line, contentX + 42, textY);
       textY += 54;
@@ -547,7 +734,10 @@ const renderPosterCard = async (canvas, post, options = {}) => {
   });
 };
 
-const renderShareCard54 = async (canvas, post) => {
+const renderShareCard54 = async (
+  canvas: CanvasLike,
+  post: MomentPostLike,
+): Promise<string> => {
   const W = 500;
   const H = 400;
   canvas.width = W;
@@ -621,6 +811,7 @@ const renderShareCard54 = async (canvas, post) => {
       4,
     );
     let y = 108;
+
     for (const line of lines) {
       ctx.fillText(line, 46, y);
       y += 40;
@@ -653,17 +844,20 @@ const renderShareCard54 = async (canvas, post) => {
   });
 };
 
-const renderMilestoneCard = async (canvas, posts, options = {}) => {
+const renderMilestoneCard = async (
+  canvas: CanvasLike,
+  posts: MomentPostLike[],
+  options: MilestoneCardOptions = {},
+): Promise<string> => {
   const items = (posts || []).slice(0, 6);
+
   if (!items.length) {
     throw new Error("请至少选择 2 条时光记录");
   }
+
   const ordered = items
     .slice()
-    .sort(
-      (a, b) =>
-        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-    );
+    .sort((a, b) => timestampOf(a.createdAt) - timestampOf(b.createdAt));
   const style = options.style || "timeline";
   const showFooter = options.showFooter !== false;
   const customTitle = (options.title || "").trim();
@@ -673,25 +867,29 @@ const renderMilestoneCard = async (canvas, posts, options = {}) => {
     ? `${firstPet.petName} 的时光里程`
     : "毛孩子的成长里程";
   const title = customTitle || defaultTitle;
-  const startStamp = formatDateStamp(ordered[0].createdAt);
-  const endStamp = formatDateStamp(ordered[ordered.length - 1].createdAt);
+  const startStamp = formatDateStamp(ordered[0]?.createdAt);
+  const endStamp = formatDateStamp(ordered[ordered.length - 1]?.createdAt);
   const rangeText =
     startStamp.full === endStamp.full
       ? startStamp.full
       : `${startStamp.full} — ${endStamp.full}`;
 
-  const photoUrls = [];
+  const photoUrls: string[] = [];
+
   for (const p of ordered) {
     const raw = (p.images || [])[0];
     const src = raw ? (typeof raw === "string" ? raw : raw.url) : "";
     photoUrls.push(src);
   }
+
   const loadedPerItem = await Promise.all(
     photoUrls.map((src) =>
       src ? loadCanvasImage(canvas, src) : Promise.resolve(null),
     ),
   );
-  const filmHeroImages = loadedPerItem.filter(Boolean).slice(0, 3);
+  const filmHeroImages = loadedPerItem
+    .filter((img): img is CanvasImageLike => img !== null)
+    .slice(0, 3);
 
   const W = 750;
   const pad = 34;
@@ -761,6 +959,7 @@ const renderMilestoneCard = async (canvas, posts, options = {}) => {
     const stripY = y + 156;
     const stripH = 196;
     const gap = 12;
+
     if (filmHeroImages.length === 1) {
       drawCoverImage(
         ctx,
@@ -793,10 +992,11 @@ const renderMilestoneCard = async (canvas, posts, options = {}) => {
       );
     } else {
       const tileW = (contentW - gap * 2) / 3;
-      for (let i = 0; i < 3; i += 1) {
+
+      for (const [i, img] of filmHeroImages.slice(0, 3).entries()) {
         drawCoverImage(
           ctx,
-          filmHeroImages[i],
+          img,
           contentX + i * (tileW + gap),
           stripY,
           tileW,
@@ -816,6 +1016,7 @@ const renderMilestoneCard = async (canvas, posts, options = {}) => {
   ctx.stroke();
 
   const axisX = contentX + 18;
+
   if (ordered.length > 1) {
     ctx.save();
     ctx.strokeStyle = "rgba(223, 122, 75, 0.28)";
@@ -828,8 +1029,7 @@ const renderMilestoneCard = async (canvas, posts, options = {}) => {
     ctx.restore();
   }
 
-  for (let i = 0; i < ordered.length; i += 1) {
-    const item = ordered[i];
+  for (const [i, item] of ordered.entries()) {
     const theme = getMoodTheme(item.mood);
     const stamp = formatDateStamp(item.createdAt);
     const rowY = listStartY + i * rowH;
@@ -886,6 +1086,7 @@ const renderMilestoneCard = async (canvas, posts, options = {}) => {
     ctx.textBaseline = "top";
     const lines = wrapTextLines(ctx, body, textMaxW, 2);
     let ly = rowY + 54;
+
     for (const line of lines) {
       ctx.fillText(line, textX, ly);
       ly += 34;
@@ -945,13 +1146,14 @@ const renderMilestoneCard = async (canvas, posts, options = {}) => {
   });
 };
 
-const renderMilestoneShare54 = async (canvas, posts, options = {}) => {
+const renderMilestoneShare54 = async (
+  canvas: CanvasLike,
+  posts: MomentPostLike[],
+  options: MilestoneCardOptions = {},
+): Promise<string> => {
   const ordered = (posts || [])
     .slice(0, 6)
-    .sort(
-      (a, b) =>
-        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-    );
+    .sort((a, b) => timestampOf(a.createdAt) - timestampOf(b.createdAt));
   const W = 500;
   const H = 400;
   canvas.width = W;
@@ -988,8 +1190,8 @@ const renderMilestoneShare54 = async (canvas, posts, options = {}) => {
   ctx.fillText(title.slice(0, 14), 38, 84);
 
   let y = 136;
-  for (let i = 0; i < Math.min(3, ordered.length); i += 1) {
-    const p = ordered[i];
+
+  for (const p of ordered.slice(0, 3)) {
     const theme = getMoodTheme(p.mood);
     const stamp = formatDateStamp(p.createdAt);
     ctx.beginPath();

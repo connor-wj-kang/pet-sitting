@@ -1,6 +1,26 @@
-import { mediaUrl, request, upload } from "../../utils/api.js";
+import type { AppInstance, AuthProfile } from "../../utils/api.js";
 
-Page({
+import { getErrorMessage, mediaUrl, request, upload } from "../../utils/api.js";
+
+type ProfilePageCustom = {
+  loadProfile: () => Promise<void>;
+  onChooseAvatar: (
+    event: WechatMiniprogram.CustomEvent<{ avatarUrl?: string }>,
+  ) => void;
+  onNameInput: (event: WechatMiniprogram.Input) => void;
+  save: () => Promise<void>;
+};
+
+type ProfilePageData = {
+  avatarChanged: boolean;
+  avatarPreview: string;
+  initials: string;
+  loading: boolean;
+  name: string;
+  saving: boolean;
+};
+
+Page<ProfilePageData, ProfilePageCustom>({
   data: {
     avatarChanged: false,
     avatarPreview: "",
@@ -12,7 +32,7 @@ Page({
 
   async loadProfile() {
     try {
-      const profile = await request("/v1/auth/me");
+      const profile = await request<AuthProfile>("/v1/auth/me");
       this.setData({
         avatarPreview: mediaUrl(profile.avatar),
         initials: (profile.name || "宠").slice(0, 1),
@@ -21,7 +41,7 @@ Page({
       });
     } catch (error) {
       this.setData({ loading: false });
-      wx.showToast({ icon: "none", title: error.message });
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     }
   },
 
@@ -39,7 +59,7 @@ Page({
   },
 
   onLoad() {
-    this.loadProfile();
+    void this.loadProfile();
   },
 
   onNameInput(event) {
@@ -58,28 +78,30 @@ Page({
     const name = this.data.name.trim();
 
     if (!name) {
-      wx.showToast({ icon: "none", title: "请填写昵称" });
+      void wx.showToast({ icon: "none", title: "请填写昵称" });
       return;
     }
 
     this.setData({ saving: true });
 
     try {
-      const payload = { name };
+      const payload: { avatar?: string; name: string } = { name };
 
       if (this.data.avatarChanged) {
         payload.avatar = (await upload(this.data.avatarPreview)).path;
       }
 
-      const profile = await request("/v1/profile", {
+      const profile = await request<AuthProfile>("/v1/profile", {
         data: payload,
         method: "POST",
       });
-      getApp().setProfile(profile);
-      wx.showToast({ icon: "success", title: "资料已更新" });
-      setTimeout(() => wx.navigateBack(), 450);
+      getApp<AppInstance>().setProfile(profile);
+      void wx.showToast({ icon: "success", title: "资料已更新" });
+      setTimeout(() => {
+        void wx.navigateBack();
+      }, 450);
     } catch (error) {
-      wx.showToast({ icon: "none", title: error.message });
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
       this.setData({ saving: false });
     }
   },

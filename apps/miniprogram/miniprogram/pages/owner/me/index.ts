@@ -1,7 +1,84 @@
-import { mediaUrl, request } from "../../../utils/api.js";
+import type { AuthProfile } from "../../../utils/api.js";
+
+import { getErrorMessage, mediaUrl, request } from "../../../utils/api.js";
 import { tapFeedback } from "../../../utils/format.js";
 
-const MENU = [
+type AddrField = "addrCommunity" | "addrDetail";
+
+type MenuItem = {
+  desc: string;
+  label: string;
+};
+
+type OwnerAddress = {
+  community?: string;
+  detail?: string;
+  latitude?: number;
+  locationName?: string;
+  longitude?: number;
+};
+
+type OwnerMeHomeResponse = {
+  address?: null | OwnerAddress;
+  pets?: OwnerPetItem[];
+  profile?: AuthProfile | null;
+};
+
+type OwnerMePageCustom = {
+  chooseMapLocation: () => void;
+  closeAddressSheet: () => void;
+  goAddPet: () => void;
+  goProfile: () => void;
+  loadProfile: () => Promise<void>;
+  noop: () => void;
+  onAddrInput: (
+    event: WechatMiniprogram.CustomEvent<
+      { value: string },
+      Record<string, never>,
+      { field?: string }
+    >,
+  ) => void;
+  onMenu: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { label?: string }
+    >,
+  ) => void;
+  openAddressSheet: () => void;
+  pendingOpenAddress?: boolean;
+  saveAddress: () => Promise<void>;
+  switchStudent: () => void;
+  useCurrentGPS: () => void;
+};
+
+type OwnerMePageData = {
+  addrCommunity: string;
+  addrDetail: string;
+  address: null | OwnerAddress;
+  addrLatitude: number;
+  addrLocationName: string;
+  addrLongitude: number;
+  loading: boolean;
+  menu: MenuItem[];
+  pets: OwnerPetItem[];
+  profile: AuthProfile | null;
+  profileInitial: string;
+  savingAddress: boolean;
+  showAddressSheet: boolean;
+};
+
+type OwnerPetItem = {
+  age?: string;
+  breed?: string;
+  flags?: string[];
+  id?: string;
+  image?: string;
+  name?: string;
+  note?: string;
+  species?: string;
+};
+
+const MENU: MenuItem[] = [
   { desc: "18+ 实名核验，保障入户安全", label: "实名认证" },
   { desc: "接单、签到与完工节点提醒", label: "订阅消息授权" },
   { desc: "门牌限时开放与访问留痕", label: "隐私设置" },
@@ -9,14 +86,18 @@ const MENU = [
   { desc: "09:00–21:00 在线协助", label: "联系客服" },
 ];
 
-Page({
+const isAddrField = (value: unknown): value is AddrField =>
+  value === "addrCommunity" || value === "addrDetail";
+
+Page<OwnerMePageData, OwnerMePageCustom>({
   chooseMapLocation() {
     wx.chooseLocation({
       fail: (error) => {
         if ((error.errMsg || "").includes("cancel")) {
           return;
         }
-        wx.showToast({
+
+        void wx.showToast({
           icon: "none",
           title: "请授权定位，或点下方使用当前定位",
         });
@@ -55,19 +136,20 @@ Page({
 
   goAddPet() {
     tapFeedback();
-    wx.navigateTo({ url: "/pages/owner/pet-edit/index" });
+    void wx.navigateTo({ url: "/pages/owner/pet-edit/index" });
   },
 
   goProfile() {
-    wx.navigateTo({ url: "/pages/profile/index" });
+    void wx.navigateTo({ url: "/pages/profile/index" });
   },
 
   async loadProfile() {
     try {
-      const home = await request("/v1/owner/home");
-      const profile = {
-        ...home.profile,
-        avatar: mediaUrl(home.profile.avatar),
+      const home = await request<OwnerMeHomeResponse>("/v1/owner/home");
+      const rawProfile = home.profile || {};
+      const profile: AuthProfile = {
+        ...rawProfile,
+        avatar: mediaUrl(rawProfile.avatar),
       };
       const pets = (home.pets || []).map((pet) => ({
         ...pet,
@@ -77,14 +159,12 @@ Page({
       const openSheet = Boolean(this.pendingOpenAddress);
       this.pendingOpenAddress = false;
       this.setData({
-        addrCommunity: address ? address.community || "" : "",
-        addrDetail: address ? address.detail || "" : "",
+        addrCommunity: address?.community || "",
+        addrDetail: address?.detail || "",
         address,
-        addrLatitude: address ? address.latitude || 0 : 0,
-        addrLocationName: address
-          ? address.locationName || address.community || ""
-          : "",
-        addrLongitude: address ? address.longitude || 0 : 0,
+        addrLatitude: address?.latitude || 0,
+        addrLocationName: address?.locationName || address?.community || "",
+        addrLongitude: address?.longitude || 0,
         loading: false,
         menu: MENU.map((item) => {
           if (item.label === "实名认证") {
@@ -97,8 +177,10 @@ Page({
                   : status === "REJECTED"
                     ? "未通过，请重新提交"
                     : "交易前须完成";
+
             return { ...item, desc };
           }
+
           return item;
         }),
         pets,
@@ -108,7 +190,7 @@ Page({
       });
     } catch (error) {
       this.setData({ loading: false });
-      wx.showToast({ icon: "none", title: error.message });
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     }
   },
 
@@ -116,21 +198,23 @@ Page({
 
   onAddrInput(event) {
     const field = event.currentTarget.dataset.field;
-    if (field) {
+
+    if (isAddrField(field)) {
       this.setData({ [field]: event.detail.value });
     }
   },
 
   onLoad(options) {
-    if (options && options.openAddress === "1") {
+    if (options.openAddress === "1") {
       this.pendingOpenAddress = true;
     }
   },
 
   onMenu(event) {
     const label = event.currentTarget.dataset.label;
+
     if (label === "联系客服") {
-      wx.showModal({
+      void wx.showModal({
         confirmColor: "#DF7A4B",
         content: "客服在线时间 09:00–21:00，订单内也可随时一键上报异常。",
         showCancel: false,
@@ -138,32 +222,41 @@ Page({
       });
       return;
     }
+
     if (label === "订阅消息授权") {
       wx.requestSubscribeMessage({
-        fail: () => wx.showToast({ icon: "none", title: "模板待配置" }),
-        success: () =>
-          wx.showToast({ icon: "none", title: "消息模板尚未配置" }),
+        fail: () => {
+          void wx.showToast({ icon: "none", title: "模板待配置" });
+        },
+        success: () => {
+          void wx.showToast({ icon: "none", title: "消息模板尚未配置" });
+        },
         tmplIds: [],
       });
       return;
     }
+
     if (label === "实名认证") {
-      wx.navigateTo({ url: "/pages/identity/index" });
+      void wx.navigateTo({ url: "/pages/identity/index" });
       return;
     }
+
     if (label === "服务协议与退款规则") {
-      wx.navigateTo({ url: "/pages/agreement/index?role=owner" });
+      void wx.navigateTo({ url: "/pages/agreement/index?role=owner" });
       return;
     }
-    wx.showToast({ icon: "none", title: "该设置项即将上线" });
+
+    void wx.showToast({ icon: "none", title: "该设置项即将上线" });
   },
 
   onPullDownRefresh() {
-    this.loadProfile().finally(() => wx.stopPullDownRefresh());
+    void this.loadProfile().finally(() => {
+      void wx.stopPullDownRefresh();
+    });
   },
 
   onShow() {
-    this.loadProfile();
+    void this.loadProfile();
   },
 
   openAddressSheet() {
@@ -175,27 +268,33 @@ Page({
     if (this.data.savingAddress) {
       return;
     }
+
     const community =
       this.data.addrCommunity.trim() || this.data.addrLocationName.trim();
     const detail = this.data.addrDetail.trim();
+
     if (!this.data.addrLatitude || !this.data.addrLongitude) {
-      wx.showToast({
+      void wx.showToast({
         icon: "none",
         title: "请先选一个地图定位点或使用当前定位",
       });
       return;
     }
+
     if (!community) {
-      wx.showToast({ icon: "none", title: "请填写小区或位置名称" });
+      void wx.showToast({ icon: "none", title: "请填写小区或位置名称" });
       return;
     }
+
     if (!detail) {
-      wx.showToast({ icon: "none", title: "请填写详细门牌号" });
+      void wx.showToast({ icon: "none", title: "请填写详细门牌号" });
       return;
     }
+
     this.setData({ savingAddress: true });
+
     try {
-      const saved = await request("/v1/owner/address", {
+      const saved = await request<OwnerAddress>("/v1/owner/address", {
         data: {
           community,
           detail,
@@ -210,9 +309,12 @@ Page({
         address: saved,
         showAddressSheet: false,
       });
-      wx.showToast({ icon: "success", title: "服务地址已保存" });
+      void wx.showToast({ icon: "success", title: "服务地址已保存" });
     } catch (error) {
-      wx.showToast({ icon: "none", title: error.message || "保存失败" });
+      void wx.showToast({
+        icon: "none",
+        title: getErrorMessage(error, "保存失败"),
+      });
     } finally {
       this.setData({ savingAddress: false });
     }
@@ -220,14 +322,17 @@ Page({
 
   switchStudent() {
     tapFeedback();
-    wx.reLaunch({ url: "/pages/student/hall/index" });
+    void wx.reLaunch({ url: "/pages/student/hall/index" });
   },
 
   useCurrentGPS() {
     tapFeedback();
     wx.getLocation({
       fail: () => {
-        wx.showToast({ icon: "none", title: "定位未授权，请在设置中开启" });
+        void wx.showToast({
+          icon: "none",
+          title: "定位未授权，请在设置中开启",
+        });
       },
       isHighAccuracy: true,
       success: (res) => {
@@ -239,7 +344,7 @@ Page({
             "当前定位位置",
           addrLongitude: res.longitude,
         });
-        wx.showToast({ icon: "success", title: "已获取当前位置坐标" });
+        void wx.showToast({ icon: "success", title: "已获取当前位置坐标" });
       },
       type: "gcj02",
     });

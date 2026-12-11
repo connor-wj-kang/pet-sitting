@@ -2,19 +2,21 @@ Component({
   data: { statusBarHeight: 20 },
   lifetimes: {
     attached() {
-      const info = wx.getWindowInfo
-        ? wx.getWindowInfo()
-        : wx.getSystemInfoSync();
+      const info =
+        typeof wx.getWindowInfo === "function"
+          ? wx.getWindowInfo()
+          : wx.getSystemInfoSync();
       this.setData({ statusBarHeight: info.statusBarHeight || 20 });
     },
   },
   methods: {
     onBack() {
       const pages = getCurrentPages();
+
       if (pages.length > 1) {
-        wx.navigateBack();
+        void wx.navigateBack();
       } else {
-        wx.reLaunch({
+        void wx.reLaunch({
           url: this.data.fallbackUrl || "/pages/owner/home/index",
         });
       }

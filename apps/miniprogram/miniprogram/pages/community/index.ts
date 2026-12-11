@@ -1,4 +1,13 @@
-import { mediaUrl, request, upload } from "../../utils/api.js";
+import type { DecoratedPost, PostInput } from "../../utils/format.js";
+import type {
+  CanvasLike,
+  MilestoneStyle,
+  MoodCode,
+  MoodTheme,
+  PosterStyle,
+} from "../../utils/moment-card.js";
+
+import { getErrorMessage, mediaUrl, request, upload } from "../../utils/api.js";
 import { decoratePost, tapFeedback } from "../../utils/format.js";
 import {
   buildShareTitle,
@@ -10,6 +19,186 @@ import {
   renderShareCard54,
 } from "../../utils/moment-card.js";
 
+type CommunityPageCustom = {
+  appendDraftImages: (paths: string[]) => void;
+  chooseImages: () => void;
+  closeComposer: () => void;
+  closeMilestoneSheet: () => void;
+  closeShareSheet: () => void;
+  generateMilestoneCards: (
+    selected: SelectablePost[],
+    title: string,
+  ) => Promise<void>;
+  generateShareCards: (post: SelectablePost) => Promise<void>;
+  getCanvasNode: (selector: string) => Promise<CanvasLike | null>;
+  getSelectedMoments: () => SelectablePost[];
+  loadMore: () => Promise<void>;
+  loadMyPets: () => Promise<void>;
+  loadPosts: (reset?: boolean, showLoading?: boolean) => Promise<void>;
+  mediaRefreshAt?: number;
+  noop: () => void;
+  onContentInput: (event: WechatMiniprogram.Input) => void;
+  onMilestoneInput: (event: WechatMiniprogram.Input) => void;
+  onMilestoneTitleInput: (event: WechatMiniprogram.Input) => void;
+  onMomentCardTap: (
+    event: WechatMiniprogram.TouchEvent<Record<string, never>, { id?: string }>,
+  ) => void;
+  onPostImageError: () => void;
+  openComposer: () => void;
+  openMilestoneSheet: () => void;
+  openShareSheet: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { index?: number | string }
+    >,
+  ) => void;
+  pickDraftMood: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { code?: string }
+    >,
+  ) => void;
+  pickMilestoneTitle: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { title?: string }
+    >,
+  ) => void;
+  previewMilestonePoster: () => void;
+  previewPoster: () => void;
+  previewPostImage: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { postIndex?: number | string; src?: string }
+    >,
+  ) => void;
+  previewSelectedImage: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { src?: string }
+    >,
+  ) => void;
+  publish: () => Promise<void>;
+  refreshMilestoneCard: () => void;
+  refreshPostMedia: () => void;
+  removeImage: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { index?: number | string }
+    >,
+  ) => void;
+  retry: () => void;
+  saveMilestoneToAlbum: () => void;
+  savePosterToAlbum: () => void;
+  selectMoodFilter: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { code?: string }
+    >,
+  ) => void;
+  selectVisibility: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: string }
+    >,
+  ) => void;
+  switchMilestoneStyle: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { style?: string }
+    >,
+  ) => void;
+  switchPosterStyle: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { style?: string }
+    >,
+  ) => void;
+  toggleDraftPet: (
+    event: WechatMiniprogram.TouchEvent<Record<string, never>, { id?: string }>,
+  ) => void;
+  toggleHug: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { index?: number | string }
+    >,
+  ) => Promise<void>;
+  toggleMilestoneFooter: () => void;
+  togglePosterFooter: () => void;
+  toggleSelectMode: () => void;
+};
+
+type CommunityPageData = {
+  activeMood: string;
+  canPublish: boolean;
+  content: string;
+  draftMood: MoodCode;
+  draftMoodTheme: MoodTheme;
+  error: string;
+  hasMore: boolean;
+  images: DraftImage[];
+  loading: boolean;
+  loadingMore: boolean;
+  milestoneCardTitle: string;
+  milestoneShare54Path: string;
+  milestoneStyle: MilestoneStyle;
+  milestoneTempPath: string;
+  milestoneText: string;
+  milestoneTitlePresets: string[];
+  moodList: MoodTheme[];
+  myPets: OwnerPetItem[];
+  nextCursor: string;
+  posterStyle: PosterStyle;
+  posterTempPath: string;
+  posts: SelectablePost[];
+  publishing: boolean;
+  renderingMilestone: boolean;
+  renderingPoster: boolean;
+  role: "owner" | "student";
+  selectedPetId: string;
+  selectedPostIds: string[];
+  selectMode: boolean;
+  share54TempPath: string;
+  sharePost: null | SelectablePost;
+  showComposer: boolean;
+  showMilestoneFooter: boolean;
+  showMilestoneSheet: boolean;
+  showPosterFooter: boolean;
+  showShareSheet: boolean;
+  visibility: PostVisibility;
+};
+
+type DraftImage = {
+  path: string;
+  src: string;
+  url: string;
+};
+
+type FeedResponse = {
+  hasMore?: boolean;
+  items?: PostInput[];
+  nextCursor?: string;
+};
+
+type HugResponse = {
+  hugCount: number;
+  huggedByMe: boolean;
+};
+
+type OwnerPetItem = {
+  breed?: string;
+  id: string;
+  image?: string;
+  name?: string;
+  species?: string;
+};
+
+type PostVisibility = "PRIVATE" | "PUBLIC";
+
+type SelectablePost = DecoratedPost & {
+  selectOrder: number;
+};
+
 const MILESTONE_TITLE_PRESETS = [
   "这一年的成长",
   "相伴纪念册",
@@ -18,35 +207,55 @@ const MILESTONE_TITLE_PRESETS = [
   "我们的暖心时光",
 ];
 
-Page({
+const isMilestoneStyle = (value: unknown): value is MilestoneStyle =>
+  value === "almanac" || value === "film" || value === "timeline";
+
+const isPosterStyle = (value: unknown): value is PosterStyle =>
+  value === "letter" || value === "mood" || value === "polaroid";
+
+const isPostVisibility = (value: unknown): value is PostVisibility =>
+  value === "PRIVATE" || value === "PUBLIC";
+
+Page<CommunityPageData, CommunityPageCustom>({
+  appendDraftImages(paths) {
+    const images = this.data.images.concat(
+      paths.filter(Boolean).map((path) => ({ path, src: path, url: "" })),
+    );
+    this.setData({
+      canPublish: Boolean(this.data.content.trim() || images.length),
+      images,
+    });
+  },
+
   chooseImages() {
     const remaining = 9 - this.data.images.length;
+
     if (remaining <= 0) {
-      wx.showToast({ icon: "none", title: "每次最多选 9 张照片哦" });
+      void wx.showToast({ icon: "none", title: "每次最多选 9 张照片哦" });
       return;
     }
-    const options = {
-      count: remaining,
-      mediaType: ["image"],
-      sizeType: ["compressed"],
-      sourceType: ["album", "camera"],
-      success: (result) => {
-        const paths = result.tempFiles
-          ? result.tempFiles.map((file) => file.tempFilePath)
-          : result.tempFilePaths || [];
-        const images = this.data.images.concat(
-          paths.filter(Boolean).map((path) => ({ path, src: path, url: "" })),
-        );
-        this.setData({
-          canPublish: Boolean(this.data.content.trim() || images.length),
-          images,
-        });
-      },
-    };
-    if (wx.chooseMedia) {
-      wx.chooseMedia(options);
+
+    if (typeof wx.chooseMedia === "function") {
+      wx.chooseMedia({
+        count: remaining,
+        mediaType: ["image"],
+        sizeType: ["compressed"],
+        sourceType: ["album", "camera"],
+        success: (result) => {
+          this.appendDraftImages(
+            result.tempFiles.map((file) => file.tempFilePath),
+          );
+        },
+      });
     } else {
-      wx.chooseImage(options);
+      wx.chooseImage({
+        count: remaining,
+        sizeType: ["compressed"],
+        sourceType: ["album", "camera"],
+        success: (result) => {
+          this.appendDraftImages(result.tempFilePaths || []);
+        },
+      });
     }
   },
 
@@ -106,12 +315,15 @@ Page({
     if (!selected || selected.length < 2) {
       return;
     }
+
     this.setData({ renderingMilestone: true });
+
     try {
       const [milestoneCanvas, shareCanvas] = await Promise.all([
         this.getCanvasNode("#milestoneCanvas"),
         this.getCanvasNode("#share54Canvas"),
       ]);
+
       if (milestoneCanvas) {
         const path = await renderMilestoneCard(milestoneCanvas, selected, {
           showFooter: this.data.showMilestoneFooter,
@@ -120,6 +332,7 @@ Page({
         });
         this.setData({ milestoneTempPath: path });
       }
+
       if (shareCanvas) {
         const sharePath = await renderMilestoneShare54(shareCanvas, selected, {
           title,
@@ -127,7 +340,7 @@ Page({
         this.setData({ milestoneShare54Path: sharePath });
       }
     } catch {
-      wx.showToast({ icon: "none", title: "生成里程卡失败，请重试" });
+      void wx.showToast({ icon: "none", title: "生成里程卡失败，请重试" });
     } finally {
       this.setData({ renderingMilestone: false });
     }
@@ -135,11 +348,13 @@ Page({
 
   async generateShareCards(post) {
     this.setData({ renderingPoster: true });
+
     try {
       const [posterCanvas, shareCanvas] = await Promise.all([
         this.getCanvasNode("#posterCanvas"),
         this.getCanvasNode("#share54Canvas"),
       ]);
+
       if (posterCanvas) {
         const posterPath = await renderPosterCard(posterCanvas, post, {
           showFooter: this.data.showPosterFooter,
@@ -147,12 +362,13 @@ Page({
         });
         this.setData({ posterTempPath: posterPath });
       }
+
       if (shareCanvas) {
         const sharePath = await renderShareCard54(shareCanvas, post);
         this.setData({ share54TempPath: sharePath });
       }
     } catch {
-      wx.showToast({ icon: "none", title: "生成卡片预览失败，请重试" });
+      void wx.showToast({ icon: "none", title: "生成卡片预览失败，请重试" });
     } finally {
       this.setData({ renderingPoster: false });
     }
@@ -164,24 +380,31 @@ Page({
         .in(this)
         .select(selector)
         .fields({ node: true, size: true })
-        .exec((res) => {
-          resolve(res && res[0] ? res[0].node : null);
+        .exec((res: Array<null | { node?: CanvasLike }> | undefined) => {
+          resolve(res?.[0]?.node ?? null);
         });
     });
   },
 
   getSelectedMoments() {
-    const byId = {};
+    const byId: Record<string, SelectablePost> = {};
+
     for (const p of this.data.posts) {
-      byId[p.id] = p;
+      if (p.id) {
+        byId[p.id] = p;
+      }
     }
-    return this.data.selectedPostIds.map((id) => byId[id]).filter(Boolean);
+
+    return this.data.selectedPostIds
+      .map((id) => byId[id])
+      .filter((item): item is SelectablePost => item !== undefined);
   },
 
   async loadMore() {
     if (this.data.loading || this.data.loadingMore || !this.data.hasMore) {
       return;
     }
+
     this.setData({ loadingMore: true });
     await this.loadPosts(false, false);
     this.setData({ loadingMore: false });
@@ -189,7 +412,7 @@ Page({
 
   async loadMyPets() {
     try {
-      const pets = await request("/v1/owner/pets");
+      const pets = await request<OwnerPetItem[]>("/v1/owner/pets");
       this.setData({ myPets: pets || [] });
     } catch {
       return;
@@ -200,20 +423,27 @@ Page({
     if (reset && showLoading) {
       this.setData({ error: "", loading: true });
     }
+
     try {
       const cursor = reset ? "" : this.data.nextCursor;
       const parts = ["limit=10"];
+
       if (cursor) {
         parts.push(`cursor=${encodeURIComponent(cursor)}`);
       }
+
       if (this.data.activeMood && this.data.activeMood !== "ALL") {
         parts.push(`mood=${encodeURIComponent(this.data.activeMood)}`);
       }
-      const feed = await request(`/v1/community/posts?${parts.join("&")}`);
-      const selectedIds = this.data.selectedPostIds || [];
-      const decorateWithSelection = (raw) => {
+
+      const feed = await request<FeedResponse>(
+        `/v1/community/posts?${parts.join("&")}`,
+      );
+      const selectedIds = this.data.selectedPostIds;
+      const decorateWithSelection = (raw: PostInput): SelectablePost => {
         const d = decoratePost(raw);
-        const idx = selectedIds.indexOf(d.id);
+        const idx = d.id ? selectedIds.indexOf(d.id) : -1;
+
         return { ...d, selectOrder: idx >= 0 ? idx + 1 : 0 };
       };
       const items = (feed.items || []).map(decorateWithSelection);
@@ -225,7 +455,7 @@ Page({
         posts: reset ? items : this.data.posts.concat(items),
       });
     } catch (error) {
-      this.setData({ error: error.message, loading: false });
+      this.setData({ error: getErrorMessage(error), loading: false });
     }
   },
 
@@ -240,10 +470,10 @@ Page({
   },
 
   onLoad(options) {
-    const role = options && options.role === "student" ? "student" : "owner";
+    const role = options.role === "student" ? "student" : "owner";
     this.setData({ role });
-    this.loadPosts(true);
-    this.loadMyPets();
+    void this.loadPosts(true);
+    void this.loadMyPets();
   },
 
   onMilestoneInput(event) {
@@ -258,21 +488,34 @@ Page({
     if (!this.data.selectMode) {
       return;
     }
+
     tapFeedback();
     const id = event.currentTarget.dataset.id;
+
+    if (!id) {
+      return;
+    }
+
     const ids = this.data.selectedPostIds.slice();
     const pos = ids.indexOf(id);
+
     if (pos >= 0) {
       ids.splice(pos, 1);
     } else {
       if (ids.length >= 6) {
-        wx.showToast({ icon: "none", title: "一张里程卡最多收录 6 条时光哦" });
+        void wx.showToast({
+          icon: "none",
+          title: "一张里程卡最多收录 6 条时光哦",
+        });
         return;
       }
+
       ids.push(id);
     }
+
     const posts = this.data.posts.map((p) => {
-      const idx = ids.indexOf(p.id);
+      const idx = p.id ? ids.indexOf(p.id) : -1;
+
       return { ...p, selectOrder: idx >= 0 ? idx + 1 : 0 };
     });
     this.setData({ posts, selectedPostIds: ids });
@@ -283,16 +526,23 @@ Page({
   },
 
   onPullDownRefresh() {
-    this.loadPosts(true, false).finally(() => wx.stopPullDownRefresh());
+    void this.loadPosts(true, false).finally(() => {
+      void wx.stopPullDownRefresh();
+    });
   },
 
   onReachBottom() {
-    this.loadMore();
+    void this.loadMore();
   },
 
   onShareAppMessage() {
-    if (this.data.showMilestoneSheet && this.data.selectedPostIds.length >= 2) {
-      const firstId = this.data.selectedPostIds[0];
+    const firstId = this.data.selectedPostIds[0];
+
+    if (
+      this.data.showMilestoneSheet &&
+      firstId &&
+      this.data.selectedPostIds.length >= 2
+    ) {
       return {
         imageUrl:
           this.data.milestoneShare54Path || this.data.milestoneTempPath || "",
@@ -300,14 +550,17 @@ Page({
         title: `${this.data.milestoneCardTitle || "毛孩子的成长里程"} · 收录 ${this.data.selectedPostIds.length} 个珍贵瞬间`,
       };
     }
+
     const post = this.data.sharePost;
-    if (post) {
+
+    if (post && post.id) {
       return {
         imageUrl: this.data.share54TempPath || this.data.posterTempPath || "",
         path: `/pages/moment/index?id=${encodeURIComponent(post.id)}`,
         title: buildShareTitle(post),
       };
     }
+
     return {
       path: "/pages/community/index?role=owner",
       title: "邻宠到家 · 毛孩子时光册",
@@ -316,25 +569,26 @@ Page({
 
   onShow() {
     if (!this.data.loading) {
-      this.loadPosts(true, false);
-      this.loadMyPets();
+      void this.loadPosts(true, false);
+      void this.loadMyPets();
     }
   },
 
   openComposer() {
     tapFeedback();
     const defaultPetId =
-      this.data.selectedPetId ||
-      (this.data.myPets[0] ? this.data.myPets[0].id : "");
+      this.data.selectedPetId || this.data.myPets[0]?.id || "";
     this.setData({ selectedPetId: defaultPetId, showComposer: true });
   },
 
   openMilestoneSheet() {
     const selected = this.getSelectedMoments();
+
     if (selected.length < 2) {
-      wx.showToast({ icon: "none", title: "请至少选择 2 条时光记录" });
+      void wx.showToast({ icon: "none", title: "请至少选择 2 条时光记录" });
       return;
     }
+
     tapFeedback();
     const firstPet = selected.find((p) => p.petName);
     const defaultTitle =
@@ -346,33 +600,35 @@ Page({
       milestoneTempPath: "",
       showMilestoneSheet: true,
     });
-    this.generateMilestoneCards(selected, defaultTitle);
+    void this.generateMilestoneCards(selected, defaultTitle);
   },
 
   openShareSheet(event) {
     tapFeedback();
     const idx = Number(event.currentTarget.dataset.index);
     const post = this.data.posts[idx];
+
     if (!post) {
       return;
     }
+
     this.setData({
       posterTempPath: "",
       share54TempPath: "",
       sharePost: post,
       showShareSheet: true,
     });
-    this.generateShareCards(post);
+    void this.generateShareCards(post);
   },
 
   pickDraftMood(event) {
     tapFeedback();
-    const code = event.currentTarget.dataset.code;
+    const theme = getMoodTheme(event.currentTarget.dataset.code);
     this.setData({
-      draftMood: code,
-      draftMoodTheme: getMoodTheme(code),
+      draftMood: theme.code,
+      draftMoodTheme: theme,
       milestoneText:
-        code === "BIRTHDAY" || code === "ANNIVERSARY"
+        theme.code === "BIRTHDAY" || theme.code === "ANNIVERSARY"
           ? this.data.milestoneText
           : "",
     });
@@ -380,16 +636,17 @@ Page({
 
   pickMilestoneTitle(event) {
     tapFeedback();
-    const title = event.currentTarget.dataset.title;
+    const title = event.currentTarget.dataset.title || "";
     this.setData({ milestoneCardTitle: title, milestoneTempPath: "" });
-    this.generateMilestoneCards(this.getSelectedMoments(), title);
+    void this.generateMilestoneCards(this.getSelectedMoments(), title);
   },
 
   previewMilestonePoster() {
     if (!this.data.milestoneTempPath) {
       return;
     }
-    wx.previewImage({
+
+    void wx.previewImage({
       current: this.data.milestoneTempPath,
       urls: [this.data.milestoneTempPath],
     });
@@ -399,7 +656,8 @@ Page({
     if (!this.data.posterTempPath) {
       return;
     }
-    wx.previewImage({
+
+    void wx.previewImage({
       current: this.data.posterTempPath,
       urls: [this.data.posterTempPath],
     });
@@ -407,19 +665,21 @@ Page({
 
   previewPostImage(event) {
     const post = this.data.posts[Number(event.currentTarget.dataset.postIndex)];
+
     if (!post) {
       return;
     }
+
     wx.previewImage({
-      current: event.currentTarget.dataset.src,
+      current: event.currentTarget.dataset.src || "",
       fail: () => this.refreshPostMedia(),
       urls: post.images.map((item) => item.url),
     });
   },
 
   previewSelectedImage(event) {
-    wx.previewImage({
-      current: event.currentTarget.dataset.src,
+    void wx.previewImage({
+      current: event.currentTarget.dataset.src || "",
       urls: this.data.images.map((item) => item.src),
     });
   },
@@ -428,41 +688,50 @@ Page({
     if (this.data.publishing) {
       return;
     }
+
     const content = this.data.content.trim();
+
     if (!content && !this.data.images.length) {
-      wx.showToast({ icon: "none", title: "写点文字或选一张照片吧" });
+      void wx.showToast({ icon: "none", title: "写点文字或选一张照片吧" });
       return;
     }
+
     this.setData({ publishing: true });
+
     try {
       const images = this.data.images.slice();
-      for (let index = 0; index < images.length; index += 1) {
-        if (!images[index].url) {
-          const result = await upload(images[index].path);
+
+      for (const [index, current] of images.entries()) {
+        if (!current.url) {
+          const result = await upload(current.path);
           images[index] = {
-            ...images[index],
+            ...current,
             src: mediaUrl(result.url),
             url: result.path,
           };
           this.setData({ images });
         }
       }
+
       const pet = this.data.myPets.find(
         (p) => p.id === this.data.selectedPetId,
       );
-      const created = await request("/v1/community/posts", {
-        data: {
-          content,
-          images: images.map((item) => item.url).filter(Boolean),
-          milestoneText: this.data.milestoneText.trim(),
-          mood: this.data.draftMood,
-          petBreed: pet ? pet.breed || pet.species : "",
-          petId: pet ? pet.id : "",
-          petName: pet ? pet.name : "",
-          visibility: this.data.visibility,
+      const created = await request<{ moderationStatus?: string }>(
+        "/v1/community/posts",
+        {
+          data: {
+            content,
+            images: images.map((item) => item.url).filter(Boolean),
+            milestoneText: this.data.milestoneText.trim(),
+            mood: this.data.draftMood,
+            petBreed: pet ? pet.breed || pet.species || "" : "",
+            petId: pet ? pet.id : "",
+            petName: pet ? pet.name || "" : "",
+            visibility: this.data.visibility,
+          },
+          method: "POST",
         },
-        method: "POST",
-      });
+      );
       tapFeedback();
       this.setData({
         canPublish: false,
@@ -471,18 +740,21 @@ Page({
         milestoneText: "",
         showComposer: false,
       });
-      wx.showToast({
+      void wx.showToast({
         icon: "success",
         title:
           this.data.visibility === "PRIVATE"
             ? "已珍藏到时光册"
-            : created && created.moderationStatus === "PENDING"
+            : created.moderationStatus === "PENDING"
               ? "已记下，等待审核公开"
               : "时光卡已记下",
       });
       await this.loadPosts(true, false);
     } catch (error) {
-      wx.showToast({ icon: "none", title: error.message || "发布失败" });
+      void wx.showToast({
+        icon: "none",
+        title: getErrorMessage(error, "发布失败"),
+      });
     } finally {
       this.setData({ publishing: false });
     }
@@ -491,7 +763,7 @@ Page({
   refreshMilestoneCard() {
     tapFeedback();
     this.setData({ milestoneTempPath: "" });
-    this.generateMilestoneCards(
+    void this.generateMilestoneCards(
       this.getSelectedMoments(),
       this.data.milestoneCardTitle,
     );
@@ -499,11 +771,13 @@ Page({
 
   refreshPostMedia() {
     const now = Date.now();
+
     if (this.mediaRefreshAt && now - this.mediaRefreshAt < 60000) {
       return;
     }
+
     this.mediaRefreshAt = now;
-    this.loadPosts(true, false);
+    void this.loadPosts(true, false);
   },
 
   removeImage(event) {
@@ -517,14 +791,16 @@ Page({
   },
 
   retry() {
-    this.loadPosts(true);
+    void this.loadPosts(true);
   },
 
   saveMilestoneToAlbum() {
     const filePath = this.data.milestoneTempPath;
+
     if (!filePath) {
       return;
     }
+
     tapFeedback();
     wx.saveImageToPhotosAlbum({
       fail: (err) => {
@@ -536,27 +812,30 @@ Page({
               "请在设置中开启「保存到相册」权限，即可保存这张成长里程卡发朋友圈。",
             success: (r) => {
               if (r.confirm) {
-                wx.openSetting();
+                void wx.openSetting();
               }
             },
             title: "需要相册权限",
           });
           return;
         }
-        wx.showToast({ icon: "none", title: "保存已取消" });
+
+        void wx.showToast({ icon: "none", title: "保存已取消" });
       },
       filePath,
       success: () => {
-        wx.showToast({ icon: "success", title: "成长里程卡已保存到相册" });
+        void wx.showToast({ icon: "success", title: "成长里程卡已保存到相册" });
       },
     });
   },
 
   savePosterToAlbum() {
     const filePath = this.data.posterTempPath;
+
     if (!filePath) {
       return;
     }
+
     tapFeedback();
     wx.saveImageToPhotosAlbum({
       fail: (err) => {
@@ -568,45 +847,54 @@ Page({
               "请在设置中开启「保存到相册」权限，即可保存这张时光纪念卡发朋友圈。",
             success: (r) => {
               if (r.confirm) {
-                wx.openSetting();
+                void wx.openSetting();
               }
             },
             title: "需要相册权限",
           });
           return;
         }
-        wx.showToast({ icon: "none", title: "保存已取消" });
+
+        void wx.showToast({ icon: "none", title: "保存已取消" });
       },
       filePath,
       success: () => {
-        wx.showToast({ icon: "success", title: "纪念卡已保存到相册" });
+        void wx.showToast({ icon: "success", title: "纪念卡已保存到相册" });
       },
     });
   },
 
   selectMoodFilter(event) {
     tapFeedback();
-    const code = event.currentTarget.dataset.code;
+    const code = event.currentTarget.dataset.code || "ALL";
+
     if (code === this.data.activeMood) {
       return;
     }
+
     this.setData({ activeMood: code });
-    this.loadPosts(true);
+    void this.loadPosts(true);
   },
 
   selectVisibility(event) {
     tapFeedback();
-    this.setData({ visibility: event.currentTarget.dataset.value });
+    const value = event.currentTarget.dataset.value;
+
+    if (isPostVisibility(value)) {
+      this.setData({ visibility: value });
+    }
   },
 
   switchMilestoneStyle(event) {
     tapFeedback();
     const style = event.currentTarget.dataset.style;
-    if (style === this.data.milestoneStyle) {
+
+    if (!isMilestoneStyle(style) || style === this.data.milestoneStyle) {
       return;
     }
+
     this.setData({ milestoneStyle: style, milestoneTempPath: "" });
-    this.generateMilestoneCards(
+    void this.generateMilestoneCards(
       this.getSelectedMoments(),
       this.data.milestoneCardTitle,
     );
@@ -615,16 +903,22 @@ Page({
   switchPosterStyle(event) {
     tapFeedback();
     const style = event.currentTarget.dataset.style;
-    if (style === this.data.posterStyle || !this.data.sharePost) {
+
+    if (
+      !isPosterStyle(style) ||
+      style === this.data.posterStyle ||
+      !this.data.sharePost
+    ) {
       return;
     }
+
     this.setData({ posterStyle: style, posterTempPath: "" });
-    this.generateShareCards(this.data.sharePost);
+    void this.generateShareCards(this.data.sharePost);
   },
 
   toggleDraftPet(event) {
     tapFeedback();
-    const id = event.currentTarget.dataset.id;
+    const id = event.currentTarget.dataset.id || "";
     this.setData({ selectedPetId: this.data.selectedPetId === id ? "" : id });
   },
 
@@ -632,20 +926,28 @@ Page({
     tapFeedback();
     const idx = Number(event.currentTarget.dataset.index);
     const target = this.data.posts[idx];
-    if (!target) {
+
+    if (!target || !target.id) {
       return;
     }
+
     try {
-      const res = await request(`/v1/community/posts/${target.id}/hug`, {
-        method: "POST",
-      });
+      const res = await request<HugResponse>(
+        `/v1/community/posts/${target.id}/hug`,
+        {
+          method: "POST",
+        },
+      );
       const key = `posts[${idx}]`;
       this.setData({
         [`${key}.hugCount`]: res.hugCount,
         [`${key}.huggedByMe`]: res.huggedByMe,
       });
     } catch (error) {
-      wx.showToast({ icon: "none", title: error.message || "操作失败" });
+      void wx.showToast({
+        icon: "none",
+        title: getErrorMessage(error, "操作失败"),
+      });
     }
   },
 
@@ -655,7 +957,7 @@ Page({
       milestoneTempPath: "",
       showMilestoneFooter: !this.data.showMilestoneFooter,
     });
-    this.generateMilestoneCards(
+    void this.generateMilestoneCards(
       this.getSelectedMoments(),
       this.data.milestoneCardTitle,
     );
@@ -663,14 +965,16 @@ Page({
 
   togglePosterFooter() {
     tapFeedback();
+
     if (!this.data.sharePost) {
       return;
     }
+
     this.setData({
       posterTempPath: "",
       showPosterFooter: !this.data.showPosterFooter,
     });
-    this.generateShareCards(this.data.sharePost);
+    void this.generateShareCards(this.data.sharePost);
   },
 
   toggleSelectMode() {

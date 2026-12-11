@@ -1,4 +1,13 @@
-import { mediaUrl, q, request, upload } from "@miniprogram/utils/api.js";
+import {
+  createApiError,
+  getErrorCode,
+  getErrorMessage,
+  getErrorStatusCode,
+  mediaUrl,
+  q,
+  request,
+  upload,
+} from "@miniprogram/utils/api.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type MockApp = {
@@ -317,5 +326,21 @@ describe("miniprogram utils/api", () => {
     await expect(upload("wxfile://offline.jpg")).rejects.toThrow(
       "图片上传失败",
     );
+  });
+
+  it("extracts typed error codes, status codes, and fallback messages safely", () => {
+    const apiErr = createApiError("失败原因", 422, "INVALID_INPUT");
+    expect(apiErr.message).toBe("失败原因");
+    expect(getErrorCode(apiErr)).toBe("INVALID_INPUT");
+    expect(getErrorStatusCode(apiErr)).toBe(422);
+    expect(getErrorMessage(apiErr)).toBe("失败原因");
+
+    expect(getErrorCode({ code: "RATE_LIMITED" })).toBe("RATE_LIMITED");
+    expect(getErrorCode(null)).toBeUndefined();
+    expect(getErrorStatusCode({ statusCode: 503 })).toBe(503);
+    expect(getErrorStatusCode("boom")).toBeUndefined();
+    expect(getErrorMessage({ message: "自定义消息" })).toBe("自定义消息");
+    expect(getErrorMessage(null, "默认兜底")).toBe("默认兜底");
+    expect(getErrorMessage({})).toBe("操作失败");
   });
 });

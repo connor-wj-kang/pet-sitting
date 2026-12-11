@@ -1,4 +1,17 @@
-const OWNER_TABS = [
+type TabDataset = {
+  key?: string;
+  url?: string;
+};
+
+type TabItem = {
+  activeIcon: string;
+  icon: string;
+  key: string;
+  label: string;
+  url: string;
+};
+
+const OWNER_TABS: TabItem[] = [
   {
     activeIcon: "/assets/icons/tab-home-active.svg",
     icon: "/assets/icons/tab-home.svg",
@@ -29,7 +42,7 @@ const OWNER_TABS = [
   },
 ];
 
-const STUDENT_TABS = [
+const STUDENT_TABS: TabItem[] = [
   {
     activeIcon: "/assets/icons/tab-hall-active.svg",
     icon: "/assets/icons/tab-hall.svg",
@@ -70,19 +83,24 @@ Component({
     },
   },
   methods: {
-    onTap(event) {
+    onTap(
+      event: WechatMiniprogram.TouchEvent<Record<string, never>, TabDataset>,
+    ) {
       const { key, url } = event.currentTarget.dataset;
-      if (key === this.data.active) {
+
+      if (!url || key === this.data.active) {
         return;
       }
-      if (wx.vibrateShort) {
-        wx.vibrateShort({ type: "light" });
+
+      if (typeof wx.vibrateShort === "function") {
+        void wx.vibrateShort({ type: "light" });
       }
-      wx.reLaunch({ url });
+
+      void wx.reLaunch({ url });
     },
   },
   observers: {
-    role(value) {
+    role(value: string) {
       this.setData({ tabs: value === "student" ? STUDENT_TABS : OWNER_TABS });
     },
   },

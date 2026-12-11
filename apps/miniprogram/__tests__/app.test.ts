@@ -81,7 +81,7 @@ const loadAppModule = async ({
   return { app: registered as AppInstance, store, wxRequest };
 };
 
-describe("miniprogram app.js", () => {
+describe("miniprogram app.ts", () => {
   afterEach(() => {
     Reflect.deleteProperty(globalThis, "App");
     Reflect.deleteProperty(globalThis, "wx");

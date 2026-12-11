@@ -1,10 +1,77 @@
-import { q, request } from "../../../utils/api.js";
+import type { DecoratedTask, TaskInput } from "../../../utils/format.js";
+
+import { getErrorMessage, q, request } from "../../../utils/api.js";
 import {
   decorateTask,
   fmtTime,
   money,
   tapFeedback,
 } from "../../../utils/format.js";
+
+type AgreementInfo = {
+  title?: string;
+  version: string;
+};
+
+type IdentityResponse = {
+  verification?: {
+    status?: string;
+  };
+};
+
+type StudentConsentField =
+  "agreementAccepted" | "identityConfirmed" | "visitRecordConfirmed";
+
+type StudentTaskPageCustom = {
+  changePrice: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { delta?: number | string }
+    >,
+  ) => void;
+  goFulfill: () => void;
+  goHall: () => void;
+  goIdentity: () => void;
+  loadTask: () => Promise<void>;
+  onMessageInput: (event: WechatMiniprogram.Input) => void;
+  onPriceInput: (event: WechatMiniprogram.Input) => void;
+  showAgreement: () => void;
+  startTimer: () => void;
+  stopTimer: () => void;
+  submitBid: () => Promise<void>;
+  timer?: null | ReturnType<typeof setInterval>;
+  toggleConsent: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { field?: string }
+    >,
+  ) => void;
+  updateEstimate: (price: number) => void;
+};
+
+type StudentTaskPageData = {
+  agreement: AgreementInfo | null;
+  agreementAccepted: boolean;
+  agreementVersion: string;
+  canFulfill: boolean;
+  canQuote: boolean;
+  errorText: string;
+  feeText: string;
+  id: string;
+  identityConfirmed: boolean;
+  identityVerified: boolean;
+  loadError: boolean;
+  loading: boolean;
+  message: string;
+  myBidStatus: string;
+  navTitle: string;
+  price: number | string;
+  quoteTitle: string;
+  receiveText: string;
+  submitting: boolean;
+  task: DecoratedTask | null;
+  visitRecordConfirmed: boolean;
+};
 
 const DEAL_STATUSES = [
   "BOOKED",
@@ -15,10 +82,15 @@ const DEAL_STATUSES = [
 ];
 const LOAD_ERROR_TEXT = "无法查看该任务，可能已被取消或无访问权限";
 
-Page({
+const isStudentConsentField = (value: unknown): value is StudentConsentField =>
+  value === "agreementAccepted" ||
+  value === "identityConfirmed" ||
+  value === "visitRecordConfirmed";
+
+Page<StudentTaskPageData, StudentTaskPageCustom>({
   changePrice(event) {
     const delta = Number(event.currentTarget.dataset.delta);
-    const price = Math.max(20, this.data.price + delta);
+    const price = Math.max(20, (Number(this.data.price) || 0) + delta);
     this.setData({ price });
     this.updateEstimate(price);
   },
@@ -48,38 +120,43 @@ Page({
   },
 
   goFulfill() {
-    if (!this.data.canFulfill) {
+    if (!this.data.canFulfill || !this.data.task?.orderId) {
       return;
     }
-    wx.navigateTo({
+
+    void wx.navigateTo({
       url: `/pages/student/fulfill/index?id=${this.data.task.orderId}`,
     });
   },
 
   goHall() {
-    wx.reLaunch({ url: "/pages/student/hall/index" });
+    void wx.reLaunch({ url: "/pages/student/hall/index" });
   },
 
   goIdentity() {
-    wx.navigateTo({ url: "/pages/identity/index" });
+    void wx.navigateTo({ url: "/pages/identity/index" });
   },
 
   async loadTask() {
     this.setData({ errorText: "", loadError: false, loading: true });
+
     try {
       const [task, agreement, identity] = await Promise.all([
-        request(`/v1/tasks/${this.data.id}?${q({ role: "student" })}`),
-        request("/v1/agreements/current?role=sitter"),
-        request("/v1/identity/verification"),
+        request<TaskInput>(
+          `/v1/tasks/${this.data.id}?${q({ role: "student" })}`,
+        ),
+        request<AgreementInfo>("/v1/agreements/current?role=sitter"),
+        request<IdentityResponse>("/v1/identity/verification"),
       ]);
       const decorated = decorateTask(task);
       const verification = identity.verification || {};
       const myBidStatus = task.myBid ? task.myBid.status : "";
+      const budgetFen = task.budgetFen ?? 0;
       const defaultPrice = task.myBid
         ? task.myBid.priceFen / 100
         : task.mode === "fixed"
-          ? task.budgetFen / 100
-          : Math.max(20, Math.round((task.budgetFen * 0.8) / 100));
+          ? budgetFen / 100
+          : Math.max(20, Math.round((budgetFen * 0.8) / 100));
       this.setData({
         agreement,
         agreementVersion: agreement.version,
@@ -87,12 +164,12 @@ Page({
           myBidStatus === "WON" &&
           DEAL_STATUSES.includes(task.status) &&
           Boolean(task.orderId),
-        canQuote: task.status === "BIDDING" && task.remainingSec > 0,
+        canQuote: task.status === "BIDDING" && (task.remainingSec ?? 0) > 0,
         errorText: "",
         identityVerified: verification.status === "VERIFIED",
         loadError: false,
         loading: false,
-        message: task.myBid ? task.myBid.message : "",
+        message: task.myBid?.message || "",
         myBidStatus,
         navTitle:
           myBidStatus === "WON" && DEAL_STATUSES.includes(task.status)
@@ -109,11 +186,11 @@ Page({
       this.updateEstimate(defaultPrice);
     } catch (error) {
       this.setData({
-        errorText: error.message || LOAD_ERROR_TEXT,
+        errorText: getErrorMessage(error, LOAD_ERROR_TEXT),
         loadError: true,
         loading: false,
       });
-      wx.showToast({ icon: "none", title: error.message });
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     }
   },
 
@@ -123,9 +200,10 @@ Page({
 
   onLoad(options) {
     if (!options.id) {
-      wx.showToast({ icon: "none", title: "缺少任务编号" });
+      void wx.showToast({ icon: "none", title: "缺少任务编号" });
       return;
     }
+
     this.setData({ id: options.id });
   },
 
@@ -141,7 +219,7 @@ Page({
 
   onShow() {
     if (this.data.id) {
-      this.loadTask();
+      void this.loadTask();
       this.startTimer();
     }
   },
@@ -151,17 +229,19 @@ Page({
   },
 
   showAgreement() {
-    wx.navigateTo({ url: "/pages/agreement/index?role=sitter" });
+    void wx.navigateTo({ url: "/pages/agreement/index?role=sitter" });
   },
 
   startTimer() {
     this.stopTimer();
     this.timer = setInterval(() => {
       const task = this.data.task;
+
       if (!task || task.status !== "BIDDING") {
         return;
       }
-      const remainingSec = Math.max(0, task.remainingSec - 1);
+
+      const remainingSec = Math.max(0, (task.remainingSec ?? 0) - 1);
       this.setData({
         canQuote: remainingSec > 0,
         "task.remainingSec": remainingSec,
@@ -181,6 +261,7 @@ Page({
     if (!this.data.task || !this.data.canQuote || this.data.submitting) {
       return;
     }
+
     if (!this.data.identityVerified) {
       wx.showModal({
         confirmText: "去认证",
@@ -194,29 +275,41 @@ Page({
       });
       return;
     }
+
     if (
       !this.data.identityConfirmed ||
       !this.data.visitRecordConfirmed ||
       !this.data.agreementAccepted
     ) {
-      wx.showToast({
+      void wx.showToast({
         icon: "none",
         title: "请逐项确认实名、上门记录和服务协议",
       });
       return;
     }
+
     if (!this.data.agreementVersion) {
-      wx.showToast({ icon: "none", title: "协议版本加载失败，请刷新后重试" });
+      void wx.showToast({
+        icon: "none",
+        title: "协议版本加载失败，请刷新后重试",
+      });
       return;
     }
+
     const price = Number(this.data.price);
-    const budget = this.data.task.budgetFen / 100;
+    const budget = (this.data.task.budgetFen ?? 0) / 100;
+
     if (!price || price < 20 || price > budget) {
-      wx.showToast({ icon: "none", title: `报价需在 ¥20–¥${budget} 之间` });
+      void wx.showToast({
+        icon: "none",
+        title: `报价需在 ¥20–¥${budget} 之间`,
+      });
       return;
     }
+
     tapFeedback();
     this.setData({ submitting: true });
+
     try {
       await request(`/v1/tasks/${this.data.id}/bids`, {
         data: {
@@ -232,13 +325,13 @@ Page({
         },
         method: "POST",
       });
-      wx.showToast({
+      void wx.showToast({
         icon: "success",
         title: this.data.task.myBid ? "报价已更新" : "报价已提交",
       });
       await this.loadTask();
     } catch (error) {
-      wx.showToast({ icon: "none", title: error.message });
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     } finally {
       this.setData({ submitting: false });
     }
@@ -246,7 +339,8 @@ Page({
 
   toggleConsent(event) {
     const field = event.currentTarget.dataset.field;
-    if (field) {
+
+    if (isStudentConsentField(field)) {
       this.setData({ [field]: !this.data[field] });
     }
   },

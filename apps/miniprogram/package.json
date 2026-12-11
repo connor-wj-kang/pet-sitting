@@ -15,6 +15,7 @@
     "validate": "node ../../scripts/validate-miniprogram.mjs"
   },
   "devDependencies": {
-    "@pet-sitting/eslint-config": "*"
+    "@pet-sitting/eslint-config": "*",
+    "miniprogram-api-typings": "^5.3.1"
   }
 }
