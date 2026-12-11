@@ -4,6 +4,7 @@ import {
   createTypeAwareConfig,
   doubleTypeAssertionSyntax,
   prettierConfig,
+  turboConfig,
 } from "@pet-sitting/eslint-config";
 import { defineConfig, globalIgnores } from "eslint/config";
 
@@ -70,19 +71,27 @@ const miniprogramRestrictedImportPatterns = [
   },
   {
     message:
-      "Relative imports inside `miniprogram/` must use explicit `.js` specifiers (not `.ts`) for WeChat native TypeScript compilation.",
-    regex: "\\.ts$",
+      "Relative imports inside `miniprogram/` must use explicit `.js` specifiers (not `.ts` or extensionless paths) for WeChat native TypeScript compilation.",
+    regex: "^\\.{1,2}/(?!.*\\.js$)",
   },
 ];
 
 const eslintConfig = defineConfig([
   ...createBaseConfig(),
-  createTypeAwareConfig(import.meta.dirname),
+  {
+    ...turboConfig,
+    files: ["miniprogram/**/*.ts", "vitest*.{ts,mts}"],
+  },
+  createTypeAwareConfig(import.meta.dirname, {
+    files: ["miniprogram/**/*.ts"],
+    project: "./tsconfig.miniprogram.json",
+  }),
+  createTypeAwareConfig(import.meta.dirname, {
+    files: ["__tests__/**/*.ts", "vitest.config.mts", "vitest.setup.ts"],
+  }),
   {
     files: ["miniprogram/**/*.ts"],
     rules: {
-      "no-eval": "error",
-      "no-new-func": "error",
       "no-restricted-globals": ["error", ...miniprogramRestrictedGlobals],
       "no-restricted-imports": [
         "error",

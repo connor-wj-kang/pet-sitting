@@ -3,9 +3,14 @@
   "extends": ["//"],
   "tasks": {
     "build": {
+      "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/validate-miniprogram.ts"
+        "$TURBO_ROOT$/scripts/validate-miniprogram.ts",
+        "!AGENTS.md",
+        "!CLAUDE.md",
+        "!__tests__/**",
+        "!vitest*"
       ],
       "outputs": []
     },
@@ -14,11 +19,49 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/check-miniprogram-compile.ts",
+        "$TURBO_ROOT$/scripts/eslint-workspaces.ts",
         "$TURBO_ROOT$/scripts/miniprogram-ci-loader.ts",
-        "$TURBO_ROOT$/scripts/validate-miniprogram.ts"
+        "$TURBO_ROOT$/scripts/validate-miniprogram.ts",
+        "!AGENTS.md",
+        "!CLAUDE.md",
+        "!__tests__/**",
+        "!vitest*"
       ],
       "outputs": [],
       "passThroughEnv": ["GITHUB_STEP_SUMMARY"]
+    },
+    "test": {
+      "dependsOn": ["^transit"],
+      "env": ["VITEST_SYSTEM_TIME_ISO"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/check-miniprogram-compile.ts",
+        "$TURBO_ROOT$/scripts/eslint-workspaces.ts",
+        "$TURBO_ROOT$/scripts/miniprogram-ci-loader.ts",
+        "$TURBO_ROOT$/scripts/preview-miniprogram.ts",
+        "$TURBO_ROOT$/scripts/upload-miniprogram.ts",
+        "$TURBO_ROOT$/scripts/validate-miniprogram.ts",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "!AGENTS.md",
+        "!CLAUDE.md"
+      ]
+    },
+    "test:coverage": {
+      "dependsOn": ["^transit"],
+      "env": ["VITEST_SYSTEM_TIME_ISO"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/check-miniprogram-compile.ts",
+        "$TURBO_ROOT$/scripts/eslint-workspaces.ts",
+        "$TURBO_ROOT$/scripts/miniprogram-ci-loader.ts",
+        "$TURBO_ROOT$/scripts/preview-miniprogram.ts",
+        "$TURBO_ROOT$/scripts/upload-miniprogram.ts",
+        "$TURBO_ROOT$/scripts/validate-miniprogram.ts",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "!AGENTS.md",
+        "!CLAUDE.md"
+      ],
+      "outputs": ["coverage/**"]
     }
   }
 }

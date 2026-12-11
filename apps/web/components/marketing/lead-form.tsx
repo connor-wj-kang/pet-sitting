@@ -50,9 +50,14 @@ export const LeadForm = ({
 
   useEffect(() => {
     const onRole = (event: Event) => {
-      const role = (event as CustomEvent<LeadRole>).detail;
-      if (role === "owner" || role === "student") {
-        setForm((prev) => ({ ...prev, role }));
+      if (!(event instanceof CustomEvent)) {
+        return;
+      }
+
+      const detail: unknown = event.detail;
+
+      if (detail === "owner" || detail === "student") {
+        setForm((prev) => ({ ...prev, role: detail }));
         setSuccess("");
       }
     };

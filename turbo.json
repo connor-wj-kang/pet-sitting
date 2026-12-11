@@ -10,7 +10,8 @@
         "!.github/**",
         "!*.md",
         "!apps/**",
-        "!e2e/**"
+        "!e2e/**",
+        "!packages/**"
       ]
     },
     "//#lint:root": {
@@ -35,44 +36,48 @@
         "!.github/**",
         "!*.md",
         "!apps/**",
-        "!e2e/**"
+        "!e2e/**",
+        "!packages/**"
       ]
     },
     "arch:check": {
-      "dependsOn": ["transit"],
+      "dependsOn": ["^transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/dependency-cruiser.config.mjs"
+        "$TURBO_ROOT$/dependency-cruiser.config.mjs",
+        "!AGENTS.md",
+        "!CLAUDE.md"
       ]
     },
     "build": {
-      "dependsOn": ["^build"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        ".env.production.local",
-        ".env.local",
-        ".env.production",
-        ".env"
-      ],
-      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
+      "dependsOn": ["^build"]
     },
     "dev": {
       "cache": false,
       "persistent": true
     },
     "lint": {
-      "dependsOn": ["transit"]
+      "dependsOn": ["^transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/eslint-config/**",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "!AGENTS.md",
+        "!CLAUDE.md"
+      ]
     },
     "lint:fix": {
       "cache": false
     },
     "test": {
-      "dependsOn": ["transit"],
-      "env": ["VITEST_SYSTEM_TIME_ISO"]
+      "dependsOn": ["^transit"],
+      "env": ["VITEST_SYSTEM_TIME_ISO"],
+      "inputs": ["$TURBO_DEFAULT$", "!AGENTS.md", "!CLAUDE.md"]
     },
     "test:coverage": {
-      "dependsOn": ["transit"],
+      "dependsOn": ["^transit"],
       "env": ["VITEST_SYSTEM_TIME_ISO"],
+      "inputs": ["$TURBO_DEFAULT$", "!AGENTS.md", "!CLAUDE.md"],
       "outputs": ["coverage/**"]
     },
     "test:watch": {
@@ -83,7 +88,13 @@
       "dependsOn": ["^transit"]
     },
     "typecheck": {
-      "dependsOn": ["transit"]
+      "dependsOn": ["^transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "!AGENTS.md",
+        "!CLAUDE.md"
+      ]
     }
   }
 }

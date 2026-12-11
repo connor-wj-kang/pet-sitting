@@ -1,10 +1,17 @@
 import type { AuthProfile } from "../../../utils/api.js";
 import type { DecoratedTask, TaskInput } from "../../../utils/format.js";
 
-import { getErrorMessage, mediaUrl, request } from "../../../utils/api.js";
+import {
+  createApiError,
+  getErrorMessage,
+  isRecord,
+  mediaUrl,
+  requestData,
+} from "../../../utils/api.js";
 import {
   BADGE_LABELS,
   decorateTask,
+  isTaskInput,
   tapFeedback,
 } from "../../../utils/format.js";
 
@@ -115,6 +122,7 @@ type OwnerHomePageCustom = {
   goTask: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { id?: string; orderId?: string; status?: string }
     >,
   ) => void;
@@ -124,7 +132,11 @@ type OwnerHomePageCustom = {
   openTrackedOrder: () => void;
   retry: () => void;
   switchDailyPet: (
-    event: WechatMiniprogram.TouchEvent<Record<string, never>, { id?: string }>,
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { id?: string }
+    >,
   ) => void;
 };
 
@@ -182,6 +194,54 @@ const GUARANTEE_ICON_SRC: Record<string, string> = {
   eye: "/assets/icons/lock.svg",
   shield: "/assets/icons/shield.svg",
   snow: "/assets/icons/heart.svg",
+};
+
+const isActiveTrackInput = (value: unknown): value is ActiveTrackInput =>
+  isRecord(value) &&
+  typeof value.homeLatitude === "number" &&
+  typeof value.homeLongitude === "number" &&
+  typeof value.orderId === "string" &&
+  typeof value.petName === "string" &&
+  typeof value.sitterLatitude === "number" &&
+  typeof value.sitterLongitude === "number" &&
+  typeof value.sitterName === "string";
+
+const isMatchedSitterInput = (value: unknown): value is MatchedSitterInput =>
+  isRecord(value) && typeof value.id === "string";
+
+const isOwnerPet = (value: unknown): value is OwnerPet =>
+  isRecord(value) && typeof value.id === "string";
+
+const isOwnerHomeResponse = (value: unknown): value is OwnerHomeResponse =>
+  isRecord(value) &&
+  (value.activeTrack === undefined ||
+    value.activeTrack === null ||
+    isActiveTrackInput(value.activeTrack)) &&
+  (value.pets === undefined ||
+    (Array.isArray(value.pets) && value.pets.every(isOwnerPet))) &&
+  (value.tasks === undefined ||
+    (Array.isArray(value.tasks) && value.tasks.every(isTaskInput)));
+
+const parseOwnerHomeResponse = (value: unknown): OwnerHomeResponse => {
+  if (!isOwnerHomeResponse(value)) {
+    throw createApiError("首页数据格式不正确");
+  }
+
+  return value;
+};
+
+const isSitterMatchResponse = (value: unknown): value is SitterMatchResponse =>
+  isRecord(value) &&
+  (value.sitters === undefined ||
+    (Array.isArray(value.sitters) &&
+      value.sitters.every(isMatchedSitterInput)));
+
+const parseSitterMatchResponse = (value: unknown): SitterMatchResponse => {
+  if (!isSitterMatchResponse(value)) {
+    throw createApiError("宠护师匹配格式不正确");
+  }
+
+  return value;
 };
 
 const greetingForHour = (): string => {
@@ -277,7 +337,7 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
     }
 
     try {
-      const home = await request<OwnerHomeResponse>("/v1/owner/home");
+      const home = await requestData("/v1/owner/home", parseOwnerHomeResponse);
       const addr = home.address || null;
       const hasAddress = Boolean(addr && addr.latitude && addr.longitude);
       const addressLabel = hasAddress
@@ -303,8 +363,9 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
 
       if (addr && addr.latitude && addr.longitude) {
         try {
-          const match = await request<SitterMatchResponse>(
+          const match = await requestData(
             `/v1/sitters/match?lat=${addr.latitude}&lng=${addr.longitude}`,
+            parseSitterMatchResponse,
           );
           matchSummary = match.matchSummary || "";
           matchedSitters = (match.sitters || []).map((item) => ({

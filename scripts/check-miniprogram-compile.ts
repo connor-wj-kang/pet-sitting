@@ -13,6 +13,7 @@ import type {
 import {
   loadMiniprogramCi,
   MINIPROGRAM_CI_VERSION,
+  withIsolatedMiniprogramCiWorkdir,
 } from "./miniprogram-ci-loader.ts";
 import { validateMiniprogram } from "./validate-miniprogram.ts";
 
@@ -268,23 +269,25 @@ const runMiniprogramCompileCheck = async ({
   const loadedCi = loadMiniprogramCi();
   const sourceTsFiles = collectTsRelativePaths(resolvedProjectDir);
 
-  const sourceProject = new loadedCi.Project({
-    appid,
-    attr: async () => loadedCi.DefaultProjectAttr,
-    ignores: ["node_modules/**/*", "**/.*", "project.private.config.json"],
-    privateKey: "offline-compile-check",
-    projectPath: resolvedProjectDir,
-    type: "miniProgram",
-  });
+  const compiled = await withIsolatedMiniprogramCiWorkdir(async () => {
+    const sourceProject = new loadedCi.Project({
+      appid,
+      attr: async () => loadedCi.DefaultProjectAttr,
+      ignores: ["node_modules/**/*", "**/.*", "project.private.config.json"],
+      privateKey: "offline-compile-check",
+      projectPath: resolvedProjectDir,
+      type: "miniProgram",
+    });
 
-  const compiled = await loadedCi.getCompiledResult({
-    includedMap: false,
-    project: sourceProject,
-    setting: {
-      useProjectConfig: true,
-    },
-    threads,
-    version: "0.0.0-ci-check",
+    return await loadedCi.getCompiledResult({
+      includedMap: false,
+      project: sourceProject,
+      setting: {
+        useProjectConfig: true,
+      },
+      threads,
+      version: "0.0.0-ci-check",
+    });
   });
 
   const compiledEntries = Object.entries(compiled);
@@ -335,17 +338,30 @@ const runMiniprogramCompileCheck = async ({
       );
     }
 
-    const compiledProject = new loadedCi.Project({
-      appid,
-      attr: async () => loadedCi.DefaultProjectAttr,
-      ignores: ["node_modules/**/*", "**/.*", "project.private.config.json"],
-      privateKey: "offline-compile-check",
-      projectPath: materializedDir,
-      type: "miniProgram",
+    const compiledResult = await withIsolatedMiniprogramCiWorkdir(async () => {
+      const compiledProject = new loadedCi.Project({
+        appid,
+        attr: async () => loadedCi.DefaultProjectAttr,
+        ignores: ["node_modules/**/*", "**/.*", "project.private.config.json"],
+        privateKey: "offline-compile-check",
+        projectPath: materializedDir,
+        type: "miniProgram",
+      });
+
+      const nextAnalysis = await loadedCi.analyseCode(compiledProject, {
+        silent: true,
+      });
+      const nextQualityChecks =
+        await loadedCi.checkCodeQuality(compiledProject);
+
+      return {
+        analysis: nextAnalysis,
+        qualityChecks: nextQualityChecks,
+      };
     });
 
-    analysis = await loadedCi.analyseCode(compiledProject, { silent: true });
-    qualityChecks = await loadedCi.checkCodeQuality(compiledProject);
+    analysis = compiledResult.analysis;
+    qualityChecks = compiledResult.qualityChecks;
   } finally {
     fs.rmSync(materializedDir, { force: true, recursive: true });
   }

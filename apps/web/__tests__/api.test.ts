@@ -43,7 +43,8 @@ describe("createPilotLead", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://api.homepet.cn/api/mutation");
     expect(init.method).toBe("POST");
-    expect(JSON.parse(String(init.body))).toEqual({
+    expect(typeof init.body).toBe("string");
+    expect(JSON.parse(typeof init.body === "string" ? init.body : "")).toEqual({
       args: [
         {
           community: "朗润园",

@@ -4,12 +4,33 @@
       {
         "hooks": [
           {
-            "command": "node scripts/claude-post-edit-lint.ts",
+            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/scripts/claude-post-edit-lint.ts\"",
             "type": "command"
           }
         ],
         "matcher": "Edit|Write|MultiEdit"
       }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/scripts/claude-pre-tool-guard.ts\"",
+            "type": "command"
+          }
+        ],
+        "matcher": "Read|Grep|Edit|Write|MultiEdit|Bash"
+      }
+    ]
+  },
+  "permissions": {
+    "deny": [
+      "Read(./apps/backend/.env.production)",
+      "Read(./**/.env)",
+      "Read(./**/.env.local)",
+      "Read(./**/.env.production)",
+      "Read(./**/.env.production.local)",
+      "Read(./**/*.pem)"
     ]
   }
 }

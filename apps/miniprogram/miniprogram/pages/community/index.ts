@@ -7,8 +7,16 @@ import type {
   PosterStyle,
 } from "../../utils/moment-card.js";
 
-import { getErrorMessage, mediaUrl, request, upload } from "../../utils/api.js";
-import { decoratePost, tapFeedback } from "../../utils/format.js";
+import {
+  createApiError,
+  expectArray,
+  getErrorMessage,
+  isRecord,
+  mediaUrl,
+  requestData,
+  upload,
+} from "../../utils/api.js";
+import { decoratePost, isPostInput, tapFeedback } from "../../utils/format.js";
 import {
   buildShareTitle,
   getMoodTheme,
@@ -42,7 +50,11 @@ type CommunityPageCustom = {
   onMilestoneInput: (event: WechatMiniprogram.Input) => void;
   onMilestoneTitleInput: (event: WechatMiniprogram.Input) => void;
   onMomentCardTap: (
-    event: WechatMiniprogram.TouchEvent<Record<string, never>, { id?: string }>,
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { id?: string }
+    >,
   ) => void;
   onPostImageError: () => void;
   openComposer: () => void;
@@ -50,17 +62,20 @@ type CommunityPageCustom = {
   openShareSheet: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { index?: number | string }
     >,
   ) => void;
   pickDraftMood: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { code?: string }
     >,
   ) => void;
   pickMilestoneTitle: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { title?: string }
     >,
@@ -70,11 +85,13 @@ type CommunityPageCustom = {
   previewPostImage: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { postIndex?: number | string; src?: string }
     >,
   ) => void;
   previewSelectedImage: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { src?: string }
     >,
@@ -85,6 +102,7 @@ type CommunityPageCustom = {
   removeImage: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { index?: number | string }
     >,
   ) => void;
@@ -94,11 +112,13 @@ type CommunityPageCustom = {
   selectMoodFilter: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { code?: string }
     >,
   ) => void;
   selectVisibility: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { value?: string }
     >,
@@ -106,20 +126,27 @@ type CommunityPageCustom = {
   switchMilestoneStyle: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { style?: string }
     >,
   ) => void;
   switchPosterStyle: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { style?: string }
     >,
   ) => void;
   toggleDraftPet: (
-    event: WechatMiniprogram.TouchEvent<Record<string, never>, { id?: string }>,
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { id?: string }
+    >,
   ) => void;
   toggleHug: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { index?: number | string }
     >,
@@ -217,6 +244,56 @@ const isPosterStyle = (value: unknown): value is PosterStyle =>
 const isPostVisibility = (value: unknown): value is PostVisibility =>
   value === "PRIVATE" || value === "PUBLIC";
 
+const isOwnerPetItem = (value: unknown): value is OwnerPetItem =>
+  isRecord(value) && typeof value.id === "string";
+
+const parseOwnerPetList = (value: unknown): OwnerPetItem[] =>
+  expectArray(value, "宠物列表格式不正确").map((item) => {
+    if (!isOwnerPetItem(item)) {
+      throw createApiError("宠物信息格式不正确");
+    }
+
+    return item;
+  });
+
+const isFeedResponse = (value: unknown): value is FeedResponse =>
+  isRecord(value) &&
+  (value.items === undefined ||
+    (Array.isArray(value.items) && value.items.every(isPostInput)));
+
+const parseFeedResponse = (value: unknown): FeedResponse => {
+  if (!isFeedResponse(value)) {
+    throw createApiError("动态列表格式不正确");
+  }
+
+  return value;
+};
+
+const parseCreatedPost = (value: unknown): { moderationStatus?: string } => {
+  if (!isRecord(value)) {
+    throw createApiError("发布结果格式不正确");
+  }
+
+  return typeof value.moderationStatus === "string"
+    ? { moderationStatus: value.moderationStatus }
+    : {};
+};
+
+const parseHugResponse = (value: unknown): HugResponse => {
+  if (
+    !isRecord(value) ||
+    typeof value.hugCount !== "number" ||
+    typeof value.huggedByMe !== "boolean"
+  ) {
+    throw createApiError("点赞结果格式不正确");
+  }
+
+  return {
+    hugCount: value.hugCount,
+    huggedByMe: value.huggedByMe,
+  };
+};
+
 Page<CommunityPageData, CommunityPageCustom>({
   appendDraftImages(paths) {
     const images = this.data.images.concat(
@@ -298,7 +375,7 @@ Page<CommunityPageData, CommunityPageCustom>({
   },
 
   async generateMilestoneCards(selected, title) {
-    if (!selected || selected.length < 2) {
+    if (selected.length < 2) {
       return;
     }
 
@@ -398,8 +475,8 @@ Page<CommunityPageData, CommunityPageCustom>({
 
   async loadMyPets() {
     try {
-      const pets = await request<OwnerPetItem[]>("/v1/owner/pets");
-      this.setData({ myPets: pets || [] });
+      const pets = await requestData("/v1/owner/pets", parseOwnerPetList);
+      this.setData({ myPets: pets });
     } catch {
       return;
     }
@@ -422,8 +499,9 @@ Page<CommunityPageData, CommunityPageCustom>({
         parts.push(`mood=${encodeURIComponent(this.data.activeMood)}`);
       }
 
-      const feed = await request<FeedResponse>(
+      const feed = await requestData(
         `/v1/community/posts?${parts.join("&")}`,
+        parseFeedResponse,
       );
       const selectedIds = this.data.selectedPostIds;
       const decorateWithSelection = (raw: PostInput): SelectablePost => {
@@ -702,8 +780,9 @@ Page<CommunityPageData, CommunityPageCustom>({
       const pet = this.data.myPets.find(
         (p) => p.id === this.data.selectedPetId,
       );
-      const created = await request<{ moderationStatus?: string }>(
+      const created = await requestData(
         "/v1/community/posts",
+        parseCreatedPost,
         {
           data: {
             content,
@@ -918,8 +997,9 @@ Page<CommunityPageData, CommunityPageCustom>({
     }
 
     try {
-      const res = await request<HugResponse>(
+      const res = await requestData(
         `/v1/community/posts/${target.id}/hug`,
+        parseHugResponse,
         {
           method: "POST",
         },

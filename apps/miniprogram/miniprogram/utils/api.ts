@@ -66,7 +66,53 @@ type UploadResult = {
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const expectArray = (value: unknown, message = "响应格式不正确"): unknown[] => {
+  if (!Array.isArray(value)) {
+    throw createApiError(message);
+  }
+
+  return value;
+};
+
+const isAuthProfile = (value: unknown): value is AuthProfile =>
+  isRecord(value) &&
+  (value.avatar === undefined ||
+    value.avatar === null ||
+    typeof value.avatar === "string") &&
+  (value.name === undefined ||
+    value.name === null ||
+    typeof value.name === "string");
+
+const parseAuthProfile = (value: unknown): AuthProfile => {
+  if (!isAuthProfile(value)) {
+    throw createApiError("用户资料格式不正确");
+  }
+
+  return value;
+};
+
+const parseUploadResult = (value: unknown): null | UploadResult => {
+  if (
+    !isRecord(value) ||
+    typeof value.path !== "string" ||
+    typeof value.url !== "string"
+  ) {
+    return null;
+  }
+
+  return {
+    ...(typeof value.filename === "string" ? { filename: value.filename } : {}),
+    ...(typeof value.mimeType === "string" ? { mimeType: value.mimeType } : {}),
+    path: value.path,
+    ...(typeof value.size === "number" ? { size: value.size } : {}),
+    ...(typeof value.storageId === "string"
+      ? { storageId: value.storageId }
+      : {}),
+    url: value.url,
+  };
+};
 
 const createApiError = (
   message: string,
@@ -136,12 +182,12 @@ const errorFromResponse = (response: ResponseLike): ApiError => {
   return createApiError(message, response.statusCode, code);
 };
 
-const send = <T>(
+const send = (
   path: string,
   options: ApiRequestOptions,
   token: string,
-): Promise<T> =>
-  new Promise<T>((resolve, reject) => {
+): Promise<unknown> =>
+  new Promise<unknown>((resolve, reject) => {
     const app = getApp<AppInstance>();
     const baseUrl = app.globalData.apiBase.replace(/\/$/, "");
     wx.request({
@@ -156,7 +202,7 @@ const send = <T>(
       method: options.method || "GET",
       success: (response) => {
         if (response.statusCode >= 200 && response.statusCode < 300) {
-          resolve(unwrap(response.data) as T);
+          resolve(unwrap(response.data));
           return;
         }
 
@@ -167,15 +213,15 @@ const send = <T>(
     });
   });
 
-const request = async <T = unknown>(
+const request = async (
   path: string,
   options: ApiRequestOptions = {},
-): Promise<T> => {
+): Promise<unknown> => {
   const app = getApp<AppInstance>();
   let token = options.auth === false ? "" : await app.ensureAuth();
 
   try {
-    return await send<T>(path, options, token);
+    return await send(path, options, token);
   } catch (error) {
     if (
       getErrorStatusCode(error) !== 401 ||
@@ -188,9 +234,15 @@ const request = async <T = unknown>(
     app.clearSession();
     token = await app.ensureAuth(true);
 
-    return send<T>(path, { ...options, retried: true }, token);
+    return send(path, { ...options, retried: true }, token);
   }
 };
+
+const requestData = async <T>(
+  path: string,
+  parse: (value: unknown) => T,
+  options: ApiRequestOptions = {},
+): Promise<T> => parse(await request(path, options));
 
 const upload = async (filePath: string): Promise<UploadResult> => {
   const app = getApp<AppInstance>();
@@ -215,7 +267,14 @@ const upload = async (filePath: string): Promise<UploadResult> => {
           }
 
           if (response.statusCode >= 200 && response.statusCode < 300) {
-            resolve(unwrap(body) as UploadResult);
+            const uploaded = parseUploadResult(unwrap(body));
+
+            if (!uploaded) {
+              reject(new Error("上传响应格式不正确"));
+              return;
+            }
+
+            resolve(uploaded);
             return;
           }
 
@@ -278,11 +337,15 @@ const mediaUrl = (path?: null | string): string => {
 
 export {
   createApiError,
+  expectArray,
   getErrorCode,
   getErrorMessage,
   getErrorStatusCode,
+  isRecord,
   mediaUrl,
+  parseAuthProfile,
   q,
   request,
+  requestData,
   upload,
 };

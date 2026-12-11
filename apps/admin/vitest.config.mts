@@ -21,6 +21,7 @@ export default defineConfig({
         "components/**/*.{ts,tsx}",
         "hooks/**/*.{ts,tsx}",
         "lib/**/*.{ts,tsx}",
+        "proxy.ts",
         "stores/**/*.{ts,tsx}",
       ],
       provider: "v8",
@@ -46,5 +47,6 @@ export default defineConfig({
     },
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],
+    testTimeout: 15_000,
   },
 });

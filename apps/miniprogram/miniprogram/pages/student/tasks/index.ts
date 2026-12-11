@@ -1,7 +1,7 @@
-import type { DecoratedTask, TaskInput } from "../../../utils/format.js";
+import type { DecoratedTask } from "../../../utils/format.js";
 
-import { getErrorMessage, request } from "../../../utils/api.js";
-import { decorateTask, money } from "../../../utils/format.js";
+import { getErrorMessage, requestData } from "../../../utils/api.js";
+import { decorateTask, money, parseTaskList } from "../../../utils/format.js";
 
 type FilterOption = {
   label: string;
@@ -13,10 +13,15 @@ type StudentTasksPageCustom = {
   goHall: () => void;
   loadTasks: () => Promise<void>;
   openTask: (
-    event: WechatMiniprogram.TouchEvent<Record<string, never>, { id?: string }>,
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { id?: string }
+    >,
   ) => void;
   selectFilter: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { value?: string }
     >,
@@ -97,8 +102,8 @@ Page<StudentTasksPageData, StudentTasksPageCustom>({
     this.setData({ loadError: false, loading: true });
 
     try {
-      const tasks = await request<TaskInput[]>("/v1/student/tasks");
-      const allTasks: StudentTaskView[] = (tasks || []).map((task) => {
+      const tasks = await requestData("/v1/student/tasks", parseTaskList);
+      const allTasks: StudentTaskView[] = tasks.map((task) => {
         const view = decorateTask(task);
         const myBidStatus = task.myBid ? task.myBid.status : "";
         const won = myBidStatus === "WON";

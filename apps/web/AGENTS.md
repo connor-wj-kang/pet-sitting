@@ -1,61 +1,39 @@
 # Web Workspace Agent Contract (`apps/web`, `@pet-sitting/web`)
 
-See also the monorepo root `AGENTS.md` for repository-wide rules, hooks, and cross-workspace workflows.
+This workspace (`apps/web`) is the public marketing site in the `pet-sitting` monorepo. Follow the root `AGENTS.md` for universal guardrails, formatting, git hooks, and cross-workspace workflows alongside the web-specific rules below.
 
 ## Architecture & Stack
 
-- **Framework**: Next.js 16.5 App Router (`cacheComponents: true`, `reactCompiler: true`, `partialPrefetching: true`, `typedRoutes: true`, `logging.browserToTerminal: "warn"`, `turbopack.root` & `outputFileTracingRoot` set to the monorepo root, Docker `output: "standalone"` when not on Vercel or running `EXPOSE_TESTING_API=1`) with React 19 and strict TypeScript (`noUncheckedIndexedAccess`, `verbatimModuleSyntax`). Use the root `.mcp.json` (`next-devtools-mcp`) and the `next-dev-loop` skill for live runtime/compilation inspection against `npm run dev:web` (or `npm run dev` inside `apps/web`).
-- **API & Deployment**: Public marketing site for 喂宠到家 with lead capture via the self-hosted Convex backend (`apps/backend`, `@pet-sitting/backend`) using `ConvexHttpClient` (`lib/api.ts`) and the direct workspace contract `@pet-sitting/backend/api-spec` (zero vendored copies or cross-repo sync; refresh the backend contract from monorepo root via `npm run api-spec:refresh`). Browser requests read validated `publicEnv.convexUrl` from `@/lib/env` (defaults to `http://127.0.0.1:3210` in local dev). Canonical SEO origin is derived in `lib/site.ts` from validated `publicEnv.siteUrl`, `VERCEL_URL`, or `http://localhost:3000`. Vercel Analytics and Speed Insights mount in `app/layout.tsx`.
-- **Styling, Motion & UI**: Tailwind CSS v4 (`app/globals.css`), `shadcn/ui` (`base-nova` style backed by `@base-ui/react` — use the `render` prop, **not** Radix `asChild`), `lucide-react` icons, `motion/react` wrapped in `MotionProvider` (`reducedMotion="user"`), and `cn` from `@/lib/utils`. Use the root `shadcn` skill (`.agents/skills/shadcn/SKILL.md`) when adding or composing UI components.
+- **Framework**: Next.js 16.5 App Router (`cacheComponents: true`, `reactCompiler: true`, `partialPrefetching: true`, `typedRoutes: true`, `logging.browserToTerminal: "warn"`, `turbopack.root` & `outputFileTracingRoot` set to the monorepo root, Docker `output: "standalone"` when not on Vercel or running `EXPOSE_TESTING_API=1`) with React 19 and strict TypeScript (extending root `tsconfig.base.json`). Use root `.mcp.json` (`next-devtools`) and the `next-dev-loop` skill for live runtime inspection against `npm run dev:web`.
+- **API & Deployment**: Public marketing site for 喂宠到家 with lead capture via `@pet-sitting/backend` using `ConvexHttpClient` (`lib/api.ts`) and direct workspace contract `@pet-sitting/backend/api-spec`. Browser requests read validated `publicEnv.convexUrl` from `@/lib/env` (falling back to `http://127.0.0.1:3210` in `lib/api.ts` whenever `NEXT_PUBLIC_CONVEX_URL` is unset). Canonical SEO origin is derived in `lib/site.ts` from `publicEnv.siteUrl`, `VERCEL_URL`, or `http://localhost:3000`. Vercel Analytics and Speed Insights mount in `app/layout.tsx`.
+- **Styling, Motion & UI**: Tailwind CSS v4 (`app/globals.css`), `shadcn/ui` (`base-nova` backed by `@base-ui/react` — use `render`, **never** Radix `asChild`), `lucide-react`, `motion/react` inside `MotionProvider` (`reducedMotion="user"`), and `cn` from `@/lib/utils`. Consult the `shadcn` skill when adding or composing UI components.
 - **Testing**:
-  - **Unit / Component (Vitest)**: Use `renderWithProviders` from `@/test-utils/render` to mount components inside `MotionProvider` with a pre-configured `userEvent` instance. Prefer `@testing-library/jest-dom` matchers (`toBeVisible`, `toHaveTextContent`, `toHaveAttribute`) and `@testing-library/user-event` (`user.click`, `user.type`, `user.keyboard`) over `fireEvent`, and always query Base UI async overlays/portals (`option`, `listbox`, `menu`, `menuitem`, `dialog`, `alertdialog`, `tooltip`) with `await screen.findByRole(...)` (enforced by `eslint-plugin-testing-library` and ESLint AST guardrails).
-  - **Consolidated E2E (`e2e/` workspace)**: All Playwright E2E suites live in the monorepo `e2e/` workspace and are run from the monorepo root:
-    - Fast backendless web UI / WCAG 2.1 AA / Next.js 16 `instant()` static-shell suite (`e2e/tests/web/`, UI-only — no mocked API/CRUD): `npm run test:e2e:web` (`next dev`) or `npm run test:e2e:web:prod` (`next start`, exact CI parity).
-    - Full-stack real Convex + web + admin journeys for all business logic, CRUD, validation, rate-limiting, and API flows (`e2e/tests/fullstack/`): `npm run test:e2e:fullstack` or `npm run test:e2e:fullstack:prod` (or `npm run test:e2e` / `npm run test:e2e:prod` to run all suites).
-    - Use Playwright (not Vitest) for `async` Server Components, and prefer visibility-aware locators (`getByRole`) because `cacheComponents` can keep previous routes hidden in the DOM.
+  - **Unit / Component (Vitest)**: Use `renderWithProviders` from `@/test-utils/render` (mounts `MotionProvider` + pre-configured `userEvent`). Prefer `@testing-library/jest-dom` matchers and `@testing-library/user-event` over `fireEvent`, and query Base UI async portals (`option`, `listbox`, `menu`, `menuitem`, `dialog`, `alertdialog`, `tooltip`) with `await screen.findByRole(...)`.
+  - **Consolidated E2E (`e2e/` workspace)**: Use `e2e/tests/web/` strictly for backendless UI/a11y/PPR checks, and `e2e/tests/fullstack/` for lead submission, validation, rate-limiting, and real Convex + admin reactivity. Use Playwright (not Vitest) for `async` Server Components, and prefer visibility-aware locators (`getByRole`) because `cacheComponents` can retain hidden routes in the DOM.
 
 ## Commands
 
-Run from `apps/web` (or via `npm --workspace=@pet-sitting/web run <script>` from the monorepo root):
+Run from monorepo root (or inside `apps/web` without `--workspace`):
 
-- `npm run dev` — start local dev server on port 3000 (exposes `/_next/mcp` and forwards browser warnings/errors to terminal)
-- `npm run lint` / `npm run lint:fix` — run ESLint (`--max-warnings 0`, type-aware TS, full `jsx-a11y`, Tailwind & architecture guardrails)
-- `npm run arch:check` — run `dependency-cruiser` circular dependency and layering checks (`app/ → components/ → lib/`, no `components/ui/*` importing feature components)
-- `npm run typecheck` — generate route types and typecheck (`next typegen && tsc --noEmit`)
-- `npm run test` / `npm run test:coverage` / `npm run test:watch` — run Vitest unit tests (single run / V8 coverage with thresholds / watch)
-- `npm run build` — production Next.js build
-- `npx shadcn@latest add <components...> --yes` — add or update `shadcn/ui` primitives non-interactively (run inside `apps/web`)
+- `npm run dev:web` — start local dev server on port `3000` (exposes `/_next/mcp`)
+- `npm run check:web` — fast web-only verification loop (`lint`, `arch:check`, `typecheck`, `test`)
+- `npm run build:web` — production Next.js build
+- `npm run test:e2e:web` / `npm run test:e2e:web:prod` — backendless web UI E2E suite
+- `npm run test:e2e:fullstack` / `npm run test:e2e:fullstack:prod` — real full-stack lead-capture E2E suite
+- `npx shadcn@latest add <components...> --yes` (inside `apps/web`) — add or update `shadcn/ui` primitives
 
-Run from the monorepo root:
+## Web-Specific Rules & Conventions
 
-- `npm run format` / `npm run format:check` — format / check formatting with Prettier across all workspaces
-- `npm run knip` — detect unused files, exports, types, and dependencies across all workspaces
-- `npm run check` — full verification gate (`lint` + `lint:workflows` + `format:check` + `knip` + `arch:check` + `typecheck` + `test:coverage` + `build`)
-- `npm run test:e2e:web` / `npm run test:e2e:web:prod` — run backendless web Playwright E2E tests in Chromium desktop + mobile
-- `npm run test:e2e:fullstack` / `npm run test:e2e:fullstack:prod` — run real full-stack Playwright E2E tests against an ephemeral Convex backend, `apps/web`, and `apps/admin`
-- `npm run api-spec:refresh` — regenerate `apps/backend/api-spec/api.ts` after changing public Convex functions
-
-## Project Rules & Conventions
-
-- **Build UI with official `shadcn/ui` components first**: Before implementing any UI primitive (such as `Dialog`, `Sheet`, `AlertDialog`, `Tabs`, `Switch`, `Card`, `Badge`, `Alert`, `Table`, `Input`, `Textarea`, `Select`, `Field`, `Skeleton`, `Empty`, `Sidebar`, `Toast`, `Separator`, `Tooltip`, or `Popover`), check `components/ui/` and install missing components via `npx shadcn@latest add <components...> --yes` inside `apps/web`. Import primitives from `@/components/ui/*` rather than importing `@base-ui/react` directly or hand-rolling parallel primitives from raw HTML under `components/`. Keep `components/ui/` managed via the `shadcn` CLI (`add`, `apply`, `init`), put domain wrappers/feature components outside `components/ui/` composing `@/components/ui/*`, and customize tokens in `app/globals.css` and `components.json`. If `npx shadcn@latest add` fails due to network or sandbox restrictions, report the blocker or request network access instead of silently rewriting primitives from `@base-ui/react`.
-- **Environment variables**: Read `NEXT_PUBLIC_*` variables exclusively through `@/lib/env` (never scatter `process.env.NEXT_PUBLIC_*` reads across `app/`, `components/`, or `lib/`).
-- **Prefer default `shadcn/ui` & standard Tailwind styling**: Compose UI from installed `@/components/ui/*` components, standard Tailwind scale classes, and semantic design tokens in `app/globals.css` (`bg-background`, `text-foreground`, `text-muted-foreground`, `bg-primary`, `bg-trust`, `border`, etc.) rather than raw palette colors, arbitrary `[...]` Tailwind values, inline `style` props, or ad-hoc CSS utilities.
-- **No harness workarounds or inline suppressions**: Never bypass lint, typecheck, formatting, dead-code, coverage, or test gates. Inline suppression directives (`eslint-disable*`, `/* eslint ... */`, `/* global ... */`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `prettier-ignore`, `v8`/`c8`/`istanbul ignore`, `knip-ignore`, etc.) are disabled at the ESLint engine level (`noInlineConfig: true`) and rejected by `no-comments/disallowComments` and `@typescript-eslint/ban-ts-comment`. Never cheat strict types with `any`, double assertions (`as unknown as ...`), or non-null assertions (`!`), never skip or focus tests (`test.skip`, `test.only`, `test.fixme`, `describe.skip`, etc.), and never weaken harness configs (`eslint.config.mjs`, `tsconfig.json`, hooks, CI) to make checks pass — always fix the underlying root cause.
-- **ESLint-enforced code style & architectural guardrails**:
-  - Use `const`, arrow functions (`func-style: "expression"`), arrow-function React components, `type` over `interface`, and `import type` for type-only imports.
-  - Use default exports for single-export `.jsx`/`.tsx` files (`import/prefer-default-export` with `target: "single"`).
-  - Type-aware async safety (`no-floating-promises`, `no-misused-promises`, `await-thenable`, `switch-exhaustiveness-check`, `no-unnecessary-type-assertion`) and full `jsx-a11y/recommended` accessibility rules are enforced as errors.
-  - Forbidden patterns enforced by ESLint: direct `@base-ui/react` imports outside `components/ui/`, `@radix-ui/*` imports, `convex/_generated/*` / `@/convex/*` / `@/api-spec/*` / deep `../backend/**` / `@pet-sitting/backend/convex/*` imports (use `@pet-sitting/backend/api-spec`), `asChild` prop, inline `style` prop, raw Tailwind palette colors, arbitrary `[...]` Tailwind values, direct `process.env.NEXT_PUBLIC_*` outside `lib/env.ts`, `any`, double type assertions (`as unknown as ...`), non-null assertions (`!`), `console.log`, and skipped/focused tests.
-  - Follow Prettier formatting, Perfectionist natural sorting, and `better-tailwindcss` formatting.
-  - Avoid comments; only `@ts-check` and `TODO` comments are allowed.
-- **Commits**: Follow Conventional Commits strictly (`commitlint --strict`), e.g. `feat:`, `fix:`, `chore:`, `docs:`, `test:`.
+- **Official `shadcn/ui` primitives first**: Check `components/ui/` and install missing primitives via `npx shadcn@latest add <components...> --yes` inside `apps/web`. Import primitives from `@/components/ui/*`; never import `@base-ui/react` directly outside `components/ui/` or `@radix-ui/*` anywhere. Keep `components/ui/` CLI-managed (it receives scoped ESLint overrides, not a blanket ignore), build domain wrappers outside `components/ui/`, and report blockers instead of hand-rolling raw primitives if the registry is unreachable.
+- **Styling**: Compose UI from `@/components/ui/*`, standard Tailwind scale classes, and semantic design tokens in `app/globals.css` (`bg-background`, `text-foreground`, `text-muted-foreground`, `bg-primary`, `bg-trust`, `border`). Forbidden by ESLint: `asChild`, inline `style` props, raw Tailwind palette colors, and arbitrary `[...]` values.
+- **Environment variables**: Read `NEXT_PUBLIC_*` exclusively through `@/lib/env` (including in tests) and declare any `process.env.*` variables in `apps/web/turbo.json`.
+- **Component exports**: Use arrow-function React components with default exports for single-export `.jsx`/`.tsx` files (`import/prefer-default-export`), plus `better-tailwindcss` formatting and `jsx-a11y/recommended`.
 
 ## Definition of Done
 
-- Before reporting completion, run `npm run lint --workspace=@pet-sitting/web`, `npm run typecheck --workspace=@pet-sitting/web`, `npm run test --workspace=@pet-sitting/web`, plus `npm run format:check` and `npm run knip` from the monorepo root.
-- For route, layout, config, or dependency changes, also run `npm run build:web` (or run `npm run check` from the monorepo root).
-- For user-facing UI or navigation changes, also run `npm run test:e2e:web:prod` (or `npm run test:e2e:web` against `next dev`) from the monorepo root to verify rendered output, accessibility, and zero console/page errors.
-- For Convex API integration, lead submission, error-handling, or `@pet-sitting/backend/api-spec` changes, also run `npm run test:e2e:fullstack:prod` (or `npm run test:e2e:fullstack` during iteration) from the monorepo root to verify real end-to-end persistence and `apps/admin` reactivity.
+1. Run `npm run check:web` during iteration, and run root `npm run check` (zero errors, zero warnings) before reporting completion.
+2. For user-facing UI, layout, or navigation changes, run `npm run test:e2e:web:prod`.
+3. For Convex API integration, lead submission, error-handling, or `@pet-sitting/backend/api-spec` changes, run `npm run test:e2e:fullstack:prod`.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

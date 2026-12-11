@@ -1,7 +1,16 @@
-import type { DecoratedPost, PostInput } from "../../utils/format.js";
+import type { DecoratedPost } from "../../utils/format.js";
 
-import { getErrorMessage, request } from "../../utils/api.js";
-import { decoratePost, tapFeedback } from "../../utils/format.js";
+import {
+  createApiError,
+  getErrorMessage,
+  isRecord,
+  requestData,
+} from "../../utils/api.js";
+import {
+  decoratePost,
+  parsePostInput,
+  tapFeedback,
+} from "../../utils/format.js";
 import { buildShareTitle } from "../../utils/moment-card.js";
 
 type HugResponse = {
@@ -15,6 +24,7 @@ type MomentPageCustom = {
   previewPhoto: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { src?: string }
     >,
   ) => void;
@@ -26,6 +36,21 @@ type MomentPageData = {
   id: string;
   loading: boolean;
   post: DecoratedPost | null;
+};
+
+const parseHugResponse = (value: unknown): HugResponse => {
+  if (
+    !isRecord(value) ||
+    typeof value.hugCount !== "number" ||
+    typeof value.huggedByMe !== "boolean"
+  ) {
+    throw createApiError("点赞结果格式不正确");
+  }
+
+  return {
+    hugCount: value.hugCount,
+    huggedByMe: value.huggedByMe,
+  };
 };
 
 Page<MomentPageData, MomentPageCustom>({
@@ -45,8 +70,9 @@ Page<MomentPageData, MomentPageCustom>({
     this.setData({ error: "", loading: true });
 
     try {
-      const raw = await request<PostInput>(
+      const raw = await requestData(
         `/v1/community/posts/${encodeURIComponent(this.data.id)}`,
+        parsePostInput,
       );
       this.setData({ loading: false, post: decoratePost(raw) });
     } catch (error) {
@@ -109,8 +135,9 @@ Page<MomentPageData, MomentPageCustom>({
     tapFeedback();
 
     try {
-      const res = await request<HugResponse>(
+      const res = await requestData(
         `/v1/community/posts/${encodeURIComponent(post.id || this.data.id)}/hug`,
+        parseHugResponse,
         { method: "POST" },
       );
       this.setData({

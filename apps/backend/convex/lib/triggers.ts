@@ -321,20 +321,20 @@ triggers.register("refunds", async (ctx, change) => {
 });
 
 triggers.register("communityPosts", async (ctx, change) => {
+  if (change.operation !== "update") {
+    await communityPostsTrigger(ctx, change);
+    await publicCommunityPostsTrigger(ctx, change);
+    return;
+  }
+
   const statusChanged =
-    change.operation !== "update" ||
     change.oldDoc.moderationStatus !== change.newDoc.moderationStatus;
 
   if (statusChanged) {
     await communityPostsTrigger(ctx, change);
   }
 
-  const visibilityOrStatusChanged =
-    statusChanged ||
-    (change.operation === "update" &&
-      change.oldDoc.visibility !== change.newDoc.visibility);
-
-  if (visibilityOrStatusChanged) {
+  if (statusChanged || change.oldDoc.visibility !== change.newDoc.visibility) {
     await publicCommunityPostsTrigger(ctx, change);
   }
 });

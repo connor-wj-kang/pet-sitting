@@ -239,7 +239,7 @@ const CommunityPageClient = () => {
           </div>
 
           <Tabs
-            onValueChange={(value) => {
+            onValueChange={(value: unknown) => {
               if (
                 value === "PENDING" ||
                 value === "MACHINE_REVIEWING" ||

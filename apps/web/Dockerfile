@@ -15,6 +15,7 @@ COPY packages/eslint-config/package.json ./packages/eslint-config/package.json
 RUN npm ci --workspace=@pet-sitting/web --workspace=@pet-sitting/backend
 
 FROM deps AS builder
+COPY tsconfig.base.json ./tsconfig.base.json
 COPY apps/backend/api-spec ./apps/backend/api-spec
 COPY apps/web ./apps/web
 

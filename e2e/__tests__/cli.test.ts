@@ -9,6 +9,7 @@ import {
   parseForwardedPlaywrightArgs,
   parseFullstackArgs,
   parseSuiteArgs,
+  resolveUseProdServer,
   runCommandChecked,
 } from "@/lib/cli";
 
@@ -145,6 +146,17 @@ describe("e2e cli helpers", () => {
     expect(() =>
       assertWorkspaceReady("@pet-sitting/web", appDir, root, ["package.json"]),
     ).not.toThrow();
+  });
+
+  test("respects explicit PLAYWRIGHT_USE_PROD_SERVER even when CI is set", () => {
+    expect(resolveUseProdServer({})).toBe(false);
+    expect(resolveUseProdServer({ CI: "true" })).toBe(true);
+    expect(
+      resolveUseProdServer({ CI: "true", PLAYWRIGHT_USE_PROD_SERVER: "0" }),
+    ).toBe(false);
+    expect(resolveUseProdServer({ PLAYWRIGHT_USE_PROD_SERVER: "1" })).toBe(
+      true,
+    );
   });
 
   test("extracts integer exit codes and defaults to 1 otherwise", () => {

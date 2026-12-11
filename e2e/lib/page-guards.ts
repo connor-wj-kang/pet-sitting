@@ -22,7 +22,10 @@ const matchesAllowedPattern = (
 export const attachPageGuards = (
   page: Page,
   options: AttachPageGuardsOptions = {},
-): { assertClean: () => void } => {
+): {
+  assertClean: () => void;
+  getSummary: () => string;
+} => {
   const allowedConsoleErrorPatterns = options.allowedConsoleErrorPatterns ?? [];
   const allowedHttpErrorPatterns = options.allowedHttpErrorPatterns ?? [];
   const prefix = options.label ? `[${options.label}] ` : "";
@@ -69,6 +72,23 @@ export const attachPageGuards = (
         httpErrors,
         `${prefix}Expected zero unexpected 4xx/5xx HTTP responses`,
       ).toEqual([]);
+    },
+    getSummary: () => {
+      const sections: string[] = [];
+
+      if (consoleErrors.length > 0) {
+        sections.push(`Console errors:\n${consoleErrors.join("\n")}`);
+      }
+
+      if (pageErrors.length > 0) {
+        sections.push(`Page errors:\n${pageErrors.join("\n")}`);
+      }
+
+      if (httpErrors.length > 0) {
+        sections.push(`HTTP 4xx/5xx errors:\n${httpErrors.join("\n")}`);
+      }
+
+      return sections.join("\n\n");
     },
   };
 };

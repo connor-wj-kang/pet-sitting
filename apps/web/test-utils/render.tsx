@@ -32,13 +32,13 @@ export const renderWithProviders = (
     return <MotionProvider>{children}</MotionProvider>;
   };
 
-  const renderResult = render(ui, {
+  const view = render(ui, {
     wrapper: Wrapper,
     ...options,
   });
 
   return {
-    ...renderResult,
+    ...view,
     user,
   };
 };

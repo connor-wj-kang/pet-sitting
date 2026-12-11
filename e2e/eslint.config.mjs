@@ -1,10 +1,14 @@
 import {
   createBaseConfig,
+  createRestrictedPublicEnvSyntax,
   createTestGuardConfig,
   createTypeAwareConfig,
   doubleTypeAssertionSyntax,
   prettierConfig,
+  promoteWarningsToErrors,
+  turboConfig,
 } from "@pet-sitting/eslint-config";
+import playwright from "eslint-plugin-playwright";
 import { defineConfig, globalIgnores } from "eslint/config";
 
 const restrictedImportPatterns = [
@@ -12,6 +16,7 @@ const restrictedImportPatterns = [
     group: [
       "convex/_generated/*",
       "@/convex/*",
+      "@/api-spec/*",
       "@pet-sitting/backend/convex/*",
     ],
     message:
@@ -24,15 +29,23 @@ const restrictedImportPatterns = [
   },
 ];
 
-const restrictedPublicEnvSyntax = {
-  message:
-    "Do not read process.env.NEXT_PUBLIC_* inside E2E tests. Configure runtime URLs and flags in Playwright configs instead.",
-  selector:
-    'MemberExpression[object.type="MemberExpression"][object.object.name="process"][object.property.name="env"][property.name=/^NEXT_PUBLIC_/]',
-};
+const restrictedPublicEnvSyntax = createRestrictedPublicEnvSyntax(
+  "Do not read process.env.NEXT_PUBLIC_* inside E2E tests. Configure runtime URLs and flags in Playwright configs instead.",
+);
+
+const playwrightSpecConfigs = promoteWarningsToErrors([
+  {
+    ...playwright.configs["flat/recommended"],
+    files: ["tests/**/*.spec.ts"],
+  },
+]);
 
 const eslintConfig = defineConfig([
   ...createBaseConfig(),
+  {
+    ...turboConfig,
+    files: ["vitest*.{ts,mts}"],
+  },
   {
     rules: {
       "no-restricted-imports": [
@@ -46,20 +59,22 @@ const eslintConfig = defineConfig([
   createTypeAwareConfig(import.meta.dirname),
   createTestGuardConfig({
     files: ["__tests__/**/*.test.ts"],
-    rules: {
-      "no-empty-pattern": "off",
-    },
   }),
   createTestGuardConfig({
     files: ["tests/**/*.ts"],
-    restrictedSyntax: [doubleTypeAssertionSyntax, restrictedPublicEnvSyntax],
+    restrictedSyntax: [doubleTypeAssertionSyntax, ...restrictedPublicEnvSyntax],
+  }),
+  ...playwrightSpecConfigs,
+  {
+    files: ["tests/**/fixtures.ts"],
     rules: {
       "no-empty-pattern": "off",
     },
-  }),
+  },
   {
     files: ["tests/**/*.spec.ts"],
     rules: {
+      "no-empty-pattern": "error",
       "no-restricted-imports": [
         "error",
         {
@@ -71,6 +86,12 @@ const eslintConfig = defineConfig([
             },
           ],
           patterns: restrictedImportPatterns,
+        },
+      ],
+      "playwright/expect-expect": [
+        "error",
+        {
+          assertFunctionNames: ["assertAccessible", "assertPageAccessible"],
         },
       ],
     },

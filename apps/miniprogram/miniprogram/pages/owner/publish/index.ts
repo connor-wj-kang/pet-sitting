@@ -1,6 +1,12 @@
 import type { AuthProfile } from "../../../utils/api.js";
 
-import { getErrorMessage, mediaUrl, request } from "../../../utils/api.js";
+import {
+  createApiError,
+  getErrorMessage,
+  isRecord,
+  mediaUrl,
+  requestData,
+} from "../../../utils/api.js";
 import { money, tapFeedback } from "../../../utils/format.js";
 
 type AgreementInfo = {
@@ -73,17 +79,20 @@ type PublishPageCustom = {
   changeBudget: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { delta?: number | string }
     >,
   ) => void;
   changeDogWeight: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { delta?: number | string }
     >,
   ) => void;
   changeVisitDays: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { delta?: number | string }
     >,
@@ -106,11 +115,13 @@ type PublishPageCustom = {
   selectCategory: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { value?: string }
     >,
   ) => void;
   selectCommunity: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { value?: string }
     >,
@@ -118,11 +129,13 @@ type PublishPageCustom = {
   selectDay: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { value?: string }
     >,
   ) => void;
   selectDeadline: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { value?: number | string }
     >,
@@ -130,17 +143,20 @@ type PublishPageCustom = {
   selectMode: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { value?: string }
     >,
   ) => void;
   selectTime: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { value?: string }
     >,
   ) => void;
   selectWalkDuration: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { value?: number | string }
     >,
@@ -152,17 +168,20 @@ type PublishPageCustom = {
   toggleConsent: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { field?: string }
     >,
   ) => void;
   togglePet: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { value?: string }
     >,
   ) => void;
   toggleService: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { value?: string }
     >,
@@ -274,6 +293,83 @@ const isConsentField = (value: unknown): value is ConsentField =>
 
 const isServiceCategory = (value: unknown): value is ServiceCategory =>
   value === "FEEDING" || value === "WALKING";
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+const isDayOption = (value: unknown): value is DayOption =>
+  isRecord(value) &&
+  typeof value.label === "string" &&
+  typeof value.value === "string";
+
+const isDeadlineOption = (value: unknown): value is DeadlineOption =>
+  isRecord(value) && typeof value.minutes === "number";
+
+const isMetaResponse = (value: unknown): value is MetaResponse =>
+  isRecord(value) &&
+  isStringArray(value.communities) &&
+  Array.isArray(value.days) &&
+  value.days.every(isDayOption) &&
+  Array.isArray(value.deadlines) &&
+  value.deadlines.every(isDeadlineOption) &&
+  isStringArray(value.timeWindows);
+
+const parseMetaResponse = (value: unknown): MetaResponse => {
+  if (!isMetaResponse(value)) {
+    throw createApiError("配置数据格式不正确");
+  }
+
+  return value;
+};
+
+const isOwnerPetInput = (value: unknown): value is OwnerPetInput =>
+  isRecord(value) && typeof value.id === "string";
+
+const isOwnerHomeForPublish = (value: unknown): value is OwnerHomeForPublish =>
+  isRecord(value) &&
+  (value.pets === undefined ||
+    (Array.isArray(value.pets) && value.pets.every(isOwnerPetInput)));
+
+const parseOwnerHomeForPublish = (value: unknown): OwnerHomeForPublish => {
+  if (!isOwnerHomeForPublish(value)) {
+    throw createApiError("首页数据格式不正确");
+  }
+
+  return value;
+};
+
+const isAgreementInfo = (value: unknown): value is AgreementInfo =>
+  isRecord(value) && typeof value.version === "string";
+
+const parseAgreementInfo = (value: unknown): AgreementInfo => {
+  if (!isAgreementInfo(value)) {
+    throw createApiError("协议数据格式不正确");
+  }
+
+  return value;
+};
+
+const isPricingPreviewInput = (value: unknown): value is PricingPreviewInput =>
+  isRecord(value) &&
+  typeof value.baseAmountFen === "number" &&
+  typeof value.ownerFeeFen === "number" &&
+  typeof value.ownerPayFen === "number";
+
+const parsePricingPreviewInput = (value: unknown): PricingPreviewInput => {
+  if (!isPricingPreviewInput(value)) {
+    throw createApiError("费用预览格式不正确");
+  }
+
+  return value;
+};
+
+const parseCreatedTask = (value: unknown): { id: string } => {
+  if (!isRecord(value) || typeof value.id !== "string") {
+    throw createApiError("任务创建结果格式不正确");
+  }
+
+  return { id: value.id };
+};
 
 Page<PublishPageData, PublishPageCustom>({
   changeBudget(event) {
@@ -436,9 +532,9 @@ Page<PublishPageData, PublishPageCustom>({
 
     try {
       const [meta, home, agreement] = await Promise.all([
-        request<MetaResponse>("/v1/meta"),
-        request<OwnerHomeForPublish>("/v1/owner/home"),
-        request<AgreementInfo>("/v1/agreements/current?role=owner"),
+        requestData("/v1/meta", parseMetaResponse),
+        requestData("/v1/owner/home", parseOwnerHomeForPublish),
+        requestData("/v1/agreements/current?role=owner", parseAgreementInfo),
       ]);
       const rawPets = home.pets || [];
       const hasPreferred = Boolean(
@@ -549,7 +645,10 @@ Page<PublishPageData, PublishPageCustom>({
 
   async refreshPets() {
     try {
-      const home = await request<OwnerHomeForPublish>("/v1/owner/home");
+      const home = await requestData(
+        "/v1/owner/home",
+        parseOwnerHomeForPublish,
+      );
       const selectedSet = new Set(this.data.petIds);
       const pets: SelectablePet[] = (home.pets || []).map((pet, idx) => ({
         ...pet,
@@ -571,8 +670,9 @@ Page<PublishPageData, PublishPageCustom>({
 
   async refreshPricingPreview() {
     try {
-      const preview = await request<PricingPreviewInput>(
+      const preview = await requestData(
         "/v1/pricing/preview",
+        parsePricingPreviewInput,
         {
           data: {
             baseAmountFen: this.data.budget * 100,
@@ -772,7 +872,7 @@ Page<PublishPageData, PublishPageCustom>({
         payload.dogWeightKg = this.data.dogWeightKg;
       }
 
-      const task = await request<{ id: string }>("/v1/tasks", {
+      const task = await requestData("/v1/tasks", parseCreatedTask, {
         data: payload,
         method: "POST",
       });

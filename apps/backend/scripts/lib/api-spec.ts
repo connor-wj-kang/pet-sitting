@@ -9,6 +9,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> => {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 };
 
+const isUnknownArray = (value: unknown): value is readonly unknown[] => {
+  return Array.isArray(value);
+};
+
 const compareCodePoint = (a: string, b: string): number => {
   if (a < b) {
     return -1;
@@ -74,7 +78,7 @@ export const canonicalizeValidator = (validator: unknown): unknown => {
 export const canonicalizeFunctionSpec = (
   rawSpec: unknown,
 ): Record<string, unknown> => {
-  if (!isRecord(rawSpec) || !Array.isArray(rawSpec.functions)) {
+  if (!isRecord(rawSpec) || !isUnknownArray(rawSpec.functions)) {
     throw new Error(
       "Unexpected convex function-spec JSON format (missing functions array).",
     );

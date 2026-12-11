@@ -849,7 +849,7 @@ const renderMilestoneCard = async (
   posts: MomentPostLike[],
   options: MilestoneCardOptions = {},
 ): Promise<string> => {
-  const items = (posts || []).slice(0, 6);
+  const items = posts.slice(0, 6);
 
   if (!items.length) {
     throw new Error("请至少选择 2 条时光记录");
@@ -1151,7 +1151,7 @@ const renderMilestoneShare54 = async (
   posts: MomentPostLike[],
   options: MilestoneCardOptions = {},
 ): Promise<string> => {
-  const ordered = (posts || [])
+  const ordered = posts
     .slice(0, 6)
     .sort((a, b) => timestampOf(a.createdAt) - timestampOf(b.createdAt));
   const W = 500;

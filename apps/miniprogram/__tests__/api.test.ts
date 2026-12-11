@@ -1,11 +1,15 @@
 import {
   createApiError,
+  expectArray,
   getErrorCode,
   getErrorMessage,
   getErrorStatusCode,
+  isRecord,
   mediaUrl,
+  parseAuthProfile,
   q,
   request,
+  requestData,
   upload,
 } from "@miniprogram/utils/api.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -112,7 +116,7 @@ describe("miniprogram utils/api", () => {
       });
     });
 
-    const result = await request<{ ok: boolean }>("/v1/owner/home", {
+    const result = await request("/v1/owner/home", {
       header: { "x-trace": "1" },
     });
 
@@ -139,7 +143,7 @@ describe("miniprogram utils/api", () => {
       });
     });
 
-    const result = await request<{ status: string }>("/v1/health", {
+    const result = await request("/v1/health", {
       auth: false,
       method: "GET",
     });
@@ -213,7 +217,7 @@ describe("miniprogram utils/api", () => {
         });
       });
 
-    const result = await request<{ id: string }>("/v1/auth/me");
+    const result = await request("/v1/auth/me");
 
     expect(result).toEqual({ id: "u1" });
     expect(app.clearSession).toHaveBeenCalledTimes(1);
@@ -342,5 +346,94 @@ describe("miniprogram utils/api", () => {
     expect(getErrorMessage({ message: "自定义消息" })).toBe("自定义消息");
     expect(getErrorMessage(null, "默认兜底")).toBe("默认兜底");
     expect(getErrorMessage({})).toBe("操作失败");
+  });
+
+  it("validates records, arrays, auth profiles, requestData, and upload payloads", async () => {
+    expect(isRecord({ ok: true })).toBe(true);
+    expect(isRecord(null)).toBe(false);
+    expect(isRecord([])).toBe(false);
+
+    expect(expectArray([1, 2])).toEqual([1, 2]);
+    expect(() => expectArray("not-array")).toThrow("响应格式不正确");
+    expect(() => expectArray({}, "自定义数组错误")).toThrow("自定义数组错误");
+
+    expect(
+      parseAuthProfile({ avatar: "https://a.test/1.png", name: "小橘" }),
+    ).toEqual({
+      avatar: "https://a.test/1.png",
+      name: "小橘",
+    });
+    expect(parseAuthProfile({ avatar: null, name: null })).toEqual({
+      avatar: null,
+      name: null,
+    });
+    expect(() => parseAuthProfile(null)).toThrow("用户资料格式不正确");
+    expect(() => parseAuthProfile({ avatar: 123 })).toThrow(
+      "用户资料格式不正确",
+    );
+    expect(() => parseAuthProfile({ name: 123 })).toThrow("用户资料格式不正确");
+
+    wxMock.request.mockImplementationOnce((options) => {
+      options.success?.({
+        data: { data: { id: "u1", name: "小橘" } },
+        statusCode: 200,
+      });
+    });
+
+    const profile = await requestData("/v1/auth/me", parseAuthProfile);
+    expect(profile).toEqual({ id: "u1", name: "小橘" });
+
+    wxMock.uploadFile.mockImplementationOnce((options) => {
+      options.success?.({
+        data: JSON.stringify({
+          data: {
+            filename: "cat.jpg",
+            mimeType: "image/jpeg",
+            path: "storage:kg2full",
+            size: 1024,
+            storageId: "kg2full",
+            url: "https://api.homepet.cn/api/storage/kg2full",
+          },
+        }),
+        statusCode: 200,
+      });
+    });
+
+    await expect(upload("wxfile://cat.jpg")).resolves.toEqual({
+      filename: "cat.jpg",
+      mimeType: "image/jpeg",
+      path: "storage:kg2full",
+      size: 1024,
+      storageId: "kg2full",
+      url: "https://api.homepet.cn/api/storage/kg2full",
+    });
+
+    wxMock.uploadFile.mockImplementationOnce((options) => {
+      options.success?.({
+        data: JSON.stringify({
+          data: {
+            path: "storage:kg2min",
+            url: "https://api.homepet.cn/api/storage/kg2min",
+          },
+        }),
+        statusCode: 200,
+      });
+    });
+
+    await expect(upload("wxfile://min.jpg")).resolves.toEqual({
+      path: "storage:kg2min",
+      url: "https://api.homepet.cn/api/storage/kg2min",
+    });
+
+    wxMock.uploadFile.mockImplementationOnce((options) => {
+      options.success?.({
+        data: JSON.stringify({ data: { path: "only-path" } }),
+        statusCode: 200,
+      });
+    });
+
+    await expect(upload("wxfile://invalid-shape.jpg")).rejects.toThrow(
+      "上传响应格式不正确",
+    );
   });
 });

@@ -117,13 +117,12 @@ describe("http router", () => {
     const t = createTestConvex();
 
     const response = await t.fetch("/v1/healthz", { method: "GET" });
-    const body: unknown = await response.json();
+    const body = (await response.json()) as { status: string; time: string };
 
     expect(response.status).toBe(200);
-    expect(body).toEqual({
-      status: "ok",
-      time: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
-    });
+    expect(body.status).toBe("ok");
+    expect(body.time).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(Object.keys(body).sort()).toEqual(["status", "time"]);
   });
 
   test("returns structured 404 JSON for unknown HTTP routes", async () => {

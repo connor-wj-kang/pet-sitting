@@ -188,7 +188,7 @@ const StudentsPageClient = () => {
           </div>
 
           <Tabs
-            onValueChange={(value) => {
+            onValueChange={(value: unknown) => {
               if (
                 value === "PENDING" ||
                 value === "VERIFIED" ||

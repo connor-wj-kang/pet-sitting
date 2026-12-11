@@ -10,6 +10,8 @@ import {
 
 const makeConfig = (overrides: Partial<McpConfig> = {}): McpConfig => ({
   adminKey: "test-admin-key",
+  allowOneoffQuery: false,
+  allowSensitiveTables: false,
   apiUrl: "https://api.homepet.cn",
   envFileExists: true,
   envFilePath: "/repo/apps/backend/.env.production",
@@ -23,6 +25,22 @@ const jsonResponse = (body: unknown, status = 200): Response =>
     headers: { "Content-Type": "application/json" },
     status,
   });
+
+const readRequestUrl = (input: RequestInfo | URL): string => {
+  if (typeof input === "string") {
+    return input;
+  }
+
+  return input instanceof URL ? input.href : input.url;
+};
+
+const readRequestBody = (init?: RequestInit): string => {
+  if (typeof init?.body !== "string") {
+    throw new Error("Expected string request body");
+  }
+
+  return init.body;
+};
 
 describe("buildOneoffQuerySource", () => {
   it("wraps simple inline expressions in a default query module", () => {
@@ -59,15 +77,22 @@ describe("buildOneoffQuerySource", () => {
     expect(buildOneoffQuerySource(withPreamble)).toBe(withPreamble);
   });
 
-  it("rejects empty query source", () => {
+  it("rejects empty query source and process.env secret access", () => {
     expect(() => buildOneoffQuerySource("   ")).toThrow(/must not be empty/);
+    expect(() => buildOneoffQuerySource("process.env")).toThrow(/process\.env/);
+    expect(() => buildOneoffQuerySource('process["env"]')).toThrow(
+      /process\.env/,
+    );
+    expect(() => buildOneoffQuerySource("globalThis.process")).toThrow(
+      /process\.env/,
+    );
   });
 });
 
 describe("createConvexReadOnlyClient", () => {
   it("checks both API /version and site /v1/health without requiring admin key", async () => {
     const fetchMock = vi.fn<FetchLike>(async (input) => {
-      const url = String(input);
+      const url = readRequestUrl(input);
       if (url === "https://api.homepet.cn/version") {
         return new Response("1.0.0-oss", { status: 200 });
       }
@@ -102,7 +127,7 @@ describe("createConvexReadOnlyClient", () => {
 
   it("reports network errors cleanly in getHealth", async () => {
     const fetchMock = vi.fn<FetchLike>(async (input) => {
-      if (String(input).includes("site.homepet.cn")) {
+      if (readRequestUrl(input).includes("site.homepet.cn")) {
         throw new Error("ECONNREFUSED");
       }
       return new Response("", { status: 200 });
@@ -136,7 +161,7 @@ describe("createConvexReadOnlyClient", () => {
 
   it("merges active declared schema and inferred shapes in listTables", async () => {
     const fetchMock = vi.fn<FetchLike>(async (input, init) => {
-      const url = String(input);
+      const url = readRequestUrl(input);
       const headers = new Headers(init?.headers);
       expect(headers.get("Authorization")).toBe("Convex test-admin-key");
 
@@ -177,7 +202,7 @@ describe("createConvexReadOnlyClient", () => {
 
   it("paginates table data and validates tableName", async () => {
     const fetchMock = vi.fn<FetchLike>(async (_input, init) => {
-      const parsed = JSON.parse(String(init?.body)) as {
+      const parsed = JSON.parse(readRequestBody(init)) as {
         args: {
           order: string;
           paginationOpts: { cursor: null | string; numItems: number };
@@ -189,7 +214,7 @@ describe("createConvexReadOnlyClient", () => {
       expect(parsed.args).toEqual({
         order: "asc",
         paginationOpts: { cursor: "c1", numItems: 1000 },
-        table: "leads",
+        table: "orders",
       });
       return jsonResponse({
         status: "success",
@@ -205,23 +230,44 @@ describe("createConvexReadOnlyClient", () => {
     await expect(client.readTableData({ tableName: "   " })).rejects.toThrow(
       /non-empty string/,
     );
+    await expect(client.readTableData({ tableName: "users" })).rejects.toThrow(
+      /sensitive PII or credentials/,
+    );
+    await expect(
+      client.readTableData({ tableName: "wechatTokens" }),
+    ).rejects.toThrow(/sensitive PII or credentials/);
 
     const data = await client.readTableData({
       cursor: "c1",
       limit: 5000,
       order: "asc",
-      tableName: "leads",
+      tableName: "orders",
     });
     expect(data).toEqual({
       continueCursor: "c2",
       isDone: true,
       page: [{ _id: "1" }],
     });
+
+    const optInClient = createConvexReadOnlyClient(
+      makeConfig({ allowSensitiveTables: true }),
+      vi.fn<FetchLike>(async () =>
+        jsonResponse({
+          status: "success",
+          value: { continueCursor: "c3", isDone: true, page: [] },
+        }),
+      ),
+    );
+    expect(await optInClient.readTableData({ tableName: "leads" })).toEqual({
+      continueCursor: "c3",
+      isDone: true,
+      page: [],
+    });
   });
 
   it("runs deployed queries, blocks _system/ calls, and surfaces Convex errors", async () => {
     const fetchMock = vi.fn<FetchLike>(async (_input, init) => {
-      const parsed = JSON.parse(String(init?.body)) as { path: string };
+      const parsed = JSON.parse(readRequestBody(init)) as { path: string };
       if (parsed.path === "health:check") {
         return jsonResponse({
           logLines: ["checked"],
@@ -252,14 +298,14 @@ describe("createConvexReadOnlyClient", () => {
 
   it("fetches functionSpec and runs sandboxed one-off queries", async () => {
     const fetchMock = vi.fn<FetchLike>(async (input, init) => {
-      const url = String(input);
+      const url = readRequestUrl(input);
       if (url.endsWith("/api/query")) {
         return jsonResponse({
           status: "success",
           value: [{ identifier: "health.js:check", udfType: "Query" }],
         });
       }
-      const parsed = JSON.parse(String(init?.body)) as {
+      const parsed = JSON.parse(readRequestBody(init)) as {
         componentId?: string;
       };
       expect(parsed.componentId).toBe("comp-1");
@@ -270,7 +316,15 @@ describe("createConvexReadOnlyClient", () => {
       });
     });
 
-    const client = createConvexReadOnlyClient(makeConfig(), fetchMock);
+    const defaultClient = createConvexReadOnlyClient(makeConfig(), fetchMock);
+    await expect(defaultClient.runOneoffQuery({ query: "42" })).rejects.toThrow(
+      /disabled by default/,
+    );
+
+    const client = createConvexReadOnlyClient(
+      makeConfig({ allowOneoffQuery: true }),
+      fetchMock,
+    );
     expect(await client.getFunctionSpec()).toEqual([
       { identifier: "health.js:check", udfType: "Query" },
     ]);
@@ -329,6 +383,14 @@ describe("createConvexReadOnlyClient", () => {
     const textAll = await client.getLogs({ status: "all" });
     expect(textAll.entries).toContain("[INFO] hello");
     expect(textAll.entries).toContain("-> OK");
+
+    const tightBudget = await client.getLogs({
+      jsonl: true,
+      status: "all",
+      tokensLimit: 40,
+    });
+    expect(tightBudget.entries).toContain("Boom");
+    expect(tightBudget.entries).not.toContain("hello");
   });
 
   it("lists sorted environment variable names without ever returning values", async () => {

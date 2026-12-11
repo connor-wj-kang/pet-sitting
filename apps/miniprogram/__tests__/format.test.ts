@@ -4,7 +4,12 @@ import {
   decoratePost,
   decorateTask,
   fmtTime,
+  isPostInput,
+  isTaskInput,
   money,
+  parsePostInput,
+  parseTaskInput,
+  parseTaskList,
   relativeTime,
   STATUS_META,
   tapFeedback,
@@ -263,5 +268,33 @@ describe("miniprogram utils/format", () => {
     const approved = decoratePost({});
     expect(approved.statusText).toBe("");
     expect(approved.mood).toBe("DAILY");
+  });
+
+  it("validates task and post payloads at runtime", () => {
+    expect(isPostInput({ content: "晒太阳", images: ["a.jpg"] })).toBe(true);
+    expect(isPostInput({ content: "纯文字" })).toBe(true);
+    expect(isPostInput({ images: "not-array" })).toBe(false);
+    expect(isPostInput(null)).toBe(false);
+    expect(parsePostInput({ id: "p1" })).toEqual({ id: "p1" });
+    expect(() => parsePostInput("bad")).toThrow("动态数据格式不正确");
+
+    expect(isTaskInput({ status: "BIDDING" })).toBe(true);
+    expect(isTaskInput({ order: null, status: "BIDDING" })).toBe(true);
+    expect(isTaskInput({ order: { status: "PAID" }, status: "BOOKED" })).toBe(
+      true,
+    );
+    expect(isTaskInput({ order: { status: 123 }, status: "BOOKED" })).toBe(
+      false,
+    );
+    expect(isTaskInput({})).toBe(false);
+    expect(parseTaskInput({ id: "t1", status: "BIDDING" })).toEqual({
+      id: "t1",
+      status: "BIDDING",
+    });
+    expect(() => parseTaskInput({ id: "t1" })).toThrow("任务数据格式不正确");
+    expect(parseTaskList([{ id: "t1", status: "BIDDING" }])).toEqual([
+      { id: "t1", status: "BIDDING" },
+    ]);
+    expect(() => parseTaskList("not-array")).toThrow("任务列表格式不正确");
   });
 });

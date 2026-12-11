@@ -114,13 +114,27 @@ describe("scripts/validate-miniprogram.ts", () => {
     expect(output).toContain("26 TS files");
   });
 
-  it("rejects unclosed WXML tags", () => {
+  it("rejects unclosed WXML tags and accepts paired image/textarea tags", () => {
     const wxmlDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(wxmlDir, "pages", "home", "index.wxml"),
       "<view><text>broken</view>",
     );
     expect(() => runValidator(wxmlDir)).toThrow();
+
+    const unclosedVoidDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(unclosedVoidDir, "pages", "home", "index.wxml"),
+      '<view><image src="/assets/icons/paw.svg"></view>',
+    );
+    expect(() => runValidator(unclosedVoidDir)).toThrow();
+
+    const pairedDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(pairedDir, "pages", "home", "index.wxml"),
+      '<view><image src="/assets/icons/paw.svg"></image><textarea value="{{ok}}"></textarea></view>',
+    );
+    expect(runValidator(pairedDir)).toContain("Mini program checks OK:");
   });
 
   it("rejects WXML wx:for elements missing wx:key", () => {
@@ -198,13 +212,20 @@ describe("scripts/validate-miniprogram.ts", () => {
     expect(() => runValidator(bareImportDir)).toThrow();
   });
 
-  it("rejects .ts extension import specifiers", () => {
+  it("rejects .ts and extensionless relative import specifiers", () => {
     const tsExtensionImportDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(tsExtensionImportDir, "pages", "home", "index.ts"),
       'import { ok } from "../../utils/helper.ts";\nPage({ data: { ok } });\n',
     );
     expect(() => runValidator(tsExtensionImportDir)).toThrow();
+
+    const extensionlessImportDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(extensionlessImportDir, "pages", "home", "index.ts"),
+      'import { ok } from "../../utils/helper";\nPage({ data: { ok } });\n',
+    );
+    expect(() => runValidator(extensionlessImportDir)).toThrow();
   });
 
   it("rejects stray .js, .d.ts, non-whitelisted extensions, non-UTF-8 files, and oversized bundles", () => {

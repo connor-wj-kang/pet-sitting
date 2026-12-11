@@ -124,7 +124,9 @@ describe("typed Convex mock harness", () => {
     expect(screen.getByTestId("connection")).toHaveTextContent("offline");
 
     act(() => {
-      convexClient.setQueryResolver(api.health.check, () => ({ status: "ok" }));
+      convexClient.setQueryResolver(api.health.check, () => ({
+        status: "ok" as const,
+      }));
     });
 
     expect(screen.getByTestId("health")).toHaveTextContent("ok");

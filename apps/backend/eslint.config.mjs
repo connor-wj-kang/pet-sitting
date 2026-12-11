@@ -5,8 +5,49 @@ import {
   createTypeAwareConfig,
   doubleTypeAssertionSyntax,
   prettierConfig,
+  turboConfig,
 } from "@pet-sitting/eslint-config";
 import { defineConfig, globalIgnores } from "eslint/config";
+
+const forbiddenConvexV8Globals = [
+  {
+    message:
+      'Node.js `Buffer` is unavailable in the default Convex V8 runtime. Use Web APIs (`Uint8Array` / `TextEncoder`) or move to a `"use node"` `node.ts` action.',
+    name: "Buffer",
+  },
+  {
+    message:
+      "Node.js `global` is unavailable in the default Convex V8 runtime. Use `globalThis` instead.",
+    name: "global",
+  },
+  {
+    message:
+      "Node.js `setImmediate` is unavailable in the default Convex V8 runtime.",
+    name: "setImmediate",
+  },
+  {
+    message:
+      "Node.js `clearImmediate` is unavailable in the default Convex V8 runtime.",
+    name: "clearImmediate",
+  },
+  {
+    message:
+      "Node.js `__dirname` is unavailable in the default Convex V8 runtime.",
+    name: "__dirname",
+  },
+  {
+    message:
+      "Node.js `__filename` is unavailable in the default Convex V8 runtime.",
+    name: "__filename",
+  },
+];
+
+const forbiddenServerNamespaceImportSyntax = {
+  message:
+    "Do not namespace-import `_generated/server` (`import * as ...`). Import named helpers explicitly, and import `mutation`/`internalMutation` from `./lib/functions` (or `../lib/functions`).",
+  selector:
+    "ImportDeclaration[source.value=/_generated\\/server$/] > ImportNamespaceSpecifier",
+};
 
 const forbiddenWallClockInModelSyntax = [
   {
@@ -27,19 +68,19 @@ const optionalNowArgSyntax = {
   message:
     "Do not declare optional `now` args that silently fall back to `Date.now()`. Either require `now: v.number()` or omit `now` and rely on the ambient clock.",
   selector:
-    'CallExpression[callee.type="Identifier"][callee.name=/^(?:query|mutation|action|internalQuery|internalMutation|internalAction|testingMutation)$/] > ObjectExpression > Property[key.name="args"] > ObjectExpression > Property[key.name="now"] > CallExpression[callee.type="MemberExpression"][callee.object.name="v"][callee.property.name="optional"]',
+    'CallExpression[callee.type="Identifier"][callee.name=/^(?:query|mutation|action|internalQuery|internalMutation|internalAction|testingMutation|testingTriggerMutation)$/] > ObjectExpression > Property[key.name="args"] > ObjectExpression > Property[key.name="now"] > CallExpression[callee.type="MemberExpression"][callee.object.name="v"][callee.property.name="optional"]',
 };
 
 const missingReturnsValidatorSyntax = {
   message:
     "Define an explicit `returns` validator on every registered Convex function so `api-spec/api.ts` generates complete end-to-end types.",
   selector:
-    'CallExpression[callee.type="Identifier"][callee.name=/^(?:query|mutation|action|internalQuery|internalMutation|internalAction|testingMutation)$/] > ObjectExpression:not(:has(Property[key.name="returns"]))',
+    'CallExpression[callee.type="Identifier"][callee.name=/^(?:query|mutation|action|internalQuery|internalMutation|internalAction|testingMutation|testingTriggerMutation)$/] > ObjectExpression:not(:has(Property[key.name="returns"]))',
 };
 
 const forbiddenFunctionRegistrationSyntax = {
   message:
-    "Do not register Convex functions inside domain model, schema, or sub-router modules. Keep them as plain TypeScript helpers and register endpoints in public.ts, admin.ts, ops.ts, or node.ts.",
+    "Do not register Convex functions inside domain model, schema, lib, or HTTP router modules. Keep them as plain TypeScript helpers and register endpoints in public.ts, admin.ts, ops.ts, or node.ts.",
   selector:
     'CallExpression[callee.type="Identifier"][callee.name=/^(?:query|mutation|action|internalQuery|internalMutation|internalAction|httpAction)$/]',
 };
@@ -51,6 +92,10 @@ const eslintConfig = defineConfig([
   ...convexPlugin.configs.recommended,
   createTypeAwareConfig(import.meta.dirname),
   {
+    ...turboConfig,
+    files: ["vitest*.{ts,mts}"],
+  },
+  {
     files: ["convex/**/*.ts"],
     rules: {
       "@convex-dev/import-wrong-runtime": "error",
@@ -61,12 +106,47 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    files: ["convex/*/admin.ts"],
+    rules: {
+      "@convex-dev/require-access-control": [
+        "error",
+        {
+          pattern: "^require(?:Admin|SuperAdmin)$",
+        },
+      ],
+    },
+  },
+  {
+    files: ["convex/adminAuth/admin.ts"],
+    rules: {
+      "@convex-dev/require-access-control": [
+        "error",
+        {
+          pattern: "^(?:require(?:Admin|SuperAdmin)|getOptionalAdmin)$",
+        },
+      ],
+    },
+  },
+  {
+    files: ["convex/**/*.ts"],
+    ignores: [
+      "convex/*/node.ts",
+      "convex/**/*.node.test.{ts,js}",
+      "convex/**/*.test.{ts,js}",
+      "convex/test.setup.ts",
+    ],
+    rules: {
+      "no-restricted-globals": ["error", ...forbiddenConvexV8Globals],
+    },
+  },
+  {
     files: ["convex/**/*.ts"],
     ignores: ["convex/**/*.test.{ts,js}", "convex/test.setup.ts"],
     rules: {
       "no-restricted-syntax": [
         "error",
         doubleTypeAssertionSyntax,
+        forbiddenServerNamespaceImportSyntax,
         missingReturnsValidatorSyntax,
         optionalNowArgSyntax,
       ],
@@ -79,6 +159,7 @@ const eslintConfig = defineConfig([
       "no-restricted-syntax": [
         "error",
         doubleTypeAssertionSyntax,
+        forbiddenServerNamespaceImportSyntax,
         missingReturnsValidatorSyntax,
         optionalNowArgSyntax,
         forbiddenFunctionRegistrationSyntax,
@@ -87,12 +168,19 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    files: ["convex/*/schema.ts", "convex/*/http.ts"],
+    files: [
+      "convex/*/schema.ts",
+      "convex/*/http.ts",
+      "convex/lib/**/*.ts",
+      "convex/schema.ts",
+      "convex/http.ts",
+    ],
     ignores: ["convex/**/*.test.{ts,js}"],
     rules: {
       "no-restricted-syntax": [
         "error",
         doubleTypeAssertionSyntax,
+        forbiddenServerNamespaceImportSyntax,
         missingReturnsValidatorSyntax,
         optionalNowArgSyntax,
         forbiddenFunctionRegistrationSyntax,
@@ -154,7 +242,7 @@ const eslintConfig = defineConfig([
   }),
   prettierConfig,
   globalIgnores([
-    "api-spec/**",
+    "api-spec/api.ts",
     "convex/_generated/**",
     ".convex/**",
     ".turbo/**",

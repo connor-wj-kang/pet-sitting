@@ -1,19 +1,19 @@
-import type {
-  DecoratedBid,
-  DecoratedTask,
-  TaskInput,
-} from "../../../utils/format.js";
+import type { DecoratedBid, DecoratedTask } from "../../../utils/format.js";
 
 import {
+  createApiError,
   getErrorMessage,
   getErrorStatusCode,
+  isRecord,
   q,
   request,
+  requestData,
 } from "../../../utils/api.js";
 import {
   decorateBid,
   decorateTask,
   fmtTime,
+  parseTaskInput,
   tapFeedback,
 } from "../../../utils/format.js";
 
@@ -32,7 +32,11 @@ type OwnerTaskPageCustom = {
   noop: () => void;
   pay: () => void;
   pickBid: (
-    event: WechatMiniprogram.TouchEvent<Record<string, never>, { id?: string }>,
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { id?: string }
+    >,
   ) => void;
   reopen: () => Promise<void>;
   startTimer: () => void;
@@ -69,6 +73,41 @@ const isPaymentCancelled = (error: unknown): boolean =>
   error !== null &&
   "cancelled" in error &&
   error.cancelled === true;
+
+const isPaymentSignType = (
+  value: unknown,
+): value is WechatMiniprogram.RequestPaymentOption["signType"] =>
+  value === undefined ||
+  value === "MD5" ||
+  value === "HMAC-SHA256" ||
+  value === "RSA";
+
+const isRequestPaymentOption = (
+  value: unknown,
+): value is WechatMiniprogram.RequestPaymentOption =>
+  isRecord(value) &&
+  typeof value.nonceStr === "string" &&
+  typeof value.package === "string" &&
+  typeof value.paySign === "string" &&
+  typeof value.timeStamp === "string" &&
+  isPaymentSignType(value.signType);
+
+const parsePaymentChallengeResponse = (
+  value: unknown,
+): PaymentChallengeResponse => {
+  if (
+    !isRecord(value) ||
+    typeof value.paymentId !== "string" ||
+    !isRequestPaymentOption(value.params)
+  ) {
+    throw createApiError("支付参数格式不正确");
+  }
+
+  return {
+    params: value.params,
+    paymentId: value.paymentId,
+  };
+};
 
 const requestPayment = (
   params: WechatMiniprogram.RequestPaymentOption,
@@ -170,8 +209,9 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
     this.setData({ actionLoading: true });
 
     try {
-      const challenge = await request<PaymentChallengeResponse>(
+      const challenge = await requestData(
         `/v1/orders/${orderId}/payments`,
+        parsePaymentChallengeResponse,
         {
           data: {},
           method: "POST",
@@ -226,8 +266,9 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
 
   async loadTask() {
     try {
-      const task = await request<TaskInput>(
+      const task = await requestData(
         `/v1/tasks/${this.data.id}?${q({ role: "owner" })}`,
+        parseTaskInput,
       );
 
       if (!["BIDDING", "PENDING_PAYMENT"].includes(task.status)) {
@@ -362,8 +403,9 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
   async waitForPayment(orderId, paymentId) {
     for (let attempt = 0; attempt < 8; attempt += 1) {
       try {
-        const task = await request<TaskInput>(
+        const task = await requestData(
           `/v1/orders/${orderId}/payments/${paymentId}`,
+          parseTaskInput,
         );
 
         if (task.order && task.order.status === "PAID") {

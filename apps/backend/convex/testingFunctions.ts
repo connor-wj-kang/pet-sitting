@@ -14,7 +14,6 @@ import { clearAllRateLimits } from "./lib/rateLimit";
 import { getShanghaiDateString } from "./lib/time";
 import { clearAllAggregates, triggers } from "./lib/triggers";
 import { cancelAllWorkpools } from "./lib/workpool";
-import schema from "./schema";
 
 export const isTestEnvironment = (): boolean => env.IS_TEST === "true";
 
@@ -34,6 +33,41 @@ const testingTriggerMutation = customMutation(
   testingMutation,
   customCtx(triggers.wrapDB),
 );
+
+const ALL_TABLES_BY_NAME: { [K in TableNames]: K } = {
+  adminAccounts: "adminAccounts",
+  adminAuditLogs: "adminAuditLogs",
+  agreementAcceptances: "agreementAcceptances",
+  bids: "bids",
+  communityMediaReviews: "communityMediaReviews",
+  communityPostHugs: "communityPostHugs",
+  communityPosts: "communityPosts",
+  disputes: "disputes",
+  feeRules: "feeRules",
+  identityVerifications: "identityVerifications",
+  leads: "leads",
+  orderAgreementSnapshots: "orderAgreementSnapshots",
+  orderMessages: "orderMessages",
+  orders: "orders",
+  ownerAddresses: "ownerAddresses",
+  payments: "payments",
+  petDailyTips: "petDailyTips",
+  pets: "pets",
+  refunds: "refunds",
+  reviews: "reviews",
+  settlementRecords: "settlementRecords",
+  studentSlots: "studentSlots",
+  studentVerifications: "studentVerifications",
+  tasks: "tasks",
+  taskVisits: "taskVisits",
+  uploads: "uploads",
+  users: "users",
+  userSessions: "userSessions",
+  wechatTokens: "wechatTokens",
+  withdrawalRequests: "withdrawalRequests",
+};
+
+const ALL_TABLES: readonly TableNames[] = Object.values(ALL_TABLES_BY_NAME);
 
 const clearTable = async <TableName extends TableNames>(
   ctx: MutationCtx,
@@ -63,9 +97,7 @@ export const clearAll = testingMutation({
       });
     }
 
-    const tables = Object.keys(schema.tables) as TableNames[];
-
-    for (const table of tables) {
+    for (const table of ALL_TABLES) {
       await clearTable(ctx, table);
     }
 

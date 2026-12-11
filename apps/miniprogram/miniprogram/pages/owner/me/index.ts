@@ -1,6 +1,12 @@
 import type { AuthProfile } from "../../../utils/api.js";
 
-import { getErrorMessage, mediaUrl, request } from "../../../utils/api.js";
+import {
+  createApiError,
+  getErrorMessage,
+  isRecord,
+  mediaUrl,
+  requestData,
+} from "../../../utils/api.js";
 import { tapFeedback } from "../../../utils/format.js";
 
 type AddrField = "addrCommunity" | "addrDetail";
@@ -40,6 +46,7 @@ type OwnerMePageCustom = {
   ) => void;
   onMenu: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { label?: string }
     >,
@@ -88,6 +95,28 @@ const MENU: MenuItem[] = [
 
 const isAddrField = (value: unknown): value is AddrField =>
   value === "addrCommunity" || value === "addrDetail";
+
+const isOwnerAddress = (value: unknown): value is OwnerAddress =>
+  isRecord(value);
+
+const parseOwnerAddress = (value: unknown): OwnerAddress => {
+  if (!isOwnerAddress(value)) {
+    throw createApiError("地址数据格式不正确");
+  }
+
+  return value;
+};
+
+const isOwnerMeHomeResponse = (value: unknown): value is OwnerMeHomeResponse =>
+  isRecord(value);
+
+const parseOwnerMeHomeResponse = (value: unknown): OwnerMeHomeResponse => {
+  if (!isOwnerMeHomeResponse(value)) {
+    throw createApiError("个人主页数据格式不正确");
+  }
+
+  return value;
+};
 
 Page<OwnerMePageData, OwnerMePageCustom>({
   chooseMapLocation() {
@@ -145,7 +174,10 @@ Page<OwnerMePageData, OwnerMePageCustom>({
 
   async loadProfile() {
     try {
-      const home = await request<OwnerMeHomeResponse>("/v1/owner/home");
+      const home = await requestData(
+        "/v1/owner/home",
+        parseOwnerMeHomeResponse,
+      );
       const rawProfile = home.profile || {};
       const profile: AuthProfile = {
         ...rawProfile,
@@ -294,7 +326,7 @@ Page<OwnerMePageData, OwnerMePageCustom>({
     this.setData({ savingAddress: true });
 
     try {
-      const saved = await request<OwnerAddress>("/v1/owner/address", {
+      const saved = await requestData("/v1/owner/address", parseOwnerAddress, {
         data: {
           community,
           detail,

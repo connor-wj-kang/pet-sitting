@@ -399,7 +399,7 @@ const DispatchPageClient = () => {
         </CardHeader>
         <CardContent>
           <Tabs
-            onValueChange={(value) => {
+            onValueChange={(value: unknown) => {
               if (value === "km" || value === "greedy") {
                 setActiveTab(value);
               }

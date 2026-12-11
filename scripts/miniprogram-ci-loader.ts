@@ -3,6 +3,7 @@ import type { Buffer } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
@@ -262,7 +263,7 @@ export const loadMiniprogramCi = ({
 }: LoadMiniprogramCiOptions = {}): MiniprogramCiModule => {
   const targetDir = ciDir ? path.resolve(ciDir) : getMiniprogramCiCacheDir();
   const resolvedDir =
-    autoInstall && !readInstalledVersion(targetDir)
+    autoInstall && readInstalledVersion(targetDir) !== MINIPROGRAM_CI_VERSION
       ? ensureMiniprogramCiInstalled({ cacheDir: targetDir, registry })
       : targetDir;
 
@@ -295,4 +296,21 @@ export const loadMiniprogramCi = ({
     Project: loaded.Project,
     upload: loaded.upload,
   };
+};
+
+export const withIsolatedMiniprogramCiWorkdir = async <T>(
+  run: () => Promise<T>,
+): Promise<T> => {
+  const previousCwd = process.cwd();
+  const workDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), "miniprogram-ci-workdir-"),
+  );
+
+  try {
+    process.chdir(workDir);
+    return await run();
+  } finally {
+    process.chdir(previousCwd);
+    fs.rmSync(workDir, { force: true, recursive: true });
+  }
 };

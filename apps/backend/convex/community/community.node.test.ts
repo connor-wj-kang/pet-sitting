@@ -68,6 +68,14 @@ const jsonResponse = (body: unknown, status = 200): Response => {
   });
 };
 
+const readRequestBody = (init?: RequestInit): string => {
+  if (typeof init?.body !== "string") {
+    throw new Error("Expected string request body");
+  }
+
+  return init.body;
+};
+
 describe("community/node pure helpers (WeChat crypto, XML/JSON, ZhipuAI)", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -554,7 +562,7 @@ describe("community/node pure helpers (WeChat crypto, XML/JSON, ZhipuAI)", () =>
     };
 
     const dailyTipFetch: FetchLike = async (_url, init) => {
-      const body = JSON.parse(String(init?.body)) as { model: string };
+      const body = JSON.parse(readRequestBody(init)) as { model: string };
 
       expect(body.model).toBe("glm-4-flash");
 
@@ -663,7 +671,7 @@ describe("community/node pure helpers (WeChat crypto, XML/JSON, ZhipuAI)", () =>
         "/local/ignored.jpg",
       ],
       async (_url, init) => {
-        const body = JSON.parse(String(init?.body)) as {
+        const body = JSON.parse(readRequestBody(init)) as {
           messages: { content: unknown }[];
           model: string;
         };
@@ -1459,7 +1467,7 @@ describe("community/node internalActions end-to-end with convex-test", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_url: string | URL, init?: RequestInit) => {
-        const body = JSON.parse(String(init?.body)) as {
+        const body = JSON.parse(readRequestBody(init)) as {
           messages: { content: string }[];
         };
         const sysPrompt = body.messages[0]?.content ?? "";

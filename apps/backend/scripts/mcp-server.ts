@@ -16,10 +16,12 @@ const HELP_TEXT = [
   "CONVEX_SELF_HOSTED_* from apps/backend/.env.production (or process env).",
   "",
   "Options:",
-  "  --env-file <path>   Path to .env file with CONVEX_SELF_HOSTED_* variables",
-  "  --url <origin>      Override Convex API origin (CONVEX_SELF_HOSTED_URL)",
-  "  --site-url <origin> Override Convex HTTP actions origin (CONVEX_SELF_HOSTED_SITE_URL)",
-  "  -h, --help          Show this help message",
+  "  --allow-oneoff-query     Enable opt-in runOneoffQuery tool (disabled by default)",
+  "  --allow-sensitive-tables Allow reading PII/auth/token tables via data tool (disabled by default)",
+  "  --env-file <path>        Path to .env file with CONVEX_SELF_HOSTED_* variables",
+  "  --url <origin>           Override Convex API origin (CONVEX_SELF_HOSTED_URL)",
+  "  --site-url <origin>      Override Convex HTTP actions origin (CONVEX_SELF_HOSTED_SITE_URL)",
+  "  -h, --help               Show this help message",
 ].join("\n");
 
 const startStdioServer = (argv: readonly string[]): void => {
@@ -27,6 +29,8 @@ const startStdioServer = (argv: readonly string[]): void => {
     allowPositionals: false,
     args: [...argv],
     options: {
+      "allow-oneoff-query": { type: "boolean" },
+      "allow-sensitive-tables": { type: "boolean" },
       "env-file": { type: "string" },
       help: { short: "h", type: "boolean" },
       "site-url": { type: "string" },
@@ -42,6 +46,12 @@ const startStdioServer = (argv: readonly string[]): void => {
   const scriptDir = path.dirname(fileURLToPath(import.meta.url));
   const backendDir = path.resolve(scriptDir, "..");
   const config = resolveMcpConfig({
+    ...(values["allow-oneoff-query"] === true
+      ? { allowOneoffQuery: true }
+      : {}),
+    ...(values["allow-sensitive-tables"] === true
+      ? { allowSensitiveTables: true }
+      : {}),
     ...(values.url !== undefined ? { apiUrlOverride: values.url } : {}),
     backendDir,
     ...(values["env-file"] !== undefined

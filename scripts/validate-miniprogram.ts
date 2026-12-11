@@ -58,7 +58,6 @@ const PACKAGE_SIZE_EXCLUDED_FILES = new Set([
   "project.private.config.json",
 ]);
 const MAX_MAIN_PACKAGE_BYTES = 1536 * 1024;
-const VOID_TAGS = new Set(["image", "input", "switch", "textarea"]);
 const IMPORT_PATTERN =
   /\b(?:import|export)\s+(?:[^"'`]*?\s+from\s+)?["']([^"']+)["']/g;
 const STATIC_ASSET_SRC_PATTERN = /\bsrc\s*=\s*["'](\/assets\/[^"']+)["']/g;
@@ -228,7 +227,7 @@ const validateWxmlFile = (resolvedRoot: string, filePath: string): void => {
       continue;
     }
 
-    const selfClosing = match[3] === "/" || VOID_TAGS.has(name);
+    const selfClosing = match[3] === "/";
 
     if (closing) {
       const top = stack.pop();
@@ -313,15 +312,15 @@ const validateTsImports = (resolvedRoot: string, filePath: string): void => {
       );
     }
 
-    if (specifier.endsWith(".ts")) {
+    if (!specifier.endsWith(".js")) {
       throw new Error(
-        `${filePath}: import "${specifier}" must not end with ".ts" (use ".js" or extensionless specifier for WeChat native TypeScript compilation)`,
+        `${filePath}: import "${specifier}" must end with ".js" (use explicit ".js" specifiers for WeChat native TypeScript compilation)`,
       );
     }
 
     const baseTarget = path.resolve(
       path.dirname(filePath),
-      specifier.endsWith(".js") ? specifier.slice(0, -3) : specifier,
+      specifier.slice(0, -3),
     );
     const candidates = [`${baseTarget}.ts`];
     const resolvedTarget = candidates.find(

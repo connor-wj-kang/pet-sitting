@@ -1,0 +1,13 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "inputs": ["package.json"],
+      "outputs": []
+    },
+    "transit": {
+      "inputs": ["package.json"]
+    }
+  }
+}

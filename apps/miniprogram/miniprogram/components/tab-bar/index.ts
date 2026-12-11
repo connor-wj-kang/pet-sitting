@@ -84,7 +84,11 @@ Component({
   },
   methods: {
     onTap(
-      event: WechatMiniprogram.TouchEvent<Record<string, never>, TabDataset>,
+      event: WechatMiniprogram.TouchEvent<
+        Record<string, never>,
+        Record<string, never>,
+        TabDataset
+      >,
     ) {
       const { key, url } = event.currentTarget.dataset;
 

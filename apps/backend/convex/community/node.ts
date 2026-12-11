@@ -173,6 +173,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> => {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 };
 
+const isUnknownArray = (value: unknown): value is readonly unknown[] => {
+  return Array.isArray(value);
+};
+
 const readStringField = (
   record: Record<string, unknown>,
   keys: readonly string[],
@@ -962,7 +966,7 @@ export const callZhipuChat = async (
     );
   }
 
-  const choices = Array.isArray(parsed.choices) ? parsed.choices : [];
+  const choices = isUnknownArray(parsed.choices) ? parsed.choices : [];
   const firstChoice = choices[0];
 
   if (!isRecord(firstChoice) || !isRecord(firstChoice.message)) {

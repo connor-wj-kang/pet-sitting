@@ -1,12 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import { resolveUseProdServer } from "./lib/cli";
 import { resolveWorkspacePaths } from "./lib/workspace-paths";
 
 const { webDir } = resolveWorkspacePaths(import.meta.dirname);
 const webPort = process.env.E2E_WEB_MOCK_PORT ?? "3101";
 const baseURL = `http://127.0.0.1:${webPort}`;
-const useProdServer =
-  Boolean(process.env.CI) || process.env.PLAYWRIGHT_USE_PROD_SERVER === "1";
+const useProdServer = resolveUseProdServer();
 
 export default defineConfig({
   forbidOnly: true,

@@ -16,11 +16,13 @@ type PetEditPageCustom = {
   pickAge: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { value?: string }
     >,
   ) => void;
   pickBreed: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { value?: string }
     >,
@@ -28,12 +30,14 @@ type PetEditPageCustom = {
   selectSpecies: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { value?: string }
     >,
   ) => void;
   submit: () => Promise<void>;
   toggleFlag: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { value?: string }
     >,

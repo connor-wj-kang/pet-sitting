@@ -1,4 +1,9 @@
-import { getErrorMessage, request } from "../../utils/api.js";
+import {
+  createApiError,
+  getErrorMessage,
+  isRecord,
+  requestData,
+} from "../../utils/api.js";
 
 type AgreementDocument = {
   content?: string;
@@ -20,6 +25,19 @@ type AgreementPageData = {
 
 type AgreementRole = "owner" | "sitter";
 
+const isAgreementDocument = (value: unknown): value is AgreementDocument =>
+  isRecord(value) &&
+  (value.title === undefined || typeof value.title === "string") &&
+  (value.version === undefined || typeof value.version === "string");
+
+const parseAgreementDocument = (value: unknown): AgreementDocument => {
+  if (!isAgreementDocument(value)) {
+    throw createApiError("协议数据格式不正确");
+  }
+
+  return value;
+};
+
 Page<AgreementPageData, AgreementPageCustom>({
   data: {
     agreement: null,
@@ -29,8 +47,9 @@ Page<AgreementPageData, AgreementPageCustom>({
 
   async loadAgreement(role) {
     try {
-      const agreement = await request<AgreementDocument>(
+      const agreement = await requestData(
         `/v1/agreements/current?role=${role}`,
+        parseAgreementDocument,
       );
       this.setData({ agreement, loading: false });
       void wx.setNavigationBarTitle({ title: agreement.title || "服务协议" });

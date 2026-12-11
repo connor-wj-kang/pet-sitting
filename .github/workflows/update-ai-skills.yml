@@ -6,8 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: update-ai-skills
@@ -18,12 +17,20 @@ jobs:
     name: Update Convex AI Files & Project Skills
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      has_changes: ${{ steps.patch.outputs.has_changes }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
+        with:
+          turbo-cache-scope: update-ai-skills
 
       - name: Update Convex AI files and project agent skills
         env:
@@ -33,9 +40,56 @@ jobs:
       - name: Verify full monorepo quality gate
         run: npm run check
 
+      - name: Capture verified skill update patch
+        id: patch
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          else
+            patch_path="${RUNNER_TEMP:-/tmp}/ai-skills-update.patch"
+            git diff --cached --binary > "$patch_path"
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+            echo "patch_path=${patch_path}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload verified skill update patch
+        if: ${{ steps.patch.outputs.has_changes == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ai-skills-update-patch
+          path: ${{ steps.patch.outputs.patch_path }}
+          if-no-files-found: error
+          retention-days: 1
+
+  create-pr:
+    name: Open or Update AI Skills Pull Request
+    needs: [update]
+    if: ${{ needs.update.outputs.has_changes == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download verified skill update patch
+        uses: actions/download-artifact@v8
+        with:
+          name: ai-skills-update-patch
+          path: ${{ runner.temp }}
+
+      - name: Apply verified skill update patch
+        run: git apply "${RUNNER_TEMP}/ai-skills-update.patch"
+
       - name: Create or update Pull Request
         uses: peter-evans/create-pull-request@v8
         with:
+          token: ${{ secrets.GITHUB_TOKEN }}
           branch: chore/update-ai-skills
           delete-branch: true
           commit-message: "chore: update project agent skills and convex guidelines"
@@ -48,4 +102,4 @@ jobs:
             - `npx --yes skills update -p -y`
 
             ## Verification
-            - `npm run check` (`lint`, `lint:workflows`, `format:check`, `knip`, `arch:check`, `typecheck`, `test:coverage`, `build`) — passed
+            - `npm run check` (`format:check`, `lint:workflows`, `lint:shell`, `knip`, `lint`, `arch:check`, `typecheck`, `test:coverage`, `build`) — passed

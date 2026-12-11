@@ -9,13 +9,12 @@ on:
       - "!apps/backend/convex/**/*.test.js"
       - "!apps/backend/convex/test.setup.ts"
       - "!apps/backend/convex/_generated/ai/**"
-      - "apps/backend/convex.json"
+      - "apps/backend/api-spec/**"
       - "apps/backend/package.json"
       - "apps/backend/scripts/generate-api-spec.ts"
       - "apps/backend/scripts/lib/**"
       - "apps/backend/tsconfig.json"
-      - "package.json"
-      - "package-lock.json"
+      - "tsconfig.base.json"
       - ".github/workflows/deploy-backend.yml"
   workflow_dispatch:
     inputs:
@@ -33,27 +32,53 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Deploy Backend (production)
+  quality-gates:
+    name: Backend Quality & Integration Gates
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment:
-      name: production
-      url: ${{ vars.CONVEX_SELF_HOSTED_URL }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
         with:
           turbo-cache-scope: deploy-backend
 
-      - name: Run backend and root quality gates
+      - name: Run root and backend static and coverage gates
         run: |
           npm run format:check
+          npm run lint:shell
           npm run knip
-          npx turbo run lint arch:check typecheck test:coverage --filter=@pet-sitting/backend
+          npx --no-install turbo run //#lint:root //#arch:check:root //#typecheck:root
+          npx --no-install turbo run lint arch:check typecheck test:coverage --filter=@pet-sitting/backend
+
+      - name: Run backend clock-skew verification (shifted future epoch)
+        env:
+          VITEST_SYSTEM_TIME_ISO: "2035-11-20T15:59:59.000Z"
+        run: npx --no-install turbo run test --filter=@pet-sitting/backend
+
+      - name: Run local Convex integration, smoke tests, and API spec freshness check
+        run: npm run test:backend:integration -- --check-api-spec
+
+  deploy:
+    name: Deploy Backend (production)
+    needs: [quality-gates]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: ${{ vars.CONVEX_SELF_HOSTED_URL }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
 
       - name: Validate deployment configuration
         env:
@@ -72,7 +97,9 @@ jobs:
       - name: Check target Convex backend health
         env:
           CONVEX_SELF_HOSTED_URL: ${{ vars.CONVEX_SELF_HOSTED_URL || secrets.CONVEX_SELF_HOSTED_URL }}
-        run: curl -fsS "${CONVEX_SELF_HOSTED_URL}/version" >/dev/null
+        run: |
+          base_url="${CONVEX_SELF_HOSTED_URL%/}"
+          curl -fsS --connect-timeout 10 --max-time 30 "${base_url}/version" >/dev/null
 
       - name: Regenerate and typecheck Convex bindings before deploy
         working-directory: apps/backend
@@ -86,7 +113,7 @@ jobs:
         env:
           CONVEX_SELF_HOSTED_URL: ${{ vars.CONVEX_SELF_HOSTED_URL || secrets.CONVEX_SELF_HOSTED_URL }}
           CONVEX_SELF_HOSTED_ADMIN_KEY: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
-        run: npx convex deploy --typecheck disable
+        run: npx --no-install convex deploy --typecheck disable
 
       - name: Verify committed API spec matches deployed functions
         working-directory: apps/backend
@@ -101,9 +128,6 @@ jobs:
             echo "::error::apps/backend/api-spec/api.ts is out of sync with deployed Convex functions. Run 'npm run api-spec:refresh' and commit the update."
             exit 1
           fi
-
-      - name: Verify backend TypeScript after deploy
-        run: npm run typecheck --workspace=@pet-sitting/backend
 
       - name: Run post-deploy read-only smoke tests
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_smoke_test }}

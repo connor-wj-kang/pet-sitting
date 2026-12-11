@@ -2,23 +2,42 @@
   "$schema": "https://turborepo.dev/schema.json",
   "extends": ["//"],
   "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "inputs": ["api-spec/**", "package.json"],
+      "outputs": []
+    },
     "dev": {
-      "passThroughEnv": ["CONVEX_*"]
+      "cache": false,
+      "passThroughEnv": ["CONVEX_*"],
+      "persistent": true
     },
     "test": {
+      "dependsOn": ["^transit"],
       "env": ["VITEST_SYSTEM_TIME_ISO"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/dependency-cruiser.config.mjs"
+        "$TURBO_ROOT$/dependency-cruiser.config.mjs",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "!AGENTS.md",
+        "!CLAUDE.md"
       ]
     },
     "test:coverage": {
+      "dependsOn": ["^transit"],
       "env": ["VITEST_SYSTEM_TIME_ISO"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/dependency-cruiser.config.mjs"
+        "$TURBO_ROOT$/dependency-cruiser.config.mjs",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "!AGENTS.md",
+        "!CLAUDE.md"
       ],
       "outputs": ["coverage/**"]
+    },
+    "transit": {
+      "dependsOn": ["^transit"],
+      "inputs": ["api-spec/**", "package.json"]
     }
   }
 }

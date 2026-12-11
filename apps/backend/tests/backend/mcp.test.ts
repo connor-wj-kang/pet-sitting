@@ -124,10 +124,18 @@ describe("self-hosted read-only Convex MCP server (local backend)", () => {
     const tables = await client.listTables();
     expect(Object.keys(tables.tables)).toContain("leads");
 
+    await expect(
+      client.readTableData({
+        limit: 10,
+        order: "desc",
+        tableName: "leads",
+      }),
+    ).rejects.toThrow(/sensitive PII or credentials/);
+
     const data = await client.readTableData({
       limit: 10,
       order: "desc",
-      tableName: "leads",
+      tableName: "orders",
     });
     expect(data.isDone).toBe(true);
     expect(Array.isArray(data.page)).toBe(true);
@@ -148,10 +156,42 @@ describe("self-hosted read-only Convex MCP server (local backend)", () => {
       }),
     ).rejects.toThrow(/failed/i);
 
-    const oneoffResult = await client.runOneoffQuery({
-      query: 'await ctx.db.query("leads").take(5)',
+    await expect(
+      client.runOneoffQuery({
+        query: 'await ctx.db.query("orders").take(5)',
+      }),
+    ).rejects.toThrow(/disabled by default/);
+
+    const optInClient = createConvexReadOnlyClient(
+      resolveMcpConfig({
+        allowOneoffQuery: true,
+        allowSensitiveTables: true,
+        apiUrlOverride: apiUrl,
+        backendDir: path.resolve(import.meta.dirname, "../.."),
+        env: {
+          CONVEX_SELF_HOSTED_ADMIN_KEY: adminKey,
+        },
+        siteUrlOverride: siteUrl,
+      }),
+    );
+
+    const sensitiveData = await optInClient.readTableData({
+      limit: 10,
+      order: "desc",
+      tableName: "leads",
+    });
+    expect(sensitiveData.isDone).toBe(true);
+
+    const oneoffResult = await optInClient.runOneoffQuery({
+      query: 'await ctx.db.query("orders").take(5)',
     });
     expect(oneoffResult.result).toEqual([]);
+
+    await expect(
+      optInClient.runOneoffQuery({
+        query: "process.env",
+      }),
+    ).rejects.toThrow(/process\.env/);
 
     const logs = await client.getLogs({ cursor: 0, entriesLimit: 10 });
     expect(typeof logs.newCursor).toBe("number");
@@ -219,10 +259,14 @@ describe("self-hosted read-only Convex MCP server (local backend)", () => {
     };
     const parsedStatus = JSON.parse(statusPayload.content[0]?.text ?? "{}") as {
       adminAuthConfigured: boolean;
+      allowOneoffQuery: boolean;
+      allowSensitiveTables: boolean;
       health: { ok: boolean };
       mode: string;
     };
     expect(parsedStatus.adminAuthConfigured).toBe(true);
+    expect(parsedStatus.allowOneoffQuery).toBe(false);
+    expect(parsedStatus.allowSensitiveTables).toBe(false);
     expect(parsedStatus.mode).toBe("read-only");
     expect(parsedStatus.health.ok).toBe(true);
 
