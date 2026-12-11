@@ -266,6 +266,7 @@
                 wx:for="{{disputeCategories}}"
                 wx:key="value"
                 class="chip {{disputeCategory === item.value ? 'chip-sitter-active' : ''}}"
+                hover-class="chip-hover"
                 data-value="{{item.value}}"
                 bindtap="selectDisputeCategory"
             >{{item.label}}</view>

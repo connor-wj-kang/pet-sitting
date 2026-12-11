@@ -5,7 +5,7 @@
   "projectname": "pet-feeding-miniapp",
   "description": "上门喂宠区域竞价平台小程序",
   "setting": {
-    "urlCheck": false,
+    "urlCheck": true,
     "es6": true,
     "enhance": true,
     "postcss": true,
@@ -25,6 +25,9 @@
     "condition": false,
     "swc": false,
     "disableSWC": true,
+    "ignoreUploadUnusedFiles": true,
+    "checkInvalidKey": true,
+    "autoAudits": true,
     "babelSetting": {
       "ignore": [],
       "disablePlugins": [],
@@ -34,8 +37,20 @@
   "condition": {},
   "simulatorPluginLibVersion": {},
   "packOptions": {
-    "ignore": [],
+    "ignore": [
+      {
+        "type": "file",
+        "value": "project.private.config.json"
+      },
+      {
+        "type": "suffix",
+        "value": ".map"
+      }
+    ],
     "include": []
   },
-  "editorSetting": {}
+  "editorSetting": {
+    "tabIndent": "insertSpaces",
+    "tabSize": 2
+  }
 }

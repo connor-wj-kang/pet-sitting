@@ -28,7 +28,7 @@
     opacity 0.14s ease;
 }
 
-.tab-item:active {
+.tab-item-hover {
   transform: scale(0.95);
   opacity: 0.8;
 }

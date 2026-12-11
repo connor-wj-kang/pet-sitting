@@ -1,6 +1,6 @@
 <view class="nav-shell" style="padding-top: {{statusBarHeight}}px;">
     <view class="nav-inner">
-        <view wx:if="{{back}}" class="nav-back" bindtap="onBack" aria-label="返回">
+        <view wx:if="{{back}}" class="nav-back" hover-class="nav-back-hover" bindtap="onBack" aria-label="返回">
             <image class="nav-back-icon" src="/assets/icons/back.svg" mode="aspectFit" />
         </view>
         <view class="nav-title {{back ? 'nav-title-center' : ''}}">{{title}}</view>

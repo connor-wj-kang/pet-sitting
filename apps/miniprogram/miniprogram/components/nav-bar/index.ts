@@ -1,12 +1,10 @@
+import { getStatusBarHeight } from "../../utils/wx-compat.js";
+
 Component({
   data: { statusBarHeight: 20 },
   lifetimes: {
     attached() {
-      const info =
-        typeof wx.getWindowInfo === "function"
-          ? wx.getWindowInfo()
-          : wx.getSystemInfoSync();
-      this.setData({ statusBarHeight: info.statusBarHeight || 20 });
+      this.setData({ statusBarHeight: getStatusBarHeight(20) });
     },
   },
   methods: {

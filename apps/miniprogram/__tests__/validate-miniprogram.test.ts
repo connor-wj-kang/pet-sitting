@@ -24,10 +24,12 @@ const makeMinimalFixture = () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mp-validate-test-"));
   tempDirs.push(dir);
 
+  fs.mkdirSync(path.join(dir, "assets", "icons"), { recursive: true });
   fs.mkdirSync(path.join(dir, "pages", "home"), { recursive: true });
   fs.mkdirSync(path.join(dir, "components", "badge"), { recursive: true });
   fs.mkdirSync(path.join(dir, "utils"), { recursive: true });
 
+  fs.writeFileSync(path.join(dir, "assets", "icons", "paw.svg"), "<svg></svg>");
   fs.writeFileSync(path.join(dir, "app.ts"), "App({});\n");
   fs.writeFileSync(path.join(dir, "app.wxss"), "");
   fs.writeFileSync(
@@ -46,6 +48,7 @@ const makeMinimalFixture = () => {
       setting: {
         enhance: true,
         es6: true,
+        ignoreUploadUnusedFiles: true,
         useCompilerPlugins: ["typescript"],
       },
     }),
@@ -65,7 +68,7 @@ const makeMinimalFixture = () => {
   fs.writeFileSync(path.join(dir, "pages", "home", "index.json"), "{}");
   fs.writeFileSync(
     path.join(dir, "pages", "home", "index.wxml"),
-    '<view><image src="/a.png" /><text>{{ok}}</text></view>',
+    '<view><image src="/assets/icons/paw.svg" /><text>{{ok}}</text></view>',
   );
   fs.writeFileSync(path.join(dir, "pages", "home", "index.wxss"), "");
   fs.writeFileSync(
@@ -107,7 +110,8 @@ describe("scripts/validate-miniprogram.ts", () => {
     expect(output).toContain("Mini program checks OK:");
     expect(output).toContain("19 pages");
     expect(output).toContain("21 WXML files");
-    expect(output).toContain("25 TS files");
+    expect(output).toContain("22 WXSS files");
+    expect(output).toContain("26 TS files");
   });
 
   it("rejects unclosed WXML tags", () => {
@@ -119,10 +123,70 @@ describe("scripts/validate-miniprogram.ts", () => {
     expect(() => runValidator(wxmlDir)).toThrow();
   });
 
-  it("rejects missing page files", () => {
+  it("rejects WXML wx:for elements missing wx:key", () => {
+    const dir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(dir, "pages", "home", "index.wxml"),
+      '<view wx:for="{{items}}">{{item}}</view>',
+    );
+    expect(() => runValidator(dir)).toThrow();
+  });
+
+  it("rejects missing static /assets references in WXML", () => {
+    const dir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(dir, "pages", "home", "index.wxml"),
+      '<view><image src="/assets/icons/missing.svg" /></view>',
+    );
+    expect(() => runValidator(dir)).toThrow();
+  });
+
+  it("rejects WXSS :active pseudo-classes and overflow scrolling without iOS momentum touch", () => {
+    const activeDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(activeDir, "app.wxss"),
+      ".btn:active { opacity: 0.8; }\n",
+    );
+    expect(() => runValidator(activeDir)).toThrow();
+
+    const scrollDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(scrollDir, "app.wxss"),
+      ".sheet { overflow-y: auto; }\n",
+    );
+    expect(() => runValidator(scrollDir)).toThrow();
+
+    const validScrollDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(validScrollDir, "app.wxss"),
+      ".sheet { overflow-y: auto; -webkit-overflow-scrolling: touch; }\n",
+    );
+    expect(runValidator(validScrollDir)).toContain("Mini program checks OK:");
+  });
+
+  it("rejects missing page files, subpackage pages, and page-level usingComponents", () => {
     const missingPageDir = makeMinimalFixture();
     fs.rmSync(path.join(missingPageDir, "pages", "home", "index.wxss"));
     expect(() => runValidator(missingPageDir)).toThrow();
+
+    const badSubpkgDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(badSubpkgDir, "app.json"),
+      JSON.stringify({
+        pages: ["pages/home/index"],
+        subpackages: [{ pages: ["detail/index"], root: "subpkg" }],
+      }),
+    );
+    expect(() => runValidator(badSubpkgDir)).toThrow();
+
+    const badPageCompDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(badPageCompDir, "pages", "home", "index.json"),
+      JSON.stringify({
+        usingComponents: { missing: "../../components/nope/index" },
+      }),
+    );
+    expect(() => runValidator(badPageCompDir)).toThrow();
   });
 
   it("rejects non-relative imports without npm packing", () => {
@@ -143,7 +207,7 @@ describe("scripts/validate-miniprogram.ts", () => {
     expect(() => runValidator(tsExtensionImportDir)).toThrow();
   });
 
-  it("rejects stray .js and .d.ts files inside the miniprogram root", () => {
+  it("rejects stray .js, .d.ts, non-whitelisted extensions, non-UTF-8 files, and oversized bundles", () => {
     const strayJsDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(strayJsDir, "utils", "stale.js"),
@@ -157,9 +221,27 @@ describe("scripts/validate-miniprogram.ts", () => {
       "export type Extra = string;\n",
     );
     expect(() => runValidator(strayDtsDir)).toThrow();
+
+    const badExtDir = makeMinimalFixture();
+    fs.writeFileSync(path.join(badExtDir, "README.md"), "# disallowed\n");
+    expect(() => runValidator(badExtDir)).toThrow();
+
+    const badUtf8Dir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(badUtf8Dir, "pages", "home", "index.wxml"),
+      Buffer.from([0x3c, 0x76, 0x69, 0x65, 0x77, 0x3e, 0xff, 0xfe]),
+    );
+    expect(() => runValidator(badUtf8Dir)).toThrow();
+
+    const oversizedDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(oversizedDir, "assets", "huge.png"),
+      Buffer.alloc(1600 * 1024, 0),
+    );
+    expect(() => runValidator(oversizedDir)).toThrow();
   });
 
-  it("rejects disabled or omitted es6/enhance and TypeScript compiler plugin settings", () => {
+  it("rejects disabled or omitted es6/enhance, TypeScript plugin, and ignoreUploadUnusedFiles settings", () => {
     const disabledEs6Dir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(disabledEs6Dir, "project.config.json"),
@@ -168,6 +250,7 @@ describe("scripts/validate-miniprogram.ts", () => {
         setting: {
           enhance: false,
           es6: true,
+          ignoreUploadUnusedFiles: true,
           useCompilerPlugins: ["typescript"],
         },
       }),
@@ -179,7 +262,11 @@ describe("scripts/validate-miniprogram.ts", () => {
       path.join(omittedSettingDir, "project.config.json"),
       JSON.stringify({
         appid: "wx1234567890",
-        setting: { es6: true, useCompilerPlugins: ["typescript"] },
+        setting: {
+          es6: true,
+          ignoreUploadUnusedFiles: true,
+          useCompilerPlugins: ["typescript"],
+        },
       }),
     );
     expect(() => runValidator(omittedSettingDir)).toThrow();
@@ -189,9 +276,28 @@ describe("scripts/validate-miniprogram.ts", () => {
       path.join(disabledTsPluginDir, "project.config.json"),
       JSON.stringify({
         appid: "wx1234567890",
-        setting: { enhance: true, es6: true, useCompilerPlugins: false },
+        setting: {
+          enhance: true,
+          es6: true,
+          ignoreUploadUnusedFiles: true,
+          useCompilerPlugins: false,
+        },
       }),
     );
     expect(() => runValidator(disabledTsPluginDir)).toThrow();
+
+    const missingUnusedFlagDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(missingUnusedFlagDir, "project.config.json"),
+      JSON.stringify({
+        appid: "wx1234567890",
+        setting: {
+          enhance: true,
+          es6: true,
+          useCompilerPlugins: ["typescript"],
+        },
+      }),
+    );
+    expect(() => runValidator(missingUnusedFlagDir)).toThrow();
   });
 });

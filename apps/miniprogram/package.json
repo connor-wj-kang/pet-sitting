@@ -6,12 +6,13 @@
   "scripts": {
     "arch:check": "depcruise --config ../../dependency-cruiser.config.mjs --ts-config tsconfig.json --output-type err-long .",
     "build": "node ../../scripts/validate-miniprogram.ts",
+    "compile:check": "node ../../scripts/check-miniprogram-compile.ts",
     "lint": "eslint --max-warnings 0",
     "lint:fix": "eslint --fix --max-warnings 0",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit -p tsconfig.miniprogram.json && tsc --noEmit",
     "validate": "node ../../scripts/validate-miniprogram.ts"
   },
   "devDependencies": {

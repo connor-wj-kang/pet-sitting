@@ -48,6 +48,7 @@ Never import `@playwright/test` directly in `e2e/tests/**/*.spec.ts`; always imp
 - `npm run test:coverage` — run Vitest unit tests with V8 code coverage (`@vitest/coverage-v8`) and enforce per-workspace coverage thresholds across all 5 workspaces
 - `npm run test:backend:integration` — run ephemeral Convex CLI local backend integration + smoke tests (pass `-- --check-api-spec` to enforce `api-spec/api.ts` freshness)
 - `npm run test:backend:smoke` — run read-only Convex smoke tests against configured backend URL
+- `npm run test:miniprogram:compile` — run zero-secret offline WeChat compiler (`getCompiledResult`), static dependency analysis (`analyseCode`), and built-in Code Quality checks (`checkCodeQuality`) via pinned `miniprogram-ci` (`scripts/check-miniprogram-compile.ts`)
 - `npm run build` / `npm run build:web` / `npm run build:admin` / `npm run build:miniprogram` — cached Next.js production builds and MiniProgram bundle validation (`scripts/validate-miniprogram.ts`) via Turborepo (`turbo run build`)
 - `npm run check` — full static, unit, and build verification gate (`lint && lint:workflows && format:check && knip && arch:check && typecheck && test:coverage && build`)
 - `npm run api-spec:refresh` — regenerate `apps/backend/convex/_generated/` and `apps/backend/api-spec/api.ts` via an isolated ephemeral backend
@@ -86,4 +87,5 @@ Never import `@playwright/test` directly in `e2e/tests/**/*.spec.ts`; always imp
 
 1. Always run `npm run check` and confirm zero errors and zero warnings across all workspaces.
 2. When touching `apps/backend`, run `npm run test:backend:integration -- --check-api-spec` (after `npm run api-spec:refresh` if public Convex functions changed).
-3. When touching `apps/web`, `apps/admin`, `e2e/`, or shared API/runtime boundaries, run the affected production-parity E2E suite(s) (`npm run test:e2e:web:prod`, `npm run test:e2e:admin:prod`, `npm run test:e2e:fullstack:prod`, or `npm run test:e2e:prod`) and confirm zero failures and zero console/page/HTTP errors.
+3. When touching `apps/miniprogram`, run `npm run test:miniprogram:compile` to confirm offline WeChat compilation, dependency graph resolution, and Code Quality checks pass.
+4. When touching `apps/web`, `apps/admin`, `e2e/`, or shared API/runtime boundaries, run the affected production-parity E2E suite(s) (`npm run test:e2e:web:prod`, `npm run test:e2e:admin:prod`, `npm run test:e2e:fullstack:prod`, or `npm run test:e2e:prod`) and confirm zero failures and zero console/page/HTTP errors.

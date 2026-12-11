@@ -1,6 +1,7 @@
 import type { AppInstance, AuthProfile, AuthSession } from "./utils/api.js";
 
 import { createApiError, getErrorMessage } from "./utils/api.js";
+import { getPlatform } from "./utils/wx-compat.js";
 
 const DEFAULT_DEV_API_BASE = "http://127.0.0.1:3211";
 const DEFAULT_PROD_API_BASE = "https://site.homepet.cn";
@@ -130,17 +131,12 @@ const defaultApiBase = (): string => {
       typeof wx.getAccountInfoSync === "function"
         ? wx.getAccountInfoSync()
         : null;
-    const sys =
-      typeof wx.getSystemInfoSync === "function"
-        ? wx.getSystemInfoSync()
-        : null;
 
     if (
       info &&
       info.miniProgram &&
       info.miniProgram.envVersion === "develop" &&
-      sys &&
-      sys.platform === "devtools"
+      getPlatform() === "devtools"
     ) {
       return DEFAULT_DEV_API_BASE;
     }

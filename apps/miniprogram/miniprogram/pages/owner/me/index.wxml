@@ -63,7 +63,7 @@
                 <text class="edit-link" bindtap="openAddressSheet">{{address ? '修改地址 ›' : '去设置 ›'}}</text>
             </view>
 
-            <view class="drawer-trigger address-preview" bindtap="openAddressSheet">
+            <view class="drawer-trigger address-preview" hover-class="drawer-trigger-hover" bindtap="openAddressSheet">
                 <view class="drawer-trigger-icon">
                     <image class="drawer-trigger-svg" src="/assets/icons/pin.svg" mode="aspectFit" />
                 </view>
@@ -123,7 +123,7 @@
         <view class="tiny muted sheet-intro">匹配宠护师时会按此地址优先查 5km 内、再扩至 10km；详细门牌仅在确认预约后向宠护师展示。</view>
 
         <view class="location-actions">
-            <view class="drawer-trigger loc-pick-row {{addrLatitude ? 'loc-pick-done' : ''}}" bindtap="chooseMapLocation">
+            <view class="drawer-trigger loc-pick-row {{addrLatitude ? 'loc-pick-done' : ''}}" hover-class="drawer-trigger-hover" bindtap="chooseMapLocation">
                 <view class="drawer-trigger-icon">
                     <image class="drawer-trigger-svg" src="/assets/icons/pin.svg" mode="aspectFit" />
                 </view>

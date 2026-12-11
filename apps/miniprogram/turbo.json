@@ -8,6 +8,17 @@
         "$TURBO_ROOT$/scripts/validate-miniprogram.ts"
       ],
       "outputs": []
+    },
+    "compile:check": {
+      "env": ["MINIPROGRAM_CI_DIR", "MINIPROGRAM_CI_REGISTRY"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/check-miniprogram-compile.ts",
+        "$TURBO_ROOT$/scripts/miniprogram-ci-loader.ts",
+        "$TURBO_ROOT$/scripts/validate-miniprogram.ts"
+      ],
+      "outputs": [],
+      "passThroughEnv": ["GITHUB_STEP_SUMMARY"]
     }
   }
 }

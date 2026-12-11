@@ -75,6 +75,7 @@
                     wx:for="{{breedPresets}}"
                     wx:key="*this"
                     class="chip {{breed === item ? 'chip-active' : ''}}"
+                    hover-class="chip-hover"
                     data-value="{{item}}"
                     bindtap="pickBreed"
                 >{{item}}</view>
@@ -95,6 +96,7 @@
                     wx:for="{{agePresets}}"
                     wx:key="*this"
                     class="chip {{age === item ? 'chip-active' : ''}}"
+                    hover-class="chip-hover"
                     data-value="{{item}}"
                     bindtap="pickAge"
                 >{{item}}</view>
@@ -117,6 +119,7 @@
                 wx:for="{{flagOptions}}"
                 wx:key="value"
                 class="chip {{item.selected ? 'chip-active' : ''}}"
+                hover-class="chip-hover"
                 data-value="{{item.value}}"
                 bindtap="toggleFlag"
             >{{item.value}}</view>

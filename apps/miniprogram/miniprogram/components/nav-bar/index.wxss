@@ -27,7 +27,7 @@
   border-radius: 50%;
 }
 
-.nav-back:active {
+.nav-back-hover {
   background: #f3ece2;
 }
 

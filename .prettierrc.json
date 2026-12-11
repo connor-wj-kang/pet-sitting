@@ -1,4 +1,12 @@
 {
+  "overrides": [
+    {
+      "files": "*.wxss",
+      "options": {
+        "parser": "css"
+      }
+    }
+  ],
   "semi": true,
   "singleQuote": false,
   "tabWidth": 2,

@@ -219,6 +219,34 @@ jobs:
           include-hidden-files: true
           retention-days: 1
 
+  build-miniprogram:
+    name: Build & Quality Check MiniProgram
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+        with:
+          turbo-cache-scope: build-miniprogram
+
+      - name: Resolve pinned miniprogram-ci version
+        id: mp-ci
+        run: |
+          version="$(node -e 'import("./scripts/miniprogram-ci-loader.ts").then((m) => process.stdout.write(m.MINIPROGRAM_CI_VERSION))')"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache isolated miniprogram-ci installation
+        uses: actions/cache@v6
+        with:
+          path: node_modules/.cache/miniprogram-ci/${{ steps.mp-ci.outputs.version }}
+          key: ${{ runner.os }}-node24-miniprogram-ci-${{ steps.mp-ci.outputs.version }}
+
+      - name: Run offline WeChat MiniProgram compile, dependency analysis, and quality checks
+        run: npm run test:miniprogram:compile
+
   e2e-web:
     name: E2E Web (Backendless Desktop & Mobile)
     needs: [build-web]
@@ -333,6 +361,7 @@ jobs:
       - workspace-static
       - unit-tests
       - backend-integration
+      - build-miniprogram
       - e2e-web
       - e2e-admin
       - e2e-fullstack
@@ -344,6 +373,7 @@ jobs:
       RESULT_WORKSPACE_STATIC: ${{ needs.workspace-static.result }}
       RESULT_UNIT_TESTS: ${{ needs.unit-tests.result }}
       RESULT_BACKEND_INTEGRATION: ${{ needs.backend-integration.result }}
+      RESULT_BUILD_MINIPROGRAM: ${{ needs.build-miniprogram.result }}
       RESULT_E2E_WEB: ${{ needs.e2e-web.result }}
       RESULT_E2E_ADMIN: ${{ needs.e2e-admin.result }}
       RESULT_E2E_FULLSTACK: ${{ needs.e2e-fullstack.result }}
@@ -367,6 +397,7 @@ jobs:
           check_job "workspace-static" "$RESULT_WORKSPACE_STATIC"
           check_job "unit-tests" "$RESULT_UNIT_TESTS"
           check_job "backend-integration" "$RESULT_BACKEND_INTEGRATION"
+          check_job "build-miniprogram" "$RESULT_BUILD_MINIPROGRAM"
           check_job "e2e-web" "$RESULT_E2E_WEB"
           check_job "e2e-admin" "$RESULT_E2E_ADMIN"
           check_job "e2e-fullstack" "$RESULT_E2E_FULLSTACK"

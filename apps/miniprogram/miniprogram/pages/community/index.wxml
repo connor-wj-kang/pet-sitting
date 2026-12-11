@@ -229,6 +229,7 @@
                     wx:for="{{myPets}}"
                     wx:key="id"
                     class="chip {{selectedPetId === item.id ? 'chip-active' : ''}}"
+                    hover-class="chip-hover"
                     data-id="{{item.id}}"
                     bindtap="toggleDraftPet"
                 >{{item.name}}</view>

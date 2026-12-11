@@ -18,6 +18,7 @@ import {
   renderPosterCard,
   renderShareCard54,
 } from "../../utils/moment-card.js";
+import { chooseCompressedImages } from "../../utils/wx-compat.js";
 
 type CommunityPageCustom = {
   appendDraftImages: (paths: string[]) => void;
@@ -235,28 +236,13 @@ Page<CommunityPageData, CommunityPageCustom>({
       return;
     }
 
-    if (typeof wx.chooseMedia === "function") {
-      wx.chooseMedia({
-        count: remaining,
-        mediaType: ["image"],
-        sizeType: ["compressed"],
-        sourceType: ["album", "camera"],
-        success: (result) => {
-          this.appendDraftImages(
-            result.tempFiles.map((file) => file.tempFilePath),
-          );
-        },
-      });
-    } else {
-      wx.chooseImage({
-        count: remaining,
-        sizeType: ["compressed"],
-        sourceType: ["album", "camera"],
-        success: (result) => {
-          this.appendDraftImages(result.tempFilePaths || []);
-        },
-      });
-    }
+    chooseCompressedImages({
+      count: remaining,
+      onSelect: (paths) => {
+        this.appendDraftImages(paths);
+      },
+      sourceType: ["album", "camera"],
+    });
   },
 
   closeComposer() {

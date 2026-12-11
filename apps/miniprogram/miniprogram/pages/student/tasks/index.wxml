@@ -6,6 +6,7 @@
             wx:for="{{filters}}"
             wx:key="value"
             class="chip filter-chip {{filter === item.value ? 'chip-active' : ''}}"
+            hover-class="chip-hover"
             data-value="{{item.value}}"
             bindtap="selectFilter"
         >{{item.label}}</view>
