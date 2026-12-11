@@ -6,11 +6,16 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
-import { MONOREPO_ROOT } from "./eslint-workspaces.mjs";
+import { MONOREPO_ROOT } from "./eslint-workspaces.ts";
+
+type ArchiveSpec = {
+  archiveName: string;
+  sha256: string;
+};
 
 const ACTIONLINT_VERSION = "1.7.12";
 
-const ARCHIVE_SPEC_BY_TARGET = {
+const ARCHIVE_SPEC_BY_TARGET: Readonly<Record<string, ArchiveSpec>> = {
   "darwin:arm64": {
     archiveName: `actionlint_${ACTIONLINT_VERSION}_darwin_arm64.tar.gz`,
     sha256: "aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f",
@@ -37,11 +42,11 @@ const ARCHIVE_SPEC_BY_TARGET = {
   },
 };
 
-const getExecutableName = () => {
+const getExecutableName = (): string => {
   return process.platform === "win32" ? "actionlint.exe" : "actionlint";
 };
 
-const getArchiveSpec = () => {
+const getArchiveSpec = (): ArchiveSpec => {
   const key = `${process.platform}:${process.arch}`;
   const spec = ARCHIVE_SPEC_BY_TARGET[key];
 
@@ -54,7 +59,7 @@ const getArchiveSpec = () => {
   return spec;
 };
 
-const extractBinary = (archivePath, extractDir) => {
+const extractBinary = (archivePath: string, extractDir: string): void => {
   if (archivePath.endsWith(".zip")) {
     execFileSync(
       "powershell",
@@ -73,7 +78,7 @@ const extractBinary = (archivePath, extractDir) => {
   });
 };
 
-const ensureActionlintBinary = async () => {
+const ensureActionlintBinary = async (): Promise<string> => {
   const envOverride = process.env.ACTIONLINT_BIN?.trim();
 
   if (envOverride) {
@@ -147,7 +152,7 @@ const ensureActionlintBinary = async () => {
   }
 };
 
-const main = async () => {
+const main = async (): Promise<void> => {
   const binaryPath = await ensureActionlintBinary();
   const args = process.argv.slice(2);
   const result = spawnSync(binaryPath, args, {

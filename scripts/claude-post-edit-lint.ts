@@ -8,7 +8,7 @@ import {
   getHoistedBinPath,
   MONOREPO_ROOT,
   runWorkspaceEslint,
-} from "./eslint-workspaces.mjs";
+} from "./eslint-workspaces.ts";
 
 const FORMATTABLE_ONLY_EXTENSION = /\.(?:css|json|md|yml|yaml)$/;
 const IGNORED_PATH_PREFIXES = [
@@ -18,7 +18,7 @@ const IGNORED_PATH_PREFIXES = [
   "apps/backend/api-spec/",
   "apps/backend/convex/_generated/",
   "apps/web/components/ui/",
-];
+] as const;
 const IGNORED_SEGMENTS = new Set([
   ".convex",
   ".next",
@@ -33,7 +33,11 @@ const IGNORED_SEGMENTS = new Set([
 ]);
 const LINTABLE_EXTENSION = /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/;
 
-const isIgnoredPath = (relativePath) => {
+const isRecord = (value: unknown): value is Record<string, unknown> => {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+};
+
+const isIgnoredPath = (relativePath: string): boolean => {
   if (IGNORED_PATH_PREFIXES.some((prefix) => relativePath.startsWith(prefix))) {
     return true;
   }
@@ -43,17 +47,42 @@ const isIgnoredPath = (relativePath) => {
     .some((segment) => IGNORED_SEGMENTS.has(segment));
 };
 
-const readStdin = async () => {
-  const chunks = [];
+const extractFilePath = (payload: unknown): string | undefined => {
+  if (!isRecord(payload) || !isRecord(payload.tool_input)) {
+    return undefined;
+  }
+
+  const candidate = payload.tool_input.file_path ?? payload.tool_input.path;
+
+  return typeof candidate === "string" && candidate.trim().length > 0
+    ? candidate
+    : undefined;
+};
+
+const readCommandOutput = (
+  error: unknown,
+  field: "stderr" | "stdout",
+): string => {
+  if (!isRecord(error)) {
+    return "";
+  }
+
+  const value = error[field];
+
+  return typeof value === "string" ? value : "";
+};
+
+const readStdin = async (): Promise<string> => {
+  const chunks: Buffer[] = [];
 
   for await (const chunk of process.stdin) {
-    chunks.push(chunk);
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
   }
 
   return Buffer.concat(chunks).toString("utf8");
 };
 
-const runPrettier = (absolutePath) => {
+const runPrettier = (absolutePath: string): void => {
   const prettierBin = getHoistedBinPath("prettier");
 
   if (!fs.existsSync(prettierBin)) {
@@ -67,14 +96,14 @@ const runPrettier = (absolutePath) => {
   });
 };
 
-const main = async () => {
+const main = async (): Promise<void> => {
   const rawInput = await readStdin();
 
   if (!rawInput.trim()) {
     return;
   }
 
-  let payload;
+  let payload: unknown;
 
   try {
     payload = JSON.parse(rawInput);
@@ -82,9 +111,9 @@ const main = async () => {
     return;
   }
 
-  const filePath = payload?.tool_input?.file_path ?? payload?.tool_input?.path;
+  const filePath = extractFilePath(payload);
 
-  if (typeof filePath !== "string" || !filePath.trim()) {
+  if (filePath === undefined) {
     return;
   }
 
@@ -117,9 +146,9 @@ const main = async () => {
         stdio: ["ignore", "pipe", "pipe"],
       });
     }
-  } catch (error) {
-    const stdout = typeof error?.stdout === "string" ? error.stdout : "";
-    const stderr = typeof error?.stderr === "string" ? error.stderr : "";
+  } catch (error: unknown) {
+    const stdout = readCommandOutput(error, "stdout");
+    const stderr = readCommandOutput(error, "stderr");
     const output = `${stdout}${stderr}`.trim();
 
     if (output) {

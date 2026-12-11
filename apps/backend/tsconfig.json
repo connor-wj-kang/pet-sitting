@@ -4,6 +4,7 @@
     "lib": ["ES2023", "dom"],
     "allowImportingTsExtensions": true,
     "allowJs": true,
+    "erasableSyntaxOnly": true,
     "skipLibCheck": true,
     "strict": true,
     "noEmit": true,

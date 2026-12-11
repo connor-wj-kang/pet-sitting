@@ -1,33 +1,13 @@
 import { spawnSync } from "node:child_process";
 
+import { parseForwardedPlaywrightArgs } from "../lib/cli.ts";
 import { assertLocalBackendUrl } from "../lib/url-guard.ts";
 import {
   resolvePlaywrightBin,
   resolveWorkspacePaths,
 } from "../lib/workspace-paths.ts";
 
-const parseForwardedArgs = () => {
-  const raw = process.env.PET_SITTING_E2E_PLAYWRIGHT_ARGS_JSON;
-
-  if (!raw) {
-    return [];
-  }
-
-  const parsed = JSON.parse(raw);
-
-  if (
-    !Array.isArray(parsed) ||
-    !parsed.every((item) => typeof item === "string")
-  ) {
-    throw new Error(
-      "PET_SITTING_E2E_PLAYWRIGHT_ARGS_JSON must be a JSON string array.",
-    );
-  }
-
-  return parsed;
-};
-
-const main = () => {
+const main = (): void => {
   const rawBackendUrl = process.env.CONVEX_SELF_HOSTED_URL;
 
   if (!rawBackendUrl) {
@@ -38,17 +18,19 @@ const main = () => {
     return;
   }
 
-  let backendOrigin;
-  let forwardedArgs;
-  let playwrightBin;
-  let e2eDir;
+  let backendOrigin: string;
+  let forwardedArgs: string[];
+  let playwrightBin: string;
+  let e2eDir: string;
 
   try {
     backendOrigin = assertLocalBackendUrl(rawBackendUrl);
-    forwardedArgs = parseForwardedArgs();
+    forwardedArgs = parseForwardedPlaywrightArgs(
+      process.env.PET_SITTING_E2E_PLAYWRIGHT_ARGS_JSON,
+    );
     playwrightBin = resolvePlaywrightBin(import.meta.dirname);
     ({ e2eDir } = resolveWorkspacePaths(import.meta.dirname));
-  } catch (error) {
+  } catch (error: unknown) {
     process.stderr.write(
       `${error instanceof Error ? error.message : String(error)}\n`,
     );

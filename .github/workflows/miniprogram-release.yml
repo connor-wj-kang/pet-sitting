@@ -5,8 +5,8 @@ on:
     branches: [main]
     paths:
       - "apps/miniprogram/miniprogram/**"
-      - "scripts/upload-miniprogram.mjs"
-      - "scripts/validate-miniprogram.mjs"
+      - "scripts/upload-miniprogram.ts"
+      - "scripts/validate-miniprogram.ts"
       - ".github/workflows/miniprogram-release.yml"
   workflow_dispatch:
     inputs:
@@ -41,13 +41,13 @@ jobs:
           command -v npm
           node -v
           major="$(node -p 'process.versions.node.split(".")[0]')"
-          if [[ "$major" -lt 18 ]]; then
-            echo "need Node.js 18+ on the self-hosted runner (found $(node -v))" >&2
+          if [[ "$major" -lt 24 ]]; then
+            echo "need Node.js 24+ on the self-hosted runner (found $(node -v))" >&2
             exit 1
           fi
 
       - name: Validate miniprogram
-        run: node scripts/validate-miniprogram.mjs
+        run: node scripts/validate-miniprogram.ts
 
       - name: Resolve version and desc
         id: meta
@@ -84,4 +84,4 @@ jobs:
           ci_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/miniprogram-ci.XXXXXX")"
           trap 'rm -rf "$ci_dir"' EXIT
           npm install --prefix "$ci_dir" --no-save --registry=https://registry.npmmirror.com miniprogram-ci@2
-          MINIPROGRAM_CI_DIR="$ci_dir" node scripts/upload-miniprogram.mjs
+          MINIPROGRAM_CI_DIR="$ci_dir" node scripts/upload-miniprogram.ts

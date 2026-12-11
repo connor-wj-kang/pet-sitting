@@ -1,8 +1,15 @@
+import type { StdioOptions } from "node:child_process";
+
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+
+type RunWorkspaceEslintOptions = {
+  allowMissingBin?: boolean;
+  stdio?: StdioOptions;
+};
 
 const WORKSPACE_PREFIXES = [
   "apps/admin",
@@ -10,17 +17,17 @@ const WORKSPACE_PREFIXES = [
   "apps/miniprogram",
   "apps/web",
   "e2e",
-];
+] as const;
 
 export const MONOREPO_ROOT = path.resolve(import.meta.dirname, "..");
 
-export const getHoistedBinPath = (binName) => {
+export const getHoistedBinPath = (binName: string): string => {
   const executable = process.platform === "win32" ? `${binName}.cmd` : binName;
 
   return path.join(MONOREPO_ROOT, "node_modules", ".bin", executable);
 };
 
-export const resolveWorkspaceDir = (filePath) => {
+export const resolveWorkspaceDir = (filePath: string): null | string => {
   const absolutePath = path.isAbsolute(filePath)
     ? filePath
     : path.resolve(MONOREPO_ROOT, filePath);
@@ -44,9 +51,12 @@ export const resolveWorkspaceDir = (filePath) => {
 };
 
 export const runWorkspaceEslint = (
-  filePaths,
-  { allowMissingBin = false, stdio = "inherit" } = {},
-) => {
+  filePaths: readonly string[],
+  {
+    allowMissingBin = false,
+    stdio = "inherit",
+  }: RunWorkspaceEslintOptions = {},
+): void => {
   const eslintBin = getHoistedBinPath("eslint");
 
   if (!fs.existsSync(eslintBin)) {
@@ -59,7 +69,7 @@ export const runWorkspaceEslint = (
     );
   }
 
-  const filesByWorkspace = new Map();
+  const filesByWorkspace = new Map<string, string[]>();
 
   for (const rawPath of filePaths) {
     const absolutePath = path.isAbsolute(rawPath)
@@ -94,9 +104,10 @@ export const runWorkspaceEslint = (
   }
 };
 
+const entryPath = process.argv[1];
 const isDirectExecution =
-  Boolean(process.argv[1]) &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  entryPath !== undefined &&
+  path.resolve(entryPath) === fileURLToPath(import.meta.url);
 
 if (isDirectExecution) {
   const cliFiles = process.argv.slice(2);
@@ -107,7 +118,7 @@ if (isDirectExecution) {
         allowMissingBin: false,
         stdio: "inherit",
       });
-    } catch (error) {
+    } catch (error: unknown) {
       if (
         typeof error === "object" &&
         error !== null &&

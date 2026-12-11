@@ -38,17 +38,17 @@ Never import `@playwright/test` directly in `e2e/tests/**/*.spec.ts`; always imp
 - `npm run dev` — run `backend`, `web`, and `admin` dev servers concurrently via Turborepo (`turbo run dev`)
 - `npm run dev:backend` / `npm run dev:web` / `npm run dev:admin` — run an individual workspace dev server via Turborepo (`--filter`)
 - `npm run lint` / `npm run lint:fix` — run ESLint (`--max-warnings 0`) in parallel via Turborepo across root (`//#lint:root`) and all 5 workspaces
-- `npm run lint:root` — run root ESLint (`*.mjs`, `scripts/*.mjs`, `packages/eslint-config/*.mjs`)
-- `npm run lint:workflows` — lint `.github/workflows/*.yml` with pinned, SHA-256-verified `actionlint` (`scripts/run-actionlint.mjs`, with ShellCheck enabled in CI)
+- `npm run lint:root` — run root ESLint (`*.mjs`, `scripts/*.ts`, `packages/eslint-config/*.mjs`)
+- `npm run lint:workflows` — lint `.github/workflows/*.yml` with pinned, SHA-256-verified `actionlint` (`scripts/run-actionlint.ts`, with ShellCheck enabled in CI)
 - `npm run format` / `npm run format:check` — format / verify formatting with Prettier across the monorepo
 - `npm run knip` — run unified workspace-aware dead-code and dependency checks
-- `npm run arch:check` — run `dependency-cruiser` circular dependency and layering boundary checks in parallel via Turborepo across all 5 workspaces (`dependency-cruiser.config.mjs`)
-- `npm run typecheck` — run strict TypeScript checks in parallel via Turborepo across all 5 workspaces (`next typegen && tsc --noEmit` for Next.js apps, root + `convex/tsconfig.json` for backend)
+- `npm run arch:check` — run `dependency-cruiser` circular dependency and layering boundary checks in parallel via Turborepo across root (`//#arch:check:root`) and all 5 workspaces (`dependency-cruiser.config.mjs`)
+- `npm run typecheck` — run strict TypeScript checks in parallel via Turborepo across root (`//#typecheck:root` for `scripts/*.ts`) and all 5 workspaces (`next typegen && tsc --noEmit` for Next.js apps, root + `convex/tsconfig.json` for backend)
 - `npm run test` — run Vitest unit test suites in parallel via Turborepo across all 5 workspaces
 - `npm run test:coverage` — run Vitest unit tests with V8 code coverage (`@vitest/coverage-v8`) and enforce per-workspace coverage thresholds across all 5 workspaces
 - `npm run test:backend:integration` — run ephemeral Convex CLI local backend integration + smoke tests (pass `-- --check-api-spec` to enforce `api-spec/api.ts` freshness)
 - `npm run test:backend:smoke` — run read-only Convex smoke tests against configured backend URL
-- `npm run build` / `npm run build:web` / `npm run build:admin` / `npm run build:miniprogram` — cached Next.js production builds and MiniProgram bundle validation (`scripts/validate-miniprogram.mjs`) via Turborepo (`turbo run build`)
+- `npm run build` / `npm run build:web` / `npm run build:admin` / `npm run build:miniprogram` — cached Next.js production builds and MiniProgram bundle validation (`scripts/validate-miniprogram.ts`) via Turborepo (`turbo run build`)
 - `npm run check` — full static, unit, and build verification gate (`lint && lint:workflows && format:check && knip && arch:check && typecheck && test:coverage && build`)
 - `npm run api-spec:refresh` — regenerate `apps/backend/convex/_generated/` and `apps/backend/api-spec/api.ts` via an isolated ephemeral backend
 - `npm run test:e2e` / `npm run test:e2e:prod` — run all Playwright suites (`web` + `admin` + `fullstack`) against dev servers / production builds
@@ -80,7 +80,7 @@ Never import `@playwright/test` directly in `e2e/tests/**/*.spec.ts`; always imp
   - Production modules must never import `__tests__/`, `test-utils/`, `tests/`, `*.test.*`, `*.spec.*`, or `convex/test.setup.ts` / `convex/testingFunctions.ts`.
 - **Git & editor hooks**:
   - Husky runs `lint-staged` on `pre-commit` (Prettier + workspace-scoped ESLint `--max-warnings 0`), `commitlint --strict` (Conventional Commits) on `commit-msg`, and `npm run check` on `pre-push`.
-  - `.claude/settings.json` runs `scripts/claude-post-edit-lint.mjs` after every file edit to format and run workspace-scoped ESLint immediately.
+  - `.claude/settings.json` runs `scripts/claude-post-edit-lint.ts` after every file edit to format and run workspace-scoped ESLint immediately.
 
 ## Definition of Done
 

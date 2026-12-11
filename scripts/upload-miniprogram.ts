@@ -5,28 +5,95 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-const loadMiniprogramCi = () => {
+type MiniprogramCiModule = {
+  Project: new (options: MiniprogramProjectOptions) => MiniprogramProject;
+  upload: (options: MiniprogramUploadOptions) => Promise<unknown>;
+};
+
+type MiniprogramProject = object;
+
+type MiniprogramProjectOptions = {
+  appid: string;
+  ignores: string[];
+  privateKeyPath: string;
+  projectPath: string;
+  type: "miniProgram";
+};
+
+type MiniprogramUploadOptions = {
+  desc: string;
+  onProgressUpdate: (info: unknown) => void;
+  project: MiniprogramProject;
+  robot: number;
+  setting: {
+    autoPrefixWXSS: boolean;
+    codeProtect: boolean;
+    es6: boolean;
+    es7: boolean;
+    minify: boolean;
+    minifyJS: boolean;
+    minifyWXML: boolean;
+    minifyWXSS: boolean;
+    useProjectConfig: boolean;
+  };
+  version: string;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> => {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+};
+
+const isMiniprogramCiModule = (
+  value: unknown,
+): value is MiniprogramCiModule => {
+  return (
+    isRecord(value) &&
+    typeof value.Project === "function" &&
+    typeof value.upload === "function"
+  );
+};
+
+const loadMiniprogramCi = (): MiniprogramCiModule => {
   const ciDir = process.env.MINIPROGRAM_CI_DIR?.trim();
   const basePath = ciDir
     ? path.join(path.resolve(ciDir), "package.json")
     : import.meta.url;
   const requireFromBase = createRequire(basePath);
   const packageName = ["miniprogram", "ci"].join("-");
+  const loaded: unknown = requireFromBase(packageName);
 
-  return requireFromBase(packageName);
+  if (!isMiniprogramCiModule(loaded)) {
+    throw new Error(
+      "Loaded miniprogram-ci module does not expose Project and upload.",
+    );
+  }
+
+  return loaded;
 };
 
-const main = async () => {
+const readProjectConfig = (filePath: string): Record<string, unknown> => {
+  const parsed: unknown = JSON.parse(fs.readFileSync(filePath, "utf8"));
+
+  if (!isRecord(parsed)) {
+    throw new Error(`Expected JSON object in ${filePath}`);
+  }
+
+  return parsed;
+};
+
+const main = async (): Promise<void> => {
   const repoRoot = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
     "..",
   );
   const projectPath = path.join(repoRoot, "apps", "miniprogram", "miniprogram");
-  const projectConfig = JSON.parse(
-    fs.readFileSync(path.join(projectPath, "project.config.json"), "utf8"),
+  const projectConfig = readProjectConfig(
+    path.join(projectPath, "project.config.json"),
   );
+  const configAppid =
+    typeof projectConfig.appid === "string" ? projectConfig.appid.trim() : "";
 
-  const appid = process.env.WECHAT_APPID?.trim() || projectConfig.appid;
+  const appid = process.env.WECHAT_APPID?.trim() || configAppid;
   const privateKey = process.env.WECHAT_MINIPROGRAM_PRIVATE_KEY?.trim();
   const version =
     process.env.MINIPROGRAM_VERSION?.trim() ||
@@ -62,7 +129,9 @@ const main = async () => {
       mode: 0o600,
     });
 
-    const setting = projectConfig.setting ?? {};
+    const setting = isRecord(projectConfig.setting)
+      ? projectConfig.setting
+      : {};
     const project = new ci.Project({
       appid,
       ignores: ["node_modules/**/*", "**/.*"],
