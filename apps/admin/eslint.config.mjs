@@ -1,11 +1,16 @@
 import {
   asyncOverlayRoleQuerySyntax,
   createBaseConfig,
+  createRestrictedPublicEnvSyntax,
+  createShadcnUiOverrideConfig,
   createTestGuardConfig,
   createTestingLibraryReactConfig,
   createTypeAwareConfig,
   doubleTypeAssertionSyntax,
+  extractJsxA11yRecommendedRules,
+  jsRecommendedConfig,
   prettierConfig,
+  promoteWarningsToErrors,
   rawColorClassesPattern,
   turboConfig,
 } from "@pet-sitting/eslint-config";
@@ -15,36 +20,29 @@ import betterTailwindcss from "eslint-plugin-better-tailwindcss";
 import { defineConfig, globalIgnores } from "eslint/config";
 import path from "node:path";
 
-const jsxA11yPlugin = nextVitals.find((config) => config.plugins?.["jsx-a11y"])
-  ?.plugins?.["jsx-a11y"];
+const jsxA11yRecommendedRules = extractJsxA11yRecommendedRules(nextVitals);
 
-const jsxA11yRecommendedRules =
-  jsxA11yPlugin &&
-  "flatConfigs" in jsxA11yPlugin &&
-  jsxA11yPlugin.flatConfigs?.recommended?.rules
-    ? jsxA11yPlugin.flatConfigs.recommended.rules
-    : {};
-
-const baseRestrictedSyntax = [
+const sharedRestrictedSyntax = [
   {
     message:
       "This project uses @base-ui/react (shadcn/ui base-nova), not Radix UI. Use the `render` prop instead of `asChild` (e.g. `render={<Button />}`).",
     selector: 'JSXAttribute[name.name="asChild"]',
   },
+  doubleTypeAssertionSyntax,
+];
+
+const baseRestrictedSyntax = [
+  ...sharedRestrictedSyntax,
   {
     message:
       "Avoid inline `style` props. Compose shadcn/ui variants and Tailwind utility classes instead.",
     selector: 'JSXAttribute[name.name="style"]',
   },
-  doubleTypeAssertionSyntax,
 ];
 
-const restrictedPublicEnvSyntax = {
-  message:
-    "Read NEXT_PUBLIC_* environment variables through `@/lib/env` instead of accessing `process.env` directly.",
-  selector:
-    'MemberExpression[object.type="MemberExpression"][object.object.name="process"][object.property.name="env"][property.name=/^NEXT_PUBLIC_/]',
-};
+const restrictedPublicEnvSyntax = createRestrictedPublicEnvSyntax(
+  "Read NEXT_PUBLIC_* environment variables through `@/lib/env` instead of accessing `process.env` directly.",
+);
 
 const baseRestrictedImportPaths = [
   {
@@ -58,12 +56,7 @@ const baseRestrictedImportPaths = [
 const backendImportMessage =
   "Backend Convex code lives in `@pet-sitting/backend`. Import `api` from `@pet-sitting/backend/api-spec`.";
 
-const baseRestrictedImportPatterns = [
-  {
-    group: ["@base-ui/react", "@base-ui/react/*"],
-    message:
-      "Import UI primitives from `@/components/ui/*` instead of importing `@base-ui/react` directly.",
-  },
+const sharedRestrictedImportPatterns = [
   {
     group: ["@radix-ui/*"],
     message:
@@ -85,13 +78,23 @@ const baseRestrictedImportPatterns = [
   },
 ];
 
+const baseRestrictedImportPatterns = [
+  {
+    group: ["@base-ui/react", "@base-ui/react/*"],
+    message:
+      "Import UI primitives from `@/components/ui/*` instead of importing `@base-ui/react` directly.",
+  },
+  ...sharedRestrictedImportPatterns,
+];
+
 const eslintConfig = defineConfig([
-  ...nextVitals,
-  ...nextTs,
+  jsRecommendedConfig,
+  ...promoteWarningsToErrors(nextVitals),
+  ...promoteWarningsToErrors(nextTs),
   ...createBaseConfig({
     includeJsRecommended: false,
     includeTsRecommended: false,
-    restrictedSyntax: [...baseRestrictedSyntax, restrictedPublicEnvSyntax],
+    restrictedSyntax: [...baseRestrictedSyntax, ...restrictedPublicEnvSyntax],
   }),
   turboConfig,
   betterTailwindcss.configs["recommended-error"],
@@ -150,12 +153,25 @@ const eslintConfig = defineConfig([
       "no-restricted-syntax": ["error", ...baseRestrictedSyntax],
     },
   },
+  {
+    files: ["lib/convex-mock-fixtures.ts"],
+    rules: {
+      "@typescript-eslint/no-unsafe-type-assertion": "off",
+    },
+  },
   createTestingLibraryReactConfig({
-    files: ["__tests__/**/*.{js,jsx,ts,tsx}"],
+    files: [
+      "__tests__/**/*.{js,jsx,ts,tsx}",
+      "test-utils/**/*.{js,jsx,ts,tsx}",
+    ],
   }),
   createTestGuardConfig({
-    files: ["__tests__/**"],
-    restrictedSyntax: [...baseRestrictedSyntax, ...asyncOverlayRoleQuerySyntax],
+    files: ["__tests__/**", "test-utils/**"],
+    restrictedSyntax: [
+      ...baseRestrictedSyntax,
+      ...restrictedPublicEnvSyntax,
+      ...asyncOverlayRoleQuerySyntax,
+    ],
   }),
   {
     files: ["**/*.{jsx,tsx}"],
@@ -163,6 +179,11 @@ const eslintConfig = defineConfig([
       "import/prefer-default-export": ["error", { target: "single" }],
     },
   },
+  ...createShadcnUiOverrideConfig({
+    restrictedImportPaths: baseRestrictedImportPaths,
+    restrictedImportPatterns: sharedRestrictedImportPatterns,
+    restrictedSyntax: [...sharedRestrictedSyntax, ...restrictedPublicEnvSyntax],
+  }),
   prettierConfig,
   globalIgnores([
     ".next/**",
@@ -171,7 +192,7 @@ const eslintConfig = defineConfig([
     "build/**",
     "coverage/**",
     "next-env.d.ts",
-    "components/ui/**",
+    ".uizze/**",
   ]),
 ]);
 

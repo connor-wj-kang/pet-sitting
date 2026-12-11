@@ -53,11 +53,11 @@ const loadAppModule = async ({
 } = {}) => {
   vi.resetModules();
   const store = new Map<string, unknown>(Object.entries(storage));
-  let registered: AppInstance | null = null;
+  const registered: { app: AppInstance | null } = { app: null };
 
   Object.assign(globalThis, {
     App: (config: AppInstance) => {
-      registered = config;
+      registered.app = config;
     },
     wx: {
       getAccountInfoSync:
@@ -84,11 +84,11 @@ const loadAppModule = async ({
 
   await import("@miniprogram/app.js");
 
-  if (!registered) {
+  if (!registered.app) {
     throw new Error("App() was not invoked");
   }
 
-  return { app: registered as AppInstance, store, wxRequest };
+  return { app: registered.app, store, wxRequest };
 };
 
 describe("miniprogram app.ts", () => {

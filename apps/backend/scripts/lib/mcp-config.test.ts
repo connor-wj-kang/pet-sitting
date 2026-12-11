@@ -57,6 +57,8 @@ describe("resolveMcpConfig", () => {
     });
 
     expect(config).toEqual({
+      allowOneoffQuery: false,
+      allowSensitiveTables: false,
       apiUrl: DEFAULT_PROD_API_URL,
       envFileExists: false,
       envFilePath: path.join(backendDir, ".env.production"),
@@ -125,5 +127,33 @@ describe("resolveMcpConfig", () => {
     expect(config.adminKey).toBe("custom-key");
     expect(config.envFilePath).toBe(customFile);
     expect(config.envFileExists).toBe(true);
+  });
+
+  it("enables one-off queries and sensitive tables only via explicit opt-in flags or env", () => {
+    const backendDir = makeTempDir();
+
+    const fromEnv = resolveMcpConfig({
+      backendDir,
+      cwd: backendDir,
+      env: {
+        CONVEX_MCP_ALLOW_ONEOFF_QUERY: "1",
+        CONVEX_MCP_ALLOW_SENSITIVE_TABLES: "true",
+      },
+    });
+    expect(fromEnv.allowOneoffQuery).toBe(true);
+    expect(fromEnv.allowSensitiveTables).toBe(true);
+
+    const fromOverride = resolveMcpConfig({
+      allowOneoffQuery: false,
+      allowSensitiveTables: false,
+      backendDir,
+      cwd: backendDir,
+      env: {
+        CONVEX_MCP_ALLOW_ONEOFF_QUERY: "1",
+        CONVEX_MCP_ALLOW_SENSITIVE_TABLES: "1",
+      },
+    });
+    expect(fromOverride.allowOneoffQuery).toBe(false);
+    expect(fromOverride.allowSensitiveTables).toBe(false);
   });
 });

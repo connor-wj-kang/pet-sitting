@@ -102,6 +102,24 @@ describe("workspace helpers", () => {
     expect(resolveBin("convex", backendDir, detectedRoot, "")).toBe(fakeBin);
   });
 
+  it("continues walking past malformed package.json files without looping forever", () => {
+    const rootDir = makeTempDir();
+    const backendDir = path.join(rootDir, "apps", "backend");
+    fs.mkdirSync(backendDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(backendDir, "package.json"),
+      "{not-valid-json",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(rootDir, "package.json"),
+      JSON.stringify({ name: "root", workspaces: ["apps/*"] }),
+      "utf8",
+    );
+
+    expect(resolveMonorepoRoot(backendDir)).toBe(rootDir);
+  });
+
   it("strips configured Convex env vars and applies overrides", () => {
     const cleaned = buildCleanConvexEnv(
       {
@@ -139,5 +157,28 @@ describe("workspace helpers", () => {
       cloudPort: 3220,
       sitePort: 3221,
     });
+  });
+
+  it("keeps backend tsconfig files aligned with strict root tsconfig.base.json flags", () => {
+    const backendDir = path.resolve(import.meta.dirname, "../..");
+    const monorepoRoot = path.resolve(backendDir, "../..");
+    const baseConfig = JSON.parse(
+      fs.readFileSync(path.join(monorepoRoot, "tsconfig.base.json"), "utf8"),
+    ) as { compilerOptions: Record<string, unknown> };
+
+    for (const relativeConfig of ["tsconfig.json", "convex/tsconfig.json"]) {
+      const targetConfig = JSON.parse(
+        fs.readFileSync(path.join(backendDir, relativeConfig), "utf8"),
+      ) as { compilerOptions: Record<string, unknown> };
+
+      for (const [key, expected] of Object.entries(
+        baseConfig.compilerOptions,
+      )) {
+        expect(
+          targetConfig.compilerOptions[key],
+          `${relativeConfig} compilerOptions.${key}`,
+        ).toBe(expected);
+      }
+    }
   });
 });

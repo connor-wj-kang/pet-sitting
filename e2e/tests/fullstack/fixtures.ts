@@ -1,9 +1,10 @@
-import type { Page } from "@playwright/test";
+import type { Browser, Page, TestInfo, Video } from "@playwright/test";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 
 import { api } from "@pet-sitting/backend/api-spec";
 import { test as base, expect } from "@playwright/test";
 import { ConvexHttpClient } from "convex/browser";
+import fs from "node:fs";
 
 import type { AccessibilityOptions } from "@/lib/a11y";
 
@@ -60,9 +61,140 @@ const resolveUrl = (
   return `http://127.0.0.1:${port}`;
 };
 
+const resolveVideoMode = (video: TestInfo["project"]["use"]["video"]) => {
+  if (typeof video === "string") {
+    return video;
+  }
+
+  return video?.mode ?? "off";
+};
+
+const shouldRecordVideoForTest = (testInfo: TestInfo): boolean => {
+  const mode = resolveVideoMode(testInfo.project.use.video);
+
+  if (mode === "on" || mode === "retain-on-failure") {
+    return true;
+  }
+
+  if (mode === "retain-on-first-failure") {
+    return testInfo.retry === 0;
+  }
+
+  if (mode === "on-first-retry" || mode === "retry-with-video") {
+    return testInfo.retry === 1;
+  }
+
+  if (mode === "on-all-retries") {
+    return testInfo.retry > 0;
+  }
+
+  return false;
+};
+
+const withManagedPage = async (
+  {
+    baseURL,
+    browser,
+    label,
+    setup,
+    testInfo,
+  }: {
+    baseURL: string;
+    browser: Browser;
+    label: string;
+    setup?: (page: Page) => Promise<void>;
+    testInfo: TestInfo;
+  },
+  use: (page: Page) => Promise<void>,
+): Promise<void> => {
+  const videoMode = resolveVideoMode(testInfo.project.use.video);
+  const videoConfig = testInfo.project.use.video;
+  const videoSize =
+    typeof videoConfig === "object" ? videoConfig.size : undefined;
+  const videosDir = testInfo.outputPath("videos");
+  const context = await browser.newContext({
+    baseURL,
+    ...(shouldRecordVideoForTest(testInfo)
+      ? {
+          recordVideo: {
+            dir: videosDir,
+            ...(videoSize !== undefined ? { size: videoSize } : {}),
+          },
+        }
+      : {}),
+  });
+  const trackedVideos = new Set<Video>();
+  const trackPageVideo = (targetPage: Page): void => {
+    const candidate = targetPage.video();
+
+    if (candidate) {
+      trackedVideos.add(candidate);
+    }
+  };
+
+  context.on("page", trackPageVideo);
+  const page = await context.newPage();
+  trackPageVideo(page);
+  const guards = attachPageGuards(page, { label });
+  let failed = false;
+
+  try {
+    if (setup) {
+      await setup(page);
+    }
+
+    await use(page);
+    guards.assertClean();
+  } catch (error) {
+    failed = true;
+    const summary = guards.getSummary();
+
+    if (summary.length > 0) {
+      await testInfo.attach(`${label}-page-guards`, {
+        body: summary,
+        contentType: "text/plain",
+      });
+    }
+
+    throw error;
+  } finally {
+    await context.close();
+
+    const shouldRetain =
+      failed ||
+      testInfo.status !== testInfo.expectedStatus ||
+      (videoMode !== "retain-on-failure" &&
+        videoMode !== "retain-on-first-failure");
+    const primaryVideo = page.video();
+
+    for (const video of trackedVideos) {
+      if (shouldRetain && video === primaryVideo) {
+        const videoPath = await video.path().catch(() => undefined);
+
+        if (videoPath && fs.existsSync(videoPath)) {
+          await testInfo.attach(`${label}-video`, {
+            contentType: "video/webm",
+            path: videoPath,
+          });
+        }
+      } else {
+        await video.delete().catch(() => undefined);
+      }
+    }
+
+    if (
+      !shouldRetain &&
+      fs.existsSync(videosDir) &&
+      fs.readdirSync(videosDir).length === 0
+    ) {
+      fs.rmSync(videosDir, { force: true, recursive: true });
+    }
+  }
+};
+
 export const test = base.extend<HarnessFixtures>({
   adminBaseUrl: async ({}, use) => {
-    await use(resolveUrl(process.env.E2E_ADMIN_PORT, "3002"));
+    await use(resolveUrl(process.env.E2E_ADMIN_PORT, "3003"));
   },
   adminCredentials: async ({ convexClient }, use) => {
     const signUpResult = await convexClient.mutation(
@@ -85,26 +217,29 @@ export const test = base.extend<HarnessFixtures>({
       username: DEFAULT_ADMIN_USERNAME,
     });
   },
-  adminPage: async ({ adminBaseUrl, adminCredentials, browser }, use) => {
-    const context = await browser.newContext({ baseURL: adminBaseUrl });
-    const page = await context.newPage();
-    const guards = attachPageGuards(page, { label: "@pet-sitting/admin" });
-
-    await page.goto("/signin");
-    await page.getByLabel("管理员用户名").fill(adminCredentials.username);
-    await page.getByLabel("登录密码").fill(adminCredentials.password);
-    await page.getByRole("button", { name: "登录管理后台" }).click();
-    await expect(
-      page.getByRole("heading", { level: 1, name: "运营概览" }),
-    ).toBeVisible();
-
-    await use(page);
-
-    try {
-      guards.assertClean();
-    } finally {
-      await context.close();
-    }
+  adminPage: async (
+    { adminBaseUrl, adminCredentials, browser },
+    use,
+    testInfo,
+  ) => {
+    await withManagedPage(
+      {
+        baseURL: adminBaseUrl,
+        browser,
+        label: "@pet-sitting/admin",
+        setup: async (page) => {
+          await page.goto("/signin");
+          await page.getByLabel("管理员用户名").fill(adminCredentials.username);
+          await page.getByLabel("登录密码").fill(adminCredentials.password);
+          await page.getByRole("button", { name: "登录管理后台" }).click();
+          await expect(
+            page.getByRole("heading", { level: 1, name: "运营概览" }),
+          ).toBeVisible();
+        },
+        testInfo,
+      },
+      use,
+    );
   },
   assertAccessible: async ({}, use) => {
     await use(async (page, options) => {
@@ -160,39 +295,37 @@ export const test = base.extend<HarnessFixtures>({
       return created;
     });
   },
-  unauthenticatedAdminPage: async ({ adminBaseUrl, browser }, use) => {
-    const context = await browser.newContext({ baseURL: adminBaseUrl });
-    const page = await context.newPage();
-    const guards = attachPageGuards(page, {
-      label: "@pet-sitting/admin (guest)",
-    });
-
-    await use(page);
-
-    try {
-      guards.assertClean();
-    } finally {
-      await context.close();
-    }
+  unauthenticatedAdminPage: async (
+    { adminBaseUrl, browser },
+    use,
+    testInfo,
+  ) => {
+    await withManagedPage(
+      {
+        baseURL: adminBaseUrl,
+        browser,
+        label: "@pet-sitting/admin (guest)",
+        testInfo,
+      },
+      use,
+    );
   },
   webBaseUrl: async ({}, use) => {
     await use(resolveUrl(process.env.E2E_WEB_PORT, "3001"));
   },
-  webPage: async ({ browser, webBaseUrl }, use) => {
-    const context = await browser.newContext({ baseURL: webBaseUrl });
-    const page = await context.newPage();
-
-    await stubVercelScripts(page);
-
-    const guards = attachPageGuards(page, { label: "@pet-sitting/web" });
-
-    await use(page);
-
-    try {
-      guards.assertClean();
-    } finally {
-      await context.close();
-    }
+  webPage: async ({ browser, webBaseUrl }, use, testInfo) => {
+    await withManagedPage(
+      {
+        baseURL: webBaseUrl,
+        browser,
+        label: "@pet-sitting/web",
+        setup: async (page) => {
+          await stubVercelScripts(page);
+        },
+        testInfo,
+      },
+      use,
+    );
   },
 });
 

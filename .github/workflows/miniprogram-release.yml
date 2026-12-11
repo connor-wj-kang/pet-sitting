@@ -5,10 +5,16 @@ on:
     branches: [main]
     paths:
       - "apps/miniprogram/**"
+      - "!apps/miniprogram/__tests__/**"
+      - "!apps/miniprogram/AGENTS.md"
+      - "!apps/miniprogram/CLAUDE.md"
+      - "!apps/miniprogram/vitest*"
       - "scripts/check-miniprogram-compile.ts"
+      - "scripts/eslint-workspaces.ts"
       - "scripts/miniprogram-ci-loader.ts"
       - "scripts/upload-miniprogram.ts"
       - "scripts/validate-miniprogram.ts"
+      - "tsconfig.base.json"
       - ".github/workflows/miniprogram-release.yml"
   workflow_dispatch:
     inputs:
@@ -41,17 +47,25 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
         with:
           turbo-cache-scope: release-miniprogram
 
-      - name: Run miniprogram and root quality gates
+      - name: Run root and miniprogram quality gates
         run: |
           npm run format:check
           npm run knip
-          npx turbo run lint arch:check typecheck test:coverage build --filter=@pet-sitting/miniprogram
+          npx --no-install turbo run //#lint:root //#arch:check:root //#typecheck:root
+          npx --no-install turbo run lint arch:check typecheck test:coverage build --filter=@pet-sitting/miniprogram
+
+      - name: Run miniprogram clock-skew verification (shifted future epoch)
+        env:
+          VITEST_SYSTEM_TIME_ISO: "2035-11-20T15:59:59.000Z"
+        run: npx --no-install turbo run test --filter=@pet-sitting/miniprogram
 
       - name: Resolve pinned miniprogram-ci version
         id: mp-ci
@@ -78,20 +92,25 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - name: Check system Node.js
+      - name: Check system Node.js and npm
         run: |
           command -v node
           command -v npm
           node -v
-          major="$(node -p 'process.versions.node.split(".")[0]')"
-          if [[ "$major" -lt 24 ]]; then
+          npm -v
+          node_major="$(node -p 'process.versions.node.split(".")[0]')"
+          if [[ "$node_major" -lt 24 ]]; then
             echo "need Node.js 24+ on the self-hosted runner (found $(node -v))" >&2
             exit 1
           fi
-
-      - name: Validate miniprogram
-        run: node scripts/validate-miniprogram.ts
+          npm_major="$(npm -v | cut -d. -f1)"
+          if [[ "$npm_major" -lt 11 ]]; then
+            echo "need npm 11+ on the self-hosted runner (found $(npm -v))" >&2
+            exit 1
+          fi
 
       - name: Resolve version, desc, and pinned miniprogram-ci version
         id: meta
@@ -103,6 +122,10 @@ jobs:
           short_sha="${SHA:0:7}"
           if [[ -n "${INPUT_VERSION:-}" ]]; then
             version="$(printf '%s' "$INPUT_VERSION" | tr -d '\r\n')"
+            if [[ ! "$version" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || [[ "$version" == *..* ]]; then
+              echo "::error::Invalid version input '${version}'. Allowed characters: A-Za-z0-9._- (max 64 chars, no '..')." >&2
+              exit 1
+            fi
           else
             version="$(date -u +%Y.%m%d.%H%M)-${short_sha}"
           fi

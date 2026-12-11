@@ -1,15 +1,31 @@
 import type { AuthProfile } from "../../../utils/api.js";
-import type { DecoratedTask, TaskInput } from "../../../utils/format.js";
+import type { DecoratedTask } from "../../../utils/format.js";
 
-import { getErrorMessage, request } from "../../../utils/api.js";
-import { decorateTask, money, tapFeedback } from "../../../utils/format.js";
+import {
+  createApiError,
+  getErrorMessage,
+  isRecord,
+  parseAuthProfile,
+  request,
+  requestData,
+} from "../../../utils/api.js";
+import {
+  decorateTask,
+  money,
+  parseTaskList,
+  tapFeedback,
+} from "../../../utils/format.js";
 
 type HallPageCustom = {
   filterByCategory: (list: HallTaskView[], filter: string) => HallTaskView[];
   getCurrentLocation: () => Promise<WechatMiniprogram.GetLocationSuccessCallbackResult>;
   goOwner: () => void;
   goTask: (
-    event: WechatMiniprogram.TouchEvent<Record<string, never>, { id?: string }>,
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { id?: string }
+    >,
   ) => void;
   goVerify: () => void;
   loadHall: (showLoading?: boolean) => Promise<void>;
@@ -17,6 +33,7 @@ type HallPageCustom = {
   retry: () => void;
   selectCategoryFilter: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { value?: string }
     >,
@@ -53,6 +70,17 @@ type StudentProfile = {
   school?: string;
   serviceRadiusKm?: number;
   verified?: boolean;
+};
+
+const isStudentProfile = (value: unknown): value is StudentProfile =>
+  isRecord(value);
+
+const parseStudentProfile = (value: unknown): StudentProfile => {
+  if (!isStudentProfile(value)) {
+    throw createApiError("宠护师资料格式不正确");
+  }
+
+  return value;
 };
 
 const extractErrMsg = (error: unknown): string => {
@@ -140,14 +168,14 @@ Page<HallPageData, HallPageCustom>({
         method: "POST",
       });
       const [profile, student, tasks] = await Promise.all([
-        request<AuthProfile>("/v1/auth/me"),
-        request<StudentProfile>("/v1/student/profile"),
-        request<TaskInput[]>("/v1/student/tasks/available"),
+        requestData("/v1/auth/me", parseAuthProfile),
+        requestData("/v1/student/profile", parseStudentProfile),
+        requestData("/v1/student/tasks/available", parseTaskList),
       ]);
       const earlyBirdActive = Boolean(
         student.earlyBird && (student.earlyBirdRemaining ?? 0) > 0,
       );
-      const decorated: HallTaskView[] = (tasks || []).map((task) => {
+      const decorated: HallTaskView[] = tasks.map((task) => {
         const view = decorateTask(task);
         const rate = earlyBirdActive ? 1.0 : 0.85;
         const netEstimate = money(Math.round((task.budgetFen ?? 0) * rate));

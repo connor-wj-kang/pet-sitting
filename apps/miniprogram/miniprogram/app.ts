@@ -134,7 +134,6 @@ const defaultApiBase = (): string => {
 
     if (
       info &&
-      info.miniProgram &&
       info.miniProgram.envVersion === "develop" &&
       getPlatform() === "devtools"
     ) {

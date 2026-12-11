@@ -1,10 +1,18 @@
-import type { DecoratedTask, TaskInput } from "../../../utils/format.js";
+import type { DecoratedTask } from "../../../utils/format.js";
 
-import { getErrorMessage, q, request } from "../../../utils/api.js";
+import {
+  createApiError,
+  getErrorMessage,
+  isRecord,
+  q,
+  request,
+  requestData,
+} from "../../../utils/api.js";
 import {
   decorateTask,
   fmtTime,
   money,
+  parseTaskInput,
   tapFeedback,
 } from "../../../utils/format.js";
 
@@ -26,6 +34,7 @@ type StudentTaskPageCustom = {
   changePrice: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { delta?: number | string }
     >,
   ) => void;
@@ -42,6 +51,7 @@ type StudentTaskPageCustom = {
   timer?: null | ReturnType<typeof setInterval>;
   toggleConsent: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { field?: string }
     >,
@@ -86,6 +96,29 @@ const isStudentConsentField = (value: unknown): value is StudentConsentField =>
   value === "agreementAccepted" ||
   value === "identityConfirmed" ||
   value === "visitRecordConfirmed";
+
+const isAgreementInfo = (value: unknown): value is AgreementInfo =>
+  isRecord(value) && typeof value.version === "string";
+
+const parseAgreementInfo = (value: unknown): AgreementInfo => {
+  if (!isAgreementInfo(value)) {
+    throw createApiError("协议数据格式不正确");
+  }
+
+  return value;
+};
+
+const isIdentityResponse = (value: unknown): value is IdentityResponse =>
+  isRecord(value) &&
+  (value.verification === undefined || isRecord(value.verification));
+
+const parseIdentityResponse = (value: unknown): IdentityResponse => {
+  if (!isIdentityResponse(value)) {
+    throw createApiError("实名状态格式不正确");
+  }
+
+  return value;
+};
 
 Page<StudentTaskPageData, StudentTaskPageCustom>({
   changePrice(event) {
@@ -142,11 +175,12 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
 
     try {
       const [task, agreement, identity] = await Promise.all([
-        request<TaskInput>(
+        requestData(
           `/v1/tasks/${this.data.id}?${q({ role: "student" })}`,
+          parseTaskInput,
         ),
-        request<AgreementInfo>("/v1/agreements/current?role=sitter"),
-        request<IdentityResponse>("/v1/identity/verification"),
+        requestData("/v1/agreements/current?role=sitter", parseAgreementInfo),
+        requestData("/v1/identity/verification", parseIdentityResponse),
       ]);
       const decorated = decorateTask(task);
       const verification = identity.verification || {};

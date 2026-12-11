@@ -1,4 +1,11 @@
-import { getErrorMessage, mediaUrl, request } from "../../../utils/api.js";
+import {
+  createApiError,
+  getErrorMessage,
+  isRecord,
+  mediaUrl,
+  request,
+  requestData,
+} from "../../../utils/api.js";
 import { money, tapFeedback } from "../../../utils/format.js";
 
 type EarningsSummaryResponse = {
@@ -118,6 +125,50 @@ const isVerifyField = (value: unknown): value is VerifyField =>
   value === "schoolInput" ||
   value === "studentNoInput";
 
+const isStudentProfileResponse = (
+  value: unknown,
+): value is StudentProfileResponse => isRecord(value);
+
+const parseStudentProfileResponse = (
+  value: unknown,
+): StudentProfileResponse => {
+  if (!isStudentProfileResponse(value)) {
+    throw createApiError("宠护师资料格式不正确");
+  }
+
+  return value;
+};
+
+const isEarningsSummaryResponse = (
+  value: unknown,
+): value is EarningsSummaryResponse => isRecord(value);
+
+const parseEarningsSummaryResponse = (
+  value: unknown,
+): EarningsSummaryResponse => {
+  if (!isEarningsSummaryResponse(value)) {
+    throw createApiError("收益汇总格式不正确");
+  }
+
+  return value;
+};
+
+const isIdentityVerificationResponse = (
+  value: unknown,
+): value is IdentityVerificationResponse =>
+  isRecord(value) &&
+  (value.verification === undefined || isRecord(value.verification));
+
+const parseIdentityVerificationResponse = (
+  value: unknown,
+): IdentityVerificationResponse => {
+  if (!isIdentityVerificationResponse(value)) {
+    throw createApiError("实名状态格式不正确");
+  }
+
+  return value;
+};
+
 Page<VerifyPageData, VerifyPageCustom>({
   closeChsiSheet() {
     this.setData({ showChsiSheet: false });
@@ -161,9 +212,12 @@ Page<VerifyPageData, VerifyPageCustom>({
   async loadProfile() {
     try {
       const [student, earnings, identity] = await Promise.all([
-        request<StudentProfileResponse>("/v1/student/profile"),
-        request<EarningsSummaryResponse>("/v1/student/earnings"),
-        request<IdentityVerificationResponse>("/v1/identity/verification"),
+        requestData("/v1/student/profile", parseStudentProfileResponse),
+        requestData("/v1/student/earnings", parseEarningsSummaryResponse),
+        requestData(
+          "/v1/identity/verification",
+          parseIdentityVerificationResponse,
+        ),
       ]);
       const verification = identity.verification || {};
       const identityVerified = verification.status === "VERIFIED";

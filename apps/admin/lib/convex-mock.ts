@@ -308,15 +308,17 @@ export class MockConvexClient extends ConvexReactClient {
     return this;
   }
 
-  setQueryResolver<Args extends DefaultFunctionArgs, ReturnType>(
-    query: FunctionReference<"query", "public", Args, ReturnType>,
-    resolver: (args: Args) => ReturnType | undefined,
+  setQueryResolver<Query extends AnyQueryRef>(
+    query: Query,
+    resolver: (
+      args: FunctionArgs<Query>,
+    ) => FunctionReturnType<Query> | undefined,
   ): this {
     const functionName = getFunctionName(query);
 
     this.queryEntries.set(functionName, {
       kind: "resolver",
-      resolver: resolver as (args: Record<string, unknown>) => unknown,
+      resolver,
     });
     this.notifyQueryListeners(functionName);
 

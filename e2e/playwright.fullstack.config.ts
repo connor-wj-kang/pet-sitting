@@ -1,16 +1,16 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import { resolveUseProdServer } from "./lib/cli";
 import { getLocalBackendUrl } from "./lib/url-guard";
 import { resolveWorkspacePaths } from "./lib/workspace-paths";
 
 const convexUrl = getLocalBackendUrl();
 const { adminDir, webDir } = resolveWorkspacePaths(import.meta.dirname);
 const webPort = process.env.E2E_WEB_PORT ?? "3001";
-const adminPort = process.env.E2E_ADMIN_PORT ?? "3002";
+const adminPort = process.env.E2E_ADMIN_PORT ?? "3003";
 const webBaseUrl = `http://127.0.0.1:${webPort}`;
 const adminBaseUrl = `http://127.0.0.1:${adminPort}`;
-const useProdServer =
-  Boolean(process.env.CI) || process.env.PLAYWRIGHT_USE_PROD_SERVER === "1";
+const useProdServer = resolveUseProdServer();
 
 export default defineConfig({
   expect: {

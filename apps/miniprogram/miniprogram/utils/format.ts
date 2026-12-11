@@ -1,6 +1,6 @@
 import type { DateStamp, MoodCode } from "./moment-card.js";
 
-import { mediaUrl } from "./api.js";
+import { createApiError, expectArray, isRecord, mediaUrl } from "./api.js";
 import { formatDateStamp, getMoodTheme } from "./moment-card.js";
 
 export type DecoratedBid = BidInput & {
@@ -593,13 +593,48 @@ const decoratePost = (post: PostInput): DecoratedPost => {
   };
 };
 
+const isPostInput = (value: unknown): value is PostInput =>
+  isRecord(value) &&
+  (value.images === undefined || Array.isArray(value.images));
+
+const parsePostInput = (value: unknown): PostInput => {
+  if (!isPostInput(value)) {
+    throw createApiError("动态数据格式不正确");
+  }
+
+  return value;
+};
+
+const isTaskInput = (value: unknown): value is TaskInput =>
+  isRecord(value) &&
+  typeof value.status === "string" &&
+  (value.order === undefined ||
+    value.order === null ||
+    (isRecord(value.order) && typeof value.order.status === "string"));
+
+const parseTaskInput = (value: unknown): TaskInput => {
+  if (!isTaskInput(value)) {
+    throw createApiError("任务数据格式不正确");
+  }
+
+  return value;
+};
+
+const parseTaskList = (value: unknown): TaskInput[] =>
+  expectArray(value, "任务列表格式不正确").map(parseTaskInput);
+
 export {
   BADGE_LABELS,
   decorateBid,
   decoratePost,
   decorateTask,
   fmtTime,
+  isPostInput,
+  isTaskInput,
   money,
+  parsePostInput,
+  parseTaskInput,
+  parseTaskList,
   relativeTime,
   STATUS_META,
   tapFeedback,

@@ -1,13 +1,22 @@
-import type { DecoratedTask, TaskInput } from "../../../utils/format.js";
+import type { DecoratedTask } from "../../../utils/format.js";
 
 import {
+  createApiError,
+  expectArray,
   getErrorMessage,
+  isRecord,
   mediaUrl,
   q,
   request,
+  requestData,
   upload,
 } from "../../../utils/api.js";
-import { decorateTask, fmtTime, tapFeedback } from "../../../utils/format.js";
+import {
+  decorateTask,
+  fmtTime,
+  parseTaskInput,
+  tapFeedback,
+} from "../../../utils/format.js";
 import { chooseCompressedImages } from "../../../utils/wx-compat.js";
 
 type ChatMessage = {
@@ -63,11 +72,13 @@ type FulfillPageCustom = {
   previewPhoto: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { src?: string }
     >,
   ) => void;
   previewProof: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { src?: string }
     >,
@@ -77,11 +88,13 @@ type FulfillPageCustom = {
   removePhoto: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { index?: number | string }
     >,
   ) => void;
   selectDisputeCategory: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { value?: string }
     >,
@@ -92,6 +105,7 @@ type FulfillPageCustom = {
   submitDispute: () => Promise<void>;
   toggleCheckItem: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { index?: number | string }
     >,
@@ -146,6 +160,17 @@ const SITTER_DISPUTE_CATEGORIES: DisputeCategoryOption[] = [
   { label: "与描述严重不符", value: "INFO_MISMATCH" },
   { label: "人身/安全隐患", value: "SAFETY_ALERT" },
 ];
+
+const isChatMessage = (value: unknown): value is ChatMessage => isRecord(value);
+
+const parseChatMessages = (value: unknown): ChatMessage[] =>
+  expectArray(value, "消息列表格式不正确").map((item) => {
+    if (!isChatMessage(item)) {
+      throw createApiError("消息格式不正确");
+    }
+
+    return item;
+  });
 
 Page<FulfillPageData, FulfillPageCustom>({
   captureCameraOnly(count, onPaths) {
@@ -442,10 +467,11 @@ Page<FulfillPageData, FulfillPageCustom>({
 
   async loadMessages() {
     try {
-      const messages = await request<ChatMessage[]>(
+      const messages = await requestData(
         `/v1/orders/${this.data.id}/messages`,
+        parseChatMessages,
       );
-      this.setData({ messages: messages || [] });
+      this.setData({ messages });
     } catch (error) {
       void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     }
@@ -457,11 +483,12 @@ Page<FulfillPageData, FulfillPageCustom>({
     }
 
     try {
-      const task = await request<TaskInput>(
+      const task = await requestData(
         `/v1/orders/${this.data.id}?${q({ role: "student" })}`,
+        parseTaskInput,
       );
       const decorated = decorateTask(task);
-      const evidence: EvidenceItem[] = (decorated.photos || []).map((url) => ({
+      const evidence: EvidenceItem[] = decorated.photos.map((url) => ({
         path: String(url).split("?")[0] ?? "",
         url,
       }));

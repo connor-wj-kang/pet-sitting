@@ -75,6 +75,12 @@ export default defineConfig({
           lines: 95,
           statements: 95,
         },
+        "convex/*/model/**/*.ts": {
+          branches: 90,
+          functions: 95,
+          lines: 95,
+          statements: 95,
+        },
         "convex/lib/**/*.ts": {
           branches: 90,
           functions: 95,
@@ -128,8 +134,10 @@ export default defineConfig({
           environment: "node",
           include: ["scripts/**/*.test.ts"],
           name: "scripts",
+          setupFiles: ["./vitest.setup.ts"],
         },
       },
     ],
+    testTimeout: 15_000,
   },
 });

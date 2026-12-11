@@ -9,6 +9,7 @@ import type { MiniprogramSubPackageInfoItem } from "./miniprogram-ci-loader.ts";
 import {
   loadMiniprogramCi,
   MINIPROGRAM_CI_VERSION,
+  withIsolatedMiniprogramCiWorkdir,
 } from "./miniprogram-ci-loader.ts";
 import { validateMiniprogram } from "./validate-miniprogram.ts";
 
@@ -217,31 +218,33 @@ const main = async (): Promise<void> => {
       mode: 0o600,
     });
 
-    const project = new ci.Project({
-      appid,
-      ignores: ["node_modules/**/*", "**/.*", "project.private.config.json"],
-      privateKeyPath: keyPath,
-      projectPath,
-      type: "miniProgram",
-    });
+    const result = await withIsolatedMiniprogramCiWorkdir(async () => {
+      const project = new ci.Project({
+        appid,
+        ignores: ["node_modules/**/*", "**/.*", "project.private.config.json"],
+        privateKeyPath: keyPath,
+        projectPath,
+        type: "miniProgram",
+      });
 
-    const result = await ci.preview({
-      desc,
-      onProgressUpdate: (info) => {
-        process.stdout.write(`${JSON.stringify(info)}\n`);
-      },
-      ...(pagePath ? { pagePath } : {}),
-      project,
-      qrcodeFormat,
-      qrcodeOutputDest,
-      robot,
-      ...(scene !== undefined ? { scene } : {}),
-      ...(searchQuery ? { searchQuery } : {}),
-      setting: {
-        useProjectConfig: true,
-      },
-      threads,
-      version,
+      return await ci.preview({
+        desc,
+        onProgressUpdate: (info) => {
+          process.stdout.write(`${JSON.stringify(info)}\n`);
+        },
+        ...(pagePath ? { pagePath } : {}),
+        project,
+        qrcodeFormat,
+        qrcodeOutputDest,
+        robot,
+        ...(scene !== undefined ? { scene } : {}),
+        ...(searchQuery ? { searchQuery } : {}),
+        setting: {
+          useProjectConfig: true,
+        },
+        threads,
+        version,
+      });
     });
 
     if (qrcodeFormat !== "terminal" && !fs.existsSync(qrcodeOutputDest)) {

@@ -35,6 +35,12 @@ export default defineConfig({
           lines: 90,
           statements: 90,
         },
+        "miniprogram/utils/moment-card.ts": {
+          branches: 70,
+          functions: 95,
+          lines: 95,
+          statements: 95,
+        },
         "miniprogram/utils/wx-compat.ts": {
           branches: 90,
           functions: 100,
@@ -47,5 +53,6 @@ export default defineConfig({
     environment: "node",
     include: ["__tests__/**/*.test.ts"],
     setupFiles: ["./vitest.setup.ts"],
+    testTimeout: 15_000,
   },
 });

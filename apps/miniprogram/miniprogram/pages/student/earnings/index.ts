@@ -1,4 +1,10 @@
-import { getErrorMessage, request } from "../../../utils/api.js";
+import {
+  createApiError,
+  getErrorMessage,
+  isRecord,
+  request,
+  requestData,
+} from "../../../utils/api.js";
 import {
   money,
   relativeTime,
@@ -110,6 +116,29 @@ const WITHDRAWAL_STATUS_META: Record<string, { cls: string; text: string }> = {
   REJECTED: { cls: "status-neutral", text: "已退回余额" },
 };
 
+const isEarningRecordInput = (value: unknown): value is EarningRecordInput =>
+  isRecord(value) && typeof value.status === "string";
+
+const isWithdrawalInput = (value: unknown): value is WithdrawalInput =>
+  isRecord(value) && typeof value.status === "string";
+
+const isEarningsResponse = (value: unknown): value is EarningsResponse =>
+  isRecord(value) &&
+  (value.records === undefined ||
+    (Array.isArray(value.records) &&
+      value.records.every(isEarningRecordInput))) &&
+  (value.withdrawals === undefined ||
+    (Array.isArray(value.withdrawals) &&
+      value.withdrawals.every(isWithdrawalInput)));
+
+const parseEarningsResponse = (value: unknown): EarningsResponse => {
+  if (!isEarningsResponse(value)) {
+    throw createApiError("收益数据格式不正确");
+  }
+
+  return value;
+};
+
 Page<EarningsPageData, EarningsPageCustom>({
   contactFinance() {
     void wx.showModal({
@@ -175,7 +204,10 @@ Page<EarningsPageData, EarningsPageCustom>({
 
   async loadEarnings() {
     try {
-      const earnings = await request<EarningsResponse>("/v1/student/earnings");
+      const earnings = await requestData(
+        "/v1/student/earnings",
+        parseEarningsResponse,
+      );
       const rawPolicy = earnings.policy || {};
       const minAmountFen = Number(rawPolicy.minAmountFen || 5000);
       const maxDailyFen = Number(rawPolicy.maxDailyFen || 500000);

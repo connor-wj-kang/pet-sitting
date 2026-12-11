@@ -113,10 +113,9 @@ describe("verifications/node Tencent FaceID", () => {
         expect(headers.get("X-TC-Version")).toBe(DEFAULT_FACEID_API_VERSION);
 
         const action = headers.get("X-TC-Action");
-        const reqBody = JSON.parse(String(init?.body ?? "{}")) as Record<
-          string,
-          string
-        >;
+        const reqBody = JSON.parse(
+          typeof init?.body === "string" ? init.body : "{}",
+        ) as Record<string, string>;
 
         if (action === "DetectAuth") {
           if (reqBody.Name === "ERR") {

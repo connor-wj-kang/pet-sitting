@@ -92,6 +92,8 @@ export const createConvexMcpServer = (
     async () =>
       executeTool(async () => ({
         adminAuthConfigured: config.adminKey !== undefined,
+        allowOneoffQuery: config.allowOneoffQuery,
+        allowSensitiveTables: config.allowSensitiveTables,
         apiUrl: config.apiUrl,
         envFileExists: config.envFileExists,
         envFilePath: config.envFilePath,
@@ -197,33 +199,35 @@ export const createConvexMcpServer = (
       ),
   );
 
-  server.registerTool(
-    "runOneoffQuery",
-    {
-      annotations: READ_ONLY_ANNOTATIONS,
-      description:
-        "Execute a sandboxed read-only JavaScript query or inline expression against the Convex database (cannot write data or call the network).",
-      inputSchema: z.object({
-        componentId: z
-          .string()
-          .optional()
-          .describe("Optional mounted Convex component ID."),
-        query: z
-          .string()
-          .min(1)
-          .describe(
-            'Inline JS query expression (e.g. `await ctx.db.query("leads").take(5)`) or full `export default query(...)` module.',
-          ),
-      }),
-    },
-    async ({ componentId, query }) =>
-      executeTool(() =>
-        client.runOneoffQuery({
-          ...(componentId !== undefined ? { componentId } : {}),
-          query,
+  if (config.allowOneoffQuery) {
+    server.registerTool(
+      "runOneoffQuery",
+      {
+        annotations: READ_ONLY_ANNOTATIONS,
+        description:
+          "Execute a sandboxed read-only JavaScript query or inline expression against the Convex database (opt-in via --allow-oneoff-query; cannot write data or read process.env).",
+        inputSchema: z.object({
+          componentId: z
+            .string()
+            .optional()
+            .describe("Optional mounted Convex component ID."),
+          query: z
+            .string()
+            .min(1)
+            .describe(
+              'Inline JS query expression (e.g. `await ctx.db.query("orders").take(5)`) or full `export default query(...)` module.',
+            ),
         }),
-      ),
-  );
+      },
+      async ({ componentId, query }) =>
+        executeTool(() =>
+          client.runOneoffQuery({
+            ...(componentId !== undefined ? { componentId } : {}),
+            query,
+          }),
+        ),
+    );
+  }
 
   server.registerTool(
     "logs",

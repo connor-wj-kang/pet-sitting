@@ -1,8 +1,10 @@
 import {
+  createApiError,
   getErrorCode,
   getErrorMessage,
+  isRecord,
   mediaUrl,
-  request,
+  requestData,
 } from "../../../utils/api.js";
 import { BADGE_LABELS, tapFeedback } from "../../../utils/format.js";
 
@@ -59,11 +61,16 @@ type SittersPageCustom = {
   selectCategory: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { value?: string }
     >,
   ) => void;
   selectSitter: (
-    event: WechatMiniprogram.TouchEvent<Record<string, never>, { id?: string }>,
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { id?: string }
+    >,
   ) => void;
 };
 
@@ -80,6 +87,43 @@ type SittersPageData = {
   selectedId: string;
   selectedSitter: DecoratedMatchedSitter | null;
   sitters: DecoratedMatchedSitter[];
+};
+
+const isOwnerAddressResponse = (
+  value: unknown,
+): value is OwnerAddressResponse => isRecord(value);
+
+const parseNullableOwnerAddress = (
+  value: unknown,
+): null | OwnerAddressResponse => {
+  if (value === null || value === undefined) {
+    return null;
+  }
+
+  if (!isOwnerAddressResponse(value)) {
+    throw createApiError("地址数据格式不正确");
+  }
+
+  return value;
+};
+
+const isMatchedSitterInput = (value: unknown): value is MatchedSitterInput =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.name === "string";
+
+const isSitterMatchResponse = (value: unknown): value is SitterMatchResponse =>
+  isRecord(value) &&
+  (value.sitters === undefined ||
+    (Array.isArray(value.sitters) &&
+      value.sitters.every(isMatchedSitterInput)));
+
+const parseSitterMatchResponse = (value: unknown): SitterMatchResponse => {
+  if (!isSitterMatchResponse(value)) {
+    throw createApiError("宠护师匹配格式不正确");
+  }
+
+  return value;
 };
 
 Page<SittersPageData, SittersPageCustom>({
@@ -143,8 +187,9 @@ Page<SittersPageData, SittersPageCustom>({
     }
 
     try {
-      const addr = await request<null | OwnerAddressResponse>(
+      const addr = await requestData(
         "/v1/owner/address",
+        parseNullableOwnerAddress,
       );
 
       if (!addr || !addr.latitude || !addr.longitude) {
@@ -167,8 +212,9 @@ Page<SittersPageData, SittersPageCustom>({
         queryParts.push(`category=${encodeURIComponent(this.data.category)}`);
       }
 
-      const res = await request<SitterMatchResponse>(
+      const res = await requestData(
         `/v1/sitters/match?${queryParts.join("&")}`,
+        parseSitterMatchResponse,
       );
       const sitters: DecoratedMatchedSitter[] = (res.sitters || []).map(
         (item) => ({

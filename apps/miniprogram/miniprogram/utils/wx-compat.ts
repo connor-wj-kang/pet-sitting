@@ -33,7 +33,7 @@ const chooseCompressedImages = ({
       sizeType: ["compressed"],
       sourceType,
       success: (result) => {
-        const paths = (result.tempFilePaths || []).filter(Boolean);
+        const paths = result.tempFilePaths.filter(Boolean);
         onSelect(paths);
       },
     });
@@ -45,11 +45,11 @@ const chooseCompressedImages = ({
 
 const getPlatform = (): string => {
   if (typeof wx.getDeviceInfo === "function") {
-    return wx.getDeviceInfo().platform || "";
+    return wx.getDeviceInfo().platform;
   }
 
   if (typeof wx.getSystemInfoSync === "function") {
-    return wx.getSystemInfoSync().platform || "";
+    return wx.getSystemInfoSync().platform;
   }
 
   return "";

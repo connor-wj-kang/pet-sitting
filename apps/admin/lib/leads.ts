@@ -88,7 +88,7 @@ export const getConvexErrorMessage = (
   fallback: string,
 ): string => {
   if (error instanceof ConvexError) {
-    const data = error.data;
+    const data: unknown = error.data;
 
     if (typeof data === "string" && data.trim().length > 0) {
       return data;

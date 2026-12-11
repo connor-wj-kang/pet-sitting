@@ -8,13 +8,16 @@ import type { McpConfig } from "./mcp-config.ts";
 
 import { createConvexMcpServer } from "./mcp-protocol.ts";
 
-const makeConfig = (): McpConfig => ({
+const makeConfig = (overrides: Partial<McpConfig> = {}): McpConfig => ({
   adminKey: "secret-key",
+  allowOneoffQuery: false,
+  allowSensitiveTables: false,
   apiUrl: "https://api.homepet.cn",
   envFileExists: true,
   envFilePath: "/repo/apps/backend/.env.production",
   siteUrl: "https://site.homepet.cn",
   timeoutMs: 15_000,
+  ...overrides,
 });
 
 const makeClient = (): ConvexReadOnlyClient => ({
@@ -116,7 +119,7 @@ describe("createConvexMcpServer", () => {
         }>;
       };
 
-      expect(result.tools).toHaveLength(9);
+      expect(result.tools).toHaveLength(8);
       for (const tool of result.tools) {
         expect(tool.annotations?.readOnlyHint).toBe(true);
         expect(tool.annotations?.destructiveHint).toBe(false);
@@ -127,14 +130,18 @@ describe("createConvexMcpServer", () => {
       expect(toolNames).not.toContain("envRemove");
       expect(toolNames).not.toContain("envGet");
       expect(toolNames).not.toContain("run");
+      expect(toolNames).not.toContain("runOneoffQuery");
     } finally {
       await session.close();
     }
   });
 
-  it("dispatches all 9 read-only tools without leaking adminKey", async () => {
+  it("dispatches all 9 read-only tools when allowOneoffQuery is opted in without leaking adminKey", async () => {
     const client = makeClient();
-    const session = await createTestSession(makeConfig(), client);
+    const session = await createTestSession(
+      makeConfig({ allowOneoffQuery: true }),
+      client,
+    );
     try {
       const calls = [
         { arguments: {}, name: "status" },

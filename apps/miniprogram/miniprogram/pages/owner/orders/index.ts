@@ -1,7 +1,7 @@
-import type { DecoratedTask, TaskInput } from "../../../utils/format.js";
+import type { DecoratedTask } from "../../../utils/format.js";
 
-import { getErrorMessage, q, request } from "../../../utils/api.js";
-import { decorateTask } from "../../../utils/format.js";
+import { getErrorMessage, q, requestData } from "../../../utils/api.js";
+import { decorateTask, parseTaskList } from "../../../utils/format.js";
 
 type FilterOption = {
   label: string;
@@ -14,6 +14,7 @@ type OwnerOrdersPageCustom = {
   goTask: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { id?: string; orderId?: string; status?: string }
     >,
   ) => void;
@@ -21,6 +22,7 @@ type OwnerOrdersPageCustom = {
   retry: () => void;
   selectFilter: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { value?: string }
     >,
@@ -72,13 +74,14 @@ Page<OwnerOrdersPageData, OwnerOrdersPageCustom>({
     }
 
     try {
-      const tasks = await request<TaskInput[]>(
+      const tasks = await requestData(
         `/v1/owner/tasks?${q({ filter: this.data.filter })}`,
+        parseTaskList,
       );
       this.setData({
         error: "",
         loading: false,
-        tasks: (tasks || []).map(decorateTask),
+        tasks: tasks.map(decorateTask),
       });
     } catch (error) {
       this.setData({ error: getErrorMessage(error), loading: false });

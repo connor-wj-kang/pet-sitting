@@ -1,4 +1,10 @@
-import { getErrorMessage, request } from "../../utils/api.js";
+import {
+  createApiError,
+  getErrorMessage,
+  isRecord,
+  request,
+  requestData,
+} from "../../utils/api.js";
 
 type FaceIdResultResponse = {
   passed?: boolean;
@@ -83,6 +89,47 @@ const STATUS_TEXT: Record<string, string> = {
 const isIdentityField = (value: unknown): value is IdentityField =>
   value === "idNumber" || value === "realName";
 
+const isIdentityVerificationResponse = (
+  value: unknown,
+): value is IdentityVerificationResponse =>
+  isRecord(value) &&
+  (value.verification === undefined ||
+    value.verification === null ||
+    isRecord(value.verification));
+
+const parseIdentityVerificationResponse = (
+  value: unknown,
+): IdentityVerificationResponse => {
+  if (!isIdentityVerificationResponse(value)) {
+    throw createApiError("实名状态格式不正确");
+  }
+
+  return value;
+};
+
+const isFaceIdResultResponse = (
+  value: unknown,
+): value is FaceIdResultResponse => isRecord(value);
+
+const parseFaceIdResultResponse = (value: unknown): FaceIdResultResponse => {
+  if (!isFaceIdResultResponse(value)) {
+    throw createApiError("核身结果格式不正确");
+  }
+
+  return value;
+};
+
+const isFaceIdStartResponse = (value: unknown): value is FaceIdStartResponse =>
+  isRecord(value);
+
+const parseFaceIdStartResponse = (value: unknown): FaceIdStartResponse => {
+  if (!isFaceIdStartResponse(value)) {
+    throw createApiError("核身参数格式不正确");
+  }
+
+  return value;
+};
+
 Page<IdentityPageData, IdentityPageCustom>({
   data: {
     agreed: false,
@@ -143,8 +190,9 @@ Page<IdentityPageData, IdentityPageCustom>({
 
   async loadVerification() {
     try {
-      const data = await request<IdentityVerificationResponse>(
+      const data = await requestData(
         "/v1/identity/verification",
+        parseIdentityVerificationResponse,
       );
       const verification = data.verification || {};
       const faceIdEnabled = Boolean(data.faceIdEnabled);
@@ -212,8 +260,9 @@ Page<IdentityPageData, IdentityPageCustom>({
     this.setData({ checkingFaceId: true });
 
     try {
-      const res = await request<FaceIdResultResponse>(
+      const res = await requestData(
         "/v1/identity/faceid/result",
+        parseFaceIdResultResponse,
         {
           data: { bizToken },
           method: "POST",
@@ -295,8 +344,9 @@ Page<IdentityPageData, IdentityPageCustom>({
 
     try {
       if (this.data.faceIdEnabled) {
-        const started = await request<FaceIdStartResponse>(
+        const started = await requestData(
           "/v1/identity/faceid/start",
+          parseFaceIdStartResponse,
           {
             data: {
               consent: true,

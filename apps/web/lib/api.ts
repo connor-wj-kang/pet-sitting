@@ -22,7 +22,7 @@ const resolveConvexUrl = (): string => {
 
 const extractLeadErrorMessage = (error: unknown): string => {
   if (error instanceof ConvexError) {
-    const data = error.data;
+    const data: unknown = error.data;
 
     if (typeof data === "string" && data.trim().length > 0) {
       return data;
@@ -59,6 +59,6 @@ export const createPilotLead = async (
       source: payload.source?.trim() || "website",
     });
   } catch (error) {
-    throw new Error(extractLeadErrorMessage(error));
+    throw new Error(extractLeadErrorMessage(error), { cause: error });
   }
 };

@@ -1,7 +1,19 @@
-import type { DecoratedTask, TaskInput } from "../../../utils/format.js";
+import type { DecoratedTask } from "../../../utils/format.js";
 
-import { getErrorMessage, q, request } from "../../../utils/api.js";
-import { decorateTask, tapFeedback } from "../../../utils/format.js";
+import {
+  createApiError,
+  expectArray,
+  getErrorMessage,
+  isRecord,
+  q,
+  request,
+  requestData,
+} from "../../../utils/api.js";
+import {
+  decorateTask,
+  parseTaskInput,
+  tapFeedback,
+} from "../../../utils/format.js";
 
 type ChatMessage = {
   content?: string;
@@ -36,6 +48,7 @@ type OwnerOrderPageCustom = {
   previewPhoto: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { src?: string }
     >,
   ) => void;
@@ -44,11 +57,13 @@ type OwnerOrderPageCustom = {
   selectDisputeCategory: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
+      Record<string, never>,
       { value?: string }
     >,
   ) => void;
   selectStar: (
     event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
       Record<string, never>,
       { value?: number | string }
     >,
@@ -99,6 +114,17 @@ const DISPUTE_CATEGORIES: DisputeCategoryOption[] = [
   { label: "门锁/财物异常", value: "PROPERTY_ISSUE" },
   { label: "未按时上门", value: "NO_SHOW" },
 ];
+
+const isChatMessage = (value: unknown): value is ChatMessage => isRecord(value);
+
+const parseChatMessages = (value: unknown): ChatMessage[] =>
+  expectArray(value, "消息列表格式不正确").map((item) => {
+    if (!isChatMessage(item)) {
+      throw createApiError("消息格式不正确");
+    }
+
+    return item;
+  });
 
 Page<OwnerOrderPageData, OwnerOrderPageCustom>({
   closeChat() {
@@ -203,10 +229,11 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
 
   async loadMessages() {
     try {
-      const messages = await request<ChatMessage[]>(
+      const messages = await requestData(
         `/v1/orders/${this.data.id}/messages`,
+        parseChatMessages,
       );
-      this.setData({ messages: messages || [] });
+      this.setData({ messages });
     } catch (error) {
       void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     }
@@ -218,8 +245,9 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
     }
 
     try {
-      const task = await request<TaskInput>(
+      const task = await requestData(
         `/v1/orders/${this.data.id}?${q({ role: "owner" })}`,
+        parseTaskInput,
       );
 
       if (["BIDDING", "PENDING_PAYMENT"].includes(task.status)) {

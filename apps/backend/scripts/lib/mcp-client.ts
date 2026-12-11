@@ -96,6 +96,25 @@ const DEFAULT_LOGS_TOKENS_LIMIT = 20_000;
 const MAX_LOGS_ENTRIES_LIMIT = 1000;
 const APPROX_CHARS_PER_TOKEN = 4;
 
+const FORBIDDEN_ONEOFF_QUERY_PATTERNS = [
+  /\bprocess\s*\.\s*env\b/,
+  /\bprocess\s*\[\s*["'`]env["'`]\s*\]/,
+  /\bglobalThis\s*(?:\.\s*process|\[\s*["'`]process["'`]\s*\])/,
+  /\bDeno\s*\.\s*env\b/,
+] as const;
+
+const SENSITIVE_PII_TABLES: ReadonlySet<string> = new Set([
+  "adminAccounts",
+  "identityVerifications",
+  "leads",
+  "ownerAddresses",
+  "studentVerifications",
+  "users",
+  "userSessions",
+  "wechatTokens",
+  "withdrawalRequests",
+]);
+
 const isRecord = (value: unknown): value is Record<string, unknown> => {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 };
@@ -134,6 +153,14 @@ export const buildOneoffQuerySource = (rawQuery: string): string => {
   const trimmed = rawQuery.trim();
   if (trimmed.length === 0) {
     throw new Error("Query source must not be empty.");
+  }
+
+  if (
+    FORBIDDEN_ONEOFF_QUERY_PATTERNS.some((pattern) => pattern.test(trimmed))
+  ) {
+    throw new Error(
+      "Reading process.env or runtime secrets inside runOneoffQuery is blocked. Use envNames to inspect configured variable names.",
+    );
   }
 
   if (looksLikeQueryModuleSource(trimmed)) {
@@ -213,20 +240,21 @@ const limitLogEntries = (
       ? entries.slice(entries.length - entriesLimit)
       : [...entries];
 
-  const budgeted: unknown[] = [];
+  const budgetedNewestFirst: unknown[] = [];
   let tokenEstimate = 0;
 
-  for (const entry of sliced) {
+  for (let index = sliced.length - 1; index >= 0; index -= 1) {
+    const entry = sliced[index];
     const serialized = JSON.stringify(entry);
     const entryTokens = Math.ceil(serialized.length / APPROX_CHARS_PER_TOKEN);
     tokenEstimate += entryTokens;
     if (tokenEstimate > tokensLimit) {
       break;
     }
-    budgeted.push(entry);
+    budgetedNewestFirst.push(entry);
   }
 
-  return budgeted;
+  return budgetedNewestFirst.reverse();
 };
 
 const extractEnvelopeResult = (
@@ -408,6 +436,11 @@ export const createConvexReadOnlyClient = (
     if (tableName.length === 0) {
       throw new Error("tableName must be a non-empty string.");
     }
+    if (!config.allowSensitiveTables && SENSITIVE_PII_TABLES.has(tableName)) {
+      throw new Error(
+        `Table "${tableName}" contains sensitive PII or credentials and is blocked by default. Restart with --allow-sensitive-tables (or CONVEX_MCP_ALLOW_SENSITIVE_TABLES=1) only with explicit user approval.`,
+      );
+    }
 
     const order = params.order ?? "desc";
     const limit = Math.min(
@@ -464,6 +497,12 @@ export const createConvexReadOnlyClient = (
   const runOneoffQuery = async (
     params: OneoffQueryParams,
   ): Promise<OneoffQueryResult> => {
+    if (!config.allowOneoffQuery) {
+      throw new Error(
+        "runOneoffQuery is disabled by default to prevent arbitrary code execution and secret exposure against production. Restart with --allow-oneoff-query (or CONVEX_MCP_ALLOW_ONEOFF_QUERY=1) only with explicit user approval.",
+      );
+    }
+
     const adminKey = requireAdminKey(config);
     const source = buildOneoffQuerySource(params.query);
 

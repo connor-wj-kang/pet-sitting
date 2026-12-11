@@ -1,34 +1,24 @@
 {
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "allowImportingTsExtensions": true,
     "allowJs": false,
-    "erasableSyntaxOnly": true,
-    "isolatedModules": true,
+    "esModuleInterop": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "noEmit": true,
-    "noFallthroughCasesInSwitch": true,
-    "noImplicitOverride": true,
-    "noUncheckedIndexedAccess": true,
     "paths": {
       "@/*": ["./*"]
     },
-    "resolveJsonModule": true,
-    "skipLibCheck": true,
-    "strict": true,
-    "target": "ES2022",
-    "verbatimModuleSyntax": true
+    "target": "ES2022"
   },
   "exclude": ["node_modules", "playwright-report", "test-results"],
   "include": [
+    "*.ts",
+    "*.mts",
     "__tests__/**/*.ts",
     "lib/**/*.ts",
-    "playwright.admin.config.ts",
-    "playwright.fullstack.config.ts",
-    "playwright.web.config.ts",
     "scripts/**/*.ts",
-    "tests/**/*.ts",
-    "vitest.config.mts"
+    "tests/**/*.ts"
   ]
 }

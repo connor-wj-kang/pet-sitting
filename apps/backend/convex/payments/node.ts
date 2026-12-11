@@ -302,22 +302,26 @@ const readObjectField = (
   return isJsonObject(value) ? value : {};
 };
 
+const readTrimmedEnv = (value: string | undefined): string => {
+  return (value ?? "").trim();
+};
+
 export const resolveWeChatPayConfigFromEnv = (): null | WeChatPayConfig => {
-  const appId = (env.WECHAT_APP_ID ?? "").trim();
-  const mchId = (env.WECHAT_MCH_ID ?? "").trim();
-  const merchantSerialNo = (env.WECHAT_PAY_SERIAL_NO ?? "").trim();
+  const appId = readTrimmedEnv(env.WECHAT_APP_ID);
+  const mchId = readTrimmedEnv(env.WECHAT_MCH_ID);
+  const merchantSerialNo = readTrimmedEnv(env.WECHAT_PAY_SERIAL_NO);
   const apiV3Key = env.WECHAT_PAY_API_V3_KEY ?? "";
-  const merchantPrivateKeyPem = (env.WECHAT_PAY_PRIVATE_KEY_PEM ?? "").trim();
-  const platformPublicKeyPem = (
-    env.WECHAT_PAY_PLATFORM_PUBLIC_KEY_PEM ?? ""
-  ).trim();
-  const platformSerialNo = (env.WECHAT_PAY_PLATFORM_SERIAL_NO ?? "").trim();
-  const siteUrl = (env.CONVEX_SITE_URL ?? "").trim().replace(/\/+$/, "");
+  const merchantPrivateKeyPem = readTrimmedEnv(env.WECHAT_PAY_PRIVATE_KEY_PEM);
+  const platformPublicKeyPem = readTrimmedEnv(
+    env.WECHAT_PAY_PLATFORM_PUBLIC_KEY_PEM,
+  );
+  const platformSerialNo = readTrimmedEnv(env.WECHAT_PAY_PLATFORM_SERIAL_NO);
+  const siteUrl = readTrimmedEnv(env.CONVEX_SITE_URL).replace(/\/+$/, "");
   const paymentNotifyUrl =
-    (env.WECHAT_PAY_NOTIFY_URL ?? "").trim() ||
+    readTrimmedEnv(env.WECHAT_PAY_NOTIFY_URL) ||
     (siteUrl.length > 0 ? `${siteUrl}/v1/payments/wechat/notify` : "");
   const refundNotifyUrl =
-    (env.WECHAT_REFUND_NOTIFY_URL ?? "").trim() ||
+    readTrimmedEnv(env.WECHAT_REFUND_NOTIFY_URL) ||
     (siteUrl.length > 0 ? `${siteUrl}/v1/refunds/wechat/notify` : "");
 
   if (

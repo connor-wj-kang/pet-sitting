@@ -2026,7 +2026,11 @@ describe("community HTTP router (communityHttp)", () => {
 
       if ("echostr" in argRecord) {
         return {
-          body: String(argRecord.echostr || "empty"),
+          body:
+            typeof argRecord.echostr === "string" &&
+            argRecord.echostr.length > 0
+              ? argRecord.echostr
+              : "empty",
           status: 200,
         };
       }

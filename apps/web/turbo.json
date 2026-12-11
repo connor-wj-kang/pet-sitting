@@ -3,15 +3,32 @@
   "extends": ["//"],
   "tasks": {
     "build": {
+      "dependsOn": ["^build"],
       "env": [
         "EXPOSE_TESTING_API",
         "NEXT_PUBLIC_CONVEX_URL",
         "NEXT_PUBLIC_SITE_URL",
         "VERCEL",
         "VERCEL_URL"
-      ]
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        ".env.production.local",
+        ".env.local",
+        ".env.production",
+        ".env",
+        "!AGENTS.md",
+        "!CLAUDE.md",
+        "!Dockerfile",
+        "!__tests__/**",
+        "!test-utils/**",
+        "!vitest*"
+      ],
+      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
     "dev": {
+      "cache": false,
       "passThroughEnv": [
         "EXPOSE_TESTING_API",
         "NEXT_PUBLIC_CONVEX_URL",
@@ -19,7 +36,40 @@
         "PORT",
         "VERCEL",
         "VERCEL_URL"
+      ],
+      "persistent": true
+    },
+    "lint": {
+      "dependsOn": ["^transit", "typegen"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/eslint-config/**",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "!AGENTS.md",
+        "!CLAUDE.md"
       ]
+    },
+    "typecheck": {
+      "dependsOn": ["^transit", "typegen"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "!AGENTS.md",
+        "!CLAUDE.md"
+      ]
+    },
+    "typegen": {
+      "dependsOn": ["^transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!AGENTS.md",
+        "!CLAUDE.md",
+        "!Dockerfile",
+        "!__tests__/**",
+        "!test-utils/**",
+        "!vitest*"
+      ],
+      "outputs": [".next/types/**"]
     }
   }
 }

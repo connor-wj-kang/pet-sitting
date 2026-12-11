@@ -33,7 +33,7 @@ const hasWorkspacesManifest = (dir: string): boolean => {
 export const resolveMonorepoRoot = (startDir = import.meta.dirname): string => {
   let current = path.resolve(startDir);
 
-  while (true) {
+  for (;;) {
     if (hasWorkspacesManifest(current)) {
       return current;
     }

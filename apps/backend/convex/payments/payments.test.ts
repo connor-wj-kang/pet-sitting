@@ -1069,41 +1069,46 @@ describe("payments domain", () => {
       transactionId: "wx_tx_http_1",
     });
 
-    const runAction = vi.fn().mockImplementation(async (ref, args) => {
-      const fnName = getFunctionName(ref);
+    const runAction = vi.fn(
+      async (
+        ref: Parameters<typeof getFunctionName>[0],
+        args?: unknown,
+      ): Promise<unknown> => {
+        const fnName = getFunctionName(ref);
 
-      if (fnName === "payments/node:createChallenge") {
-        return {
-          orderId: seeded.orderId,
-          outTradeNo: attempt.outTradeNo,
-          params: {
-            nonceStr: "nonce123",
-            package: "prepay_id=wx_prepay_http",
-            paySign: "sig_abc",
-            signType: "RSA",
-            timeStamp: "1800000000",
-          },
-          paymentId: attempt.paymentId,
-        };
-      }
+        if (fnName === "payments/node:createChallenge") {
+          return {
+            orderId: seeded.orderId,
+            outTradeNo: attempt.outTradeNo,
+            params: {
+              nonceStr: "nonce123",
+              package: "prepay_id=wx_prepay_http",
+              paySign: "sig_abc",
+              signType: "RSA",
+              timeStamp: "1800000000",
+            },
+            paymentId: attempt.paymentId,
+          };
+        }
 
-      if (fnName === "payments/node:syncPayment") {
-        return await t.query(internal.payments.ops.getPaymentSyncView, {
-          orderId: seeded.orderId,
-          ownerId: seeded.owner.userId,
-          paymentId: attempt.paymentId,
-        });
-      }
+        if (fnName === "payments/node:syncPayment") {
+          return await t.query(internal.payments.ops.getPaymentSyncView, {
+            orderId: seeded.orderId,
+            ownerId: seeded.owner.userId,
+            paymentId: attempt.paymentId,
+          });
+        }
 
-      if (
-        fnName === "payments/node:handlePaymentNotification" ||
-        fnName === "payments/node:handleRefundNotification"
-      ) {
-        return { args, handled: true, late: false };
-      }
+        if (
+          fnName === "payments/node:handlePaymentNotification" ||
+          fnName === "payments/node:handleRefundNotification"
+        ) {
+          return { args, handled: true, late: false };
+        }
 
-      return null;
-    }) as ActionCtx["runAction"];
+        return null;
+      },
+    ) as ActionCtx["runAction"];
     const actionCtx = {
       runAction,
       runMutation: t.mutation,

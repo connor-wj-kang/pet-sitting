@@ -70,13 +70,13 @@ export const renderWithProviders = (
     );
   };
 
-  const renderResult = render(ui, {
+  const view = render(ui, {
     wrapper: Wrapper,
     ...renderOptions,
   });
 
   return {
-    ...renderResult,
+    ...view,
     convexClient,
     user,
   };

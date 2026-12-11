@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 
 import {
@@ -13,7 +14,7 @@ const usage = `Usage: node scripts/run-fullstack-e2e.ts [options] [-- <playwrigh
 Runs real full-stack Playwright E2E tests against:
   - an isolated ephemeral @pet-sitting/backend (IS_TEST=true, ports 3220/3221)
   - @pet-sitting/web (port 3001)
-  - @pet-sitting/admin (port 3002, NEXT_PUBLIC_CONVEX_MOCK=false)
+  - @pet-sitting/admin (port 3003, NEXT_PUBLIC_CONVEX_MOCK=false)
 
 Options:
   --prod                     Build web + admin for production and serve via next start
@@ -28,7 +29,7 @@ Environment variables:
   E2E_BACKEND_PORT       Ephemeral Convex cloud port (default: 3220)
   E2E_BACKEND_SITE_PORT  Ephemeral Convex site port (default: 3221)
   E2E_WEB_PORT           apps/web HTTP port (default: 3001)
-  E2E_ADMIN_PORT         apps/admin HTTP port (default: 3002)
+  E2E_ADMIN_PORT         apps/admin HTTP port (default: 3003)
 `;
 
 const main = (): void => {
@@ -45,7 +46,7 @@ const main = (): void => {
   const backendPort = process.env.E2E_BACKEND_PORT ?? "3220";
   const backendSitePort = process.env.E2E_BACKEND_SITE_PORT ?? "3221";
   const webPort = process.env.E2E_WEB_PORT ?? "3001";
-  const adminPort = process.env.E2E_ADMIN_PORT ?? "3002";
+  const adminPort = process.env.E2E_ADMIN_PORT ?? "3003";
   const backendUrl = `http://127.0.0.1:${backendPort}`;
   const webUrl = `http://127.0.0.1:${webPort}`;
 
@@ -96,6 +97,21 @@ const main = (): void => {
         },
         label: "@pet-sitting/admin build",
       });
+    }
+
+    if (options.prod && options.skipBuild) {
+      for (const [label, dir] of [
+        ["@pet-sitting/web", webDir],
+        ["@pet-sitting/admin", adminDir],
+      ] as const) {
+        const nextBuildDir = path.join(dir, ".next");
+
+        if (!fs.existsSync(nextBuildDir)) {
+          throw new Error(
+            `[preflight] --skip-build was passed, but "${nextBuildDir}" for ${label} does not exist.`,
+          );
+        }
+      }
     }
 
     const backendArgs = [backendScriptPath];

@@ -371,7 +371,7 @@ const LeadsPageClient = () => {
             "
           >
             <Tabs
-              onValueChange={(value) => {
+              onValueChange={(value: unknown) => {
                 if (
                   value === "ALL" ||
                   value === "NEW" ||

@@ -159,6 +159,9 @@ module.exports = {
     if (COMPILE_ERROR) {
       throw new Error(COMPILE_ERROR);
     }
+    fs.mkdirSync(path.join(process.cwd(), "deadbeef0123456789abcdef01234567"), {
+      recursive: true,
+    });
     if (typeof opts.project.opts.attr === "function") {
       await opts.project.opts.attr();
     }
@@ -203,10 +206,13 @@ describe("scripts/check-miniprogram-compile.ts", () => {
     const summaryDir = makeTempDir("mp-summary-");
     const summaryPath = path.join(summaryDir, "summary.md");
 
+    const callerCwd = makeTempDir("mp-caller-cwd-");
+
     const stdout = execFileSync(
       process.execPath,
       [COMPILE_CHECK_SCRIPT, projectDir, "--json", "--threads", "1"],
       {
+        cwd: callerCwd,
         encoding: "utf8",
         env: {
           ...process.env,
@@ -216,6 +222,8 @@ describe("scripts/check-miniprogram-compile.ts", () => {
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
+
+    expect(fs.readdirSync(callerCwd)).toEqual([]);
 
     const report = JSON.parse(stdout) as {
       advisories: string[];

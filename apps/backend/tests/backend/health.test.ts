@@ -39,11 +39,14 @@ describe("health.check (local backend)", () => {
     expect(await okResponse.json()).toEqual({ status: "ok" });
 
     const healthzResponse = await fetch(`${siteUrl}/v1/healthz`);
+    const healthzBody = (await healthzResponse.json()) as {
+      status: string;
+      time: string;
+    };
     expect(healthzResponse.status).toBe(200);
-    expect(await healthzResponse.json()).toEqual({
-      status: "ok",
-      time: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
-    });
+    expect(healthzBody.status).toBe("ok");
+    expect(healthzBody.time).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(Object.keys(healthzBody).sort()).toEqual(["status", "time"]);
 
     const notFoundResponse = await fetch(`${siteUrl}/v1/not-a-route`);
     expect(notFoundResponse.status).toBe(404);

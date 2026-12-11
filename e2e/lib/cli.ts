@@ -167,6 +167,20 @@ export const parseSuiteArgs = (argv: readonly string[]): SuiteCliOptions => {
   return options;
 };
 
+export const resolveUseProdServer = (
+  env: NodeJS.ProcessEnv = process.env,
+): boolean => {
+  if (env.PLAYWRIGHT_USE_PROD_SERVER === "1") {
+    return true;
+  }
+
+  if (env.PLAYWRIGHT_USE_PROD_SERVER === "0") {
+    return false;
+  }
+
+  return Boolean(env.CI);
+};
+
 export const runCommandChecked = (
   command: string,
   args: readonly string[],

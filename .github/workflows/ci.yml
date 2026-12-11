@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   commitlint:
@@ -24,26 +24,27 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
 
       - name: Validate commit messages (PR)
         if: github.event_name == 'pull_request'
-        run: npx commitlint --from "${{ github.event.pull_request.base.sha }}" --to "${{ github.event.pull_request.head.sha }}" --strict --verbose
+        run: npx --no-install commitlint --from "${{ github.event.pull_request.base.sha }}" --to "${{ github.event.pull_request.head.sha }}" --strict --verbose
 
       - name: Validate commit messages (Push)
         if: github.event_name == 'push'
         run: |
           if [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
-            git log -1 --pretty=%B | npx commitlint --strict --verbose
+            git log -1 --pretty=%B | npx --no-install commitlint --strict --verbose
           else
-            npx commitlint --from "${{ github.event.before }}" --to "${{ github.sha }}" --strict --verbose
+            npx --no-install commitlint --from "${{ github.event.before }}" --to "${{ github.sha }}" --strict --verbose
           fi
 
       - name: Validate commit message (Manual Dispatch)
         if: github.event_name == 'workflow_dispatch'
-        run: git log -1 --pretty=%B | npx commitlint --strict --verbose
+        run: git log -1 --pretty=%B | npx --no-install commitlint --strict --verbose
 
   format-and-knip:
     name: Format, Root Lint & Knip
@@ -52,6 +53,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
@@ -61,20 +64,26 @@ jobs:
       - name: Run Prettier format check
         run: npm run format:check
 
-      - name: Run root ESLint (block on errors and warnings)
-        run: npx turbo run //#lint:root
-
-      - name: Run root dependency-cruiser check
-        run: npx turbo run //#arch:check:root
-
-      - name: Run root TypeScript typecheck
-        run: npx turbo run //#typecheck:root
+      - name: Run root ESLint, architecture, and TypeScript checks
+        run: npx --no-install turbo run //#lint:root //#arch:check:root //#typecheck:root
 
       - name: Run Knip dead-code and dependency check
         run: npm run knip
 
       - name: Lint deployment shell scripts with ShellCheck
-        run: find apps/backend/deploy -type f -name '*.sh' -exec shellcheck {} +
+        run: npm run lint:shell
+
+      - name: Resolve pinned actionlint version
+        id: actionlint-version
+        run: |
+          version="$(node -e 'const fs = require("node:fs"); const match = fs.readFileSync("./scripts/run-actionlint.ts", "utf8").match(/ACTIONLINT_VERSION = "([^"]+)"/); if (!match) process.exit(1); process.stdout.write(match[1]);')"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pinned actionlint binary
+        uses: actions/cache@v6
+        with:
+          path: node_modules/.cache/actionlint/${{ steps.actionlint-version.outputs.version }}
+          key: ${{ runner.os }}-actionlint-${{ steps.actionlint-version.outputs.version }}
 
       - name: Lint GitHub Actions workflows with actionlint
         run: npm run lint:workflows
@@ -95,24 +104,21 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
         with:
           turbo-cache-scope: static-${{ matrix.workspace }}
 
-      - name: Run ESLint (block on errors and warnings)
-        run: npx turbo run lint --filter=${{ matrix.workspace }}
+      - name: Run workspace ESLint, architecture, and TypeScript checks
+        if: matrix.workspace != '@pet-sitting/miniprogram'
+        run: npx --no-install turbo run lint arch:check typecheck --filter=${{ matrix.workspace }}
 
-      - name: Run dependency-cruiser architecture & cycle checks
-        run: npx turbo run arch:check --filter=${{ matrix.workspace }}
-
-      - name: Run TypeScript typecheck
-        run: npx turbo run typecheck --filter=${{ matrix.workspace }}
-
-      - name: Validate miniprogram bundle structure
+      - name: Run MiniProgram ESLint, architecture, TypeScript, and bundle checks
         if: matrix.workspace == '@pet-sitting/miniprogram'
-        run: npx turbo run build --filter=@pet-sitting/miniprogram
+        run: npx --no-install turbo run lint arch:check typecheck build --filter=@pet-sitting/miniprogram
 
   unit-tests:
     name: Unit Tests (${{ matrix.workspace }})
@@ -130,6 +136,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
@@ -137,12 +145,12 @@ jobs:
           turbo-cache-scope: test-${{ matrix.workspace }}
 
       - name: Run Vitest unit tests with coverage
-        run: npx turbo run test:coverage --filter=${{ matrix.workspace }}
+        run: npx --no-install turbo run test:coverage --filter=${{ matrix.workspace }}
 
       - name: Run Vitest clock-skew verification (shifted future epoch)
         env:
           VITEST_SYSTEM_TIME_ISO: "2035-11-20T15:59:59.000Z"
-        run: npx turbo run test --filter=${{ matrix.workspace }}
+        run: npx --no-install turbo run test --filter=${{ matrix.workspace }}
 
   backend-integration:
     name: Backend Local Integration & API Spec
@@ -151,15 +159,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
 
       - name: Run local Convex backend integration, smoke tests, and API spec freshness check
         run: npm run test:backend:integration -- --check-api-spec
-
-      - name: Verify backend TypeScript with committed API spec
-        run: npm run typecheck --workspace=@pet-sitting/backend
 
   build-web:
     name: Build Web
@@ -168,13 +175,15 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
         with:
           turbo-cache-scope: build-web
 
-      - name: Run Next.js production build (web)
+      - name: Run Next.js production build (web E2E testing API)
         env:
           EXPOSE_TESTING_API: "1"
           NEXT_PUBLIC_CONVEX_URL: "http://127.0.0.1:3210"
@@ -190,6 +199,13 @@ jobs:
           include-hidden-files: true
           retention-days: 1
 
+      - name: Verify Next.js standalone production build (web Docker parity)
+        env:
+          NEXT_PUBLIC_CONVEX_URL: "http://127.0.0.1:3210"
+        run: |
+          npm run build:web
+          test -f apps/web/.next/standalone/apps/web/server.js
+
   build-admin:
     name: Build Admin
     runs-on: ubuntu-latest
@@ -197,6 +213,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
@@ -226,6 +244,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
@@ -255,6 +275,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
@@ -293,6 +315,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
@@ -331,6 +355,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
@@ -361,6 +387,8 @@ jobs:
       - workspace-static
       - unit-tests
       - backend-integration
+      - build-web
+      - build-admin
       - build-miniprogram
       - e2e-web
       - e2e-admin
@@ -373,6 +401,8 @@ jobs:
       RESULT_WORKSPACE_STATIC: ${{ needs.workspace-static.result }}
       RESULT_UNIT_TESTS: ${{ needs.unit-tests.result }}
       RESULT_BACKEND_INTEGRATION: ${{ needs.backend-integration.result }}
+      RESULT_BUILD_WEB: ${{ needs.build-web.result }}
+      RESULT_BUILD_ADMIN: ${{ needs.build-admin.result }}
       RESULT_BUILD_MINIPROGRAM: ${{ needs.build-miniprogram.result }}
       RESULT_E2E_WEB: ${{ needs.e2e-web.result }}
       RESULT_E2E_ADMIN: ${{ needs.e2e-admin.result }}
@@ -397,6 +427,8 @@ jobs:
           check_job "workspace-static" "$RESULT_WORKSPACE_STATIC"
           check_job "unit-tests" "$RESULT_UNIT_TESTS"
           check_job "backend-integration" "$RESULT_BACKEND_INTEGRATION"
+          check_job "build-web" "$RESULT_BUILD_WEB"
+          check_job "build-admin" "$RESULT_BUILD_ADMIN"
           check_job "build-miniprogram" "$RESULT_BUILD_MINIPROGRAM"
           check_job "e2e-web" "$RESULT_E2E_WEB"
           check_job "e2e-admin" "$RESULT_E2E_ADMIN"

@@ -359,7 +359,12 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
     );
 
     fetchMock.mockImplementationOnce(async (input, init) => {
-      const url = typeof input === "string" ? input : input.toString();
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
       const body = typeof init?.body === "string" ? init.body : "";
 
       expect(init?.signal).toBeInstanceOf(AbortSignal);

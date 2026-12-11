@@ -46,14 +46,18 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
         with:
           turbo-cache-scope: preview-miniprogram
 
-      - name: Run miniprogram static and unit checks
-        run: npx turbo run lint arch:check typecheck test:coverage build --filter=@pet-sitting/miniprogram
+      - name: Run root and miniprogram static and unit checks
+        run: |
+          npx --no-install turbo run //#lint:root //#arch:check:root //#typecheck:root
+          npx --no-install turbo run lint arch:check typecheck test:coverage build --filter=@pet-sitting/miniprogram
 
       - name: Resolve pinned miniprogram-ci version
         id: mp-ci
@@ -75,18 +79,28 @@ jobs:
     needs: [quality-gates]
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 15
+    environment:
+      name: production
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - name: Check system Node.js
+      - name: Check system Node.js and npm
         run: |
           command -v node
           command -v npm
           node -v
-          major="$(node -p 'process.versions.node.split(".")[0]')"
-          if [[ "$major" -lt 24 ]]; then
+          npm -v
+          node_major="$(node -p 'process.versions.node.split(".")[0]')"
+          if [[ "$node_major" -lt 24 ]]; then
             echo "need Node.js 24+ on the self-hosted runner (found $(node -v))" >&2
+            exit 1
+          fi
+          npm_major="$(npm -v | cut -d. -f1)"
+          if [[ "$npm_major" -lt 11 ]]; then
+            echo "need npm 11+ on the self-hosted runner (found $(npm -v))" >&2
             exit 1
           fi
 
@@ -127,7 +141,7 @@ jobs:
           MINIPROGRAM_CI_VERSION: ${{ steps.meta.outputs.ci_version }}
           MINIPROGRAM_CI_REGISTRY: https://registry.npmmirror.com
         run: |
-          MINIPROGRAM_CI_DIR="${HOME}/.cache/pet-sitting/miniprogram-ci/${MINIPROGRAM_CI_VERSION}" \
+          MINIPROGRAM_CI_DIR="${HOME}/.cache/pet-sitting/miniprogram-ci-preview/${MINIPROGRAM_CI_VERSION}" \
             node scripts/preview-miniprogram.ts
 
       - name: Upload preview QR artifact

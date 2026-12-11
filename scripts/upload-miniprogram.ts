@@ -9,6 +9,7 @@ import type { MiniprogramSubPackageInfoItem } from "./miniprogram-ci-loader.ts";
 import {
   loadMiniprogramCi,
   MINIPROGRAM_CI_VERSION,
+  withIsolatedMiniprogramCiWorkdir,
 } from "./miniprogram-ci-loader.ts";
 import { validateMiniprogram } from "./validate-miniprogram.ts";
 
@@ -192,27 +193,65 @@ const main = async (): Promise<void> => {
       mode: 0o600,
     });
 
-    const project = new ci.Project({
-      appid,
-      ignores: ["node_modules/**/*", "**/.*", "project.private.config.json"],
-      privateKeyPath: keyPath,
-      projectPath,
-      type: "miniProgram",
-    });
+    const { result, sourceMapBytes } = await withIsolatedMiniprogramCiWorkdir(
+      async () => {
+        const project = new ci.Project({
+          appid,
+          ignores: [
+            "node_modules/**/*",
+            "**/.*",
+            "project.private.config.json",
+          ],
+          privateKeyPath: keyPath,
+          projectPath,
+          type: "miniProgram",
+        });
 
-    const result = await ci.upload({
-      desc,
-      onProgressUpdate: (info) => {
-        process.stdout.write(`${JSON.stringify(info)}\n`);
+        const uploadResult = await ci.upload({
+          desc,
+          onProgressUpdate: (info) => {
+            process.stdout.write(`${JSON.stringify(info)}\n`);
+          },
+          project,
+          robot,
+          setting: {
+            useProjectConfig: true,
+          },
+          threads,
+          version,
+        });
+
+        let downloadedSourceMapBytes: number | undefined;
+
+        if (sourceMapOut) {
+          fs.mkdirSync(path.dirname(sourceMapOut), { recursive: true });
+          await ci.getDevSourceMap({
+            project,
+            robot,
+            sourceMapSavePath: sourceMapOut,
+          });
+
+          if (!fs.existsSync(sourceMapOut)) {
+            throw new Error(
+              `Expected SourceMap archive at ${sourceMapOut}, but file was not created`,
+            );
+          }
+
+          downloadedSourceMapBytes = fs.statSync(sourceMapOut).size;
+
+          if (downloadedSourceMapBytes === 0) {
+            throw new Error(
+              `Downloaded SourceMap archive ${sourceMapOut} is empty`,
+            );
+          }
+        }
+
+        return {
+          result: uploadResult,
+          sourceMapBytes: downloadedSourceMapBytes,
+        };
       },
-      project,
-      robot,
-      setting: {
-        useProjectConfig: true,
-      },
-      threads,
-      version,
-    });
+    );
 
     const subPackageInfo = parseSubPackageInfo(result.subPackageInfo);
     const mainPackage = subPackageInfo.find((item) => item.name === "__APP__");
@@ -221,31 +260,6 @@ const main = async (): Promise<void> => {
       process.stderr.write(
         `Warning: __APP__ main package size (${(mainPackage.size / 1024).toFixed(1)} KB) exceeds 1.5 MB quality threshold\n`,
       );
-    }
-
-    let sourceMapBytes: number | undefined;
-
-    if (sourceMapOut) {
-      fs.mkdirSync(path.dirname(sourceMapOut), { recursive: true });
-      await ci.getDevSourceMap({
-        project,
-        robot,
-        sourceMapSavePath: sourceMapOut,
-      });
-
-      if (!fs.existsSync(sourceMapOut)) {
-        throw new Error(
-          `Expected SourceMap archive at ${sourceMapOut}, but file was not created`,
-        );
-      }
-
-      sourceMapBytes = fs.statSync(sourceMapOut).size;
-
-      if (sourceMapBytes === 0) {
-        throw new Error(
-          `Downloaded SourceMap archive ${sourceMapOut} is empty`,
-        );
-      }
     }
 
     const summaryPath = process.env.GITHUB_STEP_SUMMARY?.trim();

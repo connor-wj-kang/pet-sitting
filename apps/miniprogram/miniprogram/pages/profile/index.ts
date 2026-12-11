@@ -1,6 +1,12 @@
-import type { AppInstance, AuthProfile } from "../../utils/api.js";
+import type { AppInstance } from "../../utils/api.js";
 
-import { getErrorMessage, mediaUrl, request, upload } from "../../utils/api.js";
+import {
+  getErrorMessage,
+  mediaUrl,
+  parseAuthProfile,
+  requestData,
+  upload,
+} from "../../utils/api.js";
 
 type ProfilePageCustom = {
   loadProfile: () => Promise<void>;
@@ -32,7 +38,7 @@ Page<ProfilePageData, ProfilePageCustom>({
 
   async loadProfile() {
     try {
-      const profile = await request<AuthProfile>("/v1/auth/me");
+      const profile = await requestData("/v1/auth/me", parseAuthProfile);
       this.setData({
         avatarPreview: mediaUrl(profile.avatar),
         initials: (profile.name || "宠").slice(0, 1),
@@ -91,7 +97,7 @@ Page<ProfilePageData, ProfilePageCustom>({
         payload.avatar = (await upload(this.data.avatarPreview)).path;
       }
 
-      const profile = await request<AuthProfile>("/v1/profile", {
+      const profile = await requestData("/v1/profile", parseAuthProfile, {
         data: payload,
         method: "POST",
       });

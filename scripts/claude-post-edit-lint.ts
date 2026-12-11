@@ -9,13 +9,15 @@ import {
   MONOREPO_ROOT,
   runWorkspaceEslint,
 } from "./eslint-workspaces.ts";
+import { runShellcheck } from "./run-shellcheck.ts";
 import { validateMiniprogram } from "./validate-miniprogram.ts";
 
+const DEPLOY_SHELL_SCRIPT = /^apps\/backend\/deploy\/.*\.sh$/;
 const FORMATTABLE_ONLY_EXTENSION = /\.(?:css|json|md|wxss|yaml|yml)$/;
-const MINIPROGRAM_ROOT_PREFIX = "apps/miniprogram/miniprogram/";
+const IGNORED_BUILD_PATH = /^(?:apps\/[^/]+\/)?build\//;
 const IGNORED_PATH_PREFIXES = [
   ".agents/",
-  ".claude/",
+  ".claude/skills/",
   "apps/admin/components/ui/",
   "apps/backend/api-spec/",
   "apps/backend/convex/_generated/",
@@ -26,7 +28,6 @@ const IGNORED_SEGMENTS = new Set([
   ".next",
   ".turbo",
   ".uizze",
-  "build",
   "coverage",
   "node_modules",
   "out",
@@ -34,13 +35,18 @@ const IGNORED_SEGMENTS = new Set([
   "test-results",
 ]);
 const LINTABLE_EXTENSION = /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/;
+const MINIPROGRAM_ROOT_PREFIX = "apps/miniprogram/miniprogram/";
+const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.(?:ya?ml)$/;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 };
 
 const isIgnoredPath = (relativePath: string): boolean => {
-  if (IGNORED_PATH_PREFIXES.some((prefix) => relativePath.startsWith(prefix))) {
+  if (
+    IGNORED_BUILD_PATH.test(relativePath) ||
+    IGNORED_PATH_PREFIXES.some((prefix) => relativePath.startsWith(prefix))
+  ) {
     return true;
   }
 
@@ -82,6 +88,18 @@ const readStdin = async (): Promise<string> => {
   }
 
   return Buffer.concat(chunks).toString("utf8");
+};
+
+const runActionlint = (absolutePath: string): void => {
+  execFileSync(
+    process.execPath,
+    [path.join(MONOREPO_ROOT, "scripts", "run-actionlint.ts"), absolutePath],
+    {
+      cwd: MONOREPO_ROOT,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
 };
 
 const runPrettier = (absolutePath: string): void => {
@@ -127,33 +145,56 @@ const main = async (): Promise<void> => {
     .split(path.sep)
     .join("/");
 
-  const isLintable = LINTABLE_EXTENSION.test(relativePath);
+  const isDeployShellScript = DEPLOY_SHELL_SCRIPT.test(relativePath);
   const isFormattableOnly = FORMATTABLE_ONLY_EXTENSION.test(relativePath);
+  const isLintable = LINTABLE_EXTENSION.test(relativePath);
   const isMiniprogramSource = relativePath.startsWith(MINIPROGRAM_ROOT_PREFIX);
+  const isWorkflowFile = WORKFLOW_FILE.test(relativePath);
 
   if (
     relativePath.startsWith("..") ||
-    (!isLintable && !isFormattableOnly && !isMiniprogramSource) ||
+    (!isLintable &&
+      !isFormattableOnly &&
+      !isMiniprogramSource &&
+      !isWorkflowFile &&
+      !isDeployShellScript) ||
     isIgnoredPath(relativePath) ||
     !fs.existsSync(absolutePath)
   ) {
     return;
   }
 
-  try {
-    if (isLintable || isFormattableOnly) {
-      runPrettier(absolutePath);
-    }
+  let phase = "post-edit";
 
+  try {
     if (isLintable) {
+      phase = "eslint";
       runWorkspaceEslint([absolutePath], {
         allowMissingBin: true,
         stdio: ["ignore", "pipe", "pipe"],
       });
     }
 
+    if (isLintable || isFormattableOnly) {
+      phase = "prettier";
+      runPrettier(absolutePath);
+    }
+
     if (isMiniprogramSource) {
+      phase = "validate-miniprogram";
       validateMiniprogram();
+    }
+
+    if (isWorkflowFile) {
+      phase = "actionlint";
+      runActionlint(absolutePath);
+    }
+
+    if (isDeployShellScript) {
+      phase = "shellcheck";
+      runShellcheck([absolutePath], {
+        stdio: ["ignore", "pipe", "pipe"],
+      });
     }
   } catch (error: unknown) {
     const stdout = readCommandOutput(error, "stdout");
@@ -163,7 +204,7 @@ const main = async (): Promise<void> => {
     const output = `${stdout}${stderr}`.trim() || fallbackMessage;
 
     if (output) {
-      process.stderr.write(`${output}\n`);
+      process.stderr.write(`[${phase}] ${output}\n`);
     }
 
     process.exitCode = 2;
