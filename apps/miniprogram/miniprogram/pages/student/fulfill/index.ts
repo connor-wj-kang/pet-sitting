@@ -8,6 +8,7 @@ import {
   upload,
 } from "../../../utils/api.js";
 import { decorateTask, fmtTime, tapFeedback } from "../../../utils/format.js";
+import { chooseCompressedImages } from "../../../utils/wx-compat.js";
 
 type ChatMessage = {
   content?: string;
@@ -148,28 +149,11 @@ const SITTER_DISPUTE_CATEGORIES: DisputeCategoryOption[] = [
 
 Page<FulfillPageData, FulfillPageCustom>({
   captureCameraOnly(count, onPaths) {
-    if (typeof wx.chooseMedia === "function") {
-      wx.chooseMedia({
-        count,
-        mediaType: ["image"],
-        sizeType: ["compressed"],
-        sourceType: ["camera"],
-        success: (result) => {
-          onPaths(
-            result.tempFiles.map((file) => file.tempFilePath).filter(Boolean),
-          );
-        },
-      });
-    } else {
-      wx.chooseImage({
-        count,
-        sizeType: ["compressed"],
-        sourceType: ["camera"],
-        success: (result) => {
-          onPaths((result.tempFilePaths || []).filter(Boolean));
-        },
-      });
-    }
+    chooseCompressedImages({
+      count,
+      onSelect: onPaths,
+      sourceType: ["camera"],
+    });
   },
 
   checkIn() {

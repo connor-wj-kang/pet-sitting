@@ -9,8 +9,10 @@ import {
   MONOREPO_ROOT,
   runWorkspaceEslint,
 } from "./eslint-workspaces.ts";
+import { validateMiniprogram } from "./validate-miniprogram.ts";
 
-const FORMATTABLE_ONLY_EXTENSION = /\.(?:css|json|md|yml|yaml)$/;
+const FORMATTABLE_ONLY_EXTENSION = /\.(?:css|json|md|wxss|yaml|yml)$/;
+const MINIPROGRAM_ROOT_PREFIX = "apps/miniprogram/miniprogram/";
 const IGNORED_PATH_PREFIXES = [
   ".agents/",
   ".claude/",
@@ -127,10 +129,11 @@ const main = async (): Promise<void> => {
 
   const isLintable = LINTABLE_EXTENSION.test(relativePath);
   const isFormattableOnly = FORMATTABLE_ONLY_EXTENSION.test(relativePath);
+  const isMiniprogramSource = relativePath.startsWith(MINIPROGRAM_ROOT_PREFIX);
 
   if (
     relativePath.startsWith("..") ||
-    (!isLintable && !isFormattableOnly) ||
+    (!isLintable && !isFormattableOnly && !isMiniprogramSource) ||
     isIgnoredPath(relativePath) ||
     !fs.existsSync(absolutePath)
   ) {
@@ -138,7 +141,9 @@ const main = async (): Promise<void> => {
   }
 
   try {
-    runPrettier(absolutePath);
+    if (isLintable || isFormattableOnly) {
+      runPrettier(absolutePath);
+    }
 
     if (isLintable) {
       runWorkspaceEslint([absolutePath], {
@@ -146,10 +151,16 @@ const main = async (): Promise<void> => {
         stdio: ["ignore", "pipe", "pipe"],
       });
     }
+
+    if (isMiniprogramSource) {
+      validateMiniprogram();
+    }
   } catch (error: unknown) {
     const stdout = readCommandOutput(error, "stdout");
     const stderr = readCommandOutput(error, "stderr");
-    const output = `${stdout}${stderr}`.trim();
+    const fallbackMessage =
+      error instanceof Error ? error.message : String(error);
+    const output = `${stdout}${stderr}`.trim() || fallbackMessage;
 
     if (output) {
       process.stderr.write(`${output}\n`);

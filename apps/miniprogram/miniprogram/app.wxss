@@ -171,11 +171,11 @@ button::after {
     opacity 0.14s ease;
 }
 
-.btn-primary:active,
-.btn-secondary:active,
-.btn-sage:active,
-.btn-ghost:active,
-.btn-danger:active {
+.btn-primary.button-hover,
+.btn-secondary.button-hover,
+.btn-sage.button-hover,
+.btn-ghost.button-hover,
+.btn-danger.button-hover {
   transform: scale(0.975);
   opacity: 0.92;
 }
@@ -316,7 +316,7 @@ button::after {
     color 0.14s ease;
 }
 
-.chip:active {
+.chip-hover {
   transform: scale(0.96);
 }
 
@@ -387,6 +387,7 @@ button::after {
   background: var(--bg-surface);
   box-shadow: 0 -14rpx 44rpx rgba(46, 38, 34, 0.14);
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .sheet-grabber {
@@ -458,7 +459,7 @@ button::after {
     opacity 0.14s ease;
 }
 
-.drawer-trigger:active {
+.drawer-trigger-hover {
   transform: scale(0.985);
   opacity: 0.9;
 }

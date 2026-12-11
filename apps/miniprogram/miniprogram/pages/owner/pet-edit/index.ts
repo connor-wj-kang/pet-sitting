@@ -1,5 +1,6 @@
 import { getErrorMessage, request, upload } from "../../../utils/api.js";
 import { tapFeedback } from "../../../utils/format.js";
+import { chooseCompressedImages } from "../../../utils/wx-compat.js";
 
 type FlagOption = {
   selected: boolean;
@@ -67,42 +68,23 @@ const AGE_PRESETS = ["1 岁以内", "1–3 岁", "3–7 岁", "7 岁以上"];
 
 Page<PetEditPageData, PetEditPageCustom>({
   choosePhoto() {
-    if (
-      typeof wx.chooseMedia !== "function" &&
-      typeof wx.chooseImage !== "function"
-    ) {
-      void wx.showToast({ icon: "none", title: "当前微信版本不支持选择图片" });
-      return;
-    }
+    chooseCompressedImages({
+      count: 1,
+      onSelect: (paths) => {
+        const path = paths[0];
 
-    if (typeof wx.chooseMedia === "function") {
-      wx.chooseMedia({
-        count: 1,
-        mediaType: ["image"],
-        sizeType: ["compressed"],
-        sourceType: ["album", "camera"],
-        success: (result) => {
-          const path = result.tempFiles[0]?.tempFilePath;
-
-          if (path) {
-            this.setData({ imagePath: path });
-          }
-        },
-      });
-    } else {
-      wx.chooseImage({
-        count: 1,
-        sizeType: ["compressed"],
-        sourceType: ["album", "camera"],
-        success: (result) => {
-          const path = result.tempFilePaths[0];
-
-          if (path) {
-            this.setData({ imagePath: path });
-          }
-        },
-      });
-    }
+        if (path) {
+          this.setData({ imagePath: path });
+        }
+      },
+      onUnsupported: () => {
+        void wx.showToast({
+          icon: "none",
+          title: "当前微信版本不支持选择图片",
+        });
+      },
+      sourceType: ["album", "camera"],
+    });
   },
 
   data: {

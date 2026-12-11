@@ -33,9 +33,9 @@
 
         <!-- 服务品类轻筛选 -->
         <view class="chips category-chips">
-            <view class="chip {{category === '' ? 'chip-active' : ''}}" data-value="" bindtap="selectCategory">全部照护</view>
-            <view class="chip {{category === 'FEEDING' ? 'chip-active' : ''}}" data-value="FEEDING" bindtap="selectCategory">上门喂养</view>
-            <view class="chip {{category === 'WALKING' ? 'chip-sitter-active' : ''}}" data-value="WALKING" bindtap="selectCategory">上门遛狗</view>
+            <view class="chip {{category === '' ? 'chip-active' : ''}}" hover-class="chip-hover" data-value="" bindtap="selectCategory">全部照护</view>
+            <view class="chip {{category === 'FEEDING' ? 'chip-active' : ''}}" hover-class="chip-hover" data-value="FEEDING" bindtap="selectCategory">上门喂养</view>
+            <view class="chip {{category === 'WALKING' ? 'chip-sitter-active' : ''}}" hover-class="chip-hover" data-value="WALKING" bindtap="selectCategory">上门遛狗</view>
         </view>
 
         <!-- 5 位可选宠护师卡片列表 -->

@@ -80,6 +80,7 @@
                     wx:for="{{serviceOptions}}"
                     wx:key="value"
                     class="chip {{item.selected ? (serviceCategory === 'WALKING' ? 'chip-sitter-active' : 'chip-active') : ''}}"
+                    hover-class="chip-hover"
                     data-value="{{item.value}}"
                     bindtap="toggleService"
                 >{{item.value}}</view>
@@ -93,6 +94,7 @@
                             wx:for="{{walkDurationOptions}}"
                             wx:key="value"
                             class="chip {{walkDurationMinutes === item.value ? 'chip-sitter-active' : ''}}"
+                            hover-class="chip-hover"
                             data-value="{{item.value}}"
                             bindtap="selectWalkDuration"
                         >{{item.label}}</view>
@@ -125,6 +127,7 @@
                         wx:for="{{dayOptions}}"
                         wx:key="value"
                         class="chip date-chip {{item.selected ? 'chip-active' : ''}}"
+                        hover-class="chip-hover"
                         data-value="{{item.value}}"
                         bindtap="selectDay"
                     >{{item.label}}</view>
@@ -149,6 +152,7 @@
                     wx:for="{{timeOptions}}"
                     wx:key="value"
                     class="chip {{item.selected ? 'chip-active' : ''}}"
+                    hover-class="chip-hover"
                     data-value="{{item.value}}"
                     bindtap="selectTime"
                 >{{item.value}}</view>
@@ -169,7 +173,7 @@
 
             <view class="trigger-stack">
                 <!-- 抽屉 1：上门地址 -->
-                <view class="drawer-trigger" bindtap="openAddressSheet">
+                <view class="drawer-trigger" hover-class="drawer-trigger-hover" bindtap="openAddressSheet">
                     <view class="drawer-trigger-icon">
                         <image class="drawer-trigger-svg" src="/assets/icons/pin.svg" mode="aspectFit" />
                     </view>
@@ -181,7 +185,7 @@
                 </view>
 
                 <!-- 抽屉 2：预约方式与预算明细 -->
-                <view class="drawer-trigger" bindtap="openBudgetSheet">
+                <view class="drawer-trigger" hover-class="drawer-trigger-hover" bindtap="openBudgetSheet">
                     <view class="drawer-trigger-icon">
                         <image class="drawer-trigger-svg" src="/assets/icons/clock.svg" mode="aspectFit" />
                     </view>
@@ -193,7 +197,7 @@
                 </view>
 
                 <!-- 抽屉 3：安心告知约定 -->
-                <view class="drawer-trigger {{allSafetyConfirmed ? 'trigger-done' : ''}}" bindtap="openSafetySheet">
+                <view class="drawer-trigger {{allSafetyConfirmed ? 'trigger-done' : ''}}" hover-class="drawer-trigger-hover" bindtap="openSafetySheet">
                     <view class="drawer-trigger-icon">
                         <image class="drawer-trigger-svg" src="/assets/icons/shield.svg" mode="aspectFit" />
                     </view>
@@ -243,13 +247,14 @@
                 wx:for="{{communityOptions}}"
                 wx:key="value"
                 class="chip {{item.selected ? 'chip-active' : ''}}"
+                hover-class="chip-hover"
                 data-value="{{item.value}}"
                 bindtap="selectCommunity"
             >{{item.value}}</view>
         </view>
 
         <view class="sub-prompt">地图定位点（用于计算附近距离）</view>
-        <view class="drawer-trigger location-row {{locationName ? 'location-row-active' : ''}}" bindtap="chooseServiceLocation">
+        <view class="drawer-trigger location-row {{locationName ? 'location-row-active' : ''}}" hover-class="drawer-trigger-hover" bindtap="chooseServiceLocation">
             <view class="drawer-trigger-icon">
                 <image class="drawer-trigger-svg" src="/assets/icons/pin.svg" mode="aspectFit" />
             </view>
@@ -326,6 +331,7 @@
                 wx:for="{{deadlineOptions}}"
                 wx:key="minutes"
                 class="chip {{item.selected ? 'chip-active' : ''}}"
+                hover-class="chip-hover"
                 data-value="{{item.minutes}}"
                 bindtap="selectDeadline"
             >{{item.label}}</view>

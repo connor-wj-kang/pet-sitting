@@ -39,6 +39,7 @@
     "test:coverage": "turbo run test:coverage",
     "test:backend:integration": "node apps/backend/scripts/test-local-backend.ts",
     "test:backend:smoke": "npm run test:smoke --workspace=@pet-sitting/backend --",
+    "test:miniprogram:compile": "turbo run compile:check --filter=@pet-sitting/miniprogram",
     "build:web": "turbo run build --filter=@pet-sitting/web",
     "build:admin": "turbo run build --filter=@pet-sitting/admin",
     "build:miniprogram": "turbo run build --filter=@pet-sitting/miniprogram",

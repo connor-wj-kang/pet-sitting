@@ -3,6 +3,7 @@
         wx:for="{{tabs}}"
         wx:key="key"
         class="tab-item {{active === item.key ? 'tab-active' : ''}}"
+        hover-class="tab-item-hover"
         data-url="{{item.url}}"
         data-key="{{item.key}}"
         bindtap="onTap"

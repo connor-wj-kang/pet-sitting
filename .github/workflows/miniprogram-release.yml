@@ -4,7 +4,9 @@ on:
   push:
     branches: [main]
     paths:
-      - "apps/miniprogram/miniprogram/**"
+      - "apps/miniprogram/**"
+      - "scripts/check-miniprogram-compile.ts"
+      - "scripts/miniprogram-ci-loader.ts"
       - "scripts/upload-miniprogram.ts"
       - "scripts/validate-miniprogram.ts"
       - ".github/workflows/miniprogram-release.yml"
@@ -18,19 +20,61 @@ on:
         description: "Upload description"
         required: false
         type: string
+      download_sourcemap:
+        description: "Download and archive SourceMap zip after upload"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
   group: miniprogram-release
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
+  quality-gates:
+    name: MiniProgram Quality Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+        with:
+          turbo-cache-scope: release-miniprogram
+
+      - name: Run miniprogram and root quality gates
+        run: |
+          npm run format:check
+          npm run knip
+          npx turbo run lint arch:check typecheck test:coverage build --filter=@pet-sitting/miniprogram
+
+      - name: Resolve pinned miniprogram-ci version
+        id: mp-ci
+        run: |
+          version="$(node -e 'import("./scripts/miniprogram-ci-loader.ts").then((m) => process.stdout.write(m.MINIPROGRAM_CI_VERSION))')"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache isolated miniprogram-ci installation
+        uses: actions/cache@v6
+        with:
+          path: node_modules/.cache/miniprogram-ci/${{ steps.mp-ci.outputs.version }}
+          key: ${{ runner.os }}-node24-miniprogram-ci-${{ steps.mp-ci.outputs.version }}
+
+      - name: Run offline WeChat compile and Code Quality check
+        run: npm run test:miniprogram:compile
+
   upload:
-    name: Upload MiniProgram
+    name: Upload MiniProgram (production)
+    needs: [quality-gates]
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 20
+    environment:
+      name: production
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -49,7 +93,7 @@ jobs:
       - name: Validate miniprogram
         run: node scripts/validate-miniprogram.ts
 
-      - name: Resolve version and desc
+      - name: Resolve version, desc, and pinned miniprogram-ci version
         id: meta
         env:
           INPUT_VERSION: ${{ inputs.version }}
@@ -68,20 +112,34 @@ jobs:
             desc="$(git log -1 --pretty=%s | tr -d '\r\n' | cut -c1-100)"
             desc="${desc:-ci upload ${short_sha}}"
           fi
+          ci_version="$(node -e 'import("./scripts/miniprogram-ci-loader.ts").then((m) => process.stdout.write(m.MINIPROGRAM_CI_VERSION))')"
+          sourcemap_path="${RUNNER_TEMP:-/tmp}/miniprogram-sourcemap-${version}.zip"
           {
             echo "version=${version}"
             echo "desc=${desc}"
+            echo "ci_version=${ci_version}"
+            echo "sourcemap_path=${sourcemap_path}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Install miniprogram-ci and upload to WeChat
+      - name: Upload MiniProgram and fetch SourceMap via pinned miniprogram-ci
         env:
           WECHAT_APPID: ${{ secrets.WECHAT_APPID }}
           WECHAT_MINIPROGRAM_PRIVATE_KEY: ${{ secrets.WECHAT_MINIPROGRAM_PRIVATE_KEY }}
           MINIPROGRAM_VERSION: ${{ steps.meta.outputs.version }}
           MINIPROGRAM_DESC: ${{ steps.meta.outputs.desc }}
           MINIPROGRAM_ROBOT: ${{ vars.MINIPROGRAM_ROBOT || '1' }}
+          MINIPROGRAM_CI_VERSION: ${{ steps.meta.outputs.ci_version }}
+          MINIPROGRAM_CI_REGISTRY: https://registry.npmmirror.com
+          MINIPROGRAM_SOURCEMAP_OUT: ${{ (github.event_name != 'workflow_dispatch' || inputs.download_sourcemap) && steps.meta.outputs.sourcemap_path || '' }}
         run: |
-          ci_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/miniprogram-ci.XXXXXX")"
-          trap 'rm -rf "$ci_dir"' EXIT
-          npm install --prefix "$ci_dir" --no-save --registry=https://registry.npmmirror.com miniprogram-ci@2
-          MINIPROGRAM_CI_DIR="$ci_dir" node scripts/upload-miniprogram.ts
+          MINIPROGRAM_CI_DIR="${HOME}/.cache/pet-sitting/miniprogram-ci/${MINIPROGRAM_CI_VERSION}" \
+            node scripts/upload-miniprogram.ts
+
+      - name: Archive versioned SourceMap artifact
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.download_sourcemap }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: miniprogram-sourcemap-${{ steps.meta.outputs.version }}
+          path: ${{ steps.meta.outputs.sourcemap_path }}
+          if-no-files-found: error
+          retention-days: 90

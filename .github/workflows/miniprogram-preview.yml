@@ -1,0 +1,139 @@
+name: MiniProgram Preview QR
+
+on:
+  workflow_dispatch:
+    inputs:
+      desc:
+        description: "Preview description (empty = latest commit subject)"
+        required: false
+        type: string
+      page_path:
+        description: "Optional landing page path (e.g. pages/owner/home/index)"
+        required: false
+        type: string
+      search_query:
+        description: "Optional launch query string (e.g. role=owner)"
+        required: false
+        type: string
+      robot:
+        description: "Preview CI robot (2-10; robot 1 is reserved for main releases)"
+        required: false
+        default: "2"
+        type: choice
+        options:
+          - "2"
+          - "3"
+          - "4"
+          - "5"
+          - "6"
+          - "7"
+          - "8"
+          - "9"
+          - "10"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: miniprogram-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality-gates:
+    name: MiniProgram Quality Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+        with:
+          turbo-cache-scope: preview-miniprogram
+
+      - name: Run miniprogram static and unit checks
+        run: npx turbo run lint arch:check typecheck test:coverage build --filter=@pet-sitting/miniprogram
+
+      - name: Resolve pinned miniprogram-ci version
+        id: mp-ci
+        run: |
+          version="$(node -e 'import("./scripts/miniprogram-ci-loader.ts").then((m) => process.stdout.write(m.MINIPROGRAM_CI_VERSION))')"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache isolated miniprogram-ci installation
+        uses: actions/cache@v6
+        with:
+          path: node_modules/.cache/miniprogram-ci/${{ steps.mp-ci.outputs.version }}
+          key: ${{ runner.os }}-node24-miniprogram-ci-${{ steps.mp-ci.outputs.version }}
+
+      - name: Run offline WeChat compile and Code Quality check
+        run: npm run test:miniprogram:compile
+
+  preview:
+    name: Generate Preview QR
+    needs: [quality-gates]
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Check system Node.js
+        run: |
+          command -v node
+          command -v npm
+          node -v
+          major="$(node -p 'process.versions.node.split(".")[0]')"
+          if [[ "$major" -lt 24 ]]; then
+            echo "need Node.js 24+ on the self-hosted runner (found $(node -v))" >&2
+            exit 1
+          fi
+
+      - name: Resolve preview metadata
+        id: meta
+        env:
+          INPUT_DESC: ${{ inputs.desc }}
+          SHA: ${{ github.sha }}
+        run: |
+          short_sha="${SHA:0:7}"
+          version="preview-$(date -u +%Y%m%d%H%M)-${short_sha}"
+          if [[ -n "${INPUT_DESC:-}" ]]; then
+            desc="$(printf '%s' "$INPUT_DESC" | tr -d '\r\n' | cut -c1-100)"
+          else
+            desc="$(git log -1 --pretty=%s | tr -d '\r\n' | cut -c1-100)"
+            desc="${desc:-ci preview ${short_sha}}"
+          fi
+          ci_version="$(node -e 'import("./scripts/miniprogram-ci-loader.ts").then((m) => process.stdout.write(m.MINIPROGRAM_CI_VERSION))')"
+          qr_path="${RUNNER_TEMP:-/tmp}/miniprogram-preview-qr-${short_sha}.jpg"
+          {
+            echo "version=${version}"
+            echo "desc=${desc}"
+            echo "ci_version=${ci_version}"
+            echo "qr_path=${qr_path}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Generate preview QR via pinned miniprogram-ci
+        env:
+          WECHAT_APPID: ${{ secrets.WECHAT_APPID }}
+          WECHAT_MINIPROGRAM_PRIVATE_KEY: ${{ secrets.WECHAT_MINIPROGRAM_PRIVATE_KEY }}
+          MINIPROGRAM_VERSION: ${{ steps.meta.outputs.version }}
+          MINIPROGRAM_DESC: ${{ steps.meta.outputs.desc }}
+          MINIPROGRAM_PREVIEW_ROBOT: ${{ inputs.robot }}
+          MINIPROGRAM_PAGE_PATH: ${{ inputs.page_path }}
+          MINIPROGRAM_SEARCH_QUERY: ${{ inputs.search_query }}
+          MINIPROGRAM_QR_FORMAT: image
+          MINIPROGRAM_QR_OUT: ${{ steps.meta.outputs.qr_path }}
+          MINIPROGRAM_CI_VERSION: ${{ steps.meta.outputs.ci_version }}
+          MINIPROGRAM_CI_REGISTRY: https://registry.npmmirror.com
+        run: |
+          MINIPROGRAM_CI_DIR="${HOME}/.cache/pet-sitting/miniprogram-ci/${MINIPROGRAM_CI_VERSION}" \
+            node scripts/preview-miniprogram.ts
+
+      - name: Upload preview QR artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: miniprogram-preview-qr-${{ steps.meta.outputs.version }}
+          path: ${{ steps.meta.outputs.qr_path }}
+          if-no-files-found: error
+          retention-days: 7

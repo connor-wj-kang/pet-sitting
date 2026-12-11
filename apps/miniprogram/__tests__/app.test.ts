@@ -38,11 +38,15 @@ type WxRequestOptions = {
 
 const loadAppModule = async ({
   envVersion = "release",
+  getAccountInfoSync,
+  loginFail = false,
   platform = "ios",
   storage = {},
   wxRequest = vi.fn<(options: WxRequestOptions) => void>(),
 }: {
   envVersion?: string;
+  getAccountInfoSync?: () => unknown;
+  loginFail?: boolean;
   platform?: string;
   storage?: Record<string, unknown>;
   wxRequest?: ReturnType<typeof vi.fn<(options: WxRequestOptions) => void>>;
@@ -56,10 +60,16 @@ const loadAppModule = async ({
       registered = config;
     },
     wx: {
-      getAccountInfoSync: () => ({ miniProgram: { envVersion } }),
+      getAccountInfoSync:
+        getAccountInfoSync ?? (() => ({ miniProgram: { envVersion } })),
+      getDeviceInfo: () => ({ platform }),
       getStorageSync: (key: string) => store.get(key) ?? "",
-      getSystemInfoSync: () => ({ platform }),
       login: (options: WxLoginOptions) => {
+        if (loginFail) {
+          options.fail?.();
+          return;
+        }
+
         options.success?.({ code: "wx-code-123" });
       },
       removeStorageSync: (key: string) => {
@@ -167,6 +177,90 @@ describe("miniprogram app.ts", () => {
       code: "WECHAT_LOGIN_FAILED",
       message: "微信登录失败",
       statusCode: 401,
+    });
+  });
+
+  it("handles cached tokens, concurrent ensureAuth deduplication, setProfile, and empty logout", async () => {
+    let resolveLogin: (() => void) | undefined;
+    const wxRequest = vi.fn<(options: WxRequestOptions) => void>((options) => {
+      resolveLogin = () => {
+        options.success?.({
+          data: { token: "flat-tok" },
+          statusCode: 200,
+        });
+      };
+    });
+
+    const { app, store } = await loadAppModule({ wxRequest });
+    await app.logout();
+    expect(wxRequest).not.toHaveBeenCalled();
+
+    const first = app.ensureAuth();
+    const second = app.ensureAuth();
+    expect(first).toBe(second);
+
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    resolveLogin?.();
+    await expect(first).resolves.toBe("flat-tok");
+    expect(wxRequest).toHaveBeenCalledTimes(1);
+
+    await expect(app.ensureAuth()).resolves.toBe("flat-tok");
+    expect(wxRequest).toHaveBeenCalledTimes(1);
+
+    app.setProfile({ id: "u2", name: "团子" });
+    expect(app.globalData.profile).toEqual({ id: "u2", name: "团子" });
+    expect(store.get("zoo.authProfile")).toEqual({ id: "u2", name: "团子" });
+  });
+
+  it("recovers from wx.getAccountInfoSync throws, wx.login failures, malformed responses, and network errors", async () => {
+    const throwingInfo = await loadAppModule({
+      getAccountInfoSync: () => {
+        throw new Error("unavailable");
+      },
+    });
+    expect(throwingInfo.app.globalData.apiBase).toBe("https://site.homepet.cn");
+
+    const networkFailRequest = vi.fn<(options: WxRequestOptions) => void>(
+      (options) => {
+        options.fail?.({ errMsg: "request:fail timeout" });
+      },
+    );
+    const failedLaunch = await loadAppModule({
+      loginFail: true,
+      wxRequest: networkFailRequest,
+    });
+    failedLaunch.app.onLaunch();
+    await expect(failedLaunch.app.globalData.authReady).resolves.toBe("");
+    expect(failedLaunch.app.globalData.authError).toBe("request:fail timeout");
+
+    const nonObjectRequest = vi.fn<(options: WxRequestOptions) => void>(
+      (options) => {
+        options.success?.({ data: "not-json", statusCode: 200 });
+      },
+    );
+    const nonObjectApp = await loadAppModule({ wxRequest: nonObjectRequest });
+    await expect(nonObjectApp.app.login()).rejects.toMatchObject({
+      message: "登录失败（200）",
+      statusCode: 200,
+    });
+
+    const missingTokenRequest = vi.fn<(options: WxRequestOptions) => void>(
+      (options) => {
+        options.success?.({
+          data: { error: { code: "NO_TOKEN", message: "缺少令牌" } },
+          statusCode: 200,
+        });
+      },
+    );
+    const missingTokenApp = await loadAppModule({
+      wxRequest: missingTokenRequest,
+    });
+    await expect(missingTokenApp.app.login()).rejects.toMatchObject({
+      code: "NO_TOKEN",
+      message: "缺少令牌",
+      statusCode: 200,
     });
   });
 });

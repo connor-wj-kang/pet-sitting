@@ -29,7 +29,7 @@
                 <text class="tiny muted">徽章越多越受主人青睐</text>
             </view>
 
-            <view class="drawer-trigger trust-row" bindtap="goIdentity">
+            <view class="drawer-trigger trust-row" hover-class="drawer-trigger-hover" bindtap="goIdentity">
                 <view class="drawer-trigger-icon">
                     <image class="drawer-trigger-svg" src="/assets/icons/shield.svg" mode="aspectFit" />
                 </view>
@@ -40,7 +40,7 @@
                 <text class="drawer-trigger-arrow {{identityVerified ? 'arrow-sage' : ''}}">{{identityVerified ? '已通过 ›' : '去认证 ›'}}</text>
             </view>
 
-            <view class="drawer-trigger trust-row" bindtap="openChsiSheet">
+            <view class="drawer-trigger trust-row" hover-class="drawer-trigger-hover" bindtap="openChsiSheet">
                 <view class="drawer-trigger-icon">
                     <image class="drawer-trigger-svg" src="/assets/icons/heart.svg" mode="aspectFit" />
                 </view>

@@ -56,9 +56,9 @@
         </view>
 
         <view class="chips filter-chips">
-            <view class="chip {{categoryFilter === 'ALL' ? 'chip-sitter-active' : ''}}" data-value="ALL" bindtap="selectCategoryFilter">全部品类</view>
-            <view class="chip {{categoryFilter === 'FEEDING' ? 'chip-sitter-active' : ''}}" data-value="FEEDING" bindtap="selectCategoryFilter">上门喂养</view>
-            <view class="chip {{categoryFilter === 'WALKING' ? 'chip-sitter-active' : ''}}" data-value="WALKING" bindtap="selectCategoryFilter">上门遛狗</view>
+            <view class="chip {{categoryFilter === 'ALL' ? 'chip-sitter-active' : ''}}" hover-class="chip-hover" data-value="ALL" bindtap="selectCategoryFilter">全部品类</view>
+            <view class="chip {{categoryFilter === 'FEEDING' ? 'chip-sitter-active' : ''}}" hover-class="chip-hover" data-value="FEEDING" bindtap="selectCategoryFilter">上门喂养</view>
+            <view class="chip {{categoryFilter === 'WALKING' ? 'chip-sitter-active' : ''}}" hover-class="chip-hover" data-value="WALKING" bindtap="selectCategoryFilter">上门遛狗</view>
         </view>
 
         <view class="section hall-section">
