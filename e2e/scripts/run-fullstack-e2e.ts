@@ -1,10 +1,14 @@
-import { spawnSync } from "node:child_process";
-import fs from "node:fs";
 import path from "node:path";
 
+import {
+  assertWorkspaceReady,
+  formatErrorExitCode,
+  parseFullstackArgs,
+  runCommandChecked,
+} from "../lib/cli.ts";
 import { resolveWorkspacePaths } from "../lib/workspace-paths.ts";
 
-const usage = `Usage: node scripts/run-fullstack-e2e.mjs [options] [-- <playwright args...>]
+const usage = `Usage: node scripts/run-fullstack-e2e.ts [options] [-- <playwright args...>]
 
 Runs real full-stack Playwright E2E tests against:
   - an isolated ephemeral @pet-sitting/backend (IS_TEST=true, ports 3220/3221)
@@ -27,99 +31,8 @@ Environment variables:
   E2E_ADMIN_PORT         apps/admin HTTP port (default: 3002)
 `;
 
-const parseArgs = (argv) => {
-  const options = {
-    help: false,
-    playwrightArgs: [],
-    prod: false,
-    skipBackendSpecCheck: false,
-    skipBuild: false,
-  };
-
-  let forwarding = false;
-
-  for (const arg of argv) {
-    if (forwarding) {
-      options.playwrightArgs.push(arg);
-      continue;
-    }
-
-    if (arg === "--") {
-      forwarding = true;
-    } else if (arg === "--prod") {
-      options.prod = true;
-    } else if (arg === "--skip-build") {
-      options.skipBuild = true;
-    } else if (arg === "--skip-backend-spec-check") {
-      options.skipBackendSpecCheck = true;
-    } else if (arg === "-h" || arg === "--help") {
-      options.help = true;
-    } else {
-      options.playwrightArgs.push(arg);
-    }
-  }
-
-  return options;
-};
-
-const runChecked = (command, args, options) => {
-  const result = spawnSync(command, args, {
-    cwd: options.cwd,
-    env: options.env,
-    stdio: "inherit",
-  });
-
-  if (result.error) {
-    throw new Error(
-      `[${options.label}] Failed to execute "${command}": ${result.error.message}`,
-    );
-  }
-
-  if (result.status !== 0) {
-    const code = result.status ?? 1;
-    const error = new Error(
-      `[${options.label}] Exited with code ${String(code)}.`,
-    );
-    error.exitCode = code;
-    throw error;
-  }
-};
-
-const assertWorkspaceReady = (
-  workspaceName,
-  workspaceDir,
-  monorepoRoot,
-  requiredPaths,
-) => {
-  if (!fs.existsSync(workspaceDir)) {
-    throw new Error(
-      `[preflight] Missing workspace "${workspaceName}" at "${workspaceDir}".`,
-    );
-  }
-
-  const hasDependencies =
-    fs.existsSync(path.join(monorepoRoot, "node_modules")) ||
-    fs.existsSync(path.join(workspaceDir, "node_modules"));
-
-  if (!hasDependencies) {
-    throw new Error(
-      `[preflight] Dependencies not installed for ${workspaceName}. Run "npm ci" at "${monorepoRoot}".`,
-    );
-  }
-
-  for (const relativePath of requiredPaths) {
-    const fullPath = path.join(workspaceDir, relativePath);
-
-    if (!fs.existsSync(fullPath)) {
-      throw new Error(
-        `[preflight] Expected "${fullPath}" in ${workspaceName}, but it was not found.`,
-      );
-    }
-  }
-};
-
-const main = () => {
-  const options = parseArgs(process.argv.slice(2));
+const main = (): void => {
+  const options = parseFullstackArgs(process.argv.slice(2));
 
   if (options.help) {
     process.stdout.write(usage);
@@ -159,7 +72,7 @@ const main = () => {
       process.stdout.write(
         `[build] Building @pet-sitting/web against ${backendUrl}...\n`,
       );
-      runChecked(npmCmd, ["run", "build"], {
+      runCommandChecked(npmCmd, ["run", "build"], {
         cwd: webDir,
         env: {
           ...process.env,
@@ -173,7 +86,7 @@ const main = () => {
       process.stdout.write(
         `[build] Building @pet-sitting/admin against ${backendUrl} (NEXT_PUBLIC_CONVEX_MOCK=false)...\n`,
       );
-      runChecked(npmCmd, ["run", "build"], {
+      runCommandChecked(npmCmd, ["run", "build"], {
         cwd: adminDir,
         env: {
           ...process.env,
@@ -191,9 +104,9 @@ const main = () => {
       backendArgs.push("--check-api-spec");
     }
 
-    backendArgs.push("--exec", "node scripts/run-playwright.mjs");
+    backendArgs.push("--exec", "node scripts/run-playwright.ts");
 
-    runChecked(process.execPath, backendArgs, {
+    runCommandChecked(process.execPath, backendArgs, {
       cwd: e2eDir,
       env: {
         ...process.env,
@@ -213,20 +126,14 @@ const main = () => {
       },
       label: "fullstack e2e",
     });
-  } catch (error) {
+  } catch (error: unknown) {
     process.stderr.write(
       `\n${error instanceof Error ? error.message : String(error)}\n`,
     );
     process.stderr.write(
       `Inspect Playwright failure artifacts in "${path.join(e2eDir, "test-results", "fullstack")}" or open "${path.join(e2eDir, "playwright-report", "fullstack")}".\n`,
     );
-    process.exitCode =
-      typeof error === "object" &&
-      error !== null &&
-      "exitCode" in error &&
-      typeof error.exitCode === "number"
-        ? error.exitCode
-        : 1;
+    process.exitCode = formatErrorExitCode(error);
   }
 };
 

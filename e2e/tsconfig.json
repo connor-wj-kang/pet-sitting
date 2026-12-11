@@ -1,6 +1,8 @@
 {
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
     "allowJs": false,
+    "erasableSyntaxOnly": true,
     "isolatedModules": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
@@ -25,6 +27,7 @@
     "playwright.admin.config.ts",
     "playwright.fullstack.config.ts",
     "playwright.web.config.ts",
+    "scripts/**/*.ts",
     "tests/**/*.ts",
     "vitest.config.mts"
   ]

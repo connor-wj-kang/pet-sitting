@@ -10,7 +10,7 @@ export default defineConfig({
   test: {
     allowOnly: false,
     coverage: {
-      include: ["lib/url-guard.ts", "lib/workspace-paths.ts"],
+      include: ["lib/cli.ts", "lib/url-guard.ts", "lib/workspace-paths.ts"],
       provider: "v8",
       reporter: ["text", "html", "lcov", "json-summary"],
       thresholds: {

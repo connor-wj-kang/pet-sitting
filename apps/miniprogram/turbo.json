@@ -5,7 +5,7 @@
     "build": {
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/validate-miniprogram.mjs"
+        "$TURBO_ROOT$/scripts/validate-miniprogram.ts"
       ],
       "outputs": []
     }

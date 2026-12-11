@@ -2,6 +2,17 @@
   "$schema": "https://turborepo.dev/schema.json",
   "globalPassThroughEnv": ["NEXT_TELEMETRY_DISABLED"],
   "tasks": {
+    "//#arch:check:root": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!.agents/**",
+        "!.claude/**",
+        "!.github/**",
+        "!*.md",
+        "!apps/**",
+        "!e2e/**"
+      ]
+    },
     "//#lint:root": {
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -15,6 +26,17 @@
     },
     "//#lint:root:fix": {
       "cache": false
+    },
+    "//#typecheck:root": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!.agents/**",
+        "!.claude/**",
+        "!.github/**",
+        "!*.md",
+        "!apps/**",
+        "!e2e/**"
+      ]
     },
     "arch:check": {
       "dependsOn": ["transit"],

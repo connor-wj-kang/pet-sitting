@@ -44,16 +44,6 @@ const eslintConfig = defineConfig([
     },
   },
   createTypeAwareConfig(import.meta.dirname),
-  {
-    files: ["scripts/**/*.mjs"],
-    languageOptions: {
-      globals: {
-        console: "readonly",
-        process: "readonly",
-        URL: "readonly",
-      },
-    },
-  },
   createTestGuardConfig({
     files: ["__tests__/**/*.test.ts"],
     rules: {

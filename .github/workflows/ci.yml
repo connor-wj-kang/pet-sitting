@@ -64,6 +64,12 @@ jobs:
       - name: Run root ESLint (block on errors and warnings)
         run: npx turbo run //#lint:root
 
+      - name: Run root dependency-cruiser check
+        run: npx turbo run //#arch:check:root
+
+      - name: Run root TypeScript typecheck
+        run: npx turbo run //#typecheck:root
+
       - name: Run Knip dead-code and dependency check
         run: npm run knip
 

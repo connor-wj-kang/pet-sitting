@@ -14,7 +14,7 @@ const REPO_ROOT = path.resolve(WORKSPACE_DIR, "..", "..");
 const VALIDATOR_SCRIPT = path.join(
   REPO_ROOT,
   "scripts",
-  "validate-miniprogram.mjs",
+  "validate-miniprogram.ts",
 );
 const REAL_MINIPROGRAM_DIR = path.join(WORKSPACE_DIR, "miniprogram");
 
@@ -91,7 +91,7 @@ const runValidator = (targetDir: string) =>
     stdio: ["ignore", "pipe", "pipe"],
   });
 
-describe("scripts/validate-miniprogram.mjs", () => {
+describe("scripts/validate-miniprogram.ts", () => {
   afterEach(() => {
     while (tempDirs.length > 0) {
       const dir = tempDirs.pop();
@@ -110,32 +110,40 @@ describe("scripts/validate-miniprogram.mjs", () => {
     expect(output).toContain("25 TS files");
   });
 
-  it("rejects unclosed WXML tags, missing page files, stray files, and invalid TS imports or settings", () => {
+  it("rejects unclosed WXML tags", () => {
     const wxmlDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(wxmlDir, "pages", "home", "index.wxml"),
       "<view><text>broken</view>",
     );
     expect(() => runValidator(wxmlDir)).toThrow();
+  });
 
+  it("rejects missing page files", () => {
     const missingPageDir = makeMinimalFixture();
     fs.rmSync(path.join(missingPageDir, "pages", "home", "index.wxss"));
     expect(() => runValidator(missingPageDir)).toThrow();
+  });
 
+  it("rejects non-relative imports without npm packing", () => {
     const bareImportDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(bareImportDir, "pages", "home", "index.ts"),
       'import lodash from "lodash";\nPage({ data: { lodash } });\n',
     );
     expect(() => runValidator(bareImportDir)).toThrow();
+  });
 
+  it("rejects .ts extension import specifiers", () => {
     const tsExtensionImportDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(tsExtensionImportDir, "pages", "home", "index.ts"),
       'import { ok } from "../../utils/helper.ts";\nPage({ data: { ok } });\n',
     );
     expect(() => runValidator(tsExtensionImportDir)).toThrow();
+  });
 
+  it("rejects stray .js and .d.ts files inside the miniprogram root", () => {
     const strayJsDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(strayJsDir, "utils", "stale.js"),
@@ -149,7 +157,9 @@ describe("scripts/validate-miniprogram.mjs", () => {
       "export type Extra = string;\n",
     );
     expect(() => runValidator(strayDtsDir)).toThrow();
+  });
 
+  it("rejects disabled or omitted es6/enhance and TypeScript compiler plugin settings", () => {
     const disabledEs6Dir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(disabledEs6Dir, "project.config.json"),

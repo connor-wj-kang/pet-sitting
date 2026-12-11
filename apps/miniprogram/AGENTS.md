@@ -20,7 +20,7 @@ Run from monorepo root (or inside `apps/miniprogram` without `--workspace`):
 - `npm run arch:check --workspace=@pet-sitting/miniprogram` — run `dependency-cruiser` cycle and layering checks (`pages/ & components/ → utils/`)
 - `npm run typecheck --workspace=@pet-sitting/miniprogram` — run strict `tsc --noEmit` across `miniprogram/**/*.ts`, tests, and configs
 - `npm run test --workspace=@pet-sitting/miniprogram` / `test:coverage` — run Vitest unit tests with V8 coverage enforcement
-- `npm run build:miniprogram` (or `node scripts/validate-miniprogram.mjs`) — validate `app.json` pages, components, `project.config.json` ESM & `useCompilerPlugins: ["typescript"]` settings, WXML tag balance, no stray `.js`/`.d.ts` files, and relative TS imports
+- `npm run build:miniprogram` (or `node scripts/validate-miniprogram.ts`) — validate `app.json` pages, components, `project.config.json` ESM & `useCompilerPlugins: ["typescript"]` settings, WXML tag balance, no stray `.js`/`.d.ts` files, and relative TS imports
 - `npm run lint:workflows` — validate `.github/workflows/miniprogram-release.yml` and `.github/workflows/ci.yml` with pinned `actionlint`
 
 ## Project Rules & Conventions
@@ -28,4 +28,4 @@ Run from monorepo root (or inside `apps/miniprogram` without `--workspace`):
 - **No harness workarounds or inline suppressions**: Never bypass lint, formatting, Knip, typecheck, coverage, or WXML validation gates. Inline ESLint directives, `@ts-ignore`/`@ts-expect-error`/`@ts-nocheck`, `any`, double assertions, non-null assertions (`!`), `console.log`, and skipped/focused tests are hard-blocked.
 - **Code style**: Use `const`, arrow functions (`func-style: "expression"`), `type` over `interface`, `import type`, Prettier formatting, Perfectionist natural sorting, and zero code comments (except `@ts-check` / `TODO`).
 - **Keep `project.private.config.json` untracked**: Personal WeChat DevTools overrides must never be committed.
-- **Release pipeline**: `.github/workflows/miniprogram-release.yml` runs on `[self-hosted, Linux, X64]`, validates via `scripts/validate-miniprogram.mjs`, installs `miniprogram-ci@2` into an isolated temp prefix (`MINIPROGRAM_CI_DIR`), and uploads via `scripts/upload-miniprogram.mjs`.
+- **Release pipeline**: `.github/workflows/miniprogram-release.yml` runs on `[self-hosted, Linux, X64]` (Node 24+), validates via `scripts/validate-miniprogram.ts`, installs `miniprogram-ci@2` into an isolated temp prefix (`MINIPROGRAM_CI_DIR`), and uploads via `scripts/upload-miniprogram.ts`.

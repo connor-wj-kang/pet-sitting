@@ -3,6 +3,12 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+export type MiniprogramValidationSummary = {
+  pageCount: number;
+  tsCount: number;
+  wxmlCount: number;
+};
+
 const DEFAULT_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -17,23 +23,35 @@ const REQUIRED_ROOT_FILES = [
   "app.wxss",
   "project.config.json",
   "sitemap.json",
-];
+] as const;
 
-const ENTRY_EXTENSIONS = [".ts", ".json", ".wxml", ".wxss"];
+const ENTRY_EXTENSIONS = [".ts", ".json", ".wxml", ".wxss"] as const;
 const VOID_TAGS = new Set(["image", "input", "switch", "textarea"]);
 const IMPORT_PATTERN =
   /\b(?:import|export)\s+(?:[^"'`]*?\s+from\s+)?["']([^"']+)["']/g;
 
-const readJsonFile = (filePath) => {
+const isRecord = (value: unknown): value is Record<string, unknown> => {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+};
+
+const readJsonFile = (filePath: string): Record<string, unknown> => {
+  let parsed: unknown;
+
   try {
-    return JSON.parse(fs.readFileSync(filePath, "utf8"));
-  } catch (error) {
+    parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch (error: unknown) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(`Invalid JSON in ${filePath}: ${reason}`, { cause: error });
   }
+
+  if (!isRecord(parsed)) {
+    throw new Error(`Expected JSON object in ${filePath}`);
+  }
+
+  return parsed;
 };
 
-const collectFiles = (directory, files = []) => {
+const collectFiles = (directory: string, files: string[] = []): string[] => {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const fullPath = path.join(directory, entry.name);
 
@@ -47,24 +65,31 @@ const collectFiles = (directory, files = []) => {
   return files;
 };
 
-const validateWxmlFile = (filePath) => {
+const validateWxmlFile = (filePath: string): void => {
   const source = fs
     .readFileSync(filePath, "utf8")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/{{[\s\S]*?}}/g, "EXPR");
-  const stack = [];
+  const stack: string[] = [];
   const tagPattern = /<\/?([a-zA-Z][\w-]*)(?:\s[^<>]*?)?(\/?)>/g;
 
   for (const match of source.matchAll(tagPattern)) {
     const closing = match[0].startsWith("</");
     const name = match[1];
+
+    if (name === undefined) {
+      continue;
+    }
+
     const selfClosing = match[2] === "/" || VOID_TAGS.has(name);
 
     if (closing) {
       const top = stack.pop();
 
       if (top !== name) {
-        throw new Error(`${filePath}: expected </${top}> but found </${name}>`);
+        throw new Error(
+          `${filePath}: expected </${String(top)}> but found </${name}>`,
+        );
       }
     } else if (!selfClosing) {
       stack.push(name);
@@ -76,12 +101,16 @@ const validateWxmlFile = (filePath) => {
   }
 };
 
-const validateTsImports = (rootDir, filePath) => {
+const validateTsImports = (rootDir: string, filePath: string): void => {
   const source = fs.readFileSync(filePath, "utf8");
   const resolvedRoot = path.resolve(rootDir);
 
   for (const match of source.matchAll(IMPORT_PATTERN)) {
     const specifier = match[1];
+
+    if (specifier === undefined) {
+      continue;
+    }
 
     if (!specifier.startsWith("./") && !specifier.startsWith("../")) {
       throw new Error(
@@ -121,7 +150,9 @@ const validateTsImports = (rootDir, filePath) => {
   }
 };
 
-export const validateMiniprogram = (rootDir = DEFAULT_ROOT) => {
+export const validateMiniprogram = (
+  rootDir: string = DEFAULT_ROOT,
+): MiniprogramValidationSummary => {
   const resolvedRoot = path.resolve(rootDir);
 
   for (const filename of REQUIRED_ROOT_FILES) {
@@ -145,7 +176,7 @@ export const validateMiniprogram = (rootDir = DEFAULT_ROOT) => {
     throw new Error("project.config.json must declare a non-empty appid");
   }
 
-  const setting = projectConfig.setting ?? {};
+  const setting = isRecord(projectConfig.setting) ? projectConfig.setting : {};
 
   if (setting.es6 !== true || setting.enhance !== true) {
     throw new Error(
@@ -164,11 +195,15 @@ export const validateMiniprogram = (rootDir = DEFAULT_ROOT) => {
     );
   }
 
-  if (!Array.isArray(app.pages) || app.pages.length === 0) {
+  if (
+    !Array.isArray(app.pages) ||
+    app.pages.length === 0 ||
+    !app.pages.every((page): page is string => typeof page === "string")
+  ) {
     throw new Error("app.json must declare at least one page");
   }
 
-  const missing = [];
+  const missing: string[] = [];
 
   for (const page of app.pages) {
     for (const extension of ENTRY_EXTENSIONS) {
@@ -186,7 +221,9 @@ export const validateMiniprogram = (rootDir = DEFAULT_ROOT) => {
     throw new Error(`Missing page files: ${missing.join(", ")}`);
   }
 
-  const usingComponents = app.usingComponents ?? {};
+  const usingComponents = isRecord(app.usingComponents)
+    ? app.usingComponents
+    : {};
 
   for (const [componentName, rawComponentPath] of Object.entries(
     usingComponents,
@@ -267,9 +304,10 @@ export const validateMiniprogram = (rootDir = DEFAULT_ROOT) => {
   };
 };
 
+const entryPath = process.argv[1];
 const isDirectExecution =
-  Boolean(process.argv[1]) &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  entryPath !== undefined &&
+  path.resolve(entryPath) === fileURLToPath(import.meta.url);
 
 if (isDirectExecution) {
   const targetDir = process.argv[2] ? path.resolve(process.argv[2]) : undefined;

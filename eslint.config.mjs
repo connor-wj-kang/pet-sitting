@@ -1,17 +1,19 @@
-import { createBaseConfig, prettierConfig } from "@pet-sitting/eslint-config";
+import {
+  createBaseConfig,
+  createTypeAwareConfig,
+  prettierConfig,
+} from "@pet-sitting/eslint-config";
 import { defineConfig, globalIgnores } from "eslint/config";
 
 const eslintConfig = defineConfig([
   ...createBaseConfig(),
+  createTypeAwareConfig(import.meta.dirname),
   {
     files: ["**/*.mjs"],
     languageOptions: {
       globals: {
-        Buffer: "readonly",
-        clearTimeout: "readonly",
         console: "readonly",
         process: "readonly",
-        setTimeout: "readonly",
         URL: "readonly",
       },
     },
