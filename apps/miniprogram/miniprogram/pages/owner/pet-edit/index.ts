@@ -1,5 +1,57 @@
-import { request, upload } from "../../../utils/api.js";
+import { getErrorMessage, request, upload } from "../../../utils/api.js";
 import { tapFeedback } from "../../../utils/format.js";
+
+type FlagOption = {
+  selected: boolean;
+  value: string;
+};
+
+type PetEditPageCustom = {
+  choosePhoto: () => void;
+  onAgeInput: (event: WechatMiniprogram.Input) => void;
+  onBreedInput: (event: WechatMiniprogram.Input) => void;
+  onNameInput: (event: WechatMiniprogram.Input) => void;
+  onNoteInput: (event: WechatMiniprogram.Input) => void;
+  pickAge: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: string }
+    >,
+  ) => void;
+  pickBreed: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: string }
+    >,
+  ) => void;
+  selectSpecies: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: string }
+    >,
+  ) => void;
+  submit: () => Promise<void>;
+  toggleFlag: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: string }
+    >,
+  ) => void;
+};
+
+type PetEditPageData = {
+  age: string;
+  agePresets: string[];
+  breed: string;
+  breedPresets: string[];
+  flagOptions: FlagOption[];
+  imagePath: string;
+  name: string;
+  note: string;
+  selectedFlags: string[];
+  species: string;
+  submitting: boolean;
+};
 
 const FLAGS = [
   "温顺粘人",
@@ -13,29 +65,43 @@ const CAT_BREEDS = ["英短", "美短", "布偶", "橘猫", "狸花猫", "银渐
 const DOG_BREEDS = ["柯基", "泰迪", "比熊", "柴犬", "博美", "金毛"];
 const AGE_PRESETS = ["1 岁以内", "1–3 岁", "3–7 岁", "7 岁以上"];
 
-Page({
+Page<PetEditPageData, PetEditPageCustom>({
   choosePhoto() {
-    if (!wx.chooseMedia && !wx.chooseImage) {
-      wx.showToast({ icon: "none", title: "当前微信版本不支持选择图片" });
+    if (
+      typeof wx.chooseMedia !== "function" &&
+      typeof wx.chooseImage !== "function"
+    ) {
+      void wx.showToast({ icon: "none", title: "当前微信版本不支持选择图片" });
       return;
     }
-    const options = {
-      count: 1,
-      mediaType: ["image"],
-      sizeType: ["compressed"],
-      sourceType: ["album", "camera"],
-      success: (result) => {
-        const file = result.tempFiles ? result.tempFiles[0] : null;
-        const path = file ? file.tempFilePath : (result.tempFilePaths || [])[0];
-        if (path) {
-          this.setData({ imagePath: path });
-        }
-      },
-    };
-    if (wx.chooseMedia) {
-      wx.chooseMedia(options);
+
+    if (typeof wx.chooseMedia === "function") {
+      wx.chooseMedia({
+        count: 1,
+        mediaType: ["image"],
+        sizeType: ["compressed"],
+        sourceType: ["album", "camera"],
+        success: (result) => {
+          const path = result.tempFiles[0]?.tempFilePath;
+
+          if (path) {
+            this.setData({ imagePath: path });
+          }
+        },
+      });
     } else {
-      wx.chooseImage(options);
+      wx.chooseImage({
+        count: 1,
+        sizeType: ["compressed"],
+        sourceType: ["album", "camera"],
+        success: (result) => {
+          const path = result.tempFilePaths[0];
+
+          if (path) {
+            this.setData({ imagePath: path });
+          }
+        },
+      });
     }
   },
 
@@ -71,19 +137,19 @@ Page({
 
   pickAge(event) {
     tapFeedback();
-    const value = event.currentTarget.dataset.value;
+    const value = event.currentTarget.dataset.value || "";
     this.setData({ age: this.data.age === value ? "" : value });
   },
 
   pickBreed(event) {
     tapFeedback();
-    const value = event.currentTarget.dataset.value;
+    const value = event.currentTarget.dataset.value || "";
     this.setData({ breed: this.data.breed === value ? "" : value });
   },
 
   selectSpecies(event) {
     tapFeedback();
-    const value = event.currentTarget.dataset.value;
+    const value = event.currentTarget.dataset.value || "猫";
     this.setData({
       breedPresets: value === "狗" ? DOG_BREEDS : CAT_BREEDS,
       species: value,
@@ -94,17 +160,23 @@ Page({
     if (this.data.submitting) {
       return;
     }
+
     const name = this.data.name.trim();
+
     if (!name) {
-      wx.showToast({ icon: "none", title: "先给毛孩子填个名字吧" });
+      void wx.showToast({ icon: "none", title: "先给毛孩子填个名字吧" });
       return;
     }
+
     this.setData({ submitting: true });
+
     try {
       let image = "";
+
       if (this.data.imagePath) {
         image = (await upload(this.data.imagePath)).path;
       }
+
       await request("/v1/pets", {
         data: {
           age: this.data.age,
@@ -118,18 +190,19 @@ Page({
         method: "POST",
       });
       tapFeedback();
-      wx.showToast({ icon: "success", title: "毛孩子名片已保存" });
+      void wx.showToast({ icon: "success", title: "毛孩子名片已保存" });
       setTimeout(() => {
         const pages = getCurrentPages();
+
         if (pages.length > 1) {
-          wx.navigateBack();
+          void wx.navigateBack();
         } else {
-          wx.reLaunch({ url: "/pages/owner/home/index" });
+          void wx.reLaunch({ url: "/pages/owner/home/index" });
         }
       }, 500);
     } catch (error) {
       this.setData({ submitting: false });
-      wx.showToast({ icon: "none", title: error.message });
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     }
   },
 

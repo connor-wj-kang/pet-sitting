@@ -87,6 +87,7 @@ const main = async () => {
         minifyJS: setting.minified !== false,
         minifyWXML: setting.minifyWXML !== false,
         minifyWXSS: setting.minifyWXSS !== false,
+        useProjectConfig: true,
       },
       version,
     });

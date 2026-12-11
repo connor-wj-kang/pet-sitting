@@ -1,7 +1,74 @@
-import { request } from "../../../utils/api.js";
+import type { AuthProfile } from "../../../utils/api.js";
+import type { DecoratedTask, TaskInput } from "../../../utils/format.js";
+
+import { getErrorMessage, request } from "../../../utils/api.js";
 import { decorateTask, money, tapFeedback } from "../../../utils/format.js";
 
-Page({
+type HallPageCustom = {
+  filterByCategory: (list: HallTaskView[], filter: string) => HallTaskView[];
+  getCurrentLocation: () => Promise<WechatMiniprogram.GetLocationSuccessCallbackResult>;
+  goOwner: () => void;
+  goTask: (
+    event: WechatMiniprogram.TouchEvent<Record<string, never>, { id?: string }>,
+  ) => void;
+  goVerify: () => void;
+  loadHall: (showLoading?: boolean) => Promise<void>;
+  openLocationSetting: () => void;
+  retry: () => void;
+  selectCategoryFilter: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: string }
+    >,
+  ) => void;
+};
+
+type HallPageData = {
+  canTakeOrders: boolean;
+  categoryFilter: string;
+  error: string;
+  filteredTasks: HallTaskView[];
+  loading: boolean;
+  locating: boolean;
+  locationDenied: boolean;
+  profile: AuthProfile | null;
+  ratingText: string;
+  student: null | StudentProfile;
+  tasks: HallTaskView[];
+};
+
+type HallTaskView = DecoratedTask & {
+  modeLabel: string;
+  myBidText: string;
+  netHint: string;
+};
+
+type StudentProfile = {
+  avatar?: string;
+  doneCount?: number;
+  earlyBird?: boolean;
+  earlyBirdRemaining?: number;
+  name?: string;
+  rating?: number;
+  school?: string;
+  serviceRadiusKm?: number;
+  verified?: boolean;
+};
+
+const extractErrMsg = (error: unknown): string => {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "errMsg" in error &&
+    typeof error.errMsg === "string"
+  ) {
+    return error.errMsg;
+  }
+
+  return "";
+};
+
+Page<HallPageData, HallPageCustom>({
   data: {
     canTakeOrders: false,
     categoryFilter: "ALL",
@@ -20,6 +87,7 @@ Page({
     if (filter === "ALL") {
       return list;
     }
+
     return list.filter((item) => item.serviceCategory === filter);
   },
 
@@ -36,28 +104,31 @@ Page({
   },
 
   goOwner() {
-    wx.reLaunch({ url: "/pages/owner/home/index" });
+    void wx.reLaunch({ url: "/pages/owner/home/index" });
   },
 
   goTask(event) {
-    wx.navigateTo({
-      url: `/pages/student/task/index?id=${event.currentTarget.dataset.id}`,
+    void wx.navigateTo({
+      url: `/pages/student/task/index?id=${event.currentTarget.dataset.id || ""}`,
     });
   },
 
   goVerify() {
     if (!this.data.canTakeOrders) {
-      wx.navigateTo({ url: "/pages/identity/index" });
+      void wx.navigateTo({ url: "/pages/identity/index" });
       return;
     }
-    wx.reLaunch({ url: "/pages/student/verify/index" });
+
+    void wx.reLaunch({ url: "/pages/student/verify/index" });
   },
 
   async loadHall(showLoading = true) {
     if (showLoading) {
       this.setData({ error: "", loading: true, locationDenied: false });
     }
+
     this.setData({ locating: true });
+
     try {
       const location = await this.getCurrentLocation();
       await request("/v1/student/location", {
@@ -69,23 +140,24 @@ Page({
         method: "POST",
       });
       const [profile, student, tasks] = await Promise.all([
-        request("/v1/auth/me"),
-        request("/v1/student/profile"),
-        request("/v1/student/tasks/available"),
+        request<AuthProfile>("/v1/auth/me"),
+        request<StudentProfile>("/v1/student/profile"),
+        request<TaskInput[]>("/v1/student/tasks/available"),
       ]);
       const earlyBirdActive = Boolean(
-        student.earlyBird && student.earlyBirdRemaining > 0,
+        student.earlyBird && (student.earlyBirdRemaining ?? 0) > 0,
       );
-      const decorated = (tasks || []).map((task) => {
+      const decorated: HallTaskView[] = (tasks || []).map((task) => {
         const view = decorateTask(task);
         const rate = earlyBirdActive ? 1.0 : 0.85;
-        const netEstimate = money(Math.round(task.budgetFen * rate));
+        const netEstimate = money(Math.round((task.budgetFen ?? 0) * rate));
         const modeLabel =
           task.mode === "direct"
             ? "熟人直约"
             : task.mode === "fixed"
               ? "一口价"
               : "预算上限";
+
         return {
           ...view,
           modeLabel,
@@ -97,7 +169,7 @@ Page({
       });
       const categoryFilter = this.data.categoryFilter;
       this.setData({
-        canTakeOrders: Boolean(profile && profile.verified),
+        canTakeOrders: Boolean(profile.verified),
         error: "",
         filteredTasks: this.filterByCategory(decorated, categoryFilter),
         loading: false,
@@ -105,19 +177,21 @@ Page({
         locationDenied: false,
         profile,
         ratingText:
-          student.rating > 0 ? Number(student.rating).toFixed(1) : "新入驻",
+          student.rating && student.rating > 0
+            ? Number(student.rating).toFixed(1)
+            : "新入驻",
         student,
         tasks: decorated,
       });
     } catch (error) {
       const locationDenied =
         /auth deny|auth denied|authorize no response|location/i.test(
-          error.errMsg || "",
+          extractErrMsg(error),
         );
       this.setData({
         error: locationDenied
           ? "需要获取你的当前位置，才能匹配 5 公里内的照护任务。"
-          : error.message,
+          : getErrorMessage(error),
         loading: false,
         locating: false,
         locationDenied,
@@ -126,16 +200,18 @@ Page({
   },
 
   onLoad() {
-    this.loadHall();
+    void this.loadHall();
   },
 
   onPullDownRefresh() {
-    this.loadHall(false).finally(() => wx.stopPullDownRefresh());
+    void this.loadHall(false).finally(() => {
+      void wx.stopPullDownRefresh();
+    });
   },
 
   onShow() {
     if (!this.data.loading) {
-      this.loadHall(false);
+      void this.loadHall(false);
     }
   },
 
@@ -143,19 +219,19 @@ Page({
     wx.openSetting({
       success: (result) => {
         if (result.authSetting["scope.userLocation"]) {
-          this.loadHall();
+          void this.loadHall();
         }
       },
     });
   },
 
   retry() {
-    this.loadHall();
+    void this.loadHall();
   },
 
   selectCategoryFilter(event) {
     tapFeedback();
-    const value = event.currentTarget.dataset.value;
+    const value = event.currentTarget.dataset.value || "ALL";
     this.setData({
       categoryFilter: value,
       filteredTasks: this.filterByCategory(this.data.tasks, value),

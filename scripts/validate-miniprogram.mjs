@@ -12,14 +12,14 @@ const DEFAULT_ROOT = path.resolve(
 );
 
 const REQUIRED_ROOT_FILES = [
-  "app.js",
+  "app.ts",
   "app.json",
   "app.wxss",
   "project.config.json",
   "sitemap.json",
 ];
 
-const ENTRY_EXTENSIONS = [".js", ".json", ".wxml", ".wxss"];
+const ENTRY_EXTENSIONS = [".ts", ".json", ".wxml", ".wxss"];
 const VOID_TAGS = new Set(["image", "input", "switch", "textarea"]);
 const IMPORT_PATTERN =
   /\b(?:import|export)\s+(?:[^"'`]*?\s+from\s+)?["']([^"']+)["']/g;
@@ -76,7 +76,7 @@ const validateWxmlFile = (filePath) => {
   }
 };
 
-const validateJsImports = (rootDir, filePath) => {
+const validateTsImports = (rootDir, filePath) => {
   const source = fs.readFileSync(filePath, "utf8");
   const resolvedRoot = path.resolve(rootDir);
 
@@ -89,8 +89,17 @@ const validateJsImports = (rootDir, filePath) => {
       );
     }
 
-    const baseTarget = path.resolve(path.dirname(filePath), specifier);
-    const candidates = [baseTarget, `${baseTarget}.js`];
+    if (specifier.endsWith(".ts")) {
+      throw new Error(
+        `${filePath}: import "${specifier}" must not end with ".ts" (use ".js" or extensionless specifier for WeChat native TypeScript compilation)`,
+      );
+    }
+
+    const baseTarget = path.resolve(
+      path.dirname(filePath),
+      specifier.endsWith(".js") ? specifier.slice(0, -3) : specifier,
+    );
+    const candidates = [`${baseTarget}.ts`];
     const resolvedTarget = candidates.find(
       (candidate) =>
         fs.existsSync(candidate) && fs.statSync(candidate).isFile(),
@@ -141,6 +150,17 @@ export const validateMiniprogram = (rootDir = DEFAULT_ROOT) => {
   if (setting.es6 !== true || setting.enhance !== true) {
     throw new Error(
       "project.config.json must enable setting.es6 and setting.enhance for ES module support",
+    );
+  }
+
+  const compilerPlugins = setting.useCompilerPlugins;
+
+  if (
+    !Array.isArray(compilerPlugins) ||
+    !compilerPlugins.includes("typescript")
+  ) {
+    throw new Error(
+      'project.config.json must enable setting.useCompilerPlugins with "typescript" for native TypeScript compilation',
     );
   }
 
@@ -213,20 +233,36 @@ export const validateMiniprogram = (rootDir = DEFAULT_ROOT) => {
   }
 
   const allFiles = collectFiles(resolvedRoot);
+  const strayJsFiles = allFiles.filter((file) => file.endsWith(".js"));
+
+  if (strayJsFiles.length > 0) {
+    throw new Error(
+      `Unexpected .js files inside TypeScript miniprogram root: ${strayJsFiles.join(", ")}`,
+    );
+  }
+
+  const strayDtsFiles = allFiles.filter((file) => file.endsWith(".d.ts"));
+
+  if (strayDtsFiles.length > 0) {
+    throw new Error(
+      `Declaration .d.ts files must not be placed inside miniprogram root: ${strayDtsFiles.join(", ")}`,
+    );
+  }
+
   const wxmlFiles = allFiles.filter((file) => file.endsWith(".wxml"));
-  const jsFiles = allFiles.filter((file) => file.endsWith(".js"));
+  const tsFiles = allFiles.filter((file) => file.endsWith(".ts"));
 
   for (const file of wxmlFiles) {
     validateWxmlFile(file);
   }
 
-  for (const file of jsFiles) {
-    validateJsImports(resolvedRoot, file);
+  for (const file of tsFiles) {
+    validateTsImports(resolvedRoot, file);
   }
 
   return {
-    jsCount: jsFiles.length,
     pageCount: app.pages.length,
+    tsCount: tsFiles.length,
     wxmlCount: wxmlFiles.length,
   };
 };
@@ -239,6 +275,6 @@ if (isDirectExecution) {
   const targetDir = process.argv[2] ? path.resolve(process.argv[2]) : undefined;
   const summary = validateMiniprogram(targetDir);
   process.stdout.write(
-    `Mini program checks OK: ${String(summary.pageCount)} pages, ${String(summary.wxmlCount)} WXML files, ${String(summary.jsCount)} JS files\n`,
+    `Mini program checks OK: ${String(summary.pageCount)} pages, ${String(summary.wxmlCount)} WXML files, ${String(summary.tsCount)} TS files\n`,
   );
 }

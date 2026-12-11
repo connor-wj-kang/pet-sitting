@@ -194,26 +194,26 @@ const config = {
     },
     {
       comment:
-        "MiniProgram miniprogram/utils/* is a leaf layer and must not import upward from app.js, components/, or pages/.",
+        "MiniProgram miniprogram/utils/* is a leaf layer and must not import upward from app.ts, components/, or pages/.",
       from: {
         path: "^miniprogram/utils/",
       },
       name: "miniprogram-utils-no-upward-imports",
       severity: "error",
       to: {
-        path: "^miniprogram/(?:app\\.js|components/|pages/)",
+        path: "^miniprogram/(?:app\\.(?:ts|js)|components/|pages/)",
       },
     },
     {
       comment:
-        "MiniProgram miniprogram/components/* must not import upward from app.js or pages/.",
+        "MiniProgram miniprogram/components/* must not import upward from app.ts or pages/.",
       from: {
         path: "^miniprogram/components/",
       },
       name: "miniprogram-components-no-pages-imports",
       severity: "error",
       to: {
-        path: "^miniprogram/(?:app\\.js|pages/)",
+        path: "^miniprogram/(?:app\\.(?:ts|js)|pages/)",
       },
     },
     {

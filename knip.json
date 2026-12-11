@@ -35,9 +35,9 @@
     },
     "apps/miniprogram": {
       "entry": [
-        "miniprogram/app.js",
-        "miniprogram/components/*/index.js",
-        "miniprogram/pages/**/index.js"
+        "miniprogram/app.ts",
+        "miniprogram/components/*/index.ts",
+        "miniprogram/pages/**/index.ts"
       ],
       "vitest": {
         "config": ["vitest.config.mts"]

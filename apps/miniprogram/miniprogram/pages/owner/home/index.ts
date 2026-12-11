@@ -1,31 +1,208 @@
-import { mediaUrl, request } from "../../../utils/api.js";
+import type { AuthProfile } from "../../../utils/api.js";
+import type { DecoratedTask, TaskInput } from "../../../utils/format.js";
+
+import { getErrorMessage, mediaUrl, request } from "../../../utils/api.js";
 import {
   BADGE_LABELS,
   decorateTask,
   tapFeedback,
 } from "../../../utils/format.js";
 
-const GUARANTEE_ICON_SRC = {
+type ActiveTrackInput = {
+  distanceKm?: number;
+  homeLatitude: number;
+  homeLongitude: number;
+  orderId: string;
+  petName: string;
+  sitterAvatar?: string;
+  sitterLatitude: number;
+  sitterLongitude: number;
+  sitterName: string;
+  status?: string;
+};
+
+type DailyTip = {
+  body?: string;
+  petId?: string;
+  petName?: string;
+  tag?: string;
+  title?: string;
+};
+
+type DecoratedGuarantee = GuaranteeItem & {
+  iconSrc: string;
+};
+
+type DecoratedSitter = MatchedSitterInput & {
+  avatarUrl: string;
+  badgeLabels: string[];
+  distanceText: string;
+  introText: string;
+  ratingText: string;
+};
+
+type DecoratedTrack = ActiveTrackInput & {
+  centerLat: number;
+  centerLng: number;
+  distanceText: string;
+  sitterAvatarUrl: string;
+};
+
+type GuaranteeItem = {
+  desc?: string;
+  icon?: string;
+  title?: string;
+};
+
+type HomeMapMarker = {
+  callout: {
+    bgColor: string;
+    borderRadius: number;
+    color: string;
+    content: string;
+    display: "ALWAYS";
+    fontSize: number;
+    padding: number;
+  };
+  height: number;
+  id: number;
+  latitude: number;
+  longitude: number;
+  width: number;
+};
+
+type HomeMapPoint = {
+  latitude: number;
+  longitude: number;
+};
+
+type HomeMapPolyline = {
+  color: string;
+  dottedLine: boolean;
+  points: HomeMapPoint[];
+  width: number;
+};
+
+type MatchedSitterInput = {
+  avatar?: string;
+  badges?: string[];
+  distanceKm?: number;
+  doneCount?: number;
+  id: string;
+  intro?: string;
+  name?: string;
+  rating?: number;
+  school?: string;
+};
+
+type OwnerAddress = {
+  community?: string;
+  detail?: string;
+  latitude?: number;
+  locationName?: string;
+  longitude?: number;
+};
+
+type OwnerHomePageCustom = {
+  closeGuaranteeSheet: () => void;
+  goMatchAll: () => void;
+  goMatchFeeding: () => void;
+  goMatchWalking: () => void;
+  goMyAddress: () => void;
+  goMyPets: () => void;
+  goOrders: () => void;
+  goStudent: () => void;
+  goTask: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { id?: string; orderId?: string; status?: string }
+    >,
+  ) => void;
+  loadHome: (showLoading?: boolean) => Promise<void>;
+  noop: () => void;
+  openGuaranteeSheet: () => void;
+  openTrackedOrder: () => void;
+  retry: () => void;
+  switchDailyPet: (
+    event: WechatMiniprogram.TouchEvent<Record<string, never>, { id?: string }>,
+  ) => void;
+};
+
+type OwnerHomePageData = {
+  activeDailyTip: DailyTip | null;
+  activePet: null | OwnerPet;
+  activePetId: string;
+  activeTrack: DecoratedTrack | null;
+  addressLabel: string;
+  dailyTips: DailyTip[];
+  error: string;
+  greetingText: string;
+  guarantees: DecoratedGuarantee[];
+  hasAddress: boolean;
+  loading: boolean;
+  mapMarkers: HomeMapMarker[];
+  mapPoints: HomeMapPoint[];
+  mapPolyline: HomeMapPolyline[];
+  matchedSitters: DecoratedSitter[];
+  matchSummary: string;
+  pets: OwnerPet[];
+  profile: AuthProfile | null;
+  showGuarantee: boolean;
+  tasks: DecoratedTask[];
+};
+
+type OwnerHomeResponse = {
+  activeTrack?: ActiveTrackInput | null;
+  address?: null | OwnerAddress;
+  dailyTip?: DailyTip | null;
+  dailyTips?: DailyTip[];
+  guarantees?: GuaranteeItem[];
+  pets?: OwnerPet[];
+  profile?: AuthProfile | null;
+  tasks?: TaskInput[];
+};
+
+type OwnerPet = {
+  age?: string;
+  breed?: string;
+  flags?: string[];
+  id: string;
+  image?: string;
+  name?: string;
+  note?: string;
+  species?: string;
+};
+
+type SitterMatchResponse = {
+  matchSummary?: string;
+  sitters?: MatchedSitterInput[];
+};
+
+const GUARANTEE_ICON_SRC: Record<string, string> = {
   eye: "/assets/icons/lock.svg",
   shield: "/assets/icons/shield.svg",
   snow: "/assets/icons/heart.svg",
 };
 
-const greetingForHour = () => {
+const greetingForHour = (): string => {
   const hour = new Date().getHours();
+
   if (hour < 11) {
     return "早上好，毛孩子吃早餐了吗";
   }
+
   if (hour < 14) {
     return "午安，今天也很安心";
   }
+
   if (hour < 18) {
     return "下午好，陪毛孩子晒晒太阳";
   }
+
   return "晚上好，出门有邻居照看";
 };
 
-Page({
+Page<OwnerHomePageData, OwnerHomePageCustom>({
   closeGuaranteeSheet() {
     this.setData({ showGuarantee: false });
   },
@@ -55,55 +232,56 @@ Page({
 
   goMatchAll() {
     tapFeedback();
-    wx.navigateTo({ url: "/pages/owner/sitters/index" });
+    void wx.navigateTo({ url: "/pages/owner/sitters/index" });
   },
 
   goMatchFeeding() {
     tapFeedback();
-    wx.navigateTo({ url: "/pages/owner/sitters/index?category=FEEDING" });
+    void wx.navigateTo({ url: "/pages/owner/sitters/index?category=FEEDING" });
   },
 
   goMatchWalking() {
     tapFeedback();
-    wx.navigateTo({ url: "/pages/owner/sitters/index?category=WALKING" });
+    void wx.navigateTo({ url: "/pages/owner/sitters/index?category=WALKING" });
   },
 
   goMyAddress() {
     tapFeedback();
-    wx.reLaunch({ url: "/pages/owner/me/index?openAddress=1" });
+    void wx.reLaunch({ url: "/pages/owner/me/index?openAddress=1" });
   },
 
   goMyPets() {
     tapFeedback();
-    wx.reLaunch({ url: "/pages/owner/me/index" });
+    void wx.reLaunch({ url: "/pages/owner/me/index" });
   },
 
   goOrders() {
-    wx.reLaunch({ url: "/pages/owner/orders/index" });
+    void wx.reLaunch({ url: "/pages/owner/orders/index" });
   },
 
   goStudent() {
-    wx.reLaunch({ url: "/pages/student/hall/index" });
+    void wx.reLaunch({ url: "/pages/student/hall/index" });
   },
 
   goTask(event) {
-    const { id, orderId, status } = event.currentTarget.dataset;
+    const { id = "", orderId = "", status = "" } = event.currentTarget.dataset;
     const url = ["BIDDING", "PENDING_PAYMENT"].includes(status)
       ? `/pages/owner/task/index?id=${id}`
       : `/pages/owner/order/index?id=${orderId}`;
-    wx.navigateTo({ url });
+    void wx.navigateTo({ url });
   },
 
   async loadHome(showLoading = true) {
     if (showLoading) {
       this.setData({ error: "", loading: true });
     }
+
     try {
-      const home = await request("/v1/owner/home");
+      const home = await request<OwnerHomeResponse>("/v1/owner/home");
       const addr = home.address || null;
       const hasAddress = Boolean(addr && addr.latitude && addr.longitude);
       const addressLabel = hasAddress
-        ? addr.locationName || addr.community || "我的服务地址"
+        ? addr?.locationName || addr?.community || "我的服务地址"
         : "";
 
       const pets = (home.pets || []).map((pet) => ({
@@ -120,11 +298,12 @@ Page({
         home.dailyTip ||
         null;
 
-      let matchedSitters = [];
+      let matchedSitters: DecoratedSitter[] = [];
       let matchSummary = "";
-      if (hasAddress) {
+
+      if (addr && addr.latitude && addr.longitude) {
         try {
-          const match = await request(
+          const match = await request<SitterMatchResponse>(
             `/v1/sitters/match?lat=${addr.latitude}&lng=${addr.longitude}`,
           );
           matchSummary = match.matchSummary || "";
@@ -139,17 +318,20 @@ Page({
               item.intro ||
               "已通过 18+ 实名核验，耐心温柔，熟悉喂养换水与日常陪伴。",
             ratingText:
-              item.rating > 0 ? Number(item.rating).toFixed(1) : "4.8",
+              item.rating && item.rating > 0
+                ? Number(item.rating).toFixed(1)
+                : "4.8",
           }));
         } catch {
           matchedSitters = [];
         }
       }
 
-      let activeTrack = null;
-      let mapMarkers = [];
-      let mapPolyline = [];
-      let mapPoints = [];
+      let activeTrack: DecoratedTrack | null = null;
+      let mapMarkers: HomeMapMarker[] = [];
+      let mapPolyline: HomeMapPolyline[] = [];
+      let mapPoints: HomeMapPoint[] = [];
+
       if (home.activeTrack) {
         const t = home.activeTrack;
         activeTrack = {
@@ -218,7 +400,9 @@ Page({
         error: "",
         guarantees: (home.guarantees || []).map((item) => ({
           ...item,
-          iconSrc: GUARANTEE_ICON_SRC[item.icon] || "/assets/icons/shield.svg",
+          iconSrc:
+            (item.icon ? GUARANTEE_ICON_SRC[item.icon] : undefined) ||
+            "/assets/icons/shield.svg",
         })),
         hasAddress,
         loading: false,
@@ -228,28 +412,31 @@ Page({
         matchedSitters,
         matchSummary,
         pets,
-        profile: home.profile,
+        profile: home.profile || null,
         tasks: (home.tasks || []).map(decorateTask),
       });
     } catch (error) {
-      this.setData({ error: error.message, loading: false });
+      this.setData({ error: getErrorMessage(error), loading: false });
     }
   },
 
   noop() {},
 
   onLoad() {
-    this.loadHome();
+    void this.loadHome();
   },
 
   onPullDownRefresh() {
-    this.loadHome(false).finally(() => wx.stopPullDownRefresh());
+    void this.loadHome(false).finally(() => {
+      void wx.stopPullDownRefresh();
+    });
   },
 
   onShow() {
     this.setData({ greetingText: greetingForHour() });
+
     if (!this.data.loading) {
-      this.loadHome(false);
+      void this.loadHome(false);
     }
   },
 
@@ -262,19 +449,20 @@ Page({
     if (!this.data.activeTrack) {
       return;
     }
+
     tapFeedback();
-    wx.navigateTo({
+    void wx.navigateTo({
       url: `/pages/owner/order/index?id=${this.data.activeTrack.orderId}`,
     });
   },
 
   retry() {
-    this.loadHome();
+    void this.loadHome();
   },
 
   switchDailyPet(event) {
     tapFeedback();
-    const id = event.currentTarget.dataset.id;
+    const id = event.currentTarget.dataset.id || "";
     const activePet = this.data.pets.find((p) => p.id === id) || null;
     const activeDailyTip =
       this.data.dailyTips.find((t) => t.petId === id) ||

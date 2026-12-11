@@ -10,20 +10,20 @@ export default defineConfig({
   test: {
     allowOnly: false,
     coverage: {
-      include: ["miniprogram/utils/**/*.js"],
+      include: ["miniprogram/utils/**/*.ts"],
       provider: "v8",
       reporter: ["text", "html", "lcov", "json-summary"],
       thresholds: {
         branches: 80,
         functions: 90,
         lines: 85,
-        "miniprogram/utils/api.js": {
+        "miniprogram/utils/api.ts": {
           branches: 85,
           functions: 95,
           lines: 90,
           statements: 90,
         },
-        "miniprogram/utils/format.js": {
+        "miniprogram/utils/format.ts": {
           branches: 85,
           functions: 95,
           lines: 90,

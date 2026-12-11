@@ -1,7 +1,94 @@
-import { mediaUrl, request } from "../../../utils/api.js";
+import { getErrorMessage, mediaUrl, request } from "../../../utils/api.js";
 import { money, tapFeedback } from "../../../utils/format.js";
 
-const MENU = [
+type EarningsSummaryResponse = {
+  availableFen?: number;
+};
+
+type IdentityVerification = {
+  idNumberMasked?: string;
+  status?: string;
+};
+
+type IdentityVerificationResponse = {
+  verification?: IdentityVerification;
+};
+
+type MenuItem = {
+  desc: string;
+  label: string;
+};
+
+type StudentProfileResponse = {
+  avatar?: string;
+  doneCount?: number;
+  major?: string;
+  name?: string;
+  rating?: number;
+  school?: string;
+  serviceRadiusKm?: number;
+  verificationExpiresAt?: number | string;
+  verificationNote?: string;
+  verificationStatus?: string;
+  verified?: boolean;
+};
+
+type VerifyField =
+  | "chsiCodeInput"
+  | "enrollmentYearInput"
+  | "majorInput"
+  | "realNameInput"
+  | "schoolInput"
+  | "studentNoInput";
+
+type VerifyPageCustom = {
+  closeChsiSheet: () => void;
+  goIdentity: () => void;
+  goProfile: () => void;
+  loadProfile: () => Promise<void>;
+  noop: () => void;
+  onFieldInput: (
+    event: WechatMiniprogram.CustomEvent<
+      { value: string },
+      Record<string, never>,
+      { field?: string }
+    >,
+  ) => void;
+  onMenu: () => void;
+  openChsiSheet: () => void;
+  showVerificationHelp: () => void;
+  submitVerification: () => Promise<void>;
+  switchOwner: () => void;
+  toggleAgreed: () => void;
+};
+
+type VerifyPageData = {
+  agreed: boolean;
+  availableText: string;
+  canSubmit: boolean;
+  chsiCodeInput: string;
+  enrollmentYearInput: string;
+  expiresText: string;
+  identity: IdentityVerification | null;
+  identityStatusText: string;
+  identityVerified: boolean;
+  initial: string;
+  isExpired: boolean;
+  isPending: boolean;
+  isRejected: boolean;
+  loading: boolean;
+  majorInput: string;
+  menu: MenuItem[];
+  realNameInput: string;
+  reviewNote: string;
+  schoolInput: string;
+  showChsiSheet: boolean;
+  student: null | StudentProfileResponse;
+  studentNoInput: string;
+  submitting: boolean;
+};
+
+const MENU: MenuItem[] = [
   { desc: "设置接单范围", label: "常驻区域与接单半径" },
   { desc: "工作日 18:00 后 / 周末", label: "空闲时段设置" },
   { desc: "到场签到、照护清单、照片凭证", label: "服务承诺与履约规范" },
@@ -9,18 +96,29 @@ const MENU = [
   { desc: "订单异常与争议处理", label: "违规申诉与客服" },
 ];
 
-const dateText = (value) => {
+const dateText = (value?: null | number | string): string => {
   if (!value) {
     return "";
   }
+
   const date = new Date(value);
+
   if (!Number.isFinite(date.getTime())) {
     return "";
   }
+
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
 
-Page({
+const isVerifyField = (value: unknown): value is VerifyField =>
+  value === "chsiCodeInput" ||
+  value === "enrollmentYearInput" ||
+  value === "majorInput" ||
+  value === "realNameInput" ||
+  value === "schoolInput" ||
+  value === "studentNoInput";
+
+Page<VerifyPageData, VerifyPageCustom>({
   closeChsiSheet() {
     this.setData({ showChsiSheet: false });
   },
@@ -53,19 +151,19 @@ Page({
 
   goIdentity() {
     tapFeedback();
-    wx.navigateTo({ url: "/pages/identity/index" });
+    void wx.navigateTo({ url: "/pages/identity/index" });
   },
 
   goProfile() {
-    wx.navigateTo({ url: "/pages/profile/index" });
+    void wx.navigateTo({ url: "/pages/profile/index" });
   },
 
   async loadProfile() {
     try {
       const [student, earnings, identity] = await Promise.all([
-        request("/v1/student/profile"),
-        request("/v1/student/earnings"),
-        request("/v1/identity/verification"),
+        request<StudentProfileResponse>("/v1/student/profile"),
+        request<EarningsSummaryResponse>("/v1/student/earnings"),
+        request<IdentityVerificationResponse>("/v1/identity/verification"),
       ]);
       const verification = identity.verification || {};
       const identityVerified = verification.status === "VERIFIED";
@@ -93,9 +191,10 @@ Page({
           if (item.label === "常驻区域与接单半径") {
             return {
               ...item,
-              desc: `当前定位周边 · 约 ${student.serviceRadiusKm}km 内`,
+              desc: `当前定位周边 · 约 ${student.serviceRadiusKm ?? 5}km 内`,
             };
           }
+
           return item;
         }),
         reviewNote: student.verificationNote || "",
@@ -104,7 +203,7 @@ Page({
       });
     } catch (error) {
       this.setData({ loading: false });
-      wx.showToast({ icon: "none", title: error.message });
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     }
   },
 
@@ -112,21 +211,24 @@ Page({
 
   onFieldInput(event) {
     const field = event.currentTarget.dataset.field;
-    if (field) {
+
+    if (isVerifyField(field)) {
       this.setData({ [field]: event.detail.value });
     }
   },
 
   onMenu() {
-    wx.showToast({ icon: "none", title: "更多偏好设置即将上线" });
+    void wx.showToast({ icon: "none", title: "更多偏好设置即将上线" });
   },
 
   onPullDownRefresh() {
-    this.loadProfile().finally(() => wx.stopPullDownRefresh());
+    void this.loadProfile().finally(() => {
+      void wx.stopPullDownRefresh();
+    });
   },
 
   onShow() {
-    this.loadProfile();
+    void this.loadProfile();
   },
 
   openChsiSheet() {
@@ -142,7 +244,7 @@ Page({
         "登录学信网，申请《教育部学籍在线验证报告》。打开报告后，填写报告中的在线验证码，并确保报告在审核期间有效。",
       success: (result) => {
         if (result.confirm) {
-          wx.setClipboardData({ data: "https://www.chsi.com.cn/xlcx/" });
+          void wx.setClipboardData({ data: "https://www.chsi.com.cn/xlcx/" });
         }
       },
       title: "获取学籍在线验证码",
@@ -156,48 +258,57 @@ Page({
     const major = this.data.majorInput.trim();
     const chsiCode = this.data.chsiCodeInput.trim();
     const enrollmentYear = Number(this.data.enrollmentYearInput);
+
     if (realName.length < 2) {
-      wx.showToast({ icon: "none", title: "请填写真实姓名" });
+      void wx.showToast({ icon: "none", title: "请填写真实姓名" });
       return;
     }
+
     if (!school) {
-      wx.showToast({ icon: "none", title: "请填写就读高校" });
+      void wx.showToast({ icon: "none", title: "请填写就读高校" });
       return;
     }
+
     if (studentNo.length < 4) {
-      wx.showToast({ icon: "none", title: "请填写有效学号" });
+      void wx.showToast({ icon: "none", title: "请填写有效学号" });
       return;
     }
+
     if (
       !Number.isInteger(enrollmentYear) ||
       enrollmentYear < 1980 ||
       enrollmentYear > new Date().getFullYear()
     ) {
-      wx.showToast({ icon: "none", title: "请填写有效入学年份" });
+      void wx.showToast({ icon: "none", title: "请填写有效入学年份" });
       return;
     }
+
     if (chsiCode.length < 6) {
-      wx.showToast({ icon: "none", title: "请填写学信网在线验证码" });
+      void wx.showToast({ icon: "none", title: "请填写学信网在线验证码" });
       return;
     }
+
     if (!this.data.agreed) {
-      wx.showToast({ icon: "none", title: "请先勾选同意核验" });
+      void wx.showToast({ icon: "none", title: "请先勾选同意核验" });
       return;
     }
+
     if (this.data.submitting) {
       return;
     }
+
     this.setData({ submitting: true });
+
     try {
       await request("/v1/student/verification", {
         data: { chsiCode, enrollmentYear, major, realName, school, studentNo },
         method: "POST",
       });
-      wx.showToast({ icon: "success", title: "已提交，等待审核" });
+      void wx.showToast({ icon: "success", title: "已提交，等待审核" });
       this.setData({ showChsiSheet: false });
       await this.loadProfile();
     } catch (error) {
-      wx.showToast({ icon: "none", title: error.message });
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     } finally {
       this.setData({ submitting: false });
     }
@@ -205,7 +316,7 @@ Page({
 
   switchOwner() {
     tapFeedback();
-    wx.reLaunch({ url: "/pages/owner/home/index" });
+    void wx.reLaunch({ url: "/pages/owner/home/index" });
   },
 
   toggleAgreed() {

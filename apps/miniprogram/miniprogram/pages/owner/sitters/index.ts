@@ -1,0 +1,277 @@
+import {
+  getErrorCode,
+  getErrorMessage,
+  mediaUrl,
+  request,
+} from "../../../utils/api.js";
+import { BADGE_LABELS, tapFeedback } from "../../../utils/format.js";
+
+type DecoratedMatchedSitter = MatchedSitterInput & {
+  avatarUrl: string;
+  badgeLabels: string[];
+  distanceText: string;
+  introText: string;
+  ratingText: string;
+  reviews: SitterReview[];
+};
+
+type MatchedSitterInput = {
+  avatar?: string;
+  badges?: string[];
+  distanceKm?: number;
+  doneCount?: number;
+  id: string;
+  intro?: string;
+  name: string;
+  rating?: number;
+  reviews?: SitterReview[];
+  school?: string;
+};
+
+type OwnerAddressResponse = {
+  community?: string;
+  latitude?: number;
+  locationName?: string;
+  longitude?: number;
+};
+
+type SitterMatchResponse = {
+  expandedTo10Km?: boolean;
+  matchSummary?: string;
+  originName?: string;
+  searchRadiusKm?: number;
+  sitters?: MatchedSitterInput[];
+};
+
+type SitterReview = {
+  comment: string;
+  dateText?: string;
+  reviewerName?: string;
+  stars: number;
+};
+
+type SittersPageCustom = {
+  confirmChoice: () => void;
+  goAddressManage: () => void;
+  goOpenPublish: () => void;
+  loadMatch: (showLoading?: boolean) => Promise<void>;
+  retry: () => void;
+  selectCategory: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: string }
+    >,
+  ) => void;
+  selectSitter: (
+    event: WechatMiniprogram.TouchEvent<Record<string, never>, { id?: string }>,
+  ) => void;
+};
+
+type SittersPageData = {
+  category: string;
+  error: string;
+  expandedTo10Km: boolean;
+  loading: boolean;
+  matchSummary: string;
+  needAddress: boolean;
+  originName: string;
+  petId: string;
+  searchRadiusKm: number;
+  selectedId: string;
+  selectedSitter: DecoratedMatchedSitter | null;
+  sitters: DecoratedMatchedSitter[];
+};
+
+Page<SittersPageData, SittersPageCustom>({
+  confirmChoice() {
+    const chosen = this.data.selectedSitter;
+
+    if (!chosen) {
+      return;
+    }
+
+    tapFeedback();
+    const params = [
+      "mode=direct",
+      `sitterId=${encodeURIComponent(chosen.id)}`,
+      `sitterName=${encodeURIComponent(chosen.name)}`,
+    ];
+
+    if (this.data.category) {
+      params.push(`category=${encodeURIComponent(this.data.category)}`);
+    }
+
+    if (this.data.petId) {
+      params.push(`petId=${encodeURIComponent(this.data.petId)}`);
+    }
+
+    void wx.navigateTo({
+      url: `/pages/owner/publish/index?${params.join("&")}`,
+    });
+  },
+
+  data: {
+    category: "",
+    error: "",
+    expandedTo10Km: false,
+    loading: true,
+    matchSummary: "",
+    needAddress: false,
+    originName: "",
+    petId: "",
+    searchRadiusKm: 5,
+    selectedId: "",
+    selectedSitter: null,
+    sitters: [],
+  },
+
+  goAddressManage() {
+    tapFeedback();
+    void wx.reLaunch({ url: "/pages/owner/me/index?openAddress=1" });
+  },
+
+  goOpenPublish() {
+    tapFeedback();
+    void wx.navigateTo({
+      url: `/pages/owner/publish/index?category=${this.data.category || "FEEDING"}`,
+    });
+  },
+
+  async loadMatch(showLoading = true) {
+    if (showLoading) {
+      this.setData({ error: "", loading: true, needAddress: false });
+    }
+
+    try {
+      const addr = await request<null | OwnerAddressResponse>(
+        "/v1/owner/address",
+      );
+
+      if (!addr || !addr.latitude || !addr.longitude) {
+        this.setData({
+          loading: false,
+          needAddress: true,
+          selectedId: "",
+          selectedSitter: null,
+          sitters: [],
+        });
+        return;
+      }
+
+      const queryParts = [
+        `lat=${encodeURIComponent(addr.latitude)}`,
+        `lng=${encodeURIComponent(addr.longitude)}`,
+      ];
+
+      if (this.data.category) {
+        queryParts.push(`category=${encodeURIComponent(this.data.category)}`);
+      }
+
+      const res = await request<SitterMatchResponse>(
+        `/v1/sitters/match?${queryParts.join("&")}`,
+      );
+      const sitters: DecoratedMatchedSitter[] = (res.sitters || []).map(
+        (item) => ({
+          ...item,
+          avatarUrl: mediaUrl(item.avatar) || "/assets/avatars/student-1.jpg",
+          badgeLabels: (item.badges || ["IDENTITY_VERIFIED"])
+            .slice(0, 3)
+            .map((code) => BADGE_LABELS[code] || code),
+          distanceText: Number(item.distanceKm || 0).toFixed(1),
+          introText:
+            item.intro ||
+            "已通过 18+ 实名核验，耐心细心，熟悉上门喂养与遛狗照护。",
+          ratingText:
+            item.rating && item.rating > 0
+              ? Number(item.rating).toFixed(1)
+              : "4.8",
+          reviews:
+            item.reviews && item.reviews.length
+              ? item.reviews
+              : [
+                  {
+                    comment:
+                      "照护很细致，准时签到并拍了清晰照片和视频，毛孩子很喜欢！",
+                    dateText: "近期好评",
+                    reviewerName: "邻里宠友",
+                    stars: 5,
+                  },
+                ],
+        }),
+      );
+      const defaultPick =
+        sitters.find((s) => s.id === this.data.selectedId) ||
+        sitters[0] ||
+        null;
+      this.setData({
+        error: "",
+        expandedTo10Km: Boolean(res.expandedTo10Km),
+        loading: false,
+        matchSummary: res.matchSummary || "",
+        needAddress: false,
+        originName:
+          res.originName ||
+          addr.locationName ||
+          addr.community ||
+          "我的服务地址",
+        searchRadiusKm: res.searchRadiusKm || 5,
+        selectedId: defaultPick ? defaultPick.id : "",
+        selectedSitter: defaultPick,
+        sitters,
+      });
+    } catch (error) {
+      if (getErrorCode(error) === "ADDRESS_REQUIRED") {
+        this.setData({ loading: false, needAddress: true });
+        return;
+      }
+
+      this.setData({
+        error: getErrorMessage(error, "加载失败"),
+        loading: false,
+      });
+    }
+  },
+
+  onLoad(options) {
+    this.setData({
+      category: options.category ? decodeURIComponent(options.category) : "",
+      petId: options.petId ? decodeURIComponent(options.petId) : "",
+    });
+    void this.loadMatch();
+  },
+
+  onPullDownRefresh() {
+    void this.loadMatch(false).finally(() => {
+      void wx.stopPullDownRefresh();
+    });
+  },
+
+  onShow() {
+    if (this.data.needAddress) {
+      void this.loadMatch();
+    }
+  },
+
+  retry() {
+    void this.loadMatch();
+  },
+
+  selectCategory(event) {
+    tapFeedback();
+    const value = event.currentTarget.dataset.value || "";
+
+    if (value === this.data.category) {
+      return;
+    }
+
+    this.setData({ category: value });
+    void this.loadMatch();
+  },
+
+  selectSitter(event) {
+    tapFeedback();
+    const id = event.currentTarget.dataset.id || "";
+    const selectedSitter = this.data.sitters.find((s) => s.id === id) || null;
+    this.setData({ selectedId: id, selectedSitter });
+  },
+});

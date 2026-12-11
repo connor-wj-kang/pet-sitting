@@ -1,7 +1,235 @@
+import type { DateStamp, MoodCode } from "./moment-card.js";
+
 import { mediaUrl } from "./api.js";
 import { formatDateStamp, getMoodTheme } from "./moment-card.js";
 
-const STATUS_META = {
+export type DecoratedBid = BidInput & {
+  avatar: string;
+  distanceText: string;
+  priceText: string;
+  ratingText: string;
+};
+
+export type DecoratedPost = Omit<PostInput, "author" | "images"> & {
+  author: {
+    avatar?: string;
+    avatarUrl: string;
+    id?: string;
+    initial: string;
+    name?: string;
+    ownerVerified?: boolean;
+    studentVerified?: boolean;
+    verified: boolean;
+  };
+  dateStamp: DateStamp;
+  hugCount: number;
+  huggedByMe: boolean;
+  images: Array<{ path: string; url: string }>;
+  isPrivate: boolean;
+  moderationStatus: string;
+  mood: MoodCode;
+  moodAccent: string;
+  moodAccentSoft: string;
+  moodBg: string;
+  moodIcon: string;
+  moodName: string;
+  moodPrompt: string;
+  moodStamp: string;
+  statusClass: string;
+  statusText: string;
+  timeText: string;
+  visibility: string;
+};
+
+export type DecoratedTask = Omit<
+  TaskInput,
+  "fulfillment" | "pet" | "photos"
+> & {
+  amountText: string;
+  baseAmountText: string;
+  budgetText: string;
+  canDispute: boolean;
+  canPay: boolean;
+  canRefund: boolean;
+  categoryLabel: string;
+  distanceText: string;
+  feeText: string;
+  fulfillment: DecoratedFulfillment | null;
+  hasOrder: boolean;
+  isDone: boolean;
+  isFulfilling: boolean;
+  isWalking: boolean;
+  orderStatusText: string;
+  ownerFeeText: string;
+  paymentStatusText: string;
+  payRemainingText: string;
+  pet: TaskPetInput & { image: string };
+  photos: string[];
+  priceText: string;
+  refundAmountText: string;
+  refundStatusClass: string;
+  refundStatusText: string;
+  remainingText: string;
+  servicesInline: string;
+  servicesText: string;
+  serviceTitle: string;
+  settlementStatusClass: string;
+  settlementStatusText: string;
+  sitterFeeText: string;
+  statusClass: string;
+  statusText: string;
+  studentReceiveText: string;
+  visitDays: number;
+  visitDaysText: string;
+  winnerAvatar: string;
+  winnerName: string;
+};
+
+export type PostInput = {
+  author?: {
+    avatar?: string;
+    id?: string;
+    name?: string;
+    ownerVerified?: boolean;
+    studentVerified?: boolean;
+  };
+  content?: string;
+  createdAt?: number | string;
+  hugCount?: number;
+  huggedByMe?: boolean;
+  id?: string;
+  images?: string[];
+  milestoneText?: string;
+  moderationStatus?: string;
+  mood?: string;
+  petBreed?: string;
+  petId?: string;
+  petName?: string;
+  visibility?: string;
+};
+
+export type TaskInput = {
+  addressDetail?: string;
+  bids?: BidInput[];
+  budgetFen?: number;
+  checklist?: string[];
+  community?: string;
+  dispute?: null | { category?: string; description?: string; status?: string };
+  distanceKm?: null | number;
+  fulfillment?: FulfillmentInput | null;
+  id?: string;
+  mode?: string;
+  myBid?: null | TaskBidSummary;
+  note?: string;
+  order?: null | {
+    amountFen?: number;
+    baseAmountFen?: number;
+    feeFen?: number;
+    ownerFeeFen?: number;
+    paymentStatus?: string;
+    sitterFeeFen?: number;
+    status: string;
+    studentFen?: number;
+  };
+  orderId?: string;
+  payRemainingSec?: number;
+  pet?: null | TaskPetInput;
+  photos?: string[];
+  priceFen?: number;
+  rated?: boolean;
+  refund?: null | { amountFen?: number; reason?: string; status: string };
+  remainingSec?: number;
+  serviceCategory?: string;
+  serviceDate?: string;
+  serviceDateText?: string;
+  services?: string[];
+  settlement?: null | { status: string };
+  status: string;
+  timeWindow?: string;
+  visitDays?: number;
+  walkDurationMinutes?: number;
+  winner?: null | {
+    avatar?: string;
+    id?: string;
+    name?: string;
+    rating?: number;
+  };
+};
+
+type BidInput = {
+  id?: string;
+  message?: string;
+  priceFen: number;
+  student: {
+    avatar?: string;
+    distanceKm?: number;
+    doneCount?: number;
+    id?: string;
+    name?: string;
+    rating?: number;
+    school?: string;
+    verified?: boolean;
+  };
+};
+
+type DecoratedFulfillment = FulfillmentInput & {
+  allProofPhotos: string[];
+  arriveDistanceText: string;
+  arrivedTimeText: string;
+  arrivePhotoUrl: string;
+  checklistDone: string[];
+  checklistDoneCount: number;
+  checklistStatus: Array<{ done: boolean; label: string }>;
+  checklistTotalCount: number;
+  durationSeconds: number;
+  durationText: string;
+  hasAnyProof: boolean;
+  leaveDistanceText: string;
+  leavePhotoUrl: string;
+  leftTimeText: string;
+  minDurationMinutes: number;
+  minDurationSeconds: number;
+  processPhotoUrls: string[];
+};
+
+type FulfillmentInput = {
+  arrivedAt?: number | string;
+  arriveDistanceM?: number;
+  arrivePhoto?: string;
+  checklistDone?: string[];
+  durationSeconds?: number;
+  leaveDistanceM?: number;
+  leavePhoto?: string;
+  leftAt?: number | string;
+  minDurationSeconds?: number;
+  processPhotos?: string[];
+  strictVerified?: boolean;
+};
+
+type StatusMetaEntry = {
+  text: string;
+  tone: string;
+};
+
+type TaskBidSummary = {
+  id?: string;
+  message?: string;
+  priceFen: number;
+  status: string;
+};
+
+type TaskPetInput = {
+  age?: string;
+  breed?: string;
+  flags?: string[];
+  id?: string;
+  image?: string;
+  name?: string;
+  note?: string;
+  species?: string;
+};
+
+const STATUS_META: Record<string, StatusMetaEntry> = {
   BIDDING: { text: "竞价中", tone: "primary" },
   BOOKED: { text: "已预约", tone: "secondary" },
   CANCELLED: { text: "已取消", tone: "neutral" },
@@ -30,13 +258,13 @@ const STATUS_META = {
   UNPAID: { text: "待支付", tone: "accent" },
 };
 
-const money = (fen) => {
+const money = (fen?: null | number): string => {
   const value = Number(fen || 0) / 100;
 
   return Number.isInteger(value) ? String(value) : value.toFixed(2);
 };
 
-const fmtTime = (seconds) => {
+const fmtTime = (seconds?: null | number): string => {
   const total = Math.max(0, Number(seconds) || 0);
   const minutes = Math.floor(total / 60);
   const secs = Math.floor(total % 60);
@@ -44,7 +272,7 @@ const fmtTime = (seconds) => {
   return `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 };
 
-const formatClock = (value) => {
+const formatClock = (value?: null | number | string): string => {
   if (!value) {
     return "";
   }
@@ -58,7 +286,7 @@ const formatClock = (value) => {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 };
 
-const formatDurationText = (seconds) => {
+const formatDurationText = (seconds?: null | number): string => {
   const total = Math.max(0, Math.floor(Number(seconds) || 0));
 
   if (total === 0) {
@@ -79,14 +307,14 @@ const formatDurationText = (seconds) => {
   return `${mins} 分 ${secs} 秒`;
 };
 
-const BADGE_LABELS = {
+const BADGE_LABELS: Record<string, string> = {
   COLLEGE_VERIFIED: "高校学籍徽章",
   EARLY_BIRD: "早鸟宠护师",
   GOLD_SITTER: "金牌宠护师",
   IDENTITY_VERIFIED: "实名核验",
 };
 
-const decorateFulfillment = (task) => {
+const decorateFulfillment = (task: TaskInput): DecoratedFulfillment | null => {
   const raw = task.fulfillment;
   const photos = (task.photos || []).map(mediaUrl);
 
@@ -108,7 +336,7 @@ const decorateFulfillment = (task) => {
   const checklistDone = Array.isArray(raw.checklistDone)
     ? raw.checklistDone
     : [];
-  const checklistDoneMap = {};
+  const checklistDoneMap: Record<string, boolean> = {};
 
   for (const item of checklistDone) {
     checklistDoneMap[item] = true;
@@ -126,12 +354,14 @@ const decorateFulfillment = (task) => {
     ...processPhotoUrls,
     leavePhotoUrl,
   ].filter(Boolean);
+  const arriveDistanceM = raw.arriveDistanceM ?? 0;
+  const leaveDistanceM = raw.leaveDistanceM ?? 0;
 
   return {
     ...raw,
     allProofPhotos,
     arriveDistanceText:
-      raw.arriveDistanceM > 0 ? `${raw.arriveDistanceM}m` : "≤500m 现场",
+      arriveDistanceM > 0 ? `${arriveDistanceM}m` : "≤500m 现场",
     arrivedTimeText: formatClock(raw.arrivedAt),
     arrivePhotoUrl,
     checklistDone,
@@ -146,8 +376,7 @@ const decorateFulfillment = (task) => {
       processPhotoUrls.length ||
       leavePhotoUrl,
     ),
-    leaveDistanceText:
-      raw.leaveDistanceM > 0 ? `${raw.leaveDistanceM}m` : "≤500m 现场",
+    leaveDistanceText: leaveDistanceM > 0 ? `${leaveDistanceM}m` : "≤500m 现场",
     leavePhotoUrl,
     leftTimeText: formatClock(raw.leftAt),
     minDurationMinutes: Math.max(1, Math.round(minDurationSeconds / 60)),
@@ -156,22 +385,22 @@ const decorateFulfillment = (task) => {
   };
 };
 
-const decorateTask = (task) => {
-  const meta = STATUS_META[task.status] || {
+const decorateTask = (task: TaskInput): DecoratedTask => {
+  const meta = STATUS_META[task.status] ?? {
     text: task.status,
     tone: "neutral",
   };
   const refundMeta = task.refund
-    ? STATUS_META[task.refund.status] || {
+    ? (STATUS_META[task.refund.status] ?? {
         text: task.refund.status,
         tone: "neutral",
-      }
+      })
     : null;
   const settleMeta = task.settlement
-    ? STATUS_META[task.settlement.status] || {
+    ? (STATUS_META[task.settlement.status] ?? {
         text: task.settlement.status,
         tone: "neutral",
-      }
+      })
     : null;
   const services = task.services || [];
   const isWalking = task.serviceCategory === "WALKING";
@@ -196,11 +425,12 @@ const decorateTask = (task) => {
         task.status,
       ) && !task.dispute,
     canPay: task.status === "PENDING_PAYMENT",
-    canRefund:
+    canRefund: Boolean(
       task.status === "BOOKED" &&
       task.order &&
       task.order.status === "PAID" &&
       !task.refund,
+    ),
     categoryLabel: isWalking ? "上门遛狗" : "上门喂养",
     distanceText:
       task.distanceKm !== undefined && task.distanceKm !== null
@@ -218,13 +448,13 @@ const decorateTask = (task) => {
     ].includes(task.status),
     isWalking,
     orderStatusText: task.order
-      ? (STATUS_META[task.order.status] || { text: task.order.status }).text
+      ? (STATUS_META[task.order.status] ?? { text: task.order.status }).text
       : "",
     ownerFeeText: task.order ? money(task.order.ownerFeeFen || 0) : "0",
     paymentStatusText:
       task.order && task.order.paymentStatus
         ? (
-            STATUS_META[task.order.paymentStatus] || {
+            STATUS_META[task.order.paymentStatus] ?? {
               text: task.order.paymentStatus,
             }
           ).text
@@ -232,7 +462,7 @@ const decorateTask = (task) => {
     payRemainingText: fmtTime(task.payRemainingSec),
     pet: {
       ...(task.pet || {}),
-      image: mediaUrl(task.pet && task.pet.image),
+      image: mediaUrl(task.pet?.image),
     },
     photos: (task.photos || []).map(mediaUrl),
     priceText: money(task.priceFen),
@@ -257,11 +487,11 @@ const decorateTask = (task) => {
     visitDaysText: visitDays > 1 ? `连约 ${visitDays} 天` : "单日服务",
     winner,
     winnerAvatar: winner ? winner.avatar : "",
-    winnerName: winner ? winner.name : "",
+    winnerName: winner?.name || "",
   };
 };
 
-const decorateBid = (bid) => ({
+const decorateBid = (bid: BidInput): DecoratedBid => ({
   ...bid,
   avatar: mediaUrl(bid.student.avatar),
   distanceText: Number(bid.student.distanceKm || 0).toFixed(1),
@@ -273,13 +503,17 @@ const decorateBid = (bid) => ({
   },
 });
 
-const tapFeedback = () => {
-  if (wx.vibrateShort) {
-    wx.vibrateShort({ type: "light" });
+const tapFeedback = (): void => {
+  if (typeof wx.vibrateShort === "function") {
+    void wx.vibrateShort({ type: "light" });
   }
 };
 
-const relativeTime = (value) => {
+const relativeTime = (value?: null | number | string): string => {
+  if (value === undefined || value === null || value === "") {
+    return "";
+  }
+
   const time = new Date(value).getTime();
 
   if (!Number.isFinite(time)) {
@@ -309,7 +543,7 @@ const relativeTime = (value) => {
   return `${date.getMonth() + 1}月${date.getDate()}日`;
 };
 
-const decoratePost = (post) => {
+const decoratePost = (post: PostInput): DecoratedPost => {
   const author = post.author || {};
   const moderationStatus = post.moderationStatus || "APPROVED";
   const statusText =
@@ -339,7 +573,7 @@ const decoratePost = (post) => {
     hugCount: Number(post.hugCount || 0),
     huggedByMe: Boolean(post.huggedByMe),
     images: (post.images || []).map((raw) => ({
-      path: String(raw).split("?")[0],
+      path: String(raw).split("?")[0] ?? "",
       url: mediaUrl(raw),
     })),
     isPrivate: (post.visibility || "PUBLIC") === "PRIVATE",

@@ -1,10 +1,36 @@
+import type { AppInstance, AuthProfile, AuthSession } from "./utils/api.js";
+
+import { createApiError, getErrorMessage } from "./utils/api.js";
+
 const DEFAULT_DEV_API_BASE = "http://127.0.0.1:3211";
 const DEFAULT_PROD_API_BASE = "https://site.homepet.cn";
 const DEVICE_KEY = "zoo.deviceId";
 const PROFILE_KEY = "zoo.authProfile";
 const TOKEN_KEY = "zoo.authToken";
 
-const loginCode = () =>
+type LoginPayload = {
+  avatar: string;
+  code: string;
+  deviceId: string;
+  nickname: string;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const readStoredString = (key: string): string => {
+  const value: unknown = wx.getStorageSync(key);
+
+  return typeof value === "string" ? value : "";
+};
+
+const readStoredProfile = (): AuthProfile | null => {
+  const value: unknown = wx.getStorageSync(PROFILE_KEY);
+
+  return isRecord(value) ? value : null;
+};
+
+const loginCode = (): Promise<string> =>
   new Promise((resolve) => {
     wx.login({
       fail: () => resolve(""),
@@ -12,33 +38,46 @@ const loginCode = () =>
     });
   });
 
-const extractSession = (body) => {
-  if (!body || typeof body !== "object") {
+const extractSession = (body: unknown): AuthSession | null => {
+  if (!isRecord(body)) {
     return null;
   }
 
-  const candidate =
-    body.data && typeof body.data === "object" ? body.data : body;
+  const candidate = isRecord(body.data) ? body.data : body;
 
   if (typeof candidate.token === "string" && candidate.token.length > 0) {
-    return candidate;
+    const profile: AuthProfile | null = isRecord(candidate.profile)
+      ? candidate.profile
+      : null;
+
+    return {
+      profile,
+      token: candidate.token,
+    };
   }
 
   return null;
 };
 
-const extractErrorInfo = (body, statusCode) => {
-  const payload = body && typeof body === "object" ? body : {};
-  const nested =
-    payload.error && typeof payload.error === "object" ? payload.error : null;
-  const code = nested?.code ?? payload.code;
+const extractErrorInfo = (
+  body: unknown,
+  statusCode: number,
+): { code: string | undefined; message: string } => {
+  const payload = isRecord(body) ? body : {};
+  const nested = isRecord(payload.error) ? payload.error : null;
+  const rawCode = nested?.code ?? payload.code;
+  const code = typeof rawCode === "string" ? rawCode : undefined;
+  const nestedMessage =
+    typeof nested?.message === "string" ? nested.message : "";
+  const payloadMessage =
+    typeof payload.message === "string" ? payload.message : "";
   const message =
-    nested?.message || payload.message || `登录失败（${statusCode}）`;
+    nestedMessage || payloadMessage || `登录失败（${statusCode}）`;
 
   return { code, message };
 };
 
-const requestLogin = (url, data) =>
+const requestLogin = (url: string, data: LoginPayload): Promise<AuthSession> =>
   new Promise((resolve, reject) => {
     wx.request({
       data,
@@ -61,18 +100,15 @@ const requestLogin = (url, data) =>
           response.data,
           response.statusCode,
         );
-        const error = new Error(message);
-        error.code = code;
-        error.statusCode = response.statusCode;
-        reject(error);
+        reject(createApiError(message, response.statusCode, code));
       },
       timeout: 10000,
       url,
     });
   });
 
-const deviceID = () => {
-  let value = wx.getStorageSync(DEVICE_KEY);
+const deviceID = (): string => {
+  let value = readStoredString(DEVICE_KEY);
 
   if (!value) {
     value = `wx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
@@ -82,16 +118,22 @@ const deviceID = () => {
   return value;
 };
 
-const defaultApiBase = () => {
-  const saved = wx.getStorageSync("apiBase");
+const defaultApiBase = (): string => {
+  const saved = readStoredString("apiBase");
 
   if (saved) {
     return saved;
   }
 
   try {
-    const info = wx.getAccountInfoSync && wx.getAccountInfoSync();
-    const sys = wx.getSystemInfoSync && wx.getSystemInfoSync();
+    const info =
+      typeof wx.getAccountInfoSync === "function"
+        ? wx.getAccountInfoSync()
+        : null;
+    const sys =
+      typeof wx.getSystemInfoSync === "function"
+        ? wx.getSystemInfoSync()
+        : null;
 
     if (
       info &&
@@ -109,7 +151,9 @@ const defaultApiBase = () => {
   return DEFAULT_PROD_API_BASE;
 };
 
-App({
+App<AppInstance>({
+  authPromise: null,
+
   clearSession() {
     this.globalData.token = "";
     this.globalData.profile = null;
@@ -163,9 +207,9 @@ App({
     }
 
     const baseUrl = this.globalData.apiBase.replace(/\/$/, "");
-    await new Promise((resolve) => {
+    await new Promise<void>((resolve) => {
       wx.request({
-        complete: resolve,
+        complete: () => resolve(),
         header: {
           Authorization: `Bearer ${token}`,
           "content-type": "application/json",
@@ -177,10 +221,10 @@ App({
   },
 
   onLaunch() {
-    this.globalData.token = wx.getStorageSync(TOKEN_KEY) || "";
-    this.globalData.profile = wx.getStorageSync(PROFILE_KEY) || null;
-    this.globalData.authReady = this.ensureAuth().catch((error) => {
-      this.globalData.authError = error.message;
+    this.globalData.token = readStoredString(TOKEN_KEY);
+    this.globalData.profile = readStoredProfile();
+    this.globalData.authReady = this.ensureAuth().catch((error: unknown) => {
+      this.globalData.authError = getErrorMessage(error, "登录失败");
 
       return "";
     });

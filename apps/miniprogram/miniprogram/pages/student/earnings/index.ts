@@ -1,4 +1,4 @@
-import { request } from "../../../utils/api.js";
+import { getErrorMessage, request } from "../../../utils/api.js";
 import {
   money,
   relativeTime,
@@ -6,15 +6,113 @@ import {
   tapFeedback,
 } from "../../../utils/format.js";
 
-const WITHDRAWAL_STATUS_META = {
+type DecoratedEarningRecord = EarningRecordInput & {
+  amountText: string;
+  feeText: string;
+  statusText: string;
+  studentText: string;
+};
+
+type DecoratedWithdrawal = WithdrawalInput & {
+  amountText: string;
+  orderCount: number;
+  statusClass: string;
+  statusText: string;
+  timeText: string;
+};
+
+type EarningRecordInput = {
+  amountFen?: number;
+  createdAt?: number | string;
+  feeFen?: number;
+  id?: string;
+  orderId?: string;
+  petName?: string;
+  serviceDateText?: string;
+  status: string;
+  studentFen?: number;
+};
+
+type EarningsPageCustom = {
+  contactFinance: () => void;
+  executeWithdraw: () => Promise<void>;
+  goTasks: () => void;
+  loadEarnings: () => Promise<void>;
+  requestWithdraw: () => void;
+};
+
+type EarningsPageData = {
+  availableFen: number;
+  availableText: string;
+  canWithdraw: boolean;
+  completedOrders: number;
+  coolingText: string;
+  loading: boolean;
+  pendingText: string;
+  policy: EarningsPolicyView;
+  records: DecoratedEarningRecord[];
+  submitting: boolean;
+  totalText: string;
+  withdrawals: DecoratedWithdrawal[];
+  withdrawHint: string;
+  withdrawingText: string;
+  withdrawnText: string;
+};
+
+type EarningsPolicyInput = {
+  arrivalText?: string;
+  coolingHours?: number;
+  maxDailyFen?: number;
+  minAmountFen?: number;
+  scheduleText?: string;
+  weeklyFreeLimit?: number;
+  weeklyUsed?: number;
+};
+
+type EarningsPolicyView = {
+  arrivalText: string;
+  coolingHours: number;
+  maxDailyText: string;
+  minAmountFen: number;
+  minAmountText: string;
+  scheduleText: string;
+  weeklyFreeLimit: number;
+  weeklyLeft: number;
+  weeklyUsed: number;
+};
+
+type EarningsResponse = {
+  availableFen?: number;
+  completedOrders?: number;
+  coolingFen?: number;
+  pendingFen?: number;
+  policy?: EarningsPolicyInput;
+  records?: EarningRecordInput[];
+  totalFen?: number;
+  withdrawals?: WithdrawalInput[];
+  withdrawingFen?: number;
+  withdrawnFen?: number;
+};
+
+type WithdrawalInput = {
+  amountFen?: number;
+  createdAt?: number | string;
+  id?: string;
+  netAmountFen?: number;
+  note?: string;
+  settlementIds?: string[];
+  status: string;
+};
+
+const WITHDRAWAL_STATUS_META: Record<string, { cls: string; text: string }> = {
   PAID: { cls: "status-secondary", text: "已到账零钱" },
   PENDING: { cls: "status-accent", text: "打款处理中" },
   REJECTED: { cls: "status-neutral", text: "已退回余额" },
 };
 
-Page({
+Page<EarningsPageData, EarningsPageCustom>({
   contactFinance() {
-    wx.showModal({
+    void wx.showModal({
       content:
         "验收后经 24 小时冷静期无争议自动解冻，满 ¥50 即可申请免费提现（每周限 2 次，T+1 工作日到账微信零钱）；每周二 10:00 也会统一处理已达门槛的打款。如有疑问可联系客服核对订单号。",
       showCancel: false,
@@ -51,13 +149,33 @@ Page({
     withdrawnText: "0",
   },
 
+  async executeWithdraw() {
+    this.setData({ submitting: true });
+
+    try {
+      await request("/v1/student/withdrawals", {
+        data: {},
+        method: "POST",
+      });
+      void wx.showToast({
+        icon: "none",
+        title: "提现申请已提交，预计 T+1 到账",
+      });
+      await this.loadEarnings();
+    } catch (error) {
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+    } finally {
+      this.setData({ submitting: false });
+    }
+  },
+
   goTasks() {
-    wx.reLaunch({ url: "/pages/student/tasks/index" });
+    void wx.reLaunch({ url: "/pages/student/tasks/index" });
   },
 
   async loadEarnings() {
     try {
-      const earnings = await request("/v1/student/earnings");
+      const earnings = await request<EarningsResponse>("/v1/student/earnings");
       const rawPolicy = earnings.policy || {};
       const minAmountFen = Number(rawPolicy.minAmountFen || 5000);
       const maxDailyFen = Number(rawPolicy.maxDailyFen || 500000);
@@ -71,6 +189,7 @@ Page({
 
       let canWithdraw = false;
       let withdrawHint = "";
+
       if (weeklyLeft <= 0) {
         withdrawHint = `本周 ${weeklyFreeLimit} 次免费提现额度已用完，下周恢复`;
       } else if (availableFen < minAmountFen) {
@@ -80,11 +199,14 @@ Page({
         withdrawHint = `本次可全额提现 ¥${money(availableFen)} · 预计 T+1 工作日到账微信零钱`;
       }
 
-      const withdrawals = (earnings.withdrawals || []).map((item) => {
-        const st = WITHDRAWAL_STATUS_META[item.status] || {
+      const withdrawals: DecoratedWithdrawal[] = (
+        earnings.withdrawals || []
+      ).map((item) => {
+        const st = WITHDRAWAL_STATUS_META[item.status] ?? {
           cls: "status-neutral",
           text: item.status,
         };
+
         return {
           ...item,
           amountText: money(item.netAmountFen || item.amountFen),
@@ -95,19 +217,21 @@ Page({
         };
       });
 
-      const records = (earnings.records || []).map((item) => ({
-        ...item,
-        amountText: money(item.amountFen),
-        feeText: money(item.feeFen),
-        statusText: (STATUS_META[item.status] || { text: item.status }).text,
-        studentText: money(item.studentFen),
-      }));
+      const records: DecoratedEarningRecord[] = (earnings.records || []).map(
+        (item) => ({
+          ...item,
+          amountText: money(item.amountFen),
+          feeText: money(item.feeFen),
+          statusText: (STATUS_META[item.status] ?? { text: item.status }).text,
+          studentText: money(item.studentFen),
+        }),
+      );
 
       this.setData({
         availableFen,
         availableText: money(availableFen),
         canWithdraw,
-        completedOrders: earnings.completedOrders,
+        completedOrders: earnings.completedOrders ?? 0,
         coolingText: money(earnings.coolingFen),
         loading: false,
         pendingText: money(earnings.pendingFen),
@@ -134,54 +258,44 @@ Page({
       });
     } catch (error) {
       this.setData({ loading: false });
-      wx.showToast({ icon: "none", title: error.message });
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     }
   },
 
   onPullDownRefresh() {
-    this.loadEarnings().finally(() => wx.stopPullDownRefresh());
+    void this.loadEarnings().finally(() => {
+      void wx.stopPullDownRefresh();
+    });
   },
 
   onShow() {
-    this.loadEarnings();
+    void this.loadEarnings();
   },
 
   requestWithdraw() {
     if (this.data.submitting) {
       return;
     }
+
     if (!this.data.canWithdraw) {
-      wx.showToast({
+      void wx.showToast({
         icon: "none",
         title: this.data.withdrawHint || "暂不满足提现条件",
       });
       return;
     }
+
     tapFeedback();
     wx.showModal({
       confirmColor: "#4E8A6E",
       confirmText: "确认提现",
       content: `确认提现可提余额 ¥${this.data.availableText}？免手续费，预计 T+1 工作日打款至你绑定的微信零钱账户。`,
-      success: async (res) => {
+      success: (res) => {
         if (!res.confirm) {
           return;
         }
-        this.setData({ submitting: true });
-        try {
-          await request("/v1/student/withdrawals", {
-            data: {},
-            method: "POST",
-          });
-          wx.showToast({
-            icon: "none",
-            title: "提现申请已提交，预计 T+1 到账",
-          });
-          await this.loadEarnings();
-        } catch (error) {
-          wx.showToast({ icon: "none", title: error.message });
-        } finally {
-          this.setData({ submitting: false });
-        }
+
+        void this.executeWithdraw();
       },
       title: "申请提现到微信零钱",
     });

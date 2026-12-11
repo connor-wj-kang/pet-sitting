@@ -1,5 +1,263 @@
-import { mediaUrl, request } from "../../../utils/api.js";
+import type { AuthProfile } from "../../../utils/api.js";
+
+import { getErrorMessage, mediaUrl, request } from "../../../utils/api.js";
 import { money, tapFeedback } from "../../../utils/format.js";
+
+type AgreementInfo = {
+  title?: string;
+  version: string;
+};
+
+type ConsentField = "cameraConfirmed" | "mediaConsent" | "safetyConfirmed";
+
+type DayOption = {
+  label: string;
+  selected?: boolean;
+  value: string;
+};
+
+type DeadlineOption = {
+  label?: string;
+  minutes: number;
+  selected?: boolean;
+};
+
+type MetaResponse = {
+  communities: string[];
+  days: DayOption[];
+  deadlines: DeadlineOption[];
+  serviceTypes?: string[];
+  timeWindows: string[];
+};
+
+type OwnerAddress = {
+  community?: string;
+  detail?: string;
+  latitude?: number;
+  locationName?: string;
+  longitude?: number;
+};
+
+type OwnerHomeForPublish = {
+  address?: null | OwnerAddress;
+  pets?: OwnerPetInput[];
+  profile?: AuthProfile | null;
+};
+
+type OwnerPetInput = {
+  age?: string;
+  breed?: string;
+  flags?: string[];
+  id: string;
+  image?: string;
+  name?: string;
+  species?: string;
+};
+
+type PricingPreview = PricingPreviewInput & {
+  baseText: string;
+  ownerFeeText: string;
+  ownerPayText: string;
+};
+
+type PricingPreviewInput = {
+  baseAmountFen: number;
+  ownerFeeFen: number;
+  ownerFeeRate?: number;
+  ownerPayFen: number;
+  sitterFeeFen?: number;
+  sitterReceiveFen?: number;
+};
+
+type PublishPageCustom = {
+  changeBudget: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { delta?: number | string }
+    >,
+  ) => void;
+  changeDogWeight: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { delta?: number | string }
+    >,
+  ) => void;
+  changeVisitDays: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { delta?: number | string }
+    >,
+  ) => void;
+  chooseServiceLocation: () => void;
+  clearDirectSitter: () => void;
+  closeSheets: () => void;
+  confirmAllSafety: () => void;
+  goAddPet: () => void;
+  goIdentity: () => void;
+  noop: () => void;
+  onAddressInput: (event: WechatMiniprogram.Input) => void;
+  onNoteInput: (event: WechatMiniprogram.Input) => void;
+  openAddressSheet: () => void;
+  openBudgetSheet: () => void;
+  openSafetySheet: () => void;
+  ready?: boolean;
+  refreshPets: () => Promise<void>;
+  refreshPricingPreview: () => Promise<void>;
+  selectCategory: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: string }
+    >,
+  ) => void;
+  selectCommunity: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: string }
+    >,
+  ) => void;
+  selectDay: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: string }
+    >,
+  ) => void;
+  selectDeadline: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: number | string }
+    >,
+  ) => void;
+  selectMode: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: string }
+    >,
+  ) => void;
+  selectTime: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: string }
+    >,
+  ) => void;
+  selectWalkDuration: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: number | string }
+    >,
+  ) => void;
+  showAgreement: () => void;
+  submit: () => Promise<void>;
+  syncAllSafety: (next?: Partial<SafetyFlags>) => void;
+  toggleAgreement: () => void;
+  toggleConsent: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { field?: string }
+    >,
+  ) => void;
+  togglePet: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: string }
+    >,
+  ) => void;
+  toggleService: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      { value?: string }
+    >,
+  ) => void;
+};
+
+type PublishPageData = {
+  addressDetail: string;
+  agreement: AgreementInfo | null;
+  agreementAccepted: boolean;
+  agreementVersion: string;
+  allSafetyConfirmed: boolean;
+  budget: number;
+  cameraConfirmed: boolean;
+  community: string;
+  communityOptions: SelectableValue[];
+  dayOptions: Array<DayOption & { selected: boolean }>;
+  deadlineMinutes: number;
+  deadlineOptions: Array<DeadlineOption & { selected: boolean }>;
+  dogWeightKg: number;
+  identityVerified: boolean;
+  latitude: number;
+  loading: boolean;
+  locationName: string;
+  longitude: number;
+  mediaConsent: boolean;
+  mode: string;
+  note: string;
+  pageTitle: string;
+  petIds: string[];
+  pets: SelectablePet[];
+  pricingPreview: null | PricingPreview;
+  safetyConfirmed: boolean;
+  serviceCategory: ServiceCategory;
+  serviceDate: string;
+  serviceDateText: string;
+  serviceOptions: SelectableValue[];
+  showAddressSheet: boolean;
+  showBudgetSheet: boolean;
+  showSafetySheet: boolean;
+  submitting: boolean;
+  targetSitterId: string;
+  targetSitterName: string;
+  timeOptions: SelectableValue[];
+  timeWindow: string;
+  visitDays: number;
+  walkDurationMinutes: number;
+  walkDurationOptions: Array<{ label: string; value: number }>;
+};
+
+type PublishTaskPayload = {
+  addressDetail: string;
+  agreementAccepted: boolean;
+  agreementItems: string[];
+  agreementVersion: string;
+  bidDurationMinutes: number;
+  budgetFen: number;
+  community: string;
+  dogWeightKg?: number;
+  latitude: number;
+  locationName: string;
+  longitude: number;
+  mode: string;
+  note: string;
+  petId: string;
+  petIds: string[];
+  safetyConfirmed: boolean;
+  serviceCategory: ServiceCategory;
+  serviceDate: string;
+  serviceDateText: string;
+  services: string[];
+  targetSitterId: string;
+  timeWindow: string;
+  visitDays: number;
+  walkDurationMinutes?: number;
+};
+
+type SafetyFlags = {
+  agreementAccepted: boolean;
+  cameraConfirmed: boolean;
+  mediaConsent: boolean;
+  safetyConfirmed: boolean;
+};
+
+type SelectablePet = OwnerPetInput & {
+  image: string;
+  selected: boolean;
+};
+
+type SelectableValue = {
+  selected: boolean;
+  value: string;
+};
+
+type ServiceCategory = "FEEDING" | "WALKING";
 
 const FEEDING_SERVICES = ["喂食", "换水", "清理猫砂", "清理生活区", "拍照反馈"];
 const WALKING_SERVICES = ["牵绳遛狗", "饮水补给", "排便清理", "拍照反馈"];
@@ -9,13 +267,21 @@ const WALK_DURATIONS = [
   { label: "60 分钟", value: 60 },
 ];
 
-Page({
+const isConsentField = (value: unknown): value is ConsentField =>
+  value === "cameraConfirmed" ||
+  value === "mediaConsent" ||
+  value === "safetyConfirmed";
+
+const isServiceCategory = (value: unknown): value is ServiceCategory =>
+  value === "FEEDING" || value === "WALKING";
+
+Page<PublishPageData, PublishPageCustom>({
   changeBudget(event) {
     tapFeedback();
     const delta = Number(event.currentTarget.dataset.delta);
     const next = Math.max(30, Math.min(2000, this.data.budget + delta));
     this.setData({ budget: next });
-    this.refreshPricingPreview();
+    void this.refreshPricingPreview();
   },
 
   changeDogWeight(event) {
@@ -30,13 +296,15 @@ Page({
     const delta = Number(event.currentTarget.dataset.delta);
     const prevDays = this.data.visitDays;
     const nextDays = Math.max(1, Math.min(7, prevDays + delta));
+
     if (nextDays === prevDays) {
       return;
     }
+
     const perDay = Math.max(30, Math.round(this.data.budget / prevDays));
     const nextBudget = Math.max(30, Math.min(2000, perDay * nextDays));
     this.setData({ budget: nextBudget, visitDays: nextDays });
-    this.refreshPricingPreview();
+    void this.refreshPricingPreview();
   },
 
   chooseServiceLocation() {
@@ -45,7 +313,11 @@ Page({
         if ((error.errMsg || "").includes("cancel")) {
           return;
         }
-        wx.showToast({ icon: "none", title: "选择位置失败，请检查定位权限" });
+
+        void wx.showToast({
+          icon: "none",
+          title: "选择位置失败，请检查定位权限",
+        });
       },
       success: (result) => {
         const locationName = (
@@ -66,7 +338,7 @@ Page({
   clearDirectSitter() {
     tapFeedback();
     this.setData({ mode: "fixed", targetSitterId: "", targetSitterName: "" });
-    this.refreshPricingPreview();
+    void this.refreshPricingPreview();
   },
 
   closeSheets() {
@@ -134,11 +406,11 @@ Page({
   },
 
   goAddPet() {
-    wx.navigateTo({ url: "/pages/owner/pet-edit/index" });
+    void wx.navigateTo({ url: "/pages/owner/pet-edit/index" });
   },
 
   goIdentity() {
-    wx.navigateTo({ url: "/pages/identity/index" });
+    void wx.navigateTo({ url: "/pages/identity/index" });
   },
 
   noop() {},
@@ -148,47 +420,49 @@ Page({
   },
 
   async onLoad(options) {
-    const initCategory =
-      options && options.category === "WALKING" ? "WALKING" : "FEEDING";
+    const initCategory: ServiceCategory =
+      options.category === "WALKING" ? "WALKING" : "FEEDING";
     const initMode =
-      options && options.mode === "direct" && options.sitterId
-        ? "direct"
-        : "fixed";
-    const targetSitterId =
-      options && options.sitterId ? decodeURIComponent(options.sitterId) : "";
-    const targetSitterName =
-      options && options.sitterName
-        ? decodeURIComponent(options.sitterName)
-        : "";
-    const preferredPetId =
-      options && options.petId ? decodeURIComponent(options.petId) : "";
+      options.mode === "direct" && options.sitterId ? "direct" : "fixed";
+    const targetSitterId = options.sitterId
+      ? decodeURIComponent(options.sitterId)
+      : "";
+    const targetSitterName = options.sitterName
+      ? decodeURIComponent(options.sitterName)
+      : "";
+    const preferredPetId = options.petId
+      ? decodeURIComponent(options.petId)
+      : "";
+
     try {
       const [meta, home, agreement] = await Promise.all([
-        request("/v1/meta"),
-        request("/v1/owner/home"),
-        request("/v1/agreements/current?role=owner"),
+        request<MetaResponse>("/v1/meta"),
+        request<OwnerHomeForPublish>("/v1/owner/home"),
+        request<AgreementInfo>("/v1/agreements/current?role=owner"),
       ]);
       const rawPets = home.pets || [];
-      const hasPreferred =
-        preferredPetId && rawPets.some((p) => p.id === preferredPetId);
-      const pets = rawPets.map((pet, idx) => ({
+      const hasPreferred = Boolean(
+        preferredPetId && rawPets.some((p) => p.id === preferredPetId),
+      );
+      const pets: SelectablePet[] = rawPets.map((pet, idx) => ({
         ...pet,
         image: mediaUrl(pet.image),
         selected: hasPreferred ? pet.id === preferredPetId : idx === 0,
       }));
       const petIds = pets.filter((p) => p.selected).map((p) => p.id);
-      const day = meta.days[Math.min(1, meta.days.length - 1)] || meta.days[0];
+      const day = meta.days[Math.min(1, meta.days.length - 1)] ?? meta.days[0];
       const savedAddress = home.address || null;
       const rawServices =
         initCategory === "WALKING"
           ? WALKING_SERVICES
           : meta.serviceTypes || FEEDING_SERVICES;
+      const savedCommunity = savedAddress?.community || "";
       const community =
-        savedAddress && meta.communities.includes(savedAddress.community)
-          ? savedAddress.community
-          : meta.communities[0];
+        savedCommunity && meta.communities.includes(savedCommunity)
+          ? savedCommunity
+          : (meta.communities[0] ?? "");
       this.setData({
-        addressDetail: savedAddress ? savedAddress.detail : "",
+        addressDetail: savedAddress?.detail || "",
         agreement,
         agreementVersion: agreement.version,
         community,
@@ -198,24 +472,24 @@ Page({
         })),
         dayOptions: meta.days.map((item) => ({
           ...item,
-          selected: item.value === day.value,
+          selected: item.value === day?.value,
         })),
         deadlineOptions: meta.deadlines.map((item) => ({
           ...item,
           selected: item.minutes === 60,
         })),
-        identityVerified: Boolean(home.profile && home.profile.verified),
-        latitude: savedAddress ? savedAddress.latitude || 0 : 0,
+        identityVerified: Boolean(home.profile?.verified),
+        latitude: savedAddress?.latitude || 0,
         loading: false,
-        locationName: savedAddress ? savedAddress.locationName || "" : "",
-        longitude: savedAddress ? savedAddress.longitude || 0 : 0,
+        locationName: savedAddress?.locationName || "",
+        longitude: savedAddress?.longitude || 0,
         mode: initMode,
         pageTitle: initCategory === "WALKING" ? "预约上门遛狗" : "预约上门喂养",
         petIds,
         pets,
         serviceCategory: initCategory,
-        serviceDate: day.value,
-        serviceDateText: day.label,
+        serviceDate: day?.value ?? "",
+        serviceDateText: day?.label ?? "",
         serviceOptions: rawServices.map((value, idx) => ({
           selected: idx < 2 || value === "拍照反馈",
           value,
@@ -226,13 +500,13 @@ Page({
           selected: index === 0,
           value,
         })),
-        timeWindow: meta.timeWindows[0],
+        timeWindow: meta.timeWindows[0] ?? "",
       });
       this.ready = true;
-      this.refreshPricingPreview();
+      void this.refreshPricingPreview();
     } catch (error) {
       this.setData({ loading: false });
-      wx.showToast({ icon: "none", title: error.message });
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     }
   },
 
@@ -242,7 +516,7 @@ Page({
 
   onShow() {
     if (this.ready) {
-      this.refreshPets();
+      void this.refreshPets();
     }
   },
 
@@ -275,9 +549,9 @@ Page({
 
   async refreshPets() {
     try {
-      const home = await request("/v1/owner/home");
+      const home = await request<OwnerHomeForPublish>("/v1/owner/home");
       const selectedSet = new Set(this.data.petIds);
-      const pets = (home.pets || []).map((pet, idx) => ({
+      const pets: SelectablePet[] = (home.pets || []).map((pet, idx) => ({
         ...pet,
         image: mediaUrl(pet.image),
         selected: selectedSet.size ? selectedSet.has(pet.id) : idx === 0,
@@ -285,27 +559,29 @@ Page({
       const petIds = pets.filter((p) => p.selected).map((p) => p.id);
       const address = home.address;
       this.setData({
-        addressDetail:
-          this.data.addressDetail || (address ? address.detail : ""),
-        identityVerified: Boolean(home.profile && home.profile.verified),
+        addressDetail: this.data.addressDetail || address?.detail || "",
+        identityVerified: Boolean(home.profile?.verified),
         petIds,
         pets,
       });
     } catch (error) {
-      wx.showToast({ icon: "none", title: error.message });
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     }
   },
 
   async refreshPricingPreview() {
     try {
-      const preview = await request("/v1/pricing/preview", {
-        data: {
-          baseAmountFen: this.data.budget * 100,
-          serviceCategory: this.data.serviceCategory,
-          sitterId: this.data.targetSitterId || "",
+      const preview = await request<PricingPreviewInput>(
+        "/v1/pricing/preview",
+        {
+          data: {
+            baseAmountFen: this.data.budget * 100,
+            serviceCategory: this.data.serviceCategory,
+            sitterId: this.data.targetSitterId || "",
+          },
+          method: "POST",
         },
-        method: "POST",
-      });
+      );
       this.setData({
         pricingPreview: {
           ...preview,
@@ -321,9 +597,11 @@ Page({
 
   selectCategory(event) {
     const value = event.currentTarget.dataset.value;
-    if (value === this.data.serviceCategory) {
+
+    if (!isServiceCategory(value) || value === this.data.serviceCategory) {
       return;
     }
+
     tapFeedback();
     const rawServices =
       value === "WALKING" ? WALKING_SERVICES : FEEDING_SERVICES;
@@ -335,12 +613,12 @@ Page({
         value: s,
       })),
     });
-    this.refreshPricingPreview();
+    void this.refreshPricingPreview();
   },
 
   selectCommunity(event) {
     tapFeedback();
-    const value = event.currentTarget.dataset.value;
+    const value = event.currentTarget.dataset.value || "";
     this.setData({
       community: value,
       communityOptions: this.data.communityOptions.map((item) => ({
@@ -352,7 +630,7 @@ Page({
 
   selectDay(event) {
     tapFeedback();
-    const value = event.currentTarget.dataset.value;
+    const value = event.currentTarget.dataset.value || "";
     const option = this.data.dayOptions.find((item) => item.value === value);
     this.setData({
       dayOptions: this.data.dayOptions.map((item) => ({
@@ -360,7 +638,7 @@ Page({
         selected: item.value === value,
       })),
       serviceDate: value,
-      serviceDateText: option.label,
+      serviceDateText: option?.label ?? "",
     });
   },
 
@@ -378,12 +656,12 @@ Page({
 
   selectMode(event) {
     tapFeedback();
-    this.setData({ mode: event.currentTarget.dataset.value });
+    this.setData({ mode: event.currentTarget.dataset.value || "fixed" });
   },
 
   selectTime(event) {
     tapFeedback();
-    const value = event.currentTarget.dataset.value;
+    const value = event.currentTarget.dataset.value || "";
     this.setData({
       timeOptions: this.data.timeOptions.map((item) => ({
         ...item,
@@ -401,20 +679,24 @@ Page({
   },
 
   showAgreement() {
-    wx.navigateTo({ url: "/pages/agreement/index?role=owner" });
+    void wx.navigateTo({ url: "/pages/agreement/index?role=owner" });
   },
 
   async submit() {
     if (this.data.submitting) {
       return;
     }
+
     const services = this.data.serviceOptions
       .filter((item) => item.selected)
       .map((item) => item.value);
-    if (!this.data.petIds.length) {
-      wx.showToast({ icon: "none", title: "先选一只毛孩子吧" });
+    const firstPetId = this.data.petIds[0];
+
+    if (!firstPetId) {
+      void wx.showToast({ icon: "none", title: "先选一只毛孩子吧" });
       return;
     }
+
     if (!this.data.identityVerified) {
       wx.showModal({
         confirmColor: "#DF7A4B",
@@ -429,27 +711,32 @@ Page({
       });
       return;
     }
+
     if (!services.length) {
-      wx.showToast({ icon: "none", title: "至少选一项需要帮忙的内容哦" });
+      void wx.showToast({ icon: "none", title: "至少选一项需要帮忙的内容哦" });
       return;
     }
+
     if (
       !this.data.addressDetail.trim() ||
       !this.data.latitude ||
       !this.data.longitude
     ) {
       this.openAddressSheet();
-      wx.showToast({ icon: "none", title: "先选一下定位和门牌吧" });
+      void wx.showToast({ icon: "none", title: "先选一下定位和门牌吧" });
       return;
     }
+
     if (!this.data.allSafetyConfirmed) {
       this.openSafetySheet();
-      wx.showToast({ icon: "none", title: "确认安心约定后就能发布啦" });
+      void wx.showToast({ icon: "none", title: "确认安心约定后就能发布啦" });
       return;
     }
+
     this.setData({ submitting: true });
+
     try {
-      const payload = {
+      const payload: PublishTaskPayload = {
         addressDetail: this.data.addressDetail,
         agreementAccepted: true,
         agreementItems: [
@@ -467,7 +754,7 @@ Page({
         longitude: this.data.longitude,
         mode: this.data.mode,
         note: this.data.note,
-        petId: this.data.petIds[0],
+        petId: firstPetId,
         petIds: this.data.petIds,
         safetyConfirmed: true,
         serviceCategory: this.data.serviceCategory,
@@ -479,26 +766,28 @@ Page({
         timeWindow: this.data.timeWindow,
         visitDays: this.data.visitDays,
       };
+
       if (this.data.serviceCategory === "WALKING") {
         payload.walkDurationMinutes = this.data.walkDurationMinutes;
         payload.dogWeightKg = this.data.dogWeightKg;
       }
-      const task = await request("/v1/tasks", {
+
+      const task = await request<{ id: string }>("/v1/tasks", {
         data: payload,
         method: "POST",
       });
-      wx.showToast({ icon: "success", title: "预约已发给附近邻居啦" });
+      void wx.showToast({ icon: "success", title: "预约已发给附近邻居啦" });
       setTimeout(() => {
-        wx.redirectTo({ url: `/pages/owner/task/index?id=${task.id}` });
+        void wx.redirectTo({ url: `/pages/owner/task/index?id=${task.id}` });
       }, 450);
     } catch (error) {
-      wx.showToast({ icon: "none", title: error.message });
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
       this.setData({ submitting: false });
     }
   },
 
   syncAllSafety(next = {}) {
-    const state = {
+    const state: SafetyFlags = {
       agreementAccepted:
         next.agreementAccepted !== undefined
           ? next.agreementAccepted
@@ -535,7 +824,8 @@ Page({
   toggleConsent(event) {
     tapFeedback();
     const field = event.currentTarget.dataset.field;
-    if (field) {
+
+    if (isConsentField(field)) {
       this.syncAllSafety({ [field]: !this.data[field] });
     }
   },
@@ -547,10 +837,12 @@ Page({
       pet.id === value ? { ...pet, selected: !pet.selected } : pet,
     );
     const selectedIds = pets.filter((p) => p.selected).map((p) => p.id);
+
     if (selectedIds.length > 3) {
-      wx.showToast({ icon: "none", title: "单次最多选择 3 只毛孩子哦" });
+      void wx.showToast({ icon: "none", title: "单次最多选择 3 只毛孩子哦" });
       return;
     }
+
     this.setData({ petIds: selectedIds, pets });
   },
 
