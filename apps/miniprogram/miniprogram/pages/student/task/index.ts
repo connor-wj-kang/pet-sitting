@@ -123,6 +123,7 @@ const parseIdentityResponse = (value: unknown): IdentityResponse => {
 
 Page<StudentTaskPageData, StudentTaskPageCustom>({
   changePrice(event) {
+    tapFeedback();
     const delta = Number(event.currentTarget.dataset.delta);
     const price = Math.max(20, (Number(this.data.price) || 0) + delta);
     this.setData({ price });
@@ -299,6 +300,7 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
 
     if (!this.data.identityVerified) {
       wx.showModal({
+        confirmColor: "#437D62",
         confirmText: "去认证",
         content: "报价前需要核验真实身份。实名资料审核通过后即可报价。",
         success: (result) => {
@@ -377,6 +379,7 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
     const field = event.currentTarget.dataset.field;
 
     if (isStudentConsentField(field)) {
+      tapFeedback();
       this.setData({ [field]: !this.data[field] });
     }
   },

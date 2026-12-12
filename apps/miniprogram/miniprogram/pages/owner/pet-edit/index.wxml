@@ -35,6 +35,7 @@
         <view class="species-grid">
             <view
                 class="species-card {{species === '猫' ? 'species-card-active' : ''}}"
+                hover-class="tap-press"
                 data-value="猫"
                 bindtap="selectSpecies"
             >
@@ -46,6 +47,7 @@
             </view>
             <view
                 class="species-card {{species === '狗' ? 'species-card-sage' : ''}}"
+                hover-class="tap-press"
                 data-value="狗"
                 bindtap="selectSpecies"
             >
@@ -62,6 +64,9 @@
             <input
                 class="soft-field"
                 maxlength="30"
+                confirm-type="next"
+                cursor-spacing="24"
+                placeholder-class="field-placeholder"
                 value="{{name}}"
                 bindinput="onNameInput"
                 placeholder="比如：豆豆、年糕、汤圆…"
@@ -83,6 +88,9 @@
             <input
                 class="soft-field soft-field-sub"
                 maxlength="30"
+                confirm-type="next"
+                cursor-spacing="24"
+                placeholder-class="field-placeholder"
                 value="{{breed}}"
                 bindinput="onBreedInput"
                 placeholder="也可以手动输入其他品种"
@@ -104,6 +112,9 @@
             <input
                 class="soft-field soft-field-sub"
                 maxlength="20"
+                confirm-type="done"
+                cursor-spacing="24"
+                placeholder-class="field-placeholder"
                 value="{{age}}"
                 bindinput="onAgeInput"
                 placeholder="或输入具体年龄，比如 2 岁半"
@@ -131,11 +142,13 @@
                 class="textarea"
                 disable-default-padding
                 maxlength="300"
+                cursor-spacing="24"
+                placeholder-class="field-placeholder"
                 value="{{note}}"
                 bindinput="onNoteInput"
                 placeholder="比如：爱喝流动水、每天一勺半猫粮、怕吸尘器但喜欢摸下巴…"
             />
-            <view class="tiny muted note-count tabular">{{note.length}} / 300</view>
+            <view class="tiny tertiary note-count tabular">{{note.length}} / 300</view>
         </view>
     </view>
 

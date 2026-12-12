@@ -40,6 +40,7 @@ type OwnerTaskPageCustom = {
     >,
   ) => void;
   reopen: () => Promise<void>;
+  retry: () => void;
   startTimer: () => void;
   stopTimer: () => void;
   timer?: null | ReturnType<typeof setInterval>;
@@ -52,6 +53,7 @@ type OwnerTaskPageCustom = {
 type OwnerTaskPageData = {
   actionLoading: boolean;
   bids: OwnerBid[];
+  error: string;
   id: string;
   loading: boolean;
   navTitle: string;
@@ -135,7 +137,7 @@ const requestPayment = (
 Page<OwnerTaskPageData, OwnerTaskPageCustom>({
   cancelTask() {
     wx.showModal({
-      confirmColor: "#EA580C",
+      confirmColor: "#B8423B",
       confirmText: "确认撤单",
       content: "撤销后所有报价自动失效；当前未付款，无需退款。",
       success: (result) => {
@@ -184,6 +186,7 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
   data: {
     actionLoading: false,
     bids: [],
+    error: "",
     id: "",
     loading: true,
     navTitle: "报价详情",
@@ -289,13 +292,15 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
         }));
       this.setData({
         bids,
+        error: "",
         loading: false,
         navTitle: task.status === "BIDDING" ? "报价详情" : "待付款",
         task: decorated,
       });
     } catch (error) {
-      this.setData({ loading: false });
-      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+      const message = getErrorMessage(error);
+      this.setData({ error: message, loading: false });
+      void wx.showToast({ icon: "none", title: message });
     }
   },
 
@@ -337,7 +342,7 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
 
     void requestSubscribe(["ORDER_STATUS", "UNREAD_MESSAGE"]).then(() => {
       wx.showModal({
-        confirmColor: "#EA580C",
+        confirmColor: "#D46939",
         confirmText: "确认支付",
         content: `确认通过微信支付 ¥${priceText}？支付结果以微信回调为准。`,
         success: (result) => {
@@ -377,6 +382,11 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
       this.setData({ actionLoading: false });
       void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     }
+  },
+
+  retry() {
+    this.setData({ error: "", loading: true });
+    void this.loadTask();
   },
 
   startTimer() {

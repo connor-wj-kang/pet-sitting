@@ -1,19 +1,53 @@
 <nav-bar title="{{navTitle}}" back />
 
 <view class="page page-no-tab task-page">
-    <view wx:if="{{loading}}" class="loading-wrap">正在加载报价…</view>
+    <view wx:if="{{loading}}" class="skeleton-stack">
+        <view class="skeleton-card skeleton-row">
+            <view class="skeleton-thumb"></view>
+            <view class="grow">
+                <view class="skeleton-line skeleton-line-lg"></view>
+                <view class="skeleton-line skeleton-line-md"></view>
+                <view class="skeleton-line skeleton-line-sm"></view>
+            </view>
+        </view>
+        <view class="skeleton-card">
+            <view class="skeleton-line skeleton-line-lg"></view>
+            <view class="skeleton-line skeleton-line-md"></view>
+            <view class="skeleton-line skeleton-line-sm"></view>
+        </view>
+    </view>
+
+    <view wx:elif="{{error}}" class="card state-card">
+        <view class="state-icon-box state-icon-box-danger">
+            <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+        </view>
+        <view class="state-title">暂时无法加载任务</view>
+        <view class="state-desc">{{error}}</view>
+        <view class="state-actions">
+            <button class="btn-primary" bindtap="retry">重新加载</button>
+        </view>
+    </view>
 
     <block wx:elif="{{task}}">
         <view class="card summary-card">
             <image class="summary-img" src="{{task.pet.image}}" mode="aspectFill" />
             <view class="grow summary-main">
-                <view class="between">
+                <view class="between summary-top">
                     <text class="summary-name">{{task.pet.name}} · {{task.pet.breed}}</text>
                     <text class="status-pill {{task.statusClass}}">{{task.statusText}}</text>
                 </view>
-                <view class="summary-line">◷ {{task.serviceDateText}} {{task.timeWindow}}</view>
-                <view class="summary-line">⌖ {{task.community}}</view>
-                <view class="summary-services">{{task.servicesText}}　<text class="price">预算 ≤ ¥{{task.budgetText}}</text></view>
+                <view class="row summary-line tabular">
+                    <image class="meta-inline-icon" src="/assets/icons/clock.svg" mode="aspectFit" />
+                    <text>{{task.serviceDateText}} {{task.timeWindow}}</text>
+                </view>
+                <view class="row summary-line">
+                    <image class="meta-inline-icon" src="/assets/icons/pin.svg" mode="aspectFit" />
+                    <text>{{task.community}}</text>
+                </view>
+                <view class="between summary-foot">
+                    <text class="tiny muted summary-services">{{task.servicesText}}</text>
+                    <text class="price summary-budget tabular">预算 ≤ ¥{{task.budgetText}}</text>
+                </view>
             </view>
         </view>
 
@@ -23,14 +57,20 @@
                 <view class="winner-row">
                     <image class="avatar" src="{{task.winner.avatar}}" mode="aspectFill" />
                     <view class="grow">
-                        <view class="bold">{{task.winner.name}} <text class="verified">已核验</text></view>
-                        <view class="tiny muted">评分 {{task.winner.rating}} · 完成 {{task.winner.doneCount}} 单</view>
+                        <view class="row winner-name-row">
+                            <text class="bold">{{task.winner.name}}</text>
+                            <text class="verified">已核验</text>
+                        </view>
+                        <view class="tiny muted tabular">评分 {{task.winner.rating}} · 完成 {{task.winner.doneCount}} 单</view>
                     </view>
-                    <text class="pay-amount">¥{{task.priceText}}</text>
+                    <text class="pay-amount tabular">¥{{task.priceText}}</text>
                 </view>
                 <view class="countdown-box">
-                    <text>中选资格保留，请尽快支付</text>
-                    <text class="countdown-value">{{task.payRemainingText}}</text>
+                    <view class="row countdown-left">
+                        <image class="meta-inline-icon" src="/assets/icons/clock.svg" mode="aspectFit" />
+                        <text>中选资格保留，请尽快支付</text>
+                    </view>
+                    <text class="countdown-value tabular">{{task.payRemainingText}}</text>
                 </view>
                 <view class="tiny muted pay-note">支付总价即中选报价，不会在支付页增加额外费用。</view>
                 <button class="btn-primary pay-button" loading="{{actionLoading}}" disabled="{{actionLoading}}" bindtap="pay">微信支付 ¥{{task.priceText}}</button>
@@ -40,13 +80,19 @@
 
         <block wx:if="{{task.status === 'BIDDING'}}">
             <view class="bidding-banner">
-                <view class="banner-left"><text class="flame">♨</text> 竞价进行中</view>
-                <view>剩余 <text class="banner-time">{{task.remainingText}}</text></view>
+                <view class="row banner-left">
+                    <image class="banner-icon" src="/assets/icons/clock.svg" mode="aspectFit" />
+                    <text>保密竞价进行中</text>
+                </view>
+                <view class="row banner-right">
+                    <text class="tiny banner-right-label">剩余</text>
+                    <text class="banner-time tabular">{{task.remainingText}}</text>
+                </view>
             </view>
 
             <view class="section bid-section">
                 <view class="section-head">
-                    <text class="section-title">已收到 {{task.bidCount}} 个报价</text>
+                    <text class="section-title tabular">已收到 {{task.bidCount}} 个报价</text>
                     <text class="tiny muted">不会自动选最低价</text>
                 </view>
                 <view wx:if="{{bids.length}}" class="bid-list">
@@ -55,44 +101,56 @@
                             <image class="avatar" src="{{item.student.avatar}}" mode="aspectFill" />
                             <view class="grow bid-person">
                                 <view class="row bid-name-row">
-                                    <text class="bold">{{item.student.name}}</text>
+                                    <text class="bold bid-name">{{item.student.name}}</text>
                                     <text class="verified">已核验</text>
                                 </view>
-                                <view class="tiny muted">
-                                    <text class="star">★</text> {{item.ratingText}} · {{item.student.doneCount}}单 · 距你约 {{item.distanceText}}km
+                                <view class="tiny muted tabular bid-meta">
+                                    <text class="star">★</text> {{item.ratingText}} · {{item.student.doneCount}} 单 · 距你约 {{item.distanceText}}km
                                 </view>
                             </view>
                             <view class="bid-price-wrap">
-                                <text class="bid-price">¥{{item.priceText}}</text>
-                                <text wx:if="{{item.lowest}}" class="lowest-tag">↓ 最低价</text>
+                                <text class="bid-price tabular">¥{{item.priceText}}</text>
+                                <text wx:if="{{item.lowest}}" class="lowest-tag">最低价</text>
                             </view>
                         </view>
-                        <view wx:if="{{item.message}}" class="bid-message">💬 {{item.message}}</view>
+                        <view wx:if="{{item.message}}" class="bid-message">
+                            <image class="bid-msg-icon" src="/assets/icons/chat.svg" mode="aspectFit" />
+                            <text class="grow">{{item.message}}</text>
+                        </view>
                         <button class="btn-primary pick-button" data-id="{{item.id}}" bindtap="pickBid">选 TA 上门</button>
                     </view>
                 </view>
-                <view wx:else class="card empty no-bid">
-                    <view>暂无报价，附近学生已收到通知</view>
-                    <button class="btn-secondary student-view-button" bindtap="goStudentHall">切换学生端查看此任务</button>
+                <view wx:else class="card state-card no-bid">
+                    <view class="state-icon-box">
+                        <image class="state-icon-svg" src="/assets/icons/paw.svg" mode="aspectFit" />
+                    </view>
+                    <view class="state-title">正在等待附近宠护师响应</view>
+                    <view class="state-desc">周边已核验的邻里宠护师已收到提醒，报价会第一时间出现在这里</view>
+                    <view class="state-actions">
+                        <button class="btn-secondary" bindtap="goStudentHall">切换宠护师端查看此任务</button>
+                    </view>
                 </view>
             </view>
 
-            <button class="cancel-link" bindtap="cancelTask">撤销任务（未付款无需退款）</button>
+            <button class="cancel-link" hover-class="bar-btn-hover" bindtap="cancelTask">撤销任务（未付款无需退款）</button>
         </block>
     </block>
 </view>
 
 <view wx:if="{{showSheet}}" class="sheet-mask" bindtap="closeSheet">
     <view class="sheet" catchtap="noop">
+        <view class="sheet-grabber"></view>
         <view class="sheet-head">
-            <text class="sheet-title">确认选择</text>
-            <view class="sheet-close" bindtap="closeSheet">×</view>
+            <text class="sheet-title">确认选择宠护师</text>
+            <view class="sheet-close" hover-class="tap-press" bindtap="closeSheet" aria-role="button" aria-label="关闭">×</view>
         </view>
         <view wx:if="{{selectedBid}}">
-            <view class="info-row"><text class="muted">服务者</text><text>{{selectedBid.student.name}}（已核验）</text></view>
-            <view class="info-row"><text class="muted">成交价</text><text class="price">¥{{selectedBid.priceText}}</text></view>
-            <view class="info-row"><text class="muted">服务时间</text><text>{{task.serviceDateText}} {{task.timeWindow}}</text></view>
-            <view class="sheet-tip">选定后任务将锁定，请在 10 分钟内完成支付；其他报价暂时冻结。</view>
+            <view class="sheet-summary">
+                <view class="info-row"><text class="muted">宠护师</text><text class="bold">{{selectedBid.student.name}}（已核验）</text></view>
+                <view class="info-row"><text class="muted">成交价</text><text class="price sheet-price tabular">¥{{selectedBid.priceText}}</text></view>
+                <view class="info-row"><text class="muted">服务时间</text><text class="tabular">{{task.serviceDateText}} {{task.timeWindow}}</text></view>
+            </view>
+            <view class="sheet-tip">选定后任务将锁定，请在 10 分钟内完成支付；其他报价将暂时冻结。</view>
             <button class="btn-primary sheet-submit" loading="{{actionLoading}}" disabled="{{actionLoading}}" bindtap="confirmAward">确认选择并去支付</button>
         </view>
     </view>

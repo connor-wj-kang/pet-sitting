@@ -73,6 +73,7 @@ type VerifyPageCustom = {
     >,
   ) => void;
   openChsiSheet: () => void;
+  retry: () => void;
   showVerificationHelp: () => void;
   submitVerification: () => Promise<void>;
   switchOwner: () => void;
@@ -85,6 +86,7 @@ type VerifyPageData = {
   canSubmit: boolean;
   chsiCodeInput: string;
   enrollmentYearInput: string;
+  error: string;
   expiresText: string;
   identity: IdentityVerification | null;
   identityStatusText: string;
@@ -192,6 +194,7 @@ Page<VerifyPageData, VerifyPageCustom>({
     canSubmit: false,
     chsiCodeInput: "",
     enrollmentYearInput: "",
+    error: "",
     expiresText: "",
     identity: null,
     identityStatusText: "接单前须完成",
@@ -244,6 +247,7 @@ Page<VerifyPageData, VerifyPageCustom>({
         availableText: money(earnings.availableFen),
         canSubmit:
           !student.verified && student.verificationStatus !== "PENDING",
+        error: "",
         expiresText: dateText(student.verificationExpiresAt),
         identity: verification,
         identityStatusText,
@@ -268,8 +272,9 @@ Page<VerifyPageData, VerifyPageCustom>({
         student: { ...student, avatar: mediaUrl(student.avatar) },
       });
     } catch (error) {
-      this.setData({ loading: false });
-      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+      const message = getErrorMessage(error);
+      this.setData({ error: message, loading: false });
+      void wx.showToast({ icon: "none", title: message });
     }
   },
 
@@ -339,9 +344,14 @@ Page<VerifyPageData, VerifyPageCustom>({
     this.setData({ showChsiSheet: true });
   },
 
+  retry() {
+    this.setData({ error: "", loading: true });
+    void this.loadProfile();
+  },
+
   showVerificationHelp() {
     wx.showModal({
-      confirmColor: "#4E8A6E",
+      confirmColor: "#437D62",
       confirmText: "复制网址",
       content:
         "登录学信网，申请《教育部学籍在线验证报告》。打开报告后，填写报告中的在线验证码，并确保报告在审核期间有效。",

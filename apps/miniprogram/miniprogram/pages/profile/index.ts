@@ -19,12 +19,14 @@ type ProfilePageCustom = {
   onNameInput: (
     event: WechatMiniprogram.CustomEvent<{ value?: string }>,
   ) => void;
+  retry: () => void;
   save: (submittedName?: string) => Promise<void>;
 };
 
 type ProfilePageData = {
   avatarChanged: boolean;
   avatarPreview: string;
+  error: string;
   initials: string;
   loading: boolean;
   name: string;
@@ -35,6 +37,7 @@ Page<ProfilePageData, ProfilePageCustom>({
   data: {
     avatarChanged: false,
     avatarPreview: "",
+    error: "",
     initials: "宠",
     loading: true,
     name: "",
@@ -46,13 +49,15 @@ Page<ProfilePageData, ProfilePageCustom>({
       const profile = await requestData("/v1/auth/me", parseAuthProfile);
       this.setData({
         avatarPreview: mediaUrl(profile.avatar),
+        error: "",
         initials: (profile.name || "宠").slice(0, 1),
         loading: false,
         name: profile.name || "",
       });
     } catch (error) {
-      this.setData({ loading: false });
-      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+      const message = getErrorMessage(error);
+      this.setData({ error: message, loading: false });
+      void wx.showToast({ icon: "none", title: message });
     }
   },
 
@@ -94,6 +99,11 @@ Page<ProfilePageData, ProfilePageCustom>({
       initials: (name.trim() || "宠").slice(0, 1),
       name,
     });
+  },
+
+  retry() {
+    this.setData({ error: "", loading: true });
+    void this.loadProfile();
   },
 
   async save(submittedName) {

@@ -1,11 +1,27 @@
 <nav-bar title="我的名片" back />
 
 <view class="page page-no-tab profile-page">
-    <view wx:if="{{loading}}" class="loading-wrap">正在加载你的资料…</view>
+    <view wx:if="{{loading}}" class="skeleton-stack">
+        <view class="skeleton-card">
+            <view class="skeleton-line skeleton-line-lg"></view>
+            <view class="skeleton-line skeleton-line-md"></view>
+        </view>
+    </view>
+
+    <view wx:elif="{{error}}" class="card state-card">
+        <view class="state-icon-box state-icon-box-danger">
+            <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+        </view>
+        <view class="state-title">个人资料加载失败</view>
+        <view class="state-desc">{{error}}</view>
+        <view class="state-actions">
+            <button class="btn-primary" bindtap="retry">重新加载</button>
+        </view>
+    </view>
 
     <block wx:else>
         <view class="avatar-hero">
-            <button class="avatar-button" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
+            <button class="avatar-button" hover-class="tap-press" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar" aria-label="更换头像">
                 <image wx:if="{{avatarPreview}}" class="avatar-image" src="{{avatarPreview}}" mode="aspectFill" />
                 <view wx:else class="avatar-image avatar-placeholder">{{initials}}</view>
                 <view class="camera-badge">
@@ -24,6 +40,9 @@
                     name="nickname"
                     type="nickname"
                     maxlength="24"
+                    confirm-type="done"
+                    cursor-spacing="24"
+                    placeholder-class="field-placeholder"
                     value="{{name}}"
                     bindinput="onNameInput"
                     bindblur="onNameInput"

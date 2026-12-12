@@ -1,55 +1,92 @@
 <nav-bar title="我的任务" />
 
 <view class="page student-tasks-page">
-    <view class="filter-row">
-        <view
-            wx:for="{{filters}}"
-            wx:key="value"
-            class="chip filter-chip {{filter === item.value ? 'chip-active' : ''}}"
-            hover-class="chip-hover"
-            data-value="{{item.value}}"
-            bindtap="selectFilter"
-        >{{item.label}}</view>
+    <scroll-view class="filter-scroll" scroll-x enhanced show-scrollbar="{{false}}">
+        <view class="filter-row">
+            <view
+                wx:for="{{filters}}"
+                wx:key="value"
+                class="chip filter-chip {{filter === item.value ? 'chip-sitter-active' : ''}}"
+                hover-class="chip-hover"
+                data-value="{{item.value}}"
+                bindtap="selectFilter"
+            >{{item.label}}</view>
+        </view>
+    </scroll-view>
+
+    <view wx:if="{{loading}}" class="skeleton-stack">
+        <view class="skeleton-card skeleton-row">
+            <view class="skeleton-thumb"></view>
+            <view class="grow">
+                <view class="skeleton-line skeleton-line-lg"></view>
+                <view class="skeleton-line skeleton-line-md"></view>
+                <view class="skeleton-line skeleton-line-sm"></view>
+            </view>
+        </view>
+        <view class="skeleton-card skeleton-row">
+            <view class="skeleton-thumb"></view>
+            <view class="grow">
+                <view class="skeleton-line skeleton-line-lg"></view>
+                <view class="skeleton-line skeleton-line-md"></view>
+                <view class="skeleton-line skeleton-line-sm"></view>
+            </view>
+        </view>
     </view>
 
-    <view wx:if="{{loading}}" class="loading-wrap">正在加载我的任务…</view>
-
     <view wx:elif="{{tasks.length}}" class="task-list">
-        <view class="card student-task-card" wx:for="{{tasks}}" wx:key="id" data-id="{{item.id}}" bindtap="openTask">
+        <view
+            class="card student-task-card"
+            hover-class="tap-press"
+            wx:for="{{tasks}}"
+            wx:key="id"
+            data-id="{{item.id}}"
+            bindtap="openTask"
+        >
             <view class="between task-head">
-                <view class="row task-name-row">
+                <view class="row task-name-row grow">
                     <image class="task-pet" src="{{item.pet.image}}" mode="aspectFill" />
-                    <view>
-                        <view class="bold">{{item.pet.name}} · {{item.serviceTitle}}</view>
-                        <view class="tiny muted task-time">{{item.serviceDateText}} {{item.timeWindow}}</view>
+                    <view class="grow task-title-wrap">
+                        <view class="bold task-title">{{item.pet.name}} · {{item.serviceTitle}}</view>
+                        <view class="row tiny muted task-time tabular">
+                            <image class="meta-inline-icon" src="/assets/icons/clock.svg" mode="aspectFit" />
+                            <text>{{item.serviceDateText}} {{item.timeWindow}}</text>
+                        </view>
                     </view>
                 </view>
                 <text class="status-pill {{item.statusClass}}">{{item.statusText}}</text>
             </view>
             <view class="task-progress">
                 <view class="progress-dot"></view>
-                <view wx:if="{{item.wonActive}}" class="tiny muted">主人已选择你，请按时履约</view>
-                <view wx:elif="{{item.won && item.status === 'PENDING_PAYMENT'}}" class="tiny muted">主人已选择你，等待主人完成支付</view>
-                <view wx:elif="{{item.won}}" class="tiny muted">订单已取消或退款处理中</view>
-                <view wx:elif="{{item.myBidText}}" class="tiny muted">你的报价 <text class="price">¥{{item.myBidText}}</text> · {{item.myBidStatusText}}</view>
-                <view wx:else class="tiny muted">报价已提交，等待主人选择</view>
+                <view wx:if="{{item.wonActive}}" class="tiny muted grow">主人已选择你，请按时履约</view>
+                <view wx:elif="{{item.won && item.status === 'PENDING_PAYMENT'}}" class="tiny muted grow">主人已选择你，等待主人完成支付</view>
+                <view wx:elif="{{item.won}}" class="tiny muted grow">订单已取消或退款处理中</view>
+                <view wx:elif="{{item.myBidText}}" class="tiny muted grow tabular">你的报价 <text class="bid-amount">¥{{item.myBidText}}</text> · {{item.myBidStatusText}}</view>
+                <view wx:else class="tiny muted grow">报价已提交，等待主人选择</view>
                 <text class="progress-arrow">›</text>
             </view>
         </view>
     </view>
 
-    <view wx:elif="{{loadError}}" class="empty-state">
-        <view class="empty-emoji">⚠️</view>
-        <view class="bold">加载失败</view>
-        <view class="tiny muted empty-text">网络异常或登录状态失效，请稍后重试</view>
-        <button class="btn-primary go-hall" bindtap="loadTasks">重试</button>
+    <view wx:elif="{{loadError}}" class="card state-card state-block">
+        <view class="state-icon-box state-icon-box-danger">
+            <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+        </view>
+        <view class="state-title">加载失败</view>
+        <view class="state-desc">网络异常或登录状态失效，请稍后重试</view>
+        <view class="state-actions">
+            <button class="btn-sage" bindtap="loadTasks">重新加载</button>
+        </view>
     </view>
 
-    <view wx:else class="empty-state">
-        <view class="empty-emoji">🐾</view>
-        <view class="bold">暂无任务</view>
-        <view class="tiny muted empty-text">去任务大厅看看附近的喂宠需求吧</view>
-        <button class="btn-primary go-hall" bindtap="goHall">去任务大厅</button>
+    <view wx:else class="card state-card state-block">
+        <view class="state-icon-box state-icon-box-sage">
+            <image class="state-icon-svg" src="/assets/icons/paw-sage.svg" mode="aspectFit" />
+        </view>
+        <view class="state-title">暂无相关任务</view>
+        <view class="state-desc">去接单大厅看看附近邻居发布的毛孩子照护需求吧</view>
+        <view class="state-actions">
+            <button class="btn-sage" bindtap="goHall">去接单大厅</button>
+        </view>
     </view>
 </view>
 

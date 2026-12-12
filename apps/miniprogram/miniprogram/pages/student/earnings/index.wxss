@@ -3,10 +3,15 @@
 }
 
 .earning-hero {
-  padding: 32rpx 26rpx 26rpx;
-  border-radius: 36rpx;
-  background: linear-gradient(150deg, #edf5f0 0%, #fbf3e4 100%);
-  box-shadow: 0 12rpx 32rpx rgba(92, 68, 50, 0.07);
+  padding: 28rpx 24rpx 24rpx;
+  border: 1rpx solid rgba(67, 125, 98, 0.16);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(
+    150deg,
+    var(--brand-sage-soft) 0%,
+    var(--bg-cream) 100%
+  );
+  box-shadow: var(--shadow-soft);
 }
 
 .earning-hero-top {
@@ -16,7 +21,7 @@
 
 .earning-kicker {
   gap: 8rpx;
-  color: #386a52;
+  color: var(--brand-sage-dark);
   font-size: 24rpx;
   font-weight: 600;
 }
@@ -30,28 +35,34 @@
 .earning-amount-row {
   align-items: center;
   gap: 16rpx;
-  margin-top: 14rpx;
+  margin-top: 16rpx;
 }
 
 .earning-total {
-  color: #2e2622;
+  color: var(--ink-primary);
   font-size: 64rpx;
   font-weight: 800;
+  line-height: 1.1;
   letter-spacing: -1rpx;
 }
 
 .withdraw-btn {
   margin: 0;
-  padding: 0 34rpx;
+  padding: 0 32rpx;
   height: 76rpx;
   line-height: 76rpx;
-  border-radius: 999rpx;
+  border-radius: var(--radius-pill);
   font-size: 26rpx;
   font-weight: 700;
-  color: #fffdf9;
-  background: #4e8a6e;
-  box-shadow: 0 8rpx 20rpx rgba(78, 138, 110, 0.25);
+  color: var(--bg-surface);
+  background: var(--brand-sage);
+  box-shadow:
+    0 8rpx 20rpx rgba(67, 125, 98, 0.24),
+    0 2rpx 4rpx rgba(52, 99, 76, 0.14);
   flex-shrink: 0;
+  transition:
+    transform 0.12s var(--ease-out),
+    opacity 0.12s var(--ease-out);
 }
 
 .withdraw-btn::after {
@@ -59,55 +70,55 @@
 }
 
 .withdraw-btn-disabled {
-  color: #6f635b;
-  background: #e6ddd1;
+  color: var(--ink-secondary);
+  background: var(--bg-well);
   box-shadow: none;
 }
 
 .withdraw-hint {
-  margin-top: 10rpx;
-  color: #5b5048;
-  line-height: 1.45;
+  margin-top: 12rpx;
+  color: var(--ink-secondary);
+  line-height: 1.5;
 }
 
 .earning-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 12rpx;
-  margin-top: 22rpx;
+  margin-top: 24rpx;
 }
 
 .earning-box {
   padding: 18rpx 16rpx;
-  border-radius: 22rpx;
+  border: 1rpx solid var(--border-subtle);
+  border-radius: var(--radius-md);
   background: rgba(255, 253, 249, 0.92);
   text-align: center;
 }
 
 .earning-box-value {
-  color: #2e2622;
-  font-size: 29rpx;
+  color: var(--ink-primary);
+  font-size: 28rpx;
   font-weight: 700;
 }
 
 .earning-box-brand {
-  color: #4e8a6e;
+  color: var(--brand-sage-dark);
 }
 
 .earning-box-amber {
-  color: #b95a30;
+  color: var(--amber);
 }
 
 .earning-box-label {
   margin-top: 4rpx;
-  color: #6f635b;
+  color: var(--ink-tertiary);
   font-size: 22rpx;
 }
 
 .policy-card {
-  margin-top: 22rpx;
-  padding: 26rpx;
-  background: #fffdf9;
+  margin-top: 20rpx;
+  padding: 24rpx;
 }
 
 .policy-head {
@@ -117,16 +128,16 @@
 
 .policy-title {
   font-size: 28rpx;
-  color: #2e2622;
+  color: var(--ink-primary);
 }
 
 .policy-quota {
   padding: 6rpx 16rpx;
-  border-radius: 999rpx;
+  border-radius: var(--radius-pill);
   font-size: 22rpx;
   font-weight: 600;
-  color: #386a52;
-  background: #e6f2ec;
+  color: var(--brand-sage-dark);
+  background: var(--brand-sage-soft);
 }
 
 .policy-list {
@@ -137,18 +148,18 @@
 
 .policy-item {
   font-size: 24rpx;
-  color: #5b5048;
-  line-height: 1.58;
+  color: var(--ink-secondary);
+  line-height: 1.6;
 }
 
 .record-list {
   display: flex;
   flex-direction: column;
-  gap: 18rpx;
+  gap: 16rpx;
 }
 
 .wd-card {
-  padding: 24rpx 26rpx;
+  padding: 24rpx;
 }
 
 .wd-head {
@@ -159,8 +170,8 @@
 .wd-note {
   margin-top: 10rpx;
   padding: 12rpx 16rpx;
-  border-radius: 16rpx;
-  background: #faf6f0;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
 }
 
 .record-card {
@@ -175,8 +186,8 @@
   display: flex;
   gap: 12rpx;
   margin-top: 20rpx;
-  padding-top: 18rpx;
-  border-top: 1rpx solid rgba(111, 99, 91, 0.08);
+  padding-top: 16rpx;
+  border-top: 1rpx solid var(--border-subtle);
 }
 
 .money-cell {
@@ -193,24 +204,7 @@
 }
 
 .receive {
-  color: #4e8a6e;
+  color: var(--brand-sage-dark);
   font-size: 30rpx;
   font-weight: 800;
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 72rpx 32rpx;
-  text-align: center;
-}
-
-.empty-desc {
-  margin-top: 10rpx;
-}
-
-.task-button {
-  min-width: 300rpx;
-  margin-top: 28rpx;
 }

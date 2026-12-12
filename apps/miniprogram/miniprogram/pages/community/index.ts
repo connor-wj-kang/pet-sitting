@@ -871,7 +871,7 @@ Page<CommunityPageData, CommunityPageCustom>({
       fail: (err) => {
         if ((err.errMsg || "").includes("auth deny")) {
           wx.showModal({
-            confirmColor: "#DF7A4B",
+            confirmColor: "#D46939",
             confirmText: "去开启",
             content:
               "请在设置中开启「保存到相册」权限，即可保存这张成长里程卡发朋友圈。",
@@ -906,7 +906,7 @@ Page<CommunityPageData, CommunityPageCustom>({
       fail: (err) => {
         if ((err.errMsg || "").includes("auth deny")) {
           wx.showModal({
-            confirmColor: "#DF7A4B",
+            confirmColor: "#D46939",
             confirmText: "去开启",
             content:
               "请在设置中开启「保存到相册」权限，即可保存这张时光纪念卡发朋友圈。",

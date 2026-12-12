@@ -2,36 +2,26 @@
   padding-top: 20rpx;
 }
 
+.keepsake-skeleton-media {
+  height: 360rpx;
+  margin: 20rpx 0;
+}
+
 .error-box {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-top: 40rpx;
-  padding: 64rpx 32rpx;
-  text-align: center;
-}
-
-.error-paw {
-  width: 80rpx;
-  height: 80rpx;
-  margin-bottom: 18rpx;
-}
-
-.back-btn {
-  min-width: 280rpx;
-  margin-top: 28rpx;
+  margin-top: 32rpx;
 }
 
 .keepsake-outer {
-  padding: 20rpx;
-  border-radius: 42rpx;
-  box-shadow: 0 16rpx 40rpx rgba(92, 68, 50, 0.09);
+  padding: 16rpx;
+  border: 1rpx solid var(--border-subtle);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-float);
 }
 
 .keepsake-card {
   padding: 32rpx 28rpx 28rpx;
-  border-radius: 32rpx;
-  background: #fffdf9;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
 }
 
 .keepsake-head {
@@ -47,7 +37,7 @@
 .stamp-badge {
   gap: 8rpx;
   padding: 10rpx 20rpx;
-  border-radius: 999rpx;
+  border-radius: var(--radius-pill);
   font-size: 24rpx;
   font-weight: 700;
 }
@@ -59,8 +49,8 @@
 
 .head-divider {
   height: 1rpx;
-  margin: 22rpx 0 26rpx;
-  background: rgba(111, 99, 91, 0.1);
+  margin: 20rpx 0 24rpx;
+  background: var(--border-subtle);
 }
 
 .keepsake-photos {
@@ -87,14 +77,14 @@
 
 .keepsake-img {
   width: 100%;
-  border-radius: 24rpx;
-  background: #f3ece2;
+  border-radius: var(--radius-md);
+  background: var(--bg-well);
 }
 
 .keepsake-letter {
   margin-bottom: 24rpx;
-  padding: 44rpx 32rpx 40rpx;
-  border-radius: 26rpx;
+  padding: 40rpx 32rpx 36rpx;
+  border-radius: var(--radius-md);
 }
 
 .quote-mark {
@@ -108,7 +98,7 @@
 
 .letter-body {
   display: block;
-  color: #2e2622;
+  color: var(--ink-primary);
   font-size: 30rpx;
   line-height: 1.78;
 }
@@ -119,21 +109,21 @@
 
 .keepsake-pet-title {
   margin-bottom: 10rpx;
-  color: #2e2622;
+  color: var(--ink-primary);
   font-size: 32rpx;
   font-weight: 700;
 }
 
 .keepsake-body {
   display: block;
-  color: #5e534b;
+  color: var(--ink-secondary);
   font-size: 28rpx;
   line-height: 1.7;
 }
 
 .keepsake-footer {
-  padding-top: 22rpx;
-  border-top: 1rpx dashed rgba(111, 99, 91, 0.18);
+  padding-top: 20rpx;
+  border-top: 1rpx dashed rgba(92, 80, 72, 0.18);
 }
 
 .footer-brand {
@@ -146,9 +136,9 @@
 }
 
 .quiet-hint {
-  margin-top: 26rpx;
+  margin-top: 24rpx;
   text-align: center;
-  color: #9a8d84;
+  color: var(--ink-tertiary);
   font-size: 22rpx;
 }
 

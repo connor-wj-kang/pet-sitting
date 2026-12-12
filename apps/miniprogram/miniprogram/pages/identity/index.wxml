@@ -1,49 +1,80 @@
 <nav-bar title="实名认证" back />
 
-<view class="page identity-page">
-    <view wx:if="{{loading}}" class="loading-wrap">正在加载实名状态…</view>
+<view class="page page-no-tab identity-page">
+    <view wx:if="{{loading}}" class="skeleton-stack">
+        <view class="skeleton-card">
+            <view class="skeleton-line skeleton-line-lg"></view>
+            <view class="skeleton-line skeleton-line-md"></view>
+            <view class="skeleton-line skeleton-line-sm"></view>
+        </view>
+    </view>
+
+    <view wx:elif="{{error}}" class="card state-card">
+        <view class="state-icon-box state-icon-box-danger">
+            <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+        </view>
+        <view class="state-title">实名状态加载失败</view>
+        <view class="state-desc">{{error}}</view>
+        <view class="state-actions">
+            <button class="btn-primary" bindtap="retry">重新加载</button>
+        </view>
+    </view>
 
     <block wx:elif="{{isVerified}}">
-        <view class="card status-card">
-            <view class="status-icon success">✓</view>
-            <view class="status-title">实名认证已通过</view>
-            <view class="status-desc">{{verification.realName}} · {{verification.idNumberMasked}}</view>
+        <view class="card state-card status-card">
+            <view class="state-icon-box state-icon-box-sage">
+                <image class="state-icon-svg" src="/assets/icons/shield.svg" mode="aspectFit" />
+            </view>
+            <view class="state-title">实名认证已通过</view>
+            <view class="status-desc tabular">{{verification.realName}} · {{verification.idNumberMasked}}</view>
             <view class="tiny muted status-meta">
                 {{verification.provider === 'TENCENT_FACEID' ? '腾讯云慧眼公安库 1:1 人脸核身通过' : '实名核验已通过'}}
                 {{verification.verifiedAt ? ' · ' + verification.verifiedAt : ''}}
             </view>
         </view>
-        <view class="privacy-card">身份证件号码已加密存储，仅在实名核验、风控和争议处理时按最小权限访问。</view>
+        <view class="card privacy-card">
+            <image class="privacy-svg" src="/assets/icons/lock.svg" mode="aspectFit" />
+            <text class="grow">身份证件号码已加密存储，仅在实名核验、风控和争议处理时按最小权限访问。</text>
+        </view>
     </block>
 
     <block wx:elif="{{isPendingFaceId}}">
-        <view class="card status-card">
-            <view class="status-icon pending">◷</view>
-            <view class="status-title">等待完成腾讯云慧眼人脸核身</view>
-            <view class="status-desc">{{verification.realName}} · {{verification.idNumberMasked}}</view>
+        <view class="card state-card status-card">
+            <view class="state-icon-box">
+                <image class="state-icon-svg" src="/assets/icons/clock.svg" mode="aspectFit" />
+            </view>
+            <view class="state-title">等待完成腾讯云慧眼人脸核身</view>
+            <view class="status-desc tabular">{{verification.realName}} · {{verification.idNumberMasked}}</view>
             <view class="tiny muted status-meta">完成活体检测与公安库比对后返回本页，系统将秒级自动解锁实名状态。</view>
-            <button class="btn-primary submit-button" loading="{{checkingFaceId}}" disabled="{{checkingFaceId}}" bindtap="queryFaceIdResult">已完成人脸核身，查询结果</button>
-            <button class="btn-secondary retry-button" bindtap="relaunchFaceId">重新打开慧眼人脸核身</button>
+            <view class="state-actions status-actions">
+                <button class="btn-primary" loading="{{checkingFaceId}}" disabled="{{checkingFaceId}}" bindtap="queryFaceIdResult">已完成人脸核身，查询结果</button>
+                <button class="btn-secondary" bindtap="relaunchFaceId">重新打开慧眼人脸核身</button>
+            </view>
         </view>
     </block>
 
     <block wx:elif="{{isPending}}">
-        <view class="card status-card">
-            <view class="status-icon pending">◷</view>
-            <view class="status-title">实名资料审核中</view>
-            <view class="status-desc">{{verification.realName}} · {{verification.idNumberMasked}}</view>
+        <view class="card state-card status-card">
+            <view class="state-icon-box">
+                <image class="state-icon-svg" src="/assets/icons/clock.svg" mode="aspectFit" />
+            </view>
+            <view class="state-title">实名资料审核中</view>
+            <view class="status-desc tabular">{{verification.realName}} · {{verification.idNumberMasked}}</view>
             <view class="tiny muted status-meta">运营人员会通过微信实名、持牌核验服务或人工方式核对，通常 1 个工作日内完成。</view>
         </view>
     </block>
 
     <block wx:else>
-        <view wx:if="{{isRejected}}" class="card rejected-card">
-            <view class="status-title">上次核验未通过</view>
-            <view class="status-desc">{{reviewNote || '请核对姓名和身份证件号码后重新提交。'}}</view>
+        <view wx:if="{{isRejected}}" class="rejected-card">
+            <image class="rejected-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+            <view class="grow">
+                <view class="small bold rejected-title">上次核验未通过</view>
+                <view class="tiny rejected-desc">{{reviewNote || '请核对姓名和身份证件号码后重新提交。'}}</view>
+            </view>
         </view>
 
         <view class="card form-card">
-            <view class="between">
+            <view class="between form-head">
                 <view class="form-title">提交实名资料</view>
                 <text class="provider-pill {{faceIdEnabled ? 'provider-pill-live' : ''}}">
                     {{faceIdEnabled ? '腾讯云慧眼人脸核身' : '实名核验通道'}}
@@ -55,20 +86,45 @@
                     : '用于确认交易双方真实身份、账号安全和争议处理。身份证件号码只在服务端加密保存，不以明文落库。'}}
             </view>
 
-            <view class="form-label">真实姓名</view>
-            <input class="identity-input" maxlength="40" value="{{realName}}" data-field="realName" bindinput="onFieldInput" placeholder="须与身份证件一致" />
+            <view class="field-group">
+                <view class="form-label">真实姓名</view>
+                <input
+                    class="soft-field"
+                    maxlength="40"
+                    confirm-type="next"
+                    cursor-spacing="24"
+                    placeholder-class="field-placeholder"
+                    value="{{realName}}"
+                    data-field="realName"
+                    bindinput="onFieldInput"
+                    placeholder="须与身份证件一致"
+                />
+            </view>
 
-            <view class="form-label">身份证件号码</view>
-            <input class="identity-input" maxlength="18" value="{{idNumber}}" data-field="idNumber" bindinput="onFieldInput" placeholder="18 位身份证件号码" />
+            <view class="field-group">
+                <view class="form-label">身份证件号码</view>
+                <input
+                    class="soft-field tabular"
+                    type="idcard"
+                    maxlength="18"
+                    confirm-type="done"
+                    cursor-spacing="24"
+                    placeholder-class="field-placeholder"
+                    value="{{idNumber}}"
+                    data-field="idNumber"
+                    bindinput="onFieldInput"
+                    placeholder="18 位身份证件号码"
+                />
+            </view>
 
             <view class="consent-title">实名核验授权说明</view>
             <scroll-view class="consent-box" scroll-y>
-                <text>{{consentContent}}</text>
+                <text user-select>{{consentContent}}</text>
             </scroll-view>
             <checkbox-group bindchange="onAgreementChange">
                 <label class="consent-row">
-                    <checkbox value="agreed" checked="{{agreed}}" color="#4e8a6e" />
-                    <text>我已阅读并同意上述实名核验授权说明</text>
+                    <checkbox value="agreed" checked="{{agreed}}" color="#437d62" />
+                    <text class="grow">我已阅读并同意上述实名核验授权说明</text>
                 </label>
             </checkbox-group>
 
@@ -79,5 +135,5 @@
     </block>
 
     <view class="policy-note">平台不会要求提供微信密码、支付密码或短信验证码。</view>
-    <view class="agreement-link-note" hover-class="tap-press" bindtap="openUserAgreement">查看《喂宠到家用户服务协议》 ›</view>
+    <view class="agreement-link-note" hover-class="bar-btn-hover" bindtap="openUserAgreement">查看《喂宠到家用户服务协议》 ›</view>
 </view>

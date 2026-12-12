@@ -1,10 +1,15 @@
-import { getStatusBarHeight } from "../../utils/wx-compat.js";
+import { getNavBarMetrics } from "../../utils/wx-compat.js";
 
 Component({
-  data: { statusBarHeight: 20 },
+  data: {
+    capsuleRightInset: 104,
+    navBarHeight: 44,
+    statusBarHeight: 20,
+    totalHeight: 64,
+  },
   lifetimes: {
     attached() {
-      this.setData({ statusBarHeight: getStatusBarHeight(20) });
+      this.setData(getNavBarMetrics(20));
     },
   },
   methods: {

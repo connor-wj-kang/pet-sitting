@@ -57,6 +57,7 @@ type OwnerMePageCustom = {
   ) => void;
   openAddressSheet: () => void;
   pendingOpenAddress?: boolean;
+  retry: () => void;
   saveAddress: () => Promise<void>;
   switchStudent: () => void;
   useCurrentGPS: () => void;
@@ -69,6 +70,7 @@ type OwnerMePageData = {
   addrLatitude: number;
   addrLocationName: string;
   addrLongitude: number;
+  error: string;
   loading: boolean;
   menu: MenuItem[];
   pets: OwnerPetItem[];
@@ -159,6 +161,7 @@ Page<OwnerMePageData, OwnerMePageCustom>({
     addrLatitude: 0,
     addrLocationName: "",
     addrLongitude: 0,
+    error: "",
     loading: true,
     menu: MENU,
     pets: [],
@@ -202,6 +205,7 @@ Page<OwnerMePageData, OwnerMePageCustom>({
         addrLatitude: address?.latitude || 0,
         addrLocationName: address?.locationName || address?.community || "",
         addrLongitude: address?.longitude || 0,
+        error: "",
         loading: false,
         menu: MENU.map((item) => {
           if (item.label === "实名认证") {
@@ -226,8 +230,9 @@ Page<OwnerMePageData, OwnerMePageCustom>({
         showAddressSheet: openSheet || this.data.showAddressSheet,
       });
     } catch (error) {
-      this.setData({ loading: false });
-      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+      const message = getErrorMessage(error);
+      this.setData({ error: message, loading: false });
+      void wx.showToast({ icon: "none", title: message });
     }
   },
 
@@ -252,7 +257,7 @@ Page<OwnerMePageData, OwnerMePageCustom>({
 
     if (label === "联系客服") {
       void wx.showModal({
-        confirmColor: "#DF7A4B",
+        confirmColor: "#D46939",
         content: "客服在线时间 09:00–21:00，订单内也可随时一键上报异常。",
         showCancel: false,
         title: "联系客服",
@@ -316,6 +321,11 @@ Page<OwnerMePageData, OwnerMePageCustom>({
   openAddressSheet() {
     tapFeedback();
     this.setData({ showAddressSheet: true });
+  },
+
+  retry() {
+    this.setData({ error: "", loading: true });
+    void this.loadProfile();
   },
 
   async saveAddress() {

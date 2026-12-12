@@ -800,7 +800,7 @@ Page<PublishPageData, PublishPageCustom>({
 
     if (!this.data.identityVerified) {
       wx.showModal({
-        confirmColor: "#DF7A4B",
+        confirmColor: "#D46939",
         confirmText: "去核验",
         content: "为保障毛孩子和邻居双方入户安全，发布前需先实名核验一次。",
         success: (result) => {

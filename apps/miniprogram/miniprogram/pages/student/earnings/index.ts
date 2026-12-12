@@ -46,6 +46,7 @@ type EarningsPageCustom = {
   goTasks: () => void;
   loadEarnings: () => Promise<void>;
   requestWithdraw: () => void;
+  retry: () => void;
 };
 
 type EarningsPageData = {
@@ -54,6 +55,7 @@ type EarningsPageData = {
   canWithdraw: boolean;
   completedOrders: number;
   coolingText: string;
+  error: string;
   loading: boolean;
   pendingText: string;
   policy: EarningsPolicyView;
@@ -143,6 +145,7 @@ const parseEarningsResponse = (value: unknown): EarningsResponse => {
 Page<EarningsPageData, EarningsPageCustom>({
   contactFinance() {
     void wx.showModal({
+      confirmColor: "#437D62",
       content:
         "验收后经 24 小时冷静期无争议自动解冻，满 ¥50 即可申请免费提现（每周限 2 次，T+1 工作日到账微信零钱）；每周二 10:00 也会统一处理已达门槛的打款。如有疑问可联系客服核对订单号。",
       showCancel: false,
@@ -156,6 +159,7 @@ Page<EarningsPageData, EarningsPageCustom>({
     canWithdraw: false,
     completedOrders: 0,
     coolingText: "0",
+    error: "",
     loading: true,
     pendingText: "0",
     policy: {
@@ -266,6 +270,7 @@ Page<EarningsPageData, EarningsPageCustom>({
         canWithdraw,
         completedOrders: earnings.completedOrders ?? 0,
         coolingText: money(earnings.coolingFen),
+        error: "",
         loading: false,
         pendingText: money(earnings.pendingFen),
         policy: {
@@ -290,8 +295,9 @@ Page<EarningsPageData, EarningsPageCustom>({
         withdrawnText: money(earnings.withdrawnFen),
       });
     } catch (error) {
-      this.setData({ loading: false });
-      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+      const message = getErrorMessage(error);
+      this.setData({ error: message, loading: false });
+      void wx.showToast({ icon: "none", title: message });
     }
   },
 
@@ -323,7 +329,7 @@ Page<EarningsPageData, EarningsPageCustom>({
 
     void requestSubscribe(["AUDIT_RESULT"]).then(() => {
       wx.showModal({
-        confirmColor: "#4E8A6E",
+        confirmColor: "#437D62",
         confirmText: "确认提现",
         content: `确认提现可提余额 ¥${availableText}？免手续费，预计 T+1 工作日打款至你绑定的微信零钱账户。`,
         success: (res) => {
@@ -336,5 +342,10 @@ Page<EarningsPageData, EarningsPageCustom>({
         title: "申请提现到微信零钱",
       });
     });
+  },
+
+  retry() {
+    this.setData({ error: "", loading: true });
+    void this.loadEarnings();
   },
 });

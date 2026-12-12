@@ -1,5 +1,6 @@
 import {
   chooseCompressedImages,
+  getNavBarMetrics,
   getPlatform,
   getStatusBarHeight,
 } from "@miniprogram/utils/wx-compat.js";
@@ -76,6 +77,92 @@ describe("miniprogram utils/wx-compat.ts", () => {
 
     setWx({});
     expect(getStatusBarHeight(26)).toBe(26);
+  });
+
+  it("computes capsule-aligned nav bar metrics from wx.getMenuButtonBoundingClientRect", () => {
+    setWx({
+      getMenuButtonBoundingClientRect: () => ({
+        height: 32,
+        left: 296,
+        top: 54,
+      }),
+      getWindowInfo: () => ({
+        statusBarHeight: 47,
+        windowWidth: 393,
+      }),
+    });
+
+    expect(getNavBarMetrics()).toEqual({
+      capsuleRightInset: 109,
+      navBarHeight: 46,
+      statusBarHeight: 47,
+      totalHeight: 93,
+    });
+
+    setWx({
+      getMenuButtonBoundingClientRect: () => ({
+        height: 32,
+        left: 330,
+        top: 44,
+      }),
+      getSystemInfoSync: () => ({
+        statusBarHeight: 44,
+        windowWidth: 375,
+      }),
+    });
+
+    expect(getNavBarMetrics()).toEqual({
+      capsuleRightInset: 96,
+      navBarHeight: 44,
+      statusBarHeight: 44,
+      totalHeight: 88,
+    });
+  });
+
+  it("falls back to standard iOS nav bar metrics when capsule metrics are missing, invalid, or throw", () => {
+    setWx({
+      getMenuButtonBoundingClientRect: () => ({
+        height: 0,
+        left: 0,
+        top: 0,
+      }),
+      getWindowInfo: () => ({
+        statusBarHeight: 44,
+        windowWidth: 0,
+      }),
+    });
+
+    expect(getNavBarMetrics()).toEqual({
+      capsuleRightInset: 104,
+      navBarHeight: 44,
+      statusBarHeight: 44,
+      totalHeight: 88,
+    });
+
+    setWx({
+      getMenuButtonBoundingClientRect: () => {
+        throw new Error("layout not ready");
+      },
+      getSystemInfoSync: () => ({
+        statusBarHeight: 0,
+        windowWidth: 0,
+      }),
+    });
+
+    expect(getNavBarMetrics(24)).toEqual({
+      capsuleRightInset: 104,
+      navBarHeight: 44,
+      statusBarHeight: 24,
+      totalHeight: 68,
+    });
+
+    setWx({});
+    expect(getNavBarMetrics()).toEqual({
+      capsuleRightInset: 104,
+      navBarHeight: 44,
+      statusBarHeight: 20,
+      totalHeight: 64,
+    });
   });
 
   it("prefers wx.chooseMedia when available and filters empty paths", () => {
