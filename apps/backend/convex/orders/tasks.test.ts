@@ -9,13 +9,14 @@ import {
   AGREEMENT_VERSION,
   OWNER_REQUIRED_ITEMS,
   SITTER_REQUIRED_ITEMS,
-} from "../lib/agreement";
+} from "../legal/model";
 import { createFrozenSettlementTx } from "../marketplace/model";
 import { createTestConvex, createTestUserSession } from "../test.setup";
 import {
   computeReservationSlots,
   getMinServiceDurationSeconds,
   isStrictFulfillment,
+  queryAvailableTaskCandidates,
 } from "./model";
 
 const OWNER_ITEMS = OWNER_REQUIRED_ITEMS.map((item) => item.code);
@@ -1029,7 +1030,7 @@ describe("orders domain ops, crons, and edge cases", () => {
 
     const afterPayExpire = afterBidExpire + 15 * 60 * 1000;
     const overdueList = await t.query(
-      internal.orders.ops.listExpiredPendingPayments,
+      internal.payments.ops.listExpiredPendingPayments,
       {
         limit: 10,
         now: afterPayExpire,
@@ -1044,21 +1045,17 @@ describe("orders domain ops, crons, and edge cases", () => {
     ]);
 
     const notYetDue = await t.mutation(
-      internal.orders.ops.expirePendingPayment,
+      internal.payments.ops.expirePendingPayment,
       {
         now: afterBidExpire + 5 * 60 * 1000,
         orderId: reopenOrderId,
       },
     );
-    expect(notYetDue).toEqual({
-      expired: false,
-      outTradeNo: null,
-      reopened: false,
-    });
+    expect(notYetDue).toBe(false);
 
     vi.setSystemTime(afterPayExpire);
     const expiredReopen = await t.mutation(
-      internal.orders.ops.expireOverduePendingPayments,
+      internal.payments.ops.expireOverduePendingPayments,
       {
         batchSize: 10,
       },
@@ -1084,17 +1081,13 @@ describe("orders domain ops, crons, and edge cases", () => {
     const nearStartAt = Date.parse(payTaskReopen.startAt);
 
     const expireCloseToStart = await t.mutation(
-      internal.orders.ops.expirePendingPayment,
+      internal.payments.ops.expirePendingPayment,
       {
         now: nearStartAt - 30 * 60 * 1000,
         orderId: nearStartOrderId,
       },
     );
-    expect(expireCloseToStart).toEqual({
-      expired: true,
-      outTradeNo: null,
-      reopened: false,
-    });
+    expect(expireCloseToStart).toBe(true);
 
     const expiredTaskFinal = await t.run(async (ctx) => {
       return await ctx.db.get("tasks", payTaskReopen.id);
@@ -1614,7 +1607,7 @@ describe("orders domain ops, crons, and edge cases", () => {
       });
     });
 
-    const emptyHome = await t.query(internal.orders.ops.getOwnerHome, {
+    const emptyHome = await t.query(internal.home.ops.getOwnerHome, {
       now,
       ownerId: emptyOwner.userId,
     });
@@ -1830,7 +1823,7 @@ describe("orders domain ops, crons, and edge cases", () => {
       }
     });
 
-    const homeFallbackCoords = await t.query(internal.orders.ops.getOwnerHome, {
+    const homeFallbackCoords = await t.query(internal.home.ops.getOwnerHome, {
       now,
       ownerId: owner.userId,
     });
@@ -2073,7 +2066,7 @@ describe("orders domain ops, crons, and edge cases", () => {
     });
 
     await expectAppError(
-      t.query(internal.orders.ops.getOwnerHome, {
+      t.query(internal.home.ops.getOwnerHome, {
         now,
         ownerId: ghostUser.userId,
       }),
@@ -2786,7 +2779,7 @@ describe("orders domain ops, crons, and edge cases", () => {
     expect(staleAutoResult.skipped).toBe(1);
 
     const skippedPending = await t.query(
-      internal.orders.ops.listExpiredPendingPayments,
+      internal.payments.ops.listExpiredPendingPayments,
       {
         limit: 0,
         now,
@@ -2795,13 +2788,13 @@ describe("orders domain ops, crons, and edge cases", () => {
     expect(skippedPending).toHaveLength(0);
 
     const nonUnpaidExpire = await t.mutation(
-      internal.orders.ops.expirePendingPayment,
+      internal.payments.ops.expirePendingPayment,
       { now, orderId },
     );
-    expect(nonUnpaidExpire.expired).toBe(false);
+    expect(nonUnpaidExpire).toBe(false);
 
     const overdueBatch1 = await t.mutation(
-      internal.orders.ops.expireOverduePendingPayments,
+      internal.payments.ops.expireOverduePendingPayments,
       { batchSize: 1 },
     );
     expect(overdueBatch1.hasMore).toBe(true);
@@ -2830,7 +2823,7 @@ describe("orders domain ops, crons, and edge cases", () => {
     expect(defaultNowAutoConfirm.hasMore).toBe(false);
 
     const defaultNowExpirePay = await t.mutation(
-      internal.orders.ops.expireOverduePendingPayments,
+      internal.payments.ops.expireOverduePendingPayments,
       {},
     );
     expect(defaultNowExpirePay.hasMore).toBe(false);
@@ -2860,15 +2853,13 @@ describe("orders domain ops, crons, and edge cases", () => {
     });
     const pet = await createPetDoc(t, owner.userId, "猫", "芋圆");
 
-    const expiredProfileHome = await t.query(internal.orders.ops.getOwnerHome, {
+    const expiredProfileHome = await t.query(internal.home.ops.getOwnerHome, {
       now,
       ownerId: expiredBadgeSitter.userId,
     });
     expect(expiredProfileHome.profile.studentStatus).toBe("EXPIRED");
     expect(expiredProfileHome.profile.studentVerified).toBe(false);
-    expect(expiredProfileHome.profile.badges ?? []).not.toContain(
-      "COLLEGE_VERIFIED",
-    );
+    expect(expiredProfileHome.profile.badges).not.toContain("COLLEGE_VERIFIED");
 
     const taskPoison = await t.mutation(internal.orders.ops.publishTask, {
       ...basePublishArgs(owner.userId, pet, now),
@@ -3082,7 +3073,7 @@ describe("orders domain ops, crons, and edge cases", () => {
 
     while (hasMore && iterations < 5) {
       const step = await t.mutation(
-        internal.orders.ops.expireOverduePendingPayments,
+        internal.payments.ops.expireOverduePendingPayments,
         {
           batchSize: 1,
         },
@@ -3109,5 +3100,113 @@ describe("orders domain ops, crons, and edge cases", () => {
     expect(postOverdue.t2?.payDeadlineAt).toBeNull();
     expect(postOverdue.t2?.orderId).toBeNull();
     expect(postOverdue.t3?.status).toBe("BIDDING");
+  });
+
+  test("queries available tasks by geohash without multi-city starvation and supports legacy and geohash4 lookups", async () => {
+    const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    vi.setSystemTime(now);
+    const t = createTestConvex();
+
+    const shanghaiOwner = await createTestUserSession(t, {
+      user: { name: "上海宠主", ownerVerified: true },
+    });
+    const beijingOwner = await createTestUserSession(t, {
+      user: { name: "北京宠主", ownerVerified: true },
+    });
+    const beijingSitter = await createTestUserSession(t, {
+      user: {
+        name: "北京宠护师",
+        ownerVerified: true,
+        serviceLatitude: 39.9999,
+        serviceLongitude: 116.327,
+        serviceRadiusKm: 5,
+      },
+    });
+    const pet = await createPetDoc(t, beijingOwner.userId, "猫", "豆沙");
+
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 210; i += 1) {
+        await ctx.db.insert("tasks", {
+          addressMasked: "上海浦东***",
+          bidDeadlineAt: now + 3_600_000 + i,
+          budgetFen: 5000,
+          community: "马连洼·朗润园附近",
+          dogWeightKg: null,
+          geohash4: "wtw3",
+          geohash5: "wtw3s",
+          latitude: 31.2304,
+          longitude: 121.4737,
+          mode: "bid",
+          note: "上海任务",
+          orderId: null,
+          ownerId: shanghaiOwner.userId,
+          petId: null,
+          petSnapshot: "上海猫",
+          priceFen: 0,
+          serviceCategory: "FEEDING",
+          serviceDate: "2026-12-12",
+          startAt: now + 24 * 60 * 60 * 1000,
+          status: "BIDDING",
+          timeWindow: "09:00-10:00",
+          visitDays: 1,
+          walkDurationMin: null,
+        });
+      }
+
+      await ctx.db.insert("tasks", {
+        addressMasked: "北京旧任务***",
+        bidDeadlineAt: now + 7_200_000,
+        budgetFen: 5000,
+        community: "马连洼·朗润园附近",
+        dogWeightKg: null,
+        latitude: 39.9998,
+        longitude: 116.3269,
+        mode: "bid",
+        note: "无geohash旧任务",
+        orderId: null,
+        ownerId: beijingOwner.userId,
+        petId: pet,
+        petSnapshot: "旧豆沙",
+        priceFen: 0,
+        serviceCategory: "FEEDING",
+        serviceDate: "2026-12-12",
+        startAt: now + 24 * 60 * 60 * 1000,
+        status: "BIDDING",
+        timeWindow: "12:00-13:00",
+        visitDays: 1,
+        walkDurationMin: null,
+      });
+    });
+
+    const localTask = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(beijingOwner.userId, pet, now),
+      latitude: 39.9998,
+      longitude: 116.3269,
+    });
+
+    const storedLocalTask = await t.run(async (ctx) => {
+      return await ctx.db.get("tasks", localTask.id);
+    });
+    expect(storedLocalTask?.geohash4).toHaveLength(4);
+    expect(storedLocalTask?.geohash5).toHaveLength(5);
+
+    const available = await t.query(internal.orders.ops.listAvailableTasks, {
+      now,
+      studentId: beijingSitter.userId,
+    });
+    const availableIds = available.map((item) => item.id);
+    expect(availableIds).toContain(localTask.id);
+    expect(available).toHaveLength(2);
+
+    const wideCandidates = await t.run(async (ctx) => {
+      return await queryAvailableTaskCandidates(ctx, {
+        lat: 39.9999,
+        lng: 116.327,
+        now,
+        radiusKm: 10,
+      });
+    });
+    expect(wideCandidates.map((item) => item._id)).toContain(localTask.id);
+    expect(wideCandidates).toHaveLength(2);
   });
 });

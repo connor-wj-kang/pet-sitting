@@ -3,25 +3,21 @@ import { v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import type { DispatchDemand, DispatchSupply } from "./model";
 
-import { query } from "../_generated/server";
-import { requireAdmin } from "../lib/auth";
+import { adminQuery } from "../lib/functions";
+import { DEFAULT_DISPATCH_RADIUS_KM, isValidCoord } from "../lib/geo";
 import {
   compareDispatchStrategies,
-  DEFAULT_DISPATCH_RADIUS_KM,
   dispatchComparisonValidator,
   enrichDispatchStrategy,
-  isValidCoord,
   normalizeDispatchLimit,
 } from "./model";
 
-export const compare = query({
+export const compare = adminQuery({
   args: {
     asOfMs: v.number(),
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-
     const limit = normalizeDispatchLimit(args.limit);
     const [rawTasks, rawStudents] = await Promise.all([
       ctx.db

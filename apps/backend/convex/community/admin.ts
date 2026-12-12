@@ -4,28 +4,22 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 
-import { query } from "../_generated/server";
-import { recordAuditLog } from "../lib/audit";
-import { requireAdmin } from "../lib/auth";
-import { createAppError } from "../lib/errors";
-import { mutation } from "../lib/functions";
-import { communityModerationStatusValidator } from "../lib/validators";
+import { adminMutation, adminQuery } from "../lib/functions";
 import {
   adminCommunityPostItemValidator,
+  approveCommunityPostAdminTx,
   buildCommunityPostsStream,
-  getCommunityPostOrThrow,
   hydrateCommunityPost,
-  validatePostRejectReason,
+  rejectCommunityPostAdminTx,
 } from "./model";
+import { communityModerationStatusValidator } from "./schema";
 
-export const listPosts = query({
+export const listPosts = adminQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     status: v.optional(communityModerationStatusValidator),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-
     const result = await buildCommunityPostsStream(ctx, {
       status: args.status,
     }).paginate(args.paginationOpts);
@@ -42,79 +36,31 @@ export const listPosts = query({
   returns: paginationResultValidator(adminCommunityPostItemValidator),
 });
 
-export const approvePost = mutation({
+export const approvePost = adminMutation({
   args: {
     id: v.id("communityPosts"),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
-    const existing = await getCommunityPostOrThrow(ctx, args.id);
-
-    if (existing.moderationStatus === "MACHINE_REVIEWING") {
-      throw createAppError("CONFLICT", "动态正在机审中，请等待机审完成");
-    }
-
-    const now = Date.now();
-    const patch = {
-      moderationStatus: "APPROVED" as const,
-      reviewedAt: now,
-      reviewedBy: admin.actor,
-      reviewNote: "",
-    };
-
-    await ctx.db.patch("communityPosts", existing._id, patch);
-
-    await recordAuditLog(ctx, {
-      action: "COMMUNITY_POST_APPROVED",
-      actor: admin.actor,
-      detail: "人工审核通过动态",
-      resourceId: existing._id,
-      resourceType: "community_post",
-    });
-
-    return await hydrateCommunityPost(ctx, {
-      ...existing,
-      ...patch,
+    return await approveCommunityPostAdminTx(ctx, {
+      actor: ctx.admin.actor,
+      id: args.id,
+      now: Date.now(),
     });
   },
   returns: adminCommunityPostItemValidator,
 });
 
-export const rejectPost = mutation({
+export const rejectPost = adminMutation({
   args: {
     id: v.id("communityPosts"),
     reason: v.string(),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
-    const existing = await getCommunityPostOrThrow(ctx, args.id);
-
-    if (existing.moderationStatus === "MACHINE_REVIEWING") {
-      throw createAppError("CONFLICT", "动态正在机审中，请等待机审完成");
-    }
-
-    const reason = validatePostRejectReason(args.reason);
-    const now = Date.now();
-    const patch = {
-      moderationStatus: "REJECTED" as const,
-      reviewedAt: now,
-      reviewedBy: admin.actor,
-      reviewNote: reason,
-    };
-
-    await ctx.db.patch("communityPosts", existing._id, patch);
-
-    await recordAuditLog(ctx, {
-      action: "COMMUNITY_POST_REJECTED",
-      actor: admin.actor,
-      detail: reason,
-      resourceId: existing._id,
-      resourceType: "community_post",
-    });
-
-    return await hydrateCommunityPost(ctx, {
-      ...existing,
-      ...patch,
+    return await rejectCommunityPostAdminTx(ctx, {
+      actor: ctx.admin.actor,
+      id: args.id,
+      now: Date.now(),
+      reason: args.reason,
     });
   },
   returns: adminCommunityPostItemValidator,

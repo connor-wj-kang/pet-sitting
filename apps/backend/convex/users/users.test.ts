@@ -383,7 +383,12 @@ describe("users admin", () => {
 
     const t = createTestConvex();
     const { asAdmin, username } = await signUpTestAdmin(t);
-    const targetUserId = await seedUser(t, { name: "目标用户" });
+    const targetUserId = await seedUser(t, {
+      name: "目标用户",
+      ownerVerified: true,
+      serviceLatitude: 39.993,
+      serviceLongitude: 116.306,
+    });
     const otherUserId = await seedUser(t, { name: "其他用户" });
 
     await t.run(async (ctx) => {
@@ -447,6 +452,9 @@ describe("users admin", () => {
     });
 
     expect(disabled.accountStatus).toBe("DISABLED");
+    expect(disabled.sitterLocationActive).toBe(false);
+    expect(disabled.serviceGeohash4).toHaveLength(4);
+    expect(disabled.serviceGeohash5).toHaveLength(5);
     expect(disabled.disabledReason).toBe(exactLimitReason);
     expect(disabled.disabledAt).toBe(disabled.updatedAt);
     expect(disabled.disabledAt).toBeGreaterThanOrEqual(Date.now());
@@ -481,6 +489,9 @@ describe("users admin", () => {
     });
 
     expect(enabled.accountStatus).toBe("ACTIVE");
+    expect(enabled.sitterLocationActive).toBe(true);
+    expect(enabled.serviceGeohash4).toHaveLength(4);
+    expect(enabled.serviceGeohash5).toHaveLength(5);
     expect(enabled.disabledReason).toBe("");
     expect(enabled.disabledAt).toBeNull();
 

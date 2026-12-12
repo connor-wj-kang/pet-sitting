@@ -7,9 +7,15 @@ import {
   extractBearerToken,
   getCurrentUser,
   okData,
+  parseFiniteQueryNumber,
   parseJsonBody,
+  parseLimitQuery,
   requireUserMiddleware,
 } from "../lib/http";
+import {
+  getEnvWeChatAuthConfig,
+  resolveWeChatLoginOpenId,
+} from "../lib/wechatAuth";
 
 const loginRequestSchema = z.object({
   avatar: z.string().optional().default(""),
@@ -53,43 +59,15 @@ const updateLocationRequestSchema = z.object({
   radiusKm: z.number().optional(),
 });
 
-const parseFiniteQueryNumber = (raw: string | undefined): null | number => {
-  if (raw === undefined) {
-    return null;
-  }
-
-  const trimmed = raw.trim();
-
-  if (trimmed.length === 0) {
-    return null;
-  }
-
-  const parsed = Number(trimmed);
-
-  return Number.isFinite(parsed) ? parsed : null;
-};
-
-const parseLimitQuery = (raw: string | undefined, fallback: number): number => {
-  const parsed = parseFiniteQueryNumber(raw);
-
-  if (parsed === null) {
-    return fallback;
-  }
-
-  return Math.trunc(parsed);
-};
-
 export const usersHttp = createDomainRouter();
 
 usersHttp.post("/auth/wechat/login", async (c) => {
   const body = await parseJsonBody(c, loginRequestSchema);
-  const { openId } = await c.env.runAction(
-    internal.users.node.resolveLoginOpenId,
-    {
-      code: body.code,
-      deviceId: body.deviceId,
-    },
-  );
+  const openId = await resolveWeChatLoginOpenId({
+    code: body.code,
+    config: getEnvWeChatAuthConfig(),
+    deviceId: body.deviceId,
+  });
   const session = await c.env.runMutation(internal.users.ops.login, {
     avatar: body.avatar,
     nickname: body.nickname,
@@ -222,37 +200,14 @@ usersHttp.get("/sitters/nearby", requireUserMiddleware, async (c) => {
 
 usersHttp.get("/sitters/match", requireUserMiddleware, async (c) => {
   const user = getCurrentUser(c);
-  let lat = parseFiniteQueryNumber(c.req.query("lat"));
-  let lng = parseFiniteQueryNumber(c.req.query("lng"));
-  let originName = "";
-
-  if (lat === null || lng === null) {
-    const address = await c.env.runQuery(internal.users.ops.getOwnerAddress, {
-      ownerId: user._id,
-    });
-
-    if (address !== null && address.latitude !== 0 && address.longitude !== 0) {
-      lat = address.latitude;
-      lng = address.longitude;
-      originName =
-        address.locationName.length > 0
-          ? address.locationName
-          : address.community;
-    } else {
-      throw createAppError(
-        "ADDRESS_REQUIRED",
-        "请先在「我的 → 地址管理」中设置服务地址",
-      );
-    }
-  }
-
+  const lat = parseFiniteQueryNumber(c.req.query("lat"));
+  const lng = parseFiniteQueryNumber(c.req.query("lng"));
   const category = c.req.query("category");
-  const result = await c.env.runQuery(internal.users.ops.matchSitters, {
+  const result = await c.env.runQuery(internal.users.ops.matchSittersForUser, {
     ...(category !== undefined ? { category } : {}),
-    lat,
-    lng,
+    ...(lat !== null && lng !== null ? { lat, lng } : {}),
     now: Date.now(),
-    originName,
+    userId: user._id,
   });
 
   return okData(c, result, 200);

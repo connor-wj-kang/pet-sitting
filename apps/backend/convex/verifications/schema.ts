@@ -1,11 +1,23 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-import {
-  identityProviderValidator,
-  identityVerificationStatusValidator,
-  studentVerificationStatusValidator,
-} from "../lib/validators";
+export const studentVerificationStatusValidator = v.union(
+  v.literal("EXPIRED"),
+  v.literal("PENDING"),
+  v.literal("REJECTED"),
+  v.literal("VERIFIED"),
+);
+
+export const identityVerificationStatusValidator = v.union(
+  v.literal("PENDING"),
+  v.literal("REJECTED"),
+  v.literal("VERIFIED"),
+);
+
+export const identityProviderValidator = v.union(
+  v.literal("MANUAL_REVIEW"),
+  v.literal("TENCENT_FACEID"),
+);
 
 export const studentVerificationsTable = defineTable({
   chsiCode: v.string(),

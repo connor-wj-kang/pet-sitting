@@ -355,4 +355,56 @@ describe("adminAuth", () => {
       await asReEnabledOperator.query(api.adminAuth.admin.me, {}),
     ).toBeNull();
   });
+
+  test("caches username on adminAccounts during createOperator and onSignIn while falling back cleanly when absent", async () => {
+    const t = createTestConvex();
+    const { asAdmin } = await signUpTestAdmin(t, {
+      password: "Str0ng!AdminPass2026",
+      username: "cached_root",
+    });
+
+    const initialAccount = await t.run(async (ctx) => {
+      return await ctx.db.query("adminAccounts").first();
+    });
+    expect(initialAccount?.username).toBeUndefined();
+
+    const signInResult = await t.mutation(api.auth.signInWithUsernamePassword, {
+      password: "Str0ng!AdminPass2026",
+      username: "cached_root",
+    });
+    expect(signInResult.status).toBe("complete");
+
+    const backfilledAccount = await t.run(async (ctx) => {
+      return await ctx.db.query("adminAccounts").first();
+    });
+    expect(backfilledAccount?.username).toBe("cached_root");
+
+    const operator = await asAdmin.mutation(
+      api.adminAuth.admin.createOperator,
+      {
+        displayName: "缓存测试运营",
+        password: "OperatorPass!2026",
+        role: "OPERATOR",
+        username: "cached_op",
+      },
+    );
+
+    const operatorDoc = await t.run(async (ctx) => {
+      return await ctx.db.get("adminAccounts", operator.id);
+    });
+    expect(operatorDoc?.username).toBe("cached_op");
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("adminAccounts", operator.id, { username: undefined });
+    });
+
+    const updated = await asAdmin.mutation(
+      api.adminAuth.admin.updateAccountStatus,
+      {
+        id: operator.id,
+        status: "DISABLED",
+      },
+    );
+    expect(updated.username).toBe("cached_op");
+  });
 });

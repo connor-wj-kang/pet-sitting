@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 
+import { components } from "../_generated/api";
 import { createAppError } from "../lib/errors";
 import { internalMutation } from "../lib/functions";
 
@@ -24,6 +25,7 @@ export const createAccount = internalMutation({
 
     const now = Date.now();
 
+    // WHY: @convex-dev/auth invokes createUser before authUsername.setUsername, so username is backfilled on sign-in or resolved lazily in getOptionalAdmin.
     return await ctx.db.insert("adminAccounts", {
       displayName: "超级管理员",
       lastSignInAt: null,
@@ -48,10 +50,24 @@ export const onSignIn = internalMutation({
     }
 
     const now = Date.now();
+    const cachedUsername =
+      account.username !== undefined && account.username.length > 0
+        ? account.username
+        : null;
+    const resolvedUsername =
+      cachedUsername ??
+      (await ctx.runQuery(components.authUsername.public.getUsername, {
+        userId: args.userId,
+      }));
 
     await ctx.db.patch("adminAccounts", args.userId, {
       lastSignInAt: now,
       updatedAt: now,
+      ...(cachedUsername === null &&
+      resolvedUsername !== null &&
+      resolvedUsername.length > 0
+        ? { username: resolvedUsername }
+        : {}),
     });
 
     return null;

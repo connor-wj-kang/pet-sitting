@@ -7,7 +7,7 @@ import { internal } from "../_generated/api";
 import { createApiRouter } from "../lib/http";
 import { createTestConvex, createTestUserSession } from "../test.setup";
 import { usersHttp } from "./http";
-import { maskReviewerName } from "./model";
+import { computeSitterLocationIndexFields, maskReviewerName } from "./model";
 
 const createUsersFetcher = (t: TestConvexInstance) => {
   const app = createApiRouter();
@@ -433,6 +433,12 @@ describe("users HTTP router & ops", () => {
     const sitterNear = await createTestUserSession(t, {
       now,
       user: {
+        ...computeSitterLocationIndexFields({
+          accountStatus: "ACTIVE",
+          ownerVerified: true,
+          serviceLatitude: 39.993,
+          serviceLongitude: 116.306,
+        }),
         acceptedCategories: ["FEEDING", "WALKING"],
         doneCount: 25,
         earlyBird: true,
@@ -454,6 +460,12 @@ describe("users HTTP router & ops", () => {
     const sitterFar = await createTestUserSession(t, {
       now,
       user: {
+        ...computeSitterLocationIndexFields({
+          accountStatus: "ACTIVE",
+          ownerVerified: true,
+          serviceLatitude: 40.055,
+          serviceLongitude: 116.31,
+        }),
         acceptedCategories: ["FEEDING"],
         doneCount: 5,
         name: "李同学",
@@ -915,6 +927,12 @@ describe("users HTTP router & ops", () => {
     const farSitter = await createTestUserSession(t, {
       now,
       user: {
+        ...computeSitterLocationIndexFields({
+          accountStatus: "ACTIVE",
+          ownerVerified: true,
+          serviceLatitude: 41.0,
+          serviceLongitude: 117.0,
+        }),
         ownerVerified: true,
         serviceLatitude: 41.0,
         serviceLongitude: 117.0,
@@ -923,6 +941,12 @@ describe("users HTTP router & ops", () => {
     const zeroRatingSitter = await createTestUserSession(t, {
       now,
       user: {
+        ...computeSitterLocationIndexFields({
+          accountStatus: "ACTIVE",
+          ownerVerified: true,
+          serviceLatitude: 40.02,
+          serviceLongitude: 116.31,
+        }),
         acceptedCategories: [],
         doneCount: 0,
         maxDogWeightKg: 0,
@@ -936,6 +960,12 @@ describe("users HTTP router & ops", () => {
     const midSitterA = await createTestUserSession(t, {
       now,
       user: {
+        ...computeSitterLocationIndexFields({
+          accountStatus: "ACTIVE",
+          ownerVerified: true,
+          serviceLatitude: 40.025,
+          serviceLongitude: 116.31,
+        }),
         doneCount: 5,
         ownerVerified: true,
         rating: 4.5,
@@ -947,6 +977,12 @@ describe("users HTTP router & ops", () => {
     const midSitterB = await createTestUserSession(t, {
       now,
       user: {
+        ...computeSitterLocationIndexFields({
+          accountStatus: "ACTIVE",
+          ownerVerified: true,
+          serviceLatitude: 40.021,
+          serviceLongitude: 116.31,
+        }),
         doneCount: 5,
         ownerVerified: true,
         rating: 4.5,
@@ -992,5 +1028,136 @@ describe("users HTTP router & ops", () => {
     expect(
       [noCoordSitter, farSitter, zeroRatingSitter, midSitterB].length,
     ).toBe(4);
+  });
+
+  test("indexes sitter geohash cells across small radii, dense 5km sets, and bounded legacy fallbacks", async () => {
+    const t = createTestConvex();
+    const fetchUsers = createUsersFetcher(t);
+    const now = Date.now();
+    const owner = await createTestUserSession(t, { now });
+
+    expect(
+      computeSitterLocationIndexFields({
+        accountStatus: "ACTIVE",
+        ownerVerified: true,
+        serviceLatitude: null,
+        serviceLongitude: null,
+      }),
+    ).toEqual({
+      serviceGeohash4: "",
+      serviceGeohash5: "",
+      sitterLocationActive: false,
+    });
+
+    const legacySitter = await createTestUserSession(t, {
+      now,
+      user: {
+        doneCount: 3,
+        name: "遗留宠护师",
+        ownerVerified: true,
+        rating: 4.6,
+        serviceLatitude: 31.2304,
+        serviceLongitude: 121.4737,
+        serviceRadiusKm: 5,
+      },
+    });
+    await createTestUserSession(t, {
+      now,
+      user: {
+        name: "无坐标遗留用户",
+        ownerVerified: true,
+        serviceLatitude: null,
+        serviceLongitude: null,
+      },
+    });
+
+    const legacyNearbyRes = await fetchUsers(
+      "/v1/sitters/nearby?lat=31.2305&lng=121.4738&radiusKm=1",
+      {
+        headers: { Authorization: `Bearer ${owner.token}` },
+      },
+    );
+    expect(legacyNearbyRes.status).toBe(200);
+    expect(await legacyNearbyRes.json()).toMatchObject({
+      data: [{ id: legacySitter.userId }],
+    });
+
+    const legacyMatchRes = await fetchUsers(
+      "/v1/sitters/match?lat=31.2305&lng=121.4738",
+      {
+        headers: { Authorization: `Bearer ${owner.token}` },
+      },
+    );
+    expect(legacyMatchRes.status).toBe(200);
+    expect(await legacyMatchRes.json()).toMatchObject({
+      data: {
+        expandedTo10Km: false,
+        sitters: [{ id: legacySitter.userId }],
+      },
+    });
+
+    const denseOrigin = { lat: 30.2741, lng: 120.1551 };
+    const denseSitters = await Promise.all(
+      Array.from({ length: 5 }, (_, index) =>
+        createTestUserSession(t, {
+          now,
+          user: {
+            doneCount: 2 + index,
+            name: `杭州宠护师${String(index + 1)}`,
+            ownerVerified: true,
+            rating: 4.7,
+          },
+        }),
+      ),
+    );
+
+    for (const [index, sitter] of denseSitters.entries()) {
+      const updateLocRes = await fetchUsers(
+        "/v1/student/location",
+        jsonInit(
+          {
+            latitude: denseOrigin.lat + index * 0.001,
+            longitude: denseOrigin.lng + index * 0.001,
+            radiusKm: 5,
+          },
+          sitter.token,
+        ),
+      );
+      expect(updateLocRes.status).toBe(200);
+    }
+
+    const firstIndexedUser = await t.run(async (ctx) => {
+      const first = denseSitters[0];
+
+      return first ? await ctx.db.get("users", first.userId) : null;
+    });
+    expect(firstIndexedUser?.sitterLocationActive).toBe(true);
+    expect(firstIndexedUser?.serviceGeohash4?.length).toBe(4);
+    expect(firstIndexedUser?.serviceGeohash5?.length).toBe(5);
+
+    const smallRadiusNearby = await fetchUsers(
+      `/v1/sitters/nearby?lat=${String(denseOrigin.lat)}&lng=${String(denseOrigin.lng)}&radiusKm=1`,
+      {
+        headers: { Authorization: `Bearer ${owner.token}` },
+      },
+    );
+    expect(smallRadiusNearby.status).toBe(200);
+    const smallRadiusJson = (await smallRadiusNearby.json()) as {
+      data: { id: string }[];
+    };
+    expect(smallRadiusJson.data.length).toBeGreaterThanOrEqual(1);
+
+    const denseMatchRes = await fetchUsers(
+      `/v1/sitters/match?lat=${String(denseOrigin.lat)}&lng=${String(denseOrigin.lng)}`,
+      {
+        headers: { Authorization: `Bearer ${owner.token}` },
+      },
+    );
+    expect(denseMatchRes.status).toBe(200);
+    const denseMatchJson = (await denseMatchRes.json()) as {
+      data: { expandedTo10Km: boolean; sitters: { id: string }[] };
+    };
+    expect(denseMatchJson.data.expandedTo10Km).toBe(false);
+    expect(denseMatchJson.data.sitters).toHaveLength(5);
   });
 });

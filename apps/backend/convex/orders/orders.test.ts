@@ -985,11 +985,11 @@ describe("orders and refunds admin", () => {
     });
   });
 
-  test("executes internal orders.ops refund lifecycle entrypoints cleanly", async () => {
+  test("executes internal payments.ops refund lifecycle entrypoints cleanly", async () => {
     const t = createTestConvex();
     const seeded = await seedRefundScenario(t);
 
-    const started = await t.mutation(internal.orders.ops.startRefund, {
+    const started = await t.mutation(internal.payments.ops.startRefund, {
       actor: "   ",
       id: seeded.refundId,
     });
@@ -1000,7 +1000,7 @@ describe("orders and refunds admin", () => {
       status: "PROCESSING",
     });
 
-    const failed = await t.mutation(internal.orders.ops.failRefund, {
+    const failed = await t.mutation(internal.payments.ops.failRefund, {
       errorMessage: "微信回调失败",
       id: seeded.refundId,
     });
@@ -1010,13 +1010,13 @@ describe("orders and refunds admin", () => {
       status: "FAILED",
     });
 
-    const restarted = await t.mutation(internal.orders.ops.startRefund, {
+    const restarted = await t.mutation(internal.payments.ops.startRefund, {
       actor: "wechat-worker",
       id: seeded.refundId,
     });
     expect(restarted.refund.reviewedBy).toBe("wechat-worker");
 
-    const completed = await t.mutation(internal.orders.ops.completeRefund, {
+    const completed = await t.mutation(internal.payments.ops.completeRefund, {
       id: seeded.refundId,
     });
     expect(completed).toMatchObject({

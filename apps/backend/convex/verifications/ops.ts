@@ -2,15 +2,21 @@ import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
 import { internalQuery } from "../_generated/server";
+import {
+  getIdentityConsentHash,
+  IDENTITY_CONSENT_CONTENT,
+  IDENTITY_CONSENT_VERSION,
+} from "../legal/model";
 import { internalMutation } from "../lib/functions";
 import { studentViewValidator } from "../users/model";
 import {
-  assertOwnedFaceIdSession,
   completeFaceIdVerificationTx,
   expireOverdueResultValidator,
   expireOverdueStudentVerifications,
   getLatestIdentityVerificationForUser,
   identityVerificationViewValidator,
+  ownedFaceIdSessionValidator,
+  resolveOwnedFaceIdSessionForUser,
   startFaceIdVerificationTx,
   submitIdentityVerificationTx,
   submitStudentVerificationTx,
@@ -65,9 +71,24 @@ export const getIdentityVerification = internalQuery({
     userId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    return await getLatestIdentityVerificationForUser(ctx, args.userId);
+    const [verification, consentContentHash] = await Promise.all([
+      getLatestIdentityVerificationForUser(ctx, args.userId),
+      getIdentityConsentHash(),
+    ]);
+
+    return {
+      consentContent: IDENTITY_CONSENT_CONTENT,
+      consentContentHash,
+      consentVersion: IDENTITY_CONSENT_VERSION,
+      verification,
+    };
   },
-  returns: identityVerificationViewValidator,
+  returns: v.object({
+    consentContent: v.string(),
+    consentContentHash: v.string(),
+    consentVersion: v.string(),
+    verification: identityVerificationViewValidator,
+  }),
 });
 
 export const validateIdentityRequest = internalQuery({
@@ -132,21 +153,15 @@ export const startFaceIdVerification = internalMutation({
   returns: identityVerificationViewValidator,
 });
 
-export const verifyOwnedFaceIdSession = internalQuery({
+export const resolveOwnedFaceIdSession = internalQuery({
   args: {
     bizToken: v.string(),
     userId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    const doc = await assertOwnedFaceIdSession(ctx, args);
-
-    return {
-      status: doc.status,
-    };
+    return await resolveOwnedFaceIdSessionForUser(ctx, args);
   },
-  returns: v.object({
-    status: v.string(),
-  }),
+  returns: ownedFaceIdSessionValidator,
 });
 
 export const completeFaceIdVerification = internalMutation({

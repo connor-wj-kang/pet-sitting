@@ -4,38 +4,37 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 
-import { query } from "../_generated/server";
 import { recordAuditLog } from "../lib/audit";
-import { requireAdmin } from "../lib/auth";
-import { mutation } from "../lib/functions";
-import { orderStatusValidator, refundStatusValidator } from "../lib/validators";
+import { adminMutation, adminQuery } from "../lib/functions";
+import { orderStatusValidator } from "../lib/validators";
 import { dispatchSubscribeNotification } from "../notifications/dispatch";
 import {
   buildOrderStatusPayload,
   formatServiceLabel,
 } from "../notifications/model";
 import {
-  adminOrderItemValidator,
   adminRefundItemValidator,
-  buildOrdersStream,
   buildRefundsStream,
   completeRefundTx,
   failRefundTx,
-  hydrateAdminOrder,
   hydrateAdminRefund,
   rejectRefundTx,
   startRefundTx,
   validateRefundFailError,
+} from "../payments/model";
+import { refundStatusValidator } from "../payments/schema";
+import {
+  adminOrderItemValidator,
+  buildOrdersStream,
+  hydrateAdminOrder,
 } from "./model";
 
-export const listOrders = query({
+export const listOrders = adminQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     status: v.optional(orderStatusValidator),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-
     const result = await buildOrdersStream(ctx, {
       status: args.status,
     }).paginate(args.paginationOpts);
@@ -52,13 +51,11 @@ export const listOrders = query({
   returns: paginationResultValidator(adminOrderItemValidator),
 });
 
-export const getOrder = query({
+export const getOrder = adminQuery({
   args: {
     id: v.id("orders"),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-
     const order = await ctx.db.get("orders", args.id);
 
     if (!order) {
@@ -70,14 +67,12 @@ export const getOrder = query({
   returns: v.union(adminOrderItemValidator, v.null()),
 });
 
-export const listRefunds = query({
+export const listRefunds = adminQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     status: v.optional(refundStatusValidator),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-
     const result = await buildRefundsStream(ctx, {
       status: args.status,
     }).paginate(args.paginationOpts);
@@ -94,17 +89,16 @@ export const listRefunds = query({
   returns: paginationResultValidator(adminRefundItemValidator),
 });
 
-export const approveRefund = mutation({
+export const approveRefund = adminMutation({
   args: {
     completeImmediately: v.optional(v.boolean()),
     id: v.id("refunds"),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
     const now = Date.now();
     const shouldComplete = args.completeImmediately !== false;
     const started = await startRefundTx(ctx, {
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       now,
       refundId: args.id,
     });
@@ -118,7 +112,7 @@ export const approveRefund = mutation({
 
     await recordAuditLog(ctx, {
       action: "REFUND_APPROVED",
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       detail: shouldComplete
         ? "人工台账审核通过并完成退款"
         : "退款已进入处理中",
@@ -153,12 +147,11 @@ export const approveRefund = mutation({
   returns: adminRefundItemValidator,
 });
 
-export const completeRefund = mutation({
+export const completeRefund = adminMutation({
   args: {
     id: v.id("refunds"),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
     const now = Date.now();
     const result = await completeRefundTx(ctx, {
       now,
@@ -168,7 +161,7 @@ export const completeRefund = mutation({
     if (!result.alreadyCompleted) {
       await recordAuditLog(ctx, {
         action: "REFUND_COMPLETED",
-        actor: admin.actor,
+        actor: ctx.admin.actor,
         detail: "人工确认退款完成",
         resourceId: args.id,
         resourceType: "refund",
@@ -200,13 +193,12 @@ export const completeRefund = mutation({
   returns: adminRefundItemValidator,
 });
 
-export const failRefund = mutation({
+export const failRefund = adminMutation({
   args: {
     errorMessage: v.string(),
     id: v.id("refunds"),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
     const errorMessage = validateRefundFailError(args.errorMessage);
     const result = await failRefundTx(ctx, {
       errorMessage,
@@ -217,7 +209,7 @@ export const failRefund = mutation({
     if (!result.alreadyFailed) {
       await recordAuditLog(ctx, {
         action: "REFUND_FAILED",
-        actor: admin.actor,
+        actor: ctx.admin.actor,
         detail: errorMessage,
         resourceId: args.id,
         resourceType: "refund",
@@ -232,16 +224,15 @@ export const failRefund = mutation({
   returns: adminRefundItemValidator,
 });
 
-export const rejectRefund = mutation({
+export const rejectRefund = adminMutation({
   args: {
     id: v.id("refunds"),
     reason: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
     const now = Date.now();
     const result = await rejectRefundTx(ctx, {
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       now,
       reason: args.reason,
       refundId: args.id,
@@ -249,7 +240,7 @@ export const rejectRefund = mutation({
 
     await recordAuditLog(ctx, {
       action: "REFUND_REJECTED",
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       detail: result.refund.lastError || "驳回退款申请",
       resourceId: args.id,
       resourceType: "refund",

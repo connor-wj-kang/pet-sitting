@@ -49,7 +49,7 @@ crons.interval(
 crons.cron(
   "generate daily pet care tips",
   "17 22 * * *",
-  internal.community.ops.enqueueDailyPetTips,
+  internal.dailyTips.ops.enqueueDailyPetTips,
   {},
 );
 

@@ -1,11 +1,20 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-import {
-  serviceCategoryValidator,
-  studentStatusValidator,
-  userAccountStatusValidator,
-} from "../lib/validators";
+import { serviceCategoryValidator } from "../lib/validators";
+
+export const userAccountStatusValidator = v.union(
+  v.literal("ACTIVE"),
+  v.literal("DISABLED"),
+);
+
+export const studentStatusValidator = v.union(
+  v.literal("EXPIRED"),
+  v.literal("PENDING"),
+  v.literal("REJECTED"),
+  v.literal("UNVERIFIED"),
+  v.literal("VERIFIED"),
+);
 
 export const usersTable = defineTable({
   acceptedCategories: v.array(serviceCategoryValidator),
@@ -27,9 +36,12 @@ export const usersTable = defineTable({
   phoneMask: v.string(),
   rating: v.number(),
   school: v.string(),
+  serviceGeohash4: v.optional(v.string()),
+  serviceGeohash5: v.optional(v.string()),
   serviceLatitude: v.union(v.number(), v.null()),
   serviceLongitude: v.union(v.number(), v.null()),
   serviceRadiusKm: v.number(),
+  sitterLocationActive: v.optional(v.boolean()),
   studentStatus: studentStatusValidator,
   studentVerified: v.boolean(),
   updatedAt: v.number(),
@@ -40,6 +52,14 @@ export const usersTable = defineTable({
   .index("by_owner_verified_and_account_status", [
     "ownerVerified",
     "accountStatus",
+  ])
+  .index("by_sitter_active_and_geohash5", [
+    "sitterLocationActive",
+    "serviceGeohash5",
+  ])
+  .index("by_sitter_active_and_geohash4", [
+    "sitterLocationActive",
+    "serviceGeohash4",
   ])
   .index("by_student_verified_and_account_and_student_status", [
     "studentVerified",
@@ -84,21 +104,3 @@ export const petsTable = defineTable({
   species: v.string(),
   updatedAt: v.number(),
 }).index("by_owner_id", ["ownerId"]);
-
-export const petDailyTipsTable = defineTable({
-  humidityPct: v.number(),
-  model: v.string(),
-  ownerId: v.id("users"),
-  petId: v.id("pets"),
-  petName: v.string(),
-  species: v.string(),
-  tags: v.array(v.string()),
-  temperatureC: v.number(),
-  tip: v.string(),
-  tipDate: v.string(),
-  title: v.string(),
-  updatedAt: v.number(),
-  weather: v.string(),
-})
-  .index("by_pet_id_and_tip_date", ["petId", "tipDate"])
-  .index("by_owner_id_and_tip_date", ["ownerId", "tipDate"]);

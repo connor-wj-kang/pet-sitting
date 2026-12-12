@@ -798,7 +798,7 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
     });
 
     if (lateRefund !== null) {
-      await t.mutation(internal.orders.ops.startRefund, {
+      await t.mutation(internal.payments.ops.startRefund, {
         actor: "admin",
         id: lateRefund._id,
       });
@@ -1369,7 +1369,7 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
       orderId: badRefundOrder.orderId,
       ownerId: badRefundOrder.owner.userId,
     });
-    await t.mutation(internal.orders.ops.startRefund, {
+    await t.mutation(internal.payments.ops.startRefund, {
       actor: "admin",
       id: badRefundReq.id,
     });
@@ -1399,7 +1399,7 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
         ownerId: goodRefundOrder.owner.userId,
       },
     );
-    await t.mutation(internal.orders.ops.startRefund, {
+    await t.mutation(internal.payments.ops.startRefund, {
       actor: "admin",
       id: goodRefundReq.id,
     });

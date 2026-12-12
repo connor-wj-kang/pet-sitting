@@ -9,7 +9,7 @@ import { formatShanghaiDateTime } from "../lib/time";
 import {
   notificationDeliveryStatusValidator,
   notificationTemplateKeyValidator,
-} from "../lib/validators";
+} from "./schema";
 
 export type NotificationDeliveryStatus =
   "FAILED" | "QUEUED" | "SENT" | "SKIPPED";

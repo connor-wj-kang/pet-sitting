@@ -2,6 +2,12 @@ import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
 
+import {
+  DEFAULT_DISPATCH_RADIUS_KM,
+  haversineDistanceKm,
+  isValidCoord,
+} from "../lib/geo";
+
 export type DispatchCandidate<
   TDemandId extends string = string,
   TSupplyId extends string = string,
@@ -63,8 +69,6 @@ export type DispatchSupply<TId extends string = string> = {
   rating: number;
 };
 
-export const EARTH_RADIUS_KM = 6371.0088;
-export const DEFAULT_DISPATCH_RADIUS_KM = 5.0;
 export const DEFAULT_DISPATCH_LIMIT = 50;
 export const MAX_DISPATCH_LIMIT = 100;
 
@@ -137,48 +141,6 @@ export const normalizeDispatchLimit = (limit: number | undefined): number => {
   }
 
   return limit;
-};
-
-export const isValidCoord = (
-  lat: null | number,
-  lng: null | number,
-): boolean => {
-  if (lat === null || lng === null) {
-    return false;
-  }
-
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-    return false;
-  }
-
-  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-    return false;
-  }
-
-  return !(lat === 0 && lng === 0);
-};
-
-export const haversineDistanceKm = (
-  lat1: number,
-  lng1: number,
-  lat2: number,
-  lng2: number,
-): number => {
-  const radLat1 = (lat1 * Math.PI) / 180;
-  const radLat2 = (lat2 * Math.PI) / 180;
-  const deltaLat = ((lat2 - lat1) * Math.PI) / 180;
-  const deltaLng = ((lng2 - lng1) * Math.PI) / 180;
-  const sinLat = Math.sin(deltaLat / 2);
-  const sinLng = Math.sin(deltaLng / 2);
-  const rawA =
-    sinLat * sinLat + Math.cos(radLat1) * Math.cos(radLat2) * sinLng * sinLng;
-  const clampedA = clamp(rawA, 0, 1);
-
-  return (
-    EARTH_RADIUS_KM *
-    2 *
-    Math.atan2(Math.sqrt(clampedA), Math.sqrt(1 - clampedA))
-  );
 };
 
 export const computeEdgeScore = (

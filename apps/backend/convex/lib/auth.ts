@@ -27,10 +27,12 @@ export const getOptionalAdmin = async (
     return null;
   }
 
-  const username = await ctx.runQuery(
-    components.authUsername.public.getUsername,
-    { userId },
-  );
+  const username =
+    account.username !== undefined && account.username.length > 0
+      ? account.username
+      : await ctx.runQuery(components.authUsername.public.getUsername, {
+          userId,
+        });
 
   return {
     account,

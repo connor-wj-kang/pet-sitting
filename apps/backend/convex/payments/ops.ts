@@ -11,15 +11,20 @@ import {
   formatServiceLabel,
 } from "../notifications/model";
 import {
+  adminRefundItemValidator,
   applyPaymentNoticeTx,
   applyRefundResultTx,
   buildPaymentSyncOrderViewQuery,
+  completeRefundTx,
   expiredPendingPaymentValidator,
+  expireOverduePendingPaymentsBatchTx,
   expirePendingPaymentTx,
+  failRefundTx,
   formatRefundView,
   getPaymentForOwnerQuery,
   getPaymentOutTradeNoForOrderQuery,
   getRefundByOutRefundNoQuery,
+  hydrateAdminRefund,
   isWeChatPayEnvConfigured,
   listExpiredPendingPaymentsQuery,
   listProcessingRefundsQuery,
@@ -32,6 +37,8 @@ import {
   processingRefundCandidateValidator,
   refundViewValidator,
   requestRefundTx,
+  startRefundTx,
+  validateRefundFailError,
 } from "./model";
 
 export const preparePayment = internalMutation({
@@ -182,6 +189,92 @@ export const requestRefund = internalMutation({
   returns: refundViewValidator,
 });
 
+export const startRefund = internalMutation({
+  args: {
+    actor: v.string(),
+    id: v.id("refunds"),
+  },
+  handler: async (ctx, args) => {
+    const actor = args.actor.trim() || "system";
+    const result = await startRefundTx(ctx, {
+      actor,
+      now: Date.now(),
+      refundId: args.id,
+    });
+
+    return {
+      outTradeNo: result.payment.outTradeNo,
+      refund: await hydrateAdminRefund(ctx, result.refund, {
+        order: result.order,
+        payment: result.payment,
+      }),
+    };
+  },
+  returns: v.object({
+    outTradeNo: v.string(),
+    refund: adminRefundItemValidator,
+  }),
+});
+
+export const completeRefund = internalMutation({
+  args: {
+    id: v.id("refunds"),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const result = await completeRefundTx(ctx, {
+      now,
+      refundId: args.id,
+    });
+
+    if (!result.alreadyCompleted) {
+      await dispatchSubscribeNotification(ctx, {
+        eventType: "REFUND_COMPLETED",
+        now,
+        page: `pages/owner/order/index?id=${result.order._id}`,
+        payload: buildOrderStatusPayload({
+          hint: "退款已原路退回，请注意查收",
+          now,
+          serviceName: formatServiceLabel(
+            result.order.serviceCategory,
+            result.order.community,
+          ),
+          status: "退款已完成",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: result.order.ownerId,
+      });
+    }
+
+    return await hydrateAdminRefund(ctx, result.refund, {
+      order: result.order,
+      payment: result.payment,
+    });
+  },
+  returns: adminRefundItemValidator,
+});
+
+export const failRefund = internalMutation({
+  args: {
+    errorMessage: v.string(),
+    id: v.id("refunds"),
+  },
+  handler: async (ctx, args) => {
+    const errorMessage = validateRefundFailError(args.errorMessage);
+    const result = await failRefundTx(ctx, {
+      errorMessage,
+      now: Date.now(),
+      refundId: args.id,
+    });
+
+    return await hydrateAdminRefund(ctx, result.refund, {
+      order: result.order,
+      payment: result.payment,
+    });
+  },
+  returns: adminRefundItemValidator,
+});
+
 export const applyRefundResult = internalMutation({
   args: {
     amountFen: v.number(),
@@ -288,6 +381,36 @@ export const expirePendingPayment = internalMutation({
     });
   },
   returns: v.boolean(),
+});
+
+export const expireOverduePendingPayments = internalMutation({
+  args: {
+    batchSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const result = await expireOverduePendingPaymentsBatchTx(
+      ctx,
+      Date.now(),
+      args.batchSize,
+    );
+
+    if (result.hasMore) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.payments.ops.expireOverduePendingPayments,
+        {
+          batchSize: args.batchSize,
+        },
+      );
+    }
+
+    return result;
+  },
+  returns: v.object({
+    expired: v.number(),
+    hasMore: v.boolean(),
+    outTradeNos: v.array(v.string()),
+  }),
 });
 
 export const listProcessingRefunds = internalQuery({

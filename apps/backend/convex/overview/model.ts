@@ -3,11 +3,12 @@ import { v } from "convex/values";
 import type { QueryCtx } from "../_generated/server";
 
 import { getLeadStats, leadStatsValidator } from "../leads/model";
+import { getShanghaiDateString } from "../lib/time";
 import {
   communityPostsAggregate,
   disputesAggregate,
   identityVerificationsAggregate,
-  ordersByCreationTimeAggregate,
+  ordersByShanghaiDateAggregate,
   ordersByStatusAggregate,
   ordersRevenueAggregate,
   refundsAggregate,
@@ -99,13 +100,8 @@ export const getAdminOverview = async (ctx: QueryCtx, dayStartMs: number) => {
       { namespace: "COMPLETED" },
       { namespace: "SETTLED" },
     ]),
-    ordersByCreationTimeAggregate.count(ctx, {
-      bounds: {
-        lower: {
-          inclusive: true,
-          key: dayStartMs,
-        },
-      },
+    ordersByShanghaiDateAggregate.count(ctx, {
+      namespace: getShanghaiDateString(dayStartMs),
     }),
     ordersByStatusAggregate.sumBatch(ctx, [
       { namespace: "PAID" },

@@ -25,6 +25,7 @@ import {
   isZhipuAiConfigured,
   normalizeMood,
   normalizeOptionalMoodFilter,
+  normalizeSuggest,
   normalizeVisibility,
   parseBlockedTermsEnv,
   parseEnvBool,
@@ -33,6 +34,7 @@ import {
   reviewContent,
   reviewLocalContent,
   RISK_PRIORITY,
+  suggestToMachineVerdict,
   validateStreamCursor,
   widthNormalizeText,
 } from "./model";
@@ -610,6 +612,17 @@ describe("community local moderation engine and pure model helpers", () => {
     expect(normalizeVisibility("PUBLIC")).toBe("PUBLIC");
     expect(normalizeVisibility(undefined)).toBe("PUBLIC");
 
+    expect(normalizeSuggest("PASS")).toBe("pass");
+    expect(normalizeSuggest(" review ")).toBe("review");
+    expect(normalizeSuggest("Risky")).toBe("risky");
+    expect(normalizeSuggest("other")).toBe("unknown");
+    expect(normalizeSuggest(undefined)).toBe("unknown");
+
+    expect(suggestToMachineVerdict("pass")).toBe("PASS");
+    expect(suggestToMachineVerdict("review")).toBe("REVIEW");
+    expect(suggestToMachineVerdict("risky")).toBe("RISKY");
+    expect(suggestToMachineVerdict("unknown")).toBe("UNKNOWN");
+
     expect(parseEnvBool(undefined, true)).toBe(true);
     expect(parseEnvBool("  ", false)).toBe(false);
     expect(parseEnvBool("1", false)).toBe(true);
@@ -1084,7 +1097,18 @@ describe("community moments ops, feed pagination, hugs, rate limits, and summary
       userId: ownerB.userId,
     });
 
-    expect(hugOn).toEqual({ hugCount: 1, huggedByMe: true });
+    expect(hugOn).toEqual({ huggedByMe: true, postId: publicPost.post.id });
+    expect(
+      await t.query(internal.community.ops.getPostHugCount, {
+        postId: publicPost.post.id,
+      }),
+    ).toBe(1);
+
+    const rawPostAfterHug = await t.run(async (ctx) => {
+      return await ctx.db.get("communityPosts", publicPost.post.id);
+    });
+
+    expect(rawPostAfterHug?.hugCount).toBe(0);
 
     const detailAfterHug = await t.query(internal.community.ops.getPostDetail, {
       id: publicPost.post.id,
@@ -1094,12 +1118,81 @@ describe("community moments ops, feed pagination, hugs, rate limits, and summary
     expect(detailAfterHug.hugCount).toBe(1);
     expect(detailAfterHug.huggedByMe).toBe(true);
 
+    const { asAdmin } = await signUpTestAdmin(t);
+    const adminPostsAfterHug = await asAdmin.query(
+      api.community.admin.listPosts,
+      {
+        paginationOpts: { cursor: null, numItems: 20 },
+      },
+    );
+    const adminPublicPost = adminPostsAfterHug.page.find(
+      (item) => item._id === publicPost.post.id,
+    );
+
+    expect(adminPublicPost?.hugCount).toBe(1);
+
     const hugOff = await t.mutation(internal.community.ops.toggleHug, {
       id: publicPost.post.id,
       userId: ownerB.userId,
     });
 
-    expect(hugOff).toEqual({ hugCount: 0, huggedByMe: false });
+    expect(hugOff).toEqual({ huggedByMe: false, postId: publicPost.post.id });
+    expect(
+      await t.query(internal.community.ops.getPostHugCount, {
+        postId: publicPost.post.id,
+      }),
+    ).toBe(0);
+
+    const seededOffsetPostId = await insertPost(t, {
+      authorId: ownerA.userId,
+      content: "历史预置拥抱基数",
+      moderationStatus: "APPROVED",
+    });
+
+    const offsetHugOn = await t.mutation(internal.community.ops.toggleHug, {
+      id: seededOffsetPostId,
+      userId: ownerB.userId,
+    });
+
+    expect(offsetHugOn).toEqual({
+      huggedByMe: true,
+      postId: seededOffsetPostId,
+    });
+    expect(
+      await t.query(internal.community.ops.getPostHugCount, {
+        postId: seededOffsetPostId,
+      }),
+    ).toBe(4);
+
+    const offsetHugOff = await t.mutation(internal.community.ops.toggleHug, {
+      id: seededOffsetPostId,
+      userId: ownerB.userId,
+    });
+
+    expect(offsetHugOff).toEqual({
+      huggedByMe: false,
+      postId: seededOffsetPostId,
+    });
+    expect(
+      await t.query(internal.community.ops.getPostHugCount, {
+        postId: seededOffsetPostId,
+      }),
+    ).toBe(3);
+
+    const rawOffsetPost = await t.run(async (ctx) => {
+      return await ctx.db.get("communityPosts", seededOffsetPostId);
+    });
+
+    expect(rawOffsetPost?.hugCount).toBe(3);
+
+    await t.run(async (ctx) => {
+      await ctx.db.delete("communityPosts", seededOffsetPostId);
+    });
+    expect(
+      await t.query(internal.community.ops.getPostHugCount, {
+        postId: seededOffsetPostId,
+      }),
+    ).toBe(0);
   });
 
   test("enforces new-user (3/day) and regular-user (10/day) rate limits and Asia/Shanghai day rollover", async () => {
@@ -1710,147 +1803,76 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
     expect(legacyMarked.moderationStatus).toBe("MACHINE_REVIEWING");
   });
 
-  test("manages wechatTokens cache, AI moderation verdicts, pending sweep, and daily pet tips crons", async () => {
+  test("manages AI moderation verdicts and indexed pending sweep without unbounded scans", async () => {
     const now = Date.UTC(2026, 11, 10, 6, 0, 0);
+
     vi.setSystemTime(now);
     const t = createTestConvex();
     const activeOwner = await createTestUserSession(t, { now });
-    const disabledOwner = await createTestUserSession(t, {
-      now,
-      user: { accountStatus: "DISABLED" },
-    });
 
-    expect(
-      await t.query(internal.community.ops.getCachedWeChatToken, {
-        key: "miniprogram",
-        now,
-      }),
-    ).toBeNull();
-
-    await t.mutation(internal.community.ops.upsertWeChatToken, {
-      accessToken: "tok-1",
-      expiresAt: now + 7200_000,
-      key: "miniprogram",
-      now,
-    });
-    expect(
-      await t.query(internal.community.ops.getCachedWeChatToken, {
-        key: "miniprogram",
-        now,
-      }),
-    ).toEqual({ accessToken: "tok-1", expiresAt: now + 7200_000 });
-
-    await t.mutation(internal.community.ops.upsertWeChatToken, {
-      accessToken: "tok-2",
-      expiresAt: now + 120_000,
-      key: "miniprogram",
-      now,
-    });
-    expect(
-      await t.query(internal.community.ops.getCachedWeChatToken, {
-        key: "miniprogram",
-        now: now + 70_000,
-      }),
-    ).toBeNull();
-
-    await t.mutation(internal.community.ops.invalidateWeChatToken, {
-      accessToken: "tok-wrong",
-      key: "miniprogram",
-    });
-    expect(
-      await t.query(internal.community.ops.getCachedWeChatToken, {
-        key: "miniprogram",
-        now,
-      }),
-    ).not.toBeNull();
-
-    await t.mutation(internal.community.ops.invalidateWeChatToken, {
-      accessToken: "tok-2",
-      key: "miniprogram",
-    });
-    expect(
-      await t.query(internal.community.ops.getCachedWeChatToken, {
-        key: "miniprogram",
-        now,
-      }),
-    ).toBeNull();
-
-    const { petActiveId, postApproveId, postManualId, postRejectId } =
-      await t.run(async (ctx) => {
-        await ctx.db.insert("ownerAddresses", {
-          community: "朗润园",
-          detail: "1号楼",
-          latitude: 40.02,
-          locationName: "朗润园",
-          longitude: 116.29,
-          ownerId: activeOwner.userId,
-          updatedAt: now,
-        });
-        const pActive = await ctx.db.insert("pets", {
-          age: "2岁",
-          breed: "英短",
-          flags: ["怕生"],
-          name: "年糕",
-          note: "",
-          ownerId: activeOwner.userId,
-          species: "猫",
-          updatedAt: now,
-        });
-        await ctx.db.insert("pets", {
-          age: "3岁",
-          breed: "柴犬",
-          name: "豆豆",
-          note: "",
-          ownerId: disabledOwner.userId,
-          species: "狗",
-          updatedAt: now,
-        });
-        const basePost = {
-          authorId: activeOwner.userId,
-          hugCount: 0,
-          imageStorageIds: [] as Id<"_storage">[],
-          imageUrls: [] as string[],
-          milestoneText: "",
-          moderationReason: "待审核",
-          moderationRisk: "MEDIUM" as const,
-          moderationStatus: "PENDING" as const,
-          mood: "DAILY",
-          petBreed: "英短",
-          petName: "年糕",
-          reviewedAt: null,
-          reviewedBy: "",
-          reviewNote: "",
-          riskPriority: 1,
-          visibility: "PUBLIC" as const,
-        };
-        const id1 = await ctx.db.insert("communityPosts", {
-          ...basePost,
-          content: "正常动态1",
-        });
-        const id2 = await ctx.db.insert("communityPosts", {
-          ...basePost,
-          content: "模糊动态2",
-        });
-        const id3 = await ctx.db.insert("communityPosts", {
-          ...basePost,
-          content: "违规动态3",
-        });
-
-        return {
-          petActiveId: pActive,
-          postApproveId: id1,
-          postManualId: id2,
-          postRejectId: id3,
-        };
+    const {
+      legacyAiReviewedId,
+      legacyPendingId,
+      postApproveId,
+      postManualId,
+      postRejectId,
+    } = await t.run(async (ctx) => {
+      const basePost = {
+        authorId: activeOwner.userId,
+        hugCount: 0,
+        imageStorageIds: [] as Id<"_storage">[],
+        imageUrls: [] as string[],
+        milestoneText: "",
+        moderationReason: "待审核",
+        moderationRisk: "MEDIUM" as const,
+        moderationStatus: "PENDING" as const,
+        mood: "DAILY",
+        petBreed: "英短",
+        petName: "年糕",
+        reviewedAt: null,
+        reviewedBy: "",
+        reviewNote: "",
+        riskPriority: 1,
+        visibility: "PUBLIC" as const,
+      };
+      const id1 = await ctx.db.insert("communityPosts", {
+        ...basePost,
+        aiReviewStatus: "PENDING",
+        content: "正常动态1",
       });
+      const id2 = await ctx.db.insert("communityPosts", {
+        ...basePost,
+        aiReviewStatus: "PENDING",
+        content: "模糊动态2",
+      });
+      const id3 = await ctx.db.insert("communityPosts", {
+        ...basePost,
+        aiReviewStatus: "PENDING",
+        content: "违规动态3",
+      });
+      const legacyAlreadyAi = await ctx.db.insert("communityPosts", {
+        ...basePost,
+        content: "历史AI已复核动态",
+        reviewedBy: "ai:glm-4-flash",
+      });
+      const legacyUnreviewed = await ctx.db.insert("communityPosts", {
+        ...basePost,
+        content: "历史未复核动态",
+      });
+
+      return {
+        legacyAiReviewedId: legacyAlreadyAi,
+        legacyPendingId: legacyUnreviewed,
+        postApproveId: id1,
+        postManualId: id2,
+        postRejectId: id3,
+      };
+    });
 
     vi.stubEnv("ZHIPU_API_KEY", "");
     expect(
       await t.mutation(internal.community.ops.enqueuePendingMomentsForAi, {}),
     ).toEqual({ enqueuedCount: 0, skippedUnconfigured: true });
-    expect(
-      await t.mutation(internal.community.ops.enqueueDailyPetTips, {}),
-    ).toEqual({ enqueuedCount: 0, hasMore: false, skippedUnconfigured: true });
 
     expect(
       await t.mutation(internal.community.ops.applyAiModerationResult, {
@@ -1922,12 +1944,37 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
     expect(rejectedDetail.reviewedAt).toBeTruthy();
 
     vi.stubEnv("ZHIPU_API_KEY", "z-key");
-    const sweepRes = await t.mutation(
+    const sweepLimited = await t.mutation(
       internal.community.ops.enqueuePendingMomentsForAi,
       { limit: 1 },
     );
 
-    expect(sweepRes).toEqual({ enqueuedCount: 1, skippedUnconfigured: false });
+    expect(sweepLimited).toEqual({
+      enqueuedCount: 1,
+      skippedUnconfigured: false,
+    });
+
+    const sweepAll = await t.mutation(
+      internal.community.ops.enqueuePendingMomentsForAi,
+      { limit: 10 },
+    );
+
+    expect(sweepAll).toEqual({
+      enqueuedCount: 2,
+      skippedUnconfigured: false,
+    });
+
+    const backfilledLegacy = await t.run(async (ctx) => {
+      return {
+        alreadyAi: await ctx.db.get("communityPosts", legacyAiReviewedId),
+        manual: await ctx.db.get("communityPosts", postManualId),
+        unreviewed: await ctx.db.get("communityPosts", legacyPendingId),
+      };
+    });
+
+    expect(backfilledLegacy.alreadyAi?.aiReviewStatus).toBe("REVIEWED");
+    expect(backfilledLegacy.manual?.aiReviewStatus).toBe("REVIEWED");
+    expect(backfilledLegacy.unreviewed?.aiReviewStatus).toBeUndefined();
 
     expect(
       await t.mutation(internal.community.ops.applyAiModerationResult, {
@@ -1940,66 +1987,6 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
         userFacingNote: "",
       }),
     ).toEqual({ applied: true });
-
-    await expectConvexError(
-      t.mutation(internal.community.ops.upsertDailyPetTip, {
-        humidityPct: 40,
-        model: "glm-4-flash",
-        now,
-        ownerId: activeOwner.userId,
-        petId: petActiveId,
-        petName: "年糕",
-        species: "猫",
-        tags: ["补水"],
-        temperatureC: 5,
-        tip: "多喝水",
-        tipDate: "  ",
-        title: "今日贴士",
-        weather: "晴",
-      }),
-      { code: "VALIDATION_ERROR", message: "tipDate 不能为空" },
-    );
-
-    const tipsBatch1 = await t.mutation(
-      internal.community.ops.enqueueDailyPetTips,
-      { batchSize: 1, tipDate: "2026-12-10" },
-    );
-
-    expect(tipsBatch1).toEqual({
-      enqueuedCount: 1,
-      hasMore: true,
-      skippedUnconfigured: false,
-    });
-
-    await t.mutation(internal.community.ops.upsertDailyPetTip, {
-      humidityPct: 40,
-      model: "glm-4-flash",
-      now,
-      ownerId: activeOwner.userId,
-      petId: petActiveId,
-      petName: "年糕",
-      species: "猫",
-      tags: ["补水"],
-      temperatureC: 5,
-      tip: "第一版",
-      tipDate: "2026-12-10",
-      title: "贴士1",
-      weather: "晴",
-    });
-
-    const tipsSkipped = await t.mutation(
-      internal.community.ops.enqueueDailyPetTips,
-      { tipDate: "2026-12-10" },
-    );
-
-    expect(tipsSkipped.enqueuedCount).toBe(0);
-
-    const tipsForced = await t.mutation(
-      internal.community.ops.enqueueDailyPetTips,
-      { force: true },
-    );
-
-    expect(tipsForced.enqueuedCount).toBe(1);
 
     await t.run(async (ctx) => {
       await cancelAllWorkpools(ctx);

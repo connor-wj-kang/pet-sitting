@@ -4,10 +4,6 @@ import { internalQuery } from "../_generated/server";
 import { internalMutation } from "../lib/functions";
 import { hashSessionToken } from "../lib/session";
 import {
-  studentStatusValidator,
-  userAccountStatusValidator,
-} from "../lib/validators";
-import {
   buildProfileView,
   buildStudentView,
   createPetTx,
@@ -20,6 +16,7 @@ import {
   loginWithOpenIdTx,
   logoutByTokenTx,
   matchSittersForOrigin,
+  matchSittersForUser as matchSittersForUserQuery,
   ownerAddressViewValidator,
   petViewValidator,
   profileViewValidator,
@@ -32,6 +29,7 @@ import {
   updateSitterProfileTx,
   updateStudentLocationTx,
 } from "./model";
+import { studentStatusValidator, userAccountStatusValidator } from "./schema";
 
 const authenticatedUserValidator = v.object({
   _id: v.id("users"),
@@ -262,6 +260,20 @@ export const matchSitters = internalQuery({
   },
   handler: async (ctx, args) => {
     return await matchSittersForOrigin(ctx, args);
+  },
+  returns: sitterMatchResultValidator,
+});
+
+export const matchSittersForUser = internalQuery({
+  args: {
+    category: v.optional(v.string()),
+    lat: v.optional(v.number()),
+    lng: v.optional(v.number()),
+    now: v.number(),
+    userId: v.id("users"),
+  },
+  handler: async (ctx, args) => {
+    return await matchSittersForUserQuery(ctx, args);
   },
   returns: sitterMatchResultValidator,
 });

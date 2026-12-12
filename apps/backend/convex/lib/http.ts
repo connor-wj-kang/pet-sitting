@@ -91,6 +91,52 @@ export const getClientMetadata = (c: ApiContext): ClientMetadata => {
   return { clientIp, userAgent };
 };
 
+export const parseFiniteQueryNumber = (
+  raw: string | undefined,
+): null | number => {
+  if (raw === undefined) {
+    return null;
+  }
+
+  const trimmed = raw.trim();
+
+  if (trimmed.length === 0) {
+    return null;
+  }
+
+  const parsed = Number(trimmed);
+
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+export const parseLimitQuery = (
+  raw: string | undefined,
+  fallback: number,
+  options?: {
+    max?: number;
+    min?: number;
+  },
+): number => {
+  const parsed = parseFiniteQueryNumber(raw);
+
+  if (parsed === null) {
+    return fallback;
+  }
+
+  const truncated = Math.trunc(parsed);
+  const min = options?.min ?? 1;
+
+  if (truncated < min) {
+    return fallback;
+  }
+
+  if (options?.max !== undefined && truncated > options.max) {
+    return fallback;
+  }
+
+  return truncated;
+};
+
 export const parseJsonBody = async <T>(
   c: ApiContext,
   schema: z.ZodType<T>,

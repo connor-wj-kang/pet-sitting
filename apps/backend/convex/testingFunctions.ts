@@ -9,6 +9,8 @@ import type { MutationCtx } from "./_generated/server";
 
 import { components } from "./_generated/api";
 import { env, mutation } from "./_generated/server";
+import { clearAllCommunityHugCounters } from "./lib/counter";
+import { encodeGeohash } from "./lib/geo";
 import { maskIdNumber } from "./lib/pii";
 import { clearAllRateLimits } from "./lib/rateLimit";
 import { getShanghaiDateString } from "./lib/time";
@@ -100,6 +102,8 @@ export const clearAll = testingMutation({
       });
     }
 
+    await clearAllCommunityHugCounters(ctx);
+
     for (const table of ALL_TABLES) {
       await clearTable(ctx, table);
     }
@@ -179,9 +183,12 @@ export const seedAdminScenario = testingTriggerMutation({
       phoneMask: "139****9002",
       rating: 4.9,
       school: "北京大学",
+      serviceGeohash4: encodeGeohash(39.9929, 116.3059, 4),
+      serviceGeohash5: encodeGeohash(39.9929, 116.3059, 5),
       serviceLatitude: 39.9929,
       serviceLongitude: 116.3059,
       serviceRadiusKm: 5,
+      sitterLocationActive: true,
       studentStatus: "VERIFIED",
       studentVerified: true,
       updatedAt: now,
@@ -249,6 +256,8 @@ export const seedAdminScenario = testingTriggerMutation({
       budgetFen: 12000,
       community: "朗润园",
       dogWeightKg: null,
+      geohash4: encodeGeohash(39.995, 116.31, 4),
+      geohash5: encodeGeohash(39.995, 116.31, 5),
       latitude: 39.995,
       longitude: 116.31,
       mode: "bid",
@@ -273,6 +282,8 @@ export const seedAdminScenario = testingTriggerMutation({
       budgetFen: 10000,
       community: "燕园社区",
       dogWeightKg: null,
+      geohash4: encodeGeohash(39.99, 116.308, 4),
+      geohash5: encodeGeohash(39.99, 116.308, 5),
       latitude: 39.99,
       longitude: 116.308,
       mode: "fixed",
@@ -354,6 +365,8 @@ export const seedAdminScenario = testingTriggerMutation({
       budgetFen: 15000,
       community: "清华西门小区",
       dogWeightKg: null,
+      geohash4: encodeGeohash(40.0, 116.32, 4),
+      geohash5: encodeGeohash(40.0, 116.32, 5),
       latitude: 40.0,
       longitude: 116.32,
       mode: "fixed",
@@ -405,10 +418,12 @@ export const seedAdminScenario = testingTriggerMutation({
       openedBy: ownerId,
       openedRole: "OWNER",
       orderId: disputedOrderId,
+      ownerId,
       resolution: "",
       resolvedAt: null,
       resolvedBy: "",
       status: "OPEN",
+      studentId,
       taskId: disputedTaskId,
     });
 
@@ -441,6 +456,8 @@ export const seedAdminScenario = testingTriggerMutation({
       budgetFen: 20000,
       community: "万柳书院",
       dogWeightKg: null,
+      geohash4: encodeGeohash(39.96, 116.29, 4),
+      geohash5: encodeGeohash(39.96, 116.29, 5),
       latitude: 39.96,
       longitude: 116.29,
       mode: "fixed",
@@ -549,6 +566,7 @@ export const seedAdminScenario = testingTriggerMutation({
     });
 
     const communityPostId = await ctx.db.insert("communityPosts", {
+      aiReviewStatus: "PENDING",
       authorId: ownerId,
       content: "糯米今天吃得很开心，感谢上门喂养！",
       hugCount: 3,

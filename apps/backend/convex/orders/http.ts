@@ -1,11 +1,6 @@
 import { z } from "zod";
 
 import { internal } from "../_generated/api";
-import {
-  AGREEMENT_ROLE_OWNER,
-  AGREEMENT_ROLE_SITTER,
-  getCurrentAgreement,
-} from "../lib/agreement";
 import { createAppError } from "../lib/errors";
 import {
   createDomainRouter,
@@ -13,6 +8,7 @@ import {
   getCurrentUser,
   okData,
   parseJsonBody,
+  parseLimitQuery,
   parseOptionalJsonBody,
   requireUserMiddleware,
 } from "../lib/http";
@@ -123,12 +119,6 @@ const parseViewerRole = (raw: string | undefined): "owner" | "student" => {
   throw createAppError("VALIDATION_ERROR", "角色参数无效");
 };
 
-const parseLimitQuery = (raw: string | undefined, fallback: number): number => {
-  const parsed = Number.parseInt((raw ?? "").trim(), 10);
-
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-};
-
 export const ordersHttp = createDomainRouter();
 
 ordersHttp.get("/meta", requireUserMiddleware, async (c) => {
@@ -137,16 +127,6 @@ ordersHttp.get("/meta", requireUserMiddleware, async (c) => {
   });
 
   return okData(c, meta);
-});
-
-ordersHttp.get("/owner/home", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
-  const home = await c.env.runQuery(internal.orders.ops.getOwnerHome, {
-    now: Date.now(),
-    ownerId: user._id,
-  });
-
-  return okData(c, home);
 });
 
 ordersHttp.get("/owner/tasks", requireUserMiddleware, async (c) => {
@@ -253,15 +233,6 @@ ordersHttp.post("/tasks/:id/reopen", requireUserMiddleware, async (c) => {
     taskId: c.req.param("id"),
   });
 
-  if (result.closedOrderId !== null) {
-    await c.env.runMutation(internal.payments.ops.enqueueCloseOrderPayment, {
-      orderId: result.closedOrderId,
-      ...(result.closedOutTradeNo !== null
-        ? { outTradeNo: result.closedOutTradeNo }
-        : {}),
-    });
-  }
-
   return okData(c, result.task);
 });
 
@@ -272,15 +243,6 @@ ordersHttp.post("/tasks/:id/cancel", requireUserMiddleware, async (c) => {
     ownerId: user._id,
     taskId: c.req.param("id"),
   });
-
-  if (result.closedOrderId !== null) {
-    await c.env.runMutation(internal.payments.ops.enqueueCloseOrderPayment, {
-      orderId: result.closedOrderId,
-      ...(result.closedOutTradeNo !== null
-        ? { outTradeNo: result.closedOutTradeNo }
-        : {}),
-    });
-  }
 
   return okData(c, result.task);
 });
@@ -425,17 +387,20 @@ ordersHttp.get("/student/tasks", requireUserMiddleware, async (c) => {
 
 ordersHttp.get("/agreements/current", requireUserMiddleware, async (c) => {
   const rawRole = (c.req.query("role") ?? "").trim().toLowerCase();
-  let role: typeof AGREEMENT_ROLE_OWNER | typeof AGREEMENT_ROLE_SITTER;
+  let role: "OWNER" | "SITTER";
 
   if (rawRole.length === 0 || rawRole === "owner") {
-    role = AGREEMENT_ROLE_OWNER;
+    role = "OWNER";
   } else if (rawRole === "sitter" || rawRole === "student") {
-    role = AGREEMENT_ROLE_SITTER;
+    role = "SITTER";
   } else {
     throw createAppError("VALIDATION_ERROR", "协议角色无效");
   }
 
-  const definition = await getCurrentAgreement(role);
+  const definition = await c.env.runQuery(
+    internal.legal.ops.getCurrentAgreement,
+    { role },
+  );
 
   return okData(c, definition);
 });

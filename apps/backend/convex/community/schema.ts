@@ -1,14 +1,41 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-import {
-  communityModerationStatusValidator,
-  communityRiskLevelValidator,
-  communityVisibilityValidator,
-  mediaReviewStatusValidator,
-} from "../lib/validators";
+export const communityModerationStatusValidator = v.union(
+  v.literal("APPROVED"),
+  v.literal("MACHINE_REVIEWING"),
+  v.literal("PENDING"),
+  v.literal("REJECTED"),
+);
+
+export const communityRiskLevelValidator = v.union(
+  v.literal("HIGH"),
+  v.literal("LOW"),
+  v.literal("MEDIUM"),
+);
+
+export const communityVisibilityValidator = v.union(
+  v.literal("PRIVATE"),
+  v.literal("PUBLIC"),
+);
+
+export const mediaReviewStatusValidator = v.union(
+  v.literal("ERROR"),
+  v.literal("EXPIRED"),
+  v.literal("PASS"),
+  v.literal("PENDING"),
+  v.literal("REVIEW"),
+  v.literal("RISKY"),
+);
+
+export const communityAiReviewStatusValidator = v.union(
+  v.literal("PENDING"),
+  v.literal("REVIEWED"),
+  v.literal("SKIPPED"),
+);
 
 export const communityPostsTable = defineTable({
+  aiReviewStatus: v.optional(communityAiReviewStatusValidator),
   authorId: v.id("users"),
   content: v.string(),
   hugCount: v.number(),
@@ -31,6 +58,10 @@ export const communityPostsTable = defineTable({
   .index("by_moderation_status_and_risk_priority", [
     "moderationStatus",
     "riskPriority",
+  ])
+  .index("by_moderation_status_and_ai_review_status", [
+    "moderationStatus",
+    "aiReviewStatus",
   ])
   .index("by_visibility_and_moderation_status", [
     "visibility",
@@ -65,10 +96,3 @@ export const communityMediaReviewsTable = defineTable({
   .index("by_trace_id", ["traceId"])
   .index("by_post_id_and_status", ["postId", "status"])
   .index("by_status_and_expires_at", ["status", "expiresAt"]);
-
-export const wechatTokensTable = defineTable({
-  accessToken: v.string(),
-  expiresAt: v.number(),
-  key: v.string(),
-  updatedAt: v.number(),
-}).index("by_key", ["key"]);

@@ -211,6 +211,28 @@ describe("dependency-cruiser architecture rules", () => {
     expect(rules).toContain("convex-endpoints-no-http-imports");
   });
 
+  it("blocks V8 Convex modules from importing Node.js helper subdirectories while allowing node.ts and *.node.test.ts", () => {
+    const dir = createFixtureProject({
+      "convex/payments/model.ts":
+        'import { sign } from "./node/crypto.node";\nexport const bad = () => sign();\n',
+      "convex/payments/node.ts":
+        'import { sign } from "./node/crypto.node";\nexport const ok = () => sign();\n',
+      "convex/payments/node/client.node.ts":
+        'import { sign } from "./crypto.node";\nexport const req = () => sign();\n',
+      "convex/payments/node/crypto.node.ts": "export const sign = () => 1;\n",
+      "convex/payments/ops.ts":
+        'import { req } from "./node/client.node";\nexport const badOps = () => req();\n',
+      "convex/payments/payments.node.test.ts":
+        'import { sign } from "./node/crypto.node";\nexport const okTest = () => sign();\n',
+      "tsconfig.json": baseTsConfig,
+    });
+
+    const rules = runDepcruise(dir);
+    expect(
+      rules.filter((r) => r === "convex-no-v8-importing-node-helpers"),
+    ).toHaveLength(2);
+  });
+
   it("blocks upward imports across web/admin layers including @/* aliases and type-only cycles", () => {
     const dir = createFixtureProject({
       "app/page.tsx": "export const Page = () => null;\n",

@@ -1,8 +1,6 @@
 import { v } from "convex/values";
 
-import { query } from "../_generated/server";
-import { requireAdmin } from "../lib/auth";
-import { mutation } from "../lib/functions";
+import { adminMutation, adminQuery } from "../lib/functions";
 import {
   getUserAgreementData,
   resetUserAgreementTx,
@@ -10,17 +8,15 @@ import {
   userAgreementViewValidator,
 } from "./model";
 
-export const getUserAgreement = query({
+export const getUserAgreement = adminQuery({
   args: {},
   handler: async (ctx) => {
-    await requireAdmin(ctx);
-
     return await getUserAgreementData(ctx);
   },
   returns: userAgreementViewValidator,
 });
 
-export const saveUserAgreement = mutation({
+export const saveUserAgreement = adminMutation({
   args: {
     content: v.string(),
     effectiveDate: v.string(),
@@ -31,10 +27,8 @@ export const saveUserAgreement = mutation({
     version: v.string(),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
-
     return await saveUserAgreementTx(ctx, {
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       input: args,
       now: Date.now(),
     });
@@ -42,13 +36,11 @@ export const saveUserAgreement = mutation({
   returns: userAgreementViewValidator,
 });
 
-export const resetUserAgreement = mutation({
+export const resetUserAgreement = adminMutation({
   args: {},
   handler: async (ctx) => {
-    const admin = await requireAdmin(ctx);
-
     return await resetUserAgreementTx(ctx, {
-      actor: admin.actor,
+      actor: ctx.admin.actor,
     });
   },
   returns: userAgreementViewValidator,
