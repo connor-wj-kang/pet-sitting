@@ -1,0 +1,106 @@
+<nav-bar title="{{navTitle}}" back />
+
+<view class="page page-no-tab user-agreement-page">
+    <view wx:if="{{loading}}" class="loading-wrap">正在加载用户协议…</view>
+
+    <view wx:elif="{{errorMessage && !agreement}}" class="card error-card">
+        <view class="error-title">暂时无法加载用户协议</view>
+        <view class="small muted error-desc">{{errorMessage}}</view>
+        <button class="btn-primary retry-btn" hover-class="button-hover" bindtap="retryLoad">重新加载</button>
+    </view>
+
+    <block wx:elif="{{agreement}}">
+        <view class="card hero-card">
+            <view class="hero-badges">
+                <text class="hero-pill hero-pill-warm">平台基础协议</text>
+                <text class="hero-pill">版本 {{agreement.version}}</text>
+            </view>
+            <view class="hero-title">{{agreement.title}}</view>
+            <view class="hero-meta">
+                <text class="tiny muted">生效日期：{{agreement.effectiveDate}}</text>
+                <text class="tiny muted">·</text>
+                <text class="tiny muted">{{agreement.operatorName}}</text>
+            </view>
+        </view>
+
+        <view wx:if="{{agreement.summary}}" class="card-cream summary-card">
+            <view class="row summary-head">
+                <image class="summary-icon" src="/assets/icons/shield.svg" mode="aspectFit" />
+                <text class="summary-title">重点提示与核心条款摘要</text>
+            </view>
+            <view class="summary-body">
+                <text user-select>{{agreement.summary}}</text>
+            </view>
+        </view>
+
+        <view wx:if="{{sections.length}}" class="toc-block">
+            <view class="between toc-head">
+                <text class="toc-title">章节快速定位</text>
+                <text class="tiny muted">共 {{sections.length}} 章</text>
+            </view>
+            <scroll-view class="toc-scroll" scroll-x enable-flex>
+                <view class="toc-list">
+                    <view
+                        wx:for="{{sections}}"
+                        wx:key="id"
+                        class="toc-chip {{activeSectionId === item.id ? 'toc-chip-active' : ''}}"
+                        hover-class="chip-hover"
+                        data-id="{{item.id}}"
+                        bindtap="scrollToSection"
+                    >
+                        {{item.shortLabel}}
+                    </view>
+                </view>
+            </scroll-view>
+        </view>
+
+        <view wx:if="{{preamble.length}}" class="card preamble-card">
+            <view wx:for="{{preamble}}" wx:key="*this" class="paragraph-item">
+                <text user-select>{{item}}</text>
+            </view>
+        </view>
+
+        <view wx:if="{{sections.length}}" class="chapters-wrap">
+            <view wx:for="{{sections}}" wx:key="id" id="{{item.id}}" class="card chapter-card">
+                <view class="chapter-head">
+                    <view class="chapter-bar"></view>
+                    <text class="chapter-title" user-select>{{item.heading}}</text>
+                </view>
+                <view class="chapter-paragraphs">
+                    <view wx:for="{{item.paragraphs}}" wx:for-item="paragraph" wx:key="*this" class="paragraph-item">
+                        <text user-select>{{paragraph}}</text>
+                    </view>
+                </view>
+            </view>
+        </view>
+
+        <view wx:elif="{{!preamble.length}}" class="card chapter-card">
+            <text class="paragraph-item" user-select>{{agreement.content}}</text>
+        </view>
+
+        <view class="card footer-card">
+            <view class="footer-heading">运营主体与存证信息</view>
+            <view class="footer-row">
+                <text class="footer-label">运营主体</text>
+                <text class="footer-value" user-select>{{agreement.operatorName}}</text>
+            </view>
+            <view class="footer-row">
+                <text class="footer-label">客服与投诉</text>
+                <text class="footer-value" user-select>{{agreement.serviceContact}}</text>
+            </view>
+            <view class="footer-row footer-row-tap" hover-class="tap-press" bindtap="copyHash">
+                <text class="footer-label">内容指纹</text>
+                <text class="footer-value tabular">{{shortHash}}（点此复制）</text>
+            </view>
+            <view class="cross-link" hover-class="tap-press" bindtap="openServiceAgreement">
+                <view class="grow">
+                    <view class="small bold">查看订单《上门宠物照护服务三方确认书》</view>
+                    <view class="tiny muted cross-link-desc">了解下单与接单前须逐项确认的具体履约细则</view>
+                </view>
+                <text class="cross-link-arrow">›</text>
+            </view>
+        </view>
+
+        <view class="agreement-footnote">平台将提前公示协议重大修订；下拉本页可同步后台最新生效版本。</view>
+    </block>
+</view>

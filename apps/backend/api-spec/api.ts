@@ -95,6 +95,7 @@ export type PublicApiType = {
             | "IDENTITY_VERIFICATION_REJECTED"
             | "LEAD_REMOVED"
             | "LEAD_UPDATED"
+            | "LEGAL_DOCUMENT_UPDATED"
             | "REFUND_APPROVED"
             | "REFUND_COMPLETED"
             | "REFUND_FAILED"
@@ -135,6 +136,7 @@ export type PublicApiType = {
               | "IDENTITY_VERIFICATION_REJECTED"
               | "LEAD_REMOVED"
               | "LEAD_UPDATED"
+              | "LEGAL_DOCUMENT_UPDATED"
               | "REFUND_APPROVED"
               | "REFUND_COMPLETED"
               | "REFUND_FAILED"
@@ -530,6 +532,75 @@ export type PublicApiType = {
           source?: string;
         },
         { id: Id<"leads">; message: string; status: "NEW" }
+      >;
+    };
+  };
+  legal: {
+    admin: {
+      getUserAgreement: FunctionReference<
+        "query",
+        "public",
+        Record<string, never>,
+        {
+          content: string;
+          contentHash: string;
+          docKey: "USER_AGREEMENT";
+          effectiveDate: string;
+          isCustomized: boolean;
+          operatorName: string;
+          serviceContact: string;
+          summary: string;
+          title: string;
+          updatedAt: number | null;
+          updatedBy: string;
+          version: string;
+        }
+      >;
+      resetUserAgreement: FunctionReference<
+        "mutation",
+        "public",
+        Record<string, never>,
+        {
+          content: string;
+          contentHash: string;
+          docKey: "USER_AGREEMENT";
+          effectiveDate: string;
+          isCustomized: boolean;
+          operatorName: string;
+          serviceContact: string;
+          summary: string;
+          title: string;
+          updatedAt: number | null;
+          updatedBy: string;
+          version: string;
+        }
+      >;
+      saveUserAgreement: FunctionReference<
+        "mutation",
+        "public",
+        {
+          content: string;
+          effectiveDate: string;
+          operatorName: string;
+          serviceContact: string;
+          summary: string;
+          title: string;
+          version: string;
+        },
+        {
+          content: string;
+          contentHash: string;
+          docKey: "USER_AGREEMENT";
+          effectiveDate: string;
+          isCustomized: boolean;
+          operatorName: string;
+          serviceContact: string;
+          summary: string;
+          title: string;
+          updatedAt: number | null;
+          updatedBy: string;
+          version: string;
+        }
       >;
     };
   };

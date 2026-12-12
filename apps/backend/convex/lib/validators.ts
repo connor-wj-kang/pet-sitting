@@ -214,6 +214,8 @@ export const withdrawalStatusValidator = v.union(
   v.literal("REJECTED"),
 );
 
+export const legalDocumentKeyValidator = v.literal("USER_AGREEMENT");
+
 export const auditActionValidator = v.union(
   v.literal("ADMIN_ACCOUNT_STATUS_UPDATED"),
   v.literal("COMMUNITY_POST_APPROVED"),
@@ -225,6 +227,7 @@ export const auditActionValidator = v.union(
   v.literal("IDENTITY_VERIFICATION_REJECTED"),
   v.literal("LEAD_REMOVED"),
   v.literal("LEAD_UPDATED"),
+  v.literal("LEGAL_DOCUMENT_UPDATED"),
   v.literal("REFUND_APPROVED"),
   v.literal("REFUND_COMPLETED"),
   v.literal("REFUND_FAILED"),

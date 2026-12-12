@@ -7,6 +7,7 @@ import { api } from "@pet-sitting/backend/api-spec";
 import { useConvexAuth, useQuery } from "convex/react";
 import {
   ChevronsUpDown,
+  FileText,
   GitCompareArrows,
   GraduationCap,
   IdCard,
@@ -180,6 +181,11 @@ const NAV_GROUPS: readonly NavGroup[] = [
         href: "/users",
         icon: Users,
         label: "用户管理",
+      },
+      {
+        href: "/user-agreement",
+        icon: FileText,
+        label: "用户协议",
       },
       {
         href: "/audits",

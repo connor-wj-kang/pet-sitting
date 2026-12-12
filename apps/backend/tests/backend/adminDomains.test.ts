@@ -9,6 +9,7 @@ import {
   createAuthenticatedAdminClient,
   createBackendTestHelper,
 } from "./helpers";
+import { getLocalTestSiteUrl } from "./urlGuard";
 
 describe("migrated admin domains (local backend)", () => {
   let t: ConvexTestingHelper;
@@ -101,10 +102,39 @@ describe("migrated admin domains (local backend)", () => {
 
     expect(rules).toHaveLength(2);
 
+    const defaultAgreement = await admin.query(
+      externalApi.legal.admin.getUserAgreement,
+      {},
+    );
+
+    expect(defaultAgreement.isCustomized).toBe(false);
+
+    const savedAgreement = await admin.mutation(
+      externalApi.legal.admin.saveUserAgreement,
+      {
+        content: defaultAgreement.content,
+        effectiveDate: "2026-12-30",
+        operatorName: "集成测试运营主体有限公司",
+        serviceContact: defaultAgreement.serviceContact,
+        summary: defaultAgreement.summary,
+        title: "集成测试用户协议",
+        version: "2026-12-30",
+      },
+    );
+
+    expect(savedAgreement.isCustomized).toBe(true);
+    expect(savedAgreement.version).toBe("2026-12-30");
+
+    const siteUrl = getLocalTestSiteUrl();
+    const legalHttpResponse = await fetch(`${siteUrl}/v1/legal/user-agreement`);
+
+    expect(legalHttpResponse.status).toBe(200);
+    expect(await legalHttpResponse.json()).toEqual({ data: savedAgreement });
+
     const audits = await admin.query(externalApi.audits.admin.list, {
       paginationOpts: { cursor: null, numItems: 50 },
     });
 
-    expect(audits.page.length).toBeGreaterThanOrEqual(8);
+    expect(audits.page.length).toBeGreaterThanOrEqual(9);
   });
 });

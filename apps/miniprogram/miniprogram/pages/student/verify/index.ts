@@ -61,7 +61,13 @@ type VerifyPageCustom = {
       { field?: string }
     >,
   ) => void;
-  onMenu: () => void;
+  onMenu: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { label?: string }
+    >,
+  ) => void;
   openChsiSheet: () => void;
   showVerificationHelp: () => void;
   submitVerification: () => Promise<void>;
@@ -98,6 +104,7 @@ type VerifyPageData = {
 const MENU: MenuItem[] = [
   { desc: "设置接单范围", label: "常驻区域与接单半径" },
   { desc: "工作日 18:00 后 / 周末", label: "空闲时段设置" },
+  { desc: "平台规则、费率结算与行为规范", label: "用户协议" },
   { desc: "到场签到、照护清单、照片凭证", label: "服务承诺与履约规范" },
   { desc: "门牌限时开放与访问留痕", label: "隐私与授权管理" },
   { desc: "订单异常与争议处理", label: "违规申诉与客服" },
@@ -271,7 +278,19 @@ Page<VerifyPageData, VerifyPageCustom>({
     }
   },
 
-  onMenu() {
+  onMenu(event) {
+    const label = event.currentTarget.dataset.label;
+
+    if (label === "用户协议") {
+      void wx.navigateTo({ url: "/pages/user-agreement/index?role=sitter" });
+      return;
+    }
+
+    if (label === "服务承诺与履约规范") {
+      void wx.navigateTo({ url: "/pages/agreement/index?role=sitter" });
+      return;
+    }
+
     void wx.showToast({ icon: "none", title: "更多偏好设置即将上线" });
   },
 

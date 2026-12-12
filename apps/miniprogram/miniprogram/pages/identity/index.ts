@@ -35,6 +35,7 @@ type IdentityPageCustom = {
       { field?: string }
     >,
   ) => void;
+  openUserAgreement: () => void;
   queryFaceIdResult: (silent?: boolean) => Promise<void>;
   relaunchFaceId: () => void;
   submit: () => Promise<void>;
@@ -242,6 +243,10 @@ Page<IdentityPageData, IdentityPageCustom>({
     }
 
     void this.loadVerification();
+  },
+
+  openUserAgreement() {
+    void wx.navigateTo({ url: "/pages/user-agreement/index" });
   },
 
   async queryFaceIdResult(silent = false) {

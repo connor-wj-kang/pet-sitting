@@ -77,6 +77,7 @@ const ALL_AUDIT_ACTIONS: readonly AuditAction[] = [
   "IDENTITY_VERIFICATION_REJECTED",
   "LEAD_REMOVED",
   "LEAD_UPDATED",
+  "LEGAL_DOCUMENT_UPDATED",
   "REFUND_APPROVED",
   "REFUND_COMPLETED",
   "REFUND_FAILED",
@@ -114,6 +115,7 @@ const getAuditBadgeVariant = (
     case "DISPUTE_RESOLVED":
     case "FEE_RULE_UPDATED":
     case "LEAD_UPDATED":
+    case "LEGAL_DOCUMENT_UPDATED":
     case "SITTER_EARLY_BIRD_UPDATED": {
       return "secondary";
     }

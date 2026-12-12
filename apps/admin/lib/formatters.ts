@@ -203,6 +203,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   IDENTITY_VERIFICATION_REJECTED: "实名核验驳回",
   LEAD_REMOVED: "删除试点线索",
   LEAD_UPDATED: "更新试点线索",
+  LEGAL_DOCUMENT_UPDATED: "更新用户协议",
   REFUND_APPROVED: "退款审核通过",
   REFUND_COMPLETED: "退款人工完成",
   REFUND_FAILED: "退款标记失败",
