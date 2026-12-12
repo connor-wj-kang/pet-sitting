@@ -86,6 +86,7 @@ Never import `@playwright/test` directly in `e2e/tests/**/*.spec.ts`; always imp
   - `apps/miniprogram`: top-down DAG `miniprogram/pages/ & miniprogram/components/ → miniprogram/utils/` (`miniprogram/utils/*` is a leaf layer; `miniprogram/components/*` must not import `app.ts` or `pages/`).
   - Production modules must never import `__tests__/`, `test-utils/`, `tests/`, `*.test.*`, `*.spec.*`, or `convex/test.setup.ts` / `convex/testingFunctions.ts`.
 - **Git & editor hooks**:
+  - **Sync with `main` before commit / push / PR**: Before committing, pushing, or opening a PR, always fetch and sync with the latest `origin/main` (`git fetch origin main`, then rebase onto or merge `origin/main`) and re-verify checks after resolving any conflicts.
   - Husky runs `lint-staged` on `pre-commit` (workspace-scoped ESLint `--max-warnings 0` before Prettier, plus `validate-miniprogram`, `actionlint`, and `shellcheck`), `commitlint --strict` on `commit-msg`, and `npm run check` on `pre-push`.
   - `.claude/settings.json` enforces `permissions.deny`, `PreToolUse` (`scripts/claude-pre-tool-guard.ts`, blocking edits to generated/secret files and bypass flags like `--no-verify` / `git push --force`), and `PostToolUse` (`scripts/claude-post-edit-lint.ts`, running workspace ESLint, Prettier, `validate-miniprogram`, `actionlint`, and `shellcheck` automatically).
 
@@ -95,3 +96,4 @@ Never import `@playwright/test` directly in `e2e/tests/**/*.spec.ts`; always imp
 2. When touching `apps/backend`, run `npm run test:backend:integration -- --check-api-spec` (after `npm run api-spec:refresh` if public Convex functions changed).
 3. When touching `apps/miniprogram`, run `npm run test:miniprogram:compile` to confirm offline WeChat compilation, dependency graph resolution, and Code Quality checks pass.
 4. When touching `apps/web`, `apps/admin`, `e2e/`, or shared API/runtime boundaries, run the affected production-parity E2E suite(s) (`npm run test:e2e:web:prod`, `npm run test:e2e:admin:prod`, `npm run test:e2e:fullstack:prod`, or `npm run test:e2e:prod`) and confirm zero failures and zero console/page/HTTP errors.
+5. Before committing, pushing, or opening a PR, sync your branch with the latest `origin/main` (`git fetch origin main` and rebase/merge) and re-verify checks.

@@ -54,9 +54,7 @@
                     <image class="banner-pin" src="/assets/icons/pin.svg" mode="aspectFit" />
                     <text class="small bold origin-label">{{originName || '当前服务地址'}}</text>
                 </view>
-                <text class="tier-pill {{expandedTo10Km ? 'tier-pill-warm' : 'tier-pill-sage'}}">
-                    {{expandedTo10Km ? '5km → 10km 扩展匹配' : '5km 内优先匹配'}}
-                </text>
+                <view class="tier-pill {{expandedTo10Km ? 'tier-pill-warm' : 'tier-pill-sage'}}">{{expandedTo10Km ? '5km → 10km 扩展匹配' : '5km 内优先匹配'}}</view>
             </view>
             <view class="tiny muted match-summary">{{matchSummary}}</view>
         </view>

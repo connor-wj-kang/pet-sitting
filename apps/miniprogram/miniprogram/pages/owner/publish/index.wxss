@@ -1,5 +1,4 @@
 .publish-page {
-  padding-top: 16rpx;
   padding-bottom: calc(188rpx + env(safe-area-inset-bottom));
 }
 
@@ -100,6 +99,7 @@
 
 .pet-pick-row {
   display: flex;
+  width: max-content;
   gap: 16rpx;
   padding: 4rpx 28rpx 8rpx;
 }
@@ -257,6 +257,7 @@
 
 .date-row {
   display: flex;
+  width: max-content;
   gap: 12rpx;
   padding: 0 28rpx 6rpx;
 }

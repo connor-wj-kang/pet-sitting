@@ -1,7 +1,3 @@
-.agreement-page {
-  padding-top: 20rpx;
-}
-
 .agreement-card {
   padding: 28rpx;
 }

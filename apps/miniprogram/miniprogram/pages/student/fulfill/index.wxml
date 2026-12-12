@@ -65,9 +65,7 @@
                     <image class="timer-icon" src="/assets/icons/clock.svg" mode="aspectFit" />
                     <text class="bold timer-label">现场服务计时</text>
                 </view>
-                <text class="timer-badge {{canSubmitLeave ? 'timer-badge-ready' : ''}}">
-                    {{canSubmitLeave ? '已满最低时长 · 可离场' : '还需停留 ' + remainClockText}}
-                </text>
+                <view class="timer-badge {{canSubmitLeave ? 'timer-badge-ready' : ''}}">{{canSubmitLeave ? '已满最低时长 · 可离场' : '还需停留 ' + remainClockText}}</view>
             </view>
             <view class="between timer-clock-row">
                 <text class="timer-clock tabular">{{elapsedClockText}}</text>
@@ -85,9 +83,7 @@
         <view class="card checklist-card">
             <view class="between checklist-head">
                 <text class="form-label no-mb">照护清单</text>
-                <text class="tiny tertiary tabular">
-                    已核对 {{checkedCount}} / {{checklistItems.length}}{{checklistSyncing ? ' · 同步中' : ''}}
-                </text>
+                <text class="tiny tertiary tabular">已核对 {{checkedCount}} / {{checklistItems.length}}{{checklistSyncing ? ' · 同步中' : ''}}</text>
             </view>
             <view
                 class="check-row"

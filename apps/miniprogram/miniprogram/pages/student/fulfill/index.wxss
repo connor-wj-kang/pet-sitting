@@ -1,7 +1,3 @@
-.fulfill-page {
-  padding-top: 16rpx;
-}
-
 .fulfill-hero {
   padding: 28rpx;
   border: 1rpx solid rgba(67, 125, 98, 0.16);

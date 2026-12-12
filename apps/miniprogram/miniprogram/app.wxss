@@ -70,7 +70,7 @@ button::after {
 
 .page {
   min-height: 100vh;
-  padding: 0 32rpx 48rpx;
+  padding: 28rpx 32rpx 48rpx;
 }
 
 .page-no-tab {
@@ -510,11 +510,13 @@ button::after {
 .sheet {
   position: relative;
   width: 100%;
+  max-width: 100%;
   max-height: 86vh;
   padding: 16rpx 32rpx calc(44rpx + env(safe-area-inset-bottom));
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   background: var(--bg-surface);
   box-shadow: 0 -16rpx 48rpx rgba(46, 38, 34, 0.16);
+  overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   animation: sheetSlideUp 0.22s var(--ease-out);
@@ -675,7 +677,6 @@ button::after {
   display: flex;
   flex-direction: column;
   gap: 24rpx;
-  padding-top: 16rpx;
 }
 
 .skeleton-card {

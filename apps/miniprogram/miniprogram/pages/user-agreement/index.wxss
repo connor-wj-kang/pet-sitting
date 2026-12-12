@@ -1,7 +1,3 @@
-.user-agreement-page {
-  padding-top: 20rpx;
-}
-
 .error-card {
   margin-top: 32rpx;
 }

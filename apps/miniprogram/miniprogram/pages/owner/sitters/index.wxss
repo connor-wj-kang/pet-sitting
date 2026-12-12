@@ -1,5 +1,4 @@
 .match-page {
-  padding-top: 16rpx;
   padding-bottom: calc(188rpx + env(safe-area-inset-bottom));
 }
 

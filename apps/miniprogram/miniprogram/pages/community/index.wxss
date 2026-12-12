@@ -1,5 +1,4 @@
 .moments-page {
-  padding-top: 16rpx;
   padding-bottom: 160rpx;
 }
 
@@ -45,6 +44,7 @@
 
 .mood-filter-row {
   display: flex;
+  width: max-content;
   gap: 12rpx;
   padding: 4rpx 32rpx 8rpx;
 }
@@ -335,8 +335,13 @@
 }
 
 /* 记录时光抽屉 */
-.composer-sheet {
+.sheet.composer-sheet {
   max-height: 88vh;
+  padding: 16rpx 0 calc(44rpx + env(safe-area-inset-bottom));
+}
+
+.composer-section {
+  padding: 0 32rpx;
 }
 
 .composer-label {
@@ -347,12 +352,12 @@
 }
 
 .mood-pick-scroll {
-  width: calc(100% + 64rpx);
-  margin-left: -32rpx;
+  width: 100%;
 }
 
 .mood-pick-row {
   display: flex;
+  width: max-content;
   gap: 12rpx;
   padding: 4rpx 32rpx;
 }
@@ -711,11 +716,13 @@
 }
 
 .title-preset-scroll {
+  width: 100%;
   margin-top: 12rpx;
 }
 
 .title-preset-row {
   display: flex;
+  width: max-content;
   gap: 10rpx;
 }
 

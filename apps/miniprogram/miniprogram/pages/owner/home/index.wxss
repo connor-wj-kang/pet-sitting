@@ -1,7 +1,3 @@
-.home-page {
-  padding-top: 16rpx;
-}
-
 .error-card {
   margin-top: 24rpx;
 }
@@ -148,6 +144,7 @@
 
 .pet-switch-row {
   display: flex;
+  width: max-content;
   gap: 12rpx;
 }
 
@@ -506,6 +503,7 @@
 
 .h-row {
   display: flex;
+  width: max-content;
   gap: 20rpx;
   padding: 4rpx 32rpx 16rpx;
 }

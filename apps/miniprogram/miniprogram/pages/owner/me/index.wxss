@@ -1,7 +1,3 @@
-.me-page {
-  padding-top: 16rpx;
-}
-
 .profile-hero {
   display: flex;
   align-items: center;

@@ -1,7 +1,3 @@
-.student-task-page {
-  padding-top: 16rpx;
-}
-
 .pet-summary {
   display: flex;
   align-items: flex-start;

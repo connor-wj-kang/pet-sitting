@@ -1,7 +1,3 @@
-.hall-page {
-  padding-top: 16rpx;
-}
-
 .empty-error {
   margin-top: 24rpx;
 }

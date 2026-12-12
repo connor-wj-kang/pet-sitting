@@ -1,7 +1,3 @@
-.pet-edit-page {
-  padding-top: 16rpx;
-}
-
 .preview-card {
   display: flex;
   align-items: center;

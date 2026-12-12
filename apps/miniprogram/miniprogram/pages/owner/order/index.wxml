@@ -175,9 +175,7 @@
                         <view class="stage-body">
                             <view class="between stage-head">
                                 <text class="bold stage-title">离场关门反锁确认</text>
-                                <text class="tiny muted tabular">
-                                    {{task.fulfillment.leftAt ? (task.fulfillment.leftTimeText + ' · 距家 ' + task.fulfillment.leaveDistanceText) : '等待离场'}}
-                                </text>
+                                <text class="tiny muted tabular">{{task.fulfillment.leftAt ? (task.fulfillment.leftTimeText + ' · 距家 ' + task.fulfillment.leaveDistanceText) : '等待离场'}}</text>
                             </view>
                             <image
                                 wx:if="{{task.fulfillment.leavePhotoUrl}}"
