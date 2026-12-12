@@ -7,12 +7,12 @@ describe("getSiteUrl", () => {
   });
 
   it("prefers NEXT_PUBLIC_SITE_URL when configured", async () => {
-    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://homepet.cn/");
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://www.homepet.app/");
     vi.stubEnv("VERCEL_URL", "preview.vercel.app");
 
     const { getSiteUrl } = await import("@/lib/site");
 
-    expect(getSiteUrl()).toBe("https://homepet.cn");
+    expect(getSiteUrl()).toBe("https://www.homepet.app");
   });
 
   it("falls back to VERCEL_URL with https prefix", async () => {

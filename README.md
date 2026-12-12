@@ -91,6 +91,6 @@ All Playwright tests run from the consolidated `@pet-sitting/e2e` workspace with
 
 ## Production Deployment
 
-- **Self-hosted Convex backend (VPS + PostgreSQL 17 + Caddy)**: See [`apps/backend/deploy/README.md`](apps/backend/deploy/README.md) and `npm run deploy:backend:prod`.
-- **Marketing site (`apps/web`)**: Deploy on Vercel (set Root Directory to `apps/web`) or build the monorepo Docker image with `docker build -f apps/web/Dockerfile .`.
+- **Self-hosted Convex backend (VPS + PostgreSQL 17 + Caddy, `homepet.cn`)**: See [`apps/backend/deploy/README.md`](apps/backend/deploy/README.md) and `npm run deploy:backend:prod` (`api.homepet.cn` / `site.homepet.cn` / `dashboard.homepet.cn`).
+- **Marketing site (`apps/web`, `https://www.homepet.app`)**: Deploy on Vercel (set Root Directory to `apps/web`, `NEXT_PUBLIC_SITE_URL=https://www.homepet.app`, `NEXT_PUBLIC_CONVEX_URL=https://api.homepet.cn`) or build the monorepo Docker image with `docker build -f apps/web/Dockerfile .`.
 - **Admin portal (`apps/admin`)**: Deploy on Vercel (set Root Directory to `apps/admin`) with `NEXT_PUBLIC_CONVEX_URL` configured and `NEXT_PUBLIC_CONVEX_MOCK=false`.

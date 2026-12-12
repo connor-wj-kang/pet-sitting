@@ -24,11 +24,11 @@ describe("parsePublicEnv", () => {
     expect(
       parsePublicEnv({
         NEXT_PUBLIC_CONVEX_URL: "  https://api.homepet.cn///  ",
-        NEXT_PUBLIC_SITE_URL: " https://homepet.cn/ ",
+        NEXT_PUBLIC_SITE_URL: " https://www.homepet.app/ ",
       }),
     ).toEqual({
       convexUrl: "https://api.homepet.cn",
-      siteUrl: "https://homepet.cn",
+      siteUrl: "https://www.homepet.app",
     });
   });
 
@@ -38,7 +38,7 @@ describe("parsePublicEnv", () => {
     ).toThrow("Invalid NEXT_PUBLIC_CONVEX_URL");
 
     expect(() =>
-      parsePublicEnv({ NEXT_PUBLIC_SITE_URL: "ftp://homepet.cn" }),
+      parsePublicEnv({ NEXT_PUBLIC_SITE_URL: "ftp://www.homepet.app" }),
     ).toThrow("Invalid NEXT_PUBLIC_SITE_URL");
   });
 });
