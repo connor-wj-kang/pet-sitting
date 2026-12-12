@@ -1,7 +1,30 @@
 <nav-bar title="订单详情" back />
 
 <view class="page page-no-tab order-page">
-    <view wx:if="{{loading}}" class="loading-wrap">正在加载订单详情…</view>
+    <view wx:if="{{loading}}" class="skeleton-stack">
+        <view class="skeleton-card">
+            <view class="skeleton-line skeleton-line-lg"></view>
+            <view class="skeleton-line skeleton-line-sm"></view>
+        </view>
+        <view class="skeleton-card skeleton-row">
+            <view class="skeleton-avatar"></view>
+            <view class="grow">
+                <view class="skeleton-line skeleton-line-lg"></view>
+                <view class="skeleton-line skeleton-line-md"></view>
+            </view>
+        </view>
+    </view>
+
+    <view wx:elif="{{error}}" class="card state-card">
+        <view class="state-icon-box state-icon-box-danger">
+            <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+        </view>
+        <view class="state-title">订单详情加载失败</view>
+        <view class="state-desc">{{error}}</view>
+        <view class="state-actions">
+            <button class="btn-primary" bindtap="retry">重新加载</button>
+        </view>
+    </view>
 
     <block wx:elif="{{task}}">
         <view class="order-heading">
@@ -36,7 +59,7 @@
                 <text class="bold">退款进度</text>
                 <text class="status-pill {{task.refundStatusClass}}">{{task.refundStatusText}}</text>
             </view>
-            <view class="info-line"><text class="muted">退款金额</text><text class="price">¥{{task.refundAmountText}}</text></view>
+            <view class="info-line"><text class="muted">退款金额</text><text class="price tabular">¥{{task.refundAmountText}}</text></view>
             <view class="info-line"><text class="muted">申请原因</text><text class="info-value">{{task.refund.reason}}</text></view>
             <view class="tiny muted refund-note">审核通过后将从微信托管资金原路退回支付账户。</view>
         </view>
@@ -56,7 +79,7 @@
                     <text>站内沟通</text>
                 </view>
             </view>
-            <view wx:if="{{task.addressDetail}}" class="address-box" hover-class="tap-press" bindtap="copyAddress">
+            <view wx:if="{{task.addressDetail}}" class="address-box" hover-class="row-hover" bindtap="copyAddress">
                 <view class="row address-title"><image class="address-pin" src="/assets/icons/pin.svg" mode="aspectFit" /><text class="bold">{{task.addressDetail}}</text></view>
                 <view class="tiny muted address-note">仅向中选宠护师短期开放，访问留痕 · 点击复制</view>
             </view>
@@ -71,17 +94,17 @@
             <view class="card proof-card">
                 <view class="trust-metrics">
                     <view class="trust-metric">
-                        <text class="tiny muted">现场停留</text>
+                        <text class="tiny tertiary">现场停留</text>
                         <text class="trust-metric-val tabular">{{task.fulfillment.durationText}}</text>
                         <text class="tiny muted">标准 ≥{{task.fulfillment.minDurationMinutes}}分钟</text>
                     </view>
                     <view class="trust-metric">
-                        <text class="tiny muted">到门定位</text>
+                        <text class="tiny tertiary">到门定位</text>
                         <text class="trust-metric-val tabular">{{task.fulfillment.arriveDistanceText}}</text>
                         <text class="tiny muted tabular">{{task.fulfillment.arrivedTimeText || '已签到'}}</text>
                     </view>
                     <view class="trust-metric">
-                        <text class="tiny muted">离场定位</text>
+                        <text class="tiny tertiary">离场定位</text>
                         <text class="trust-metric-val tabular">{{task.fulfillment.leftAt ? task.fulfillment.leaveDistanceText : '服务中'}}</text>
                         <text class="tiny muted tabular">{{task.fulfillment.leftTimeText || '待离场'}}</text>
                     </view>
@@ -212,7 +235,7 @@
                 <view class="info-line"><text class="muted">平台安心保障费（含托管/保险）</text><text class="tabular">¥{{task.ownerFeeText}}</text></view>
                 <view wx:if="{{task.paymentStatusText}}" class="info-line"><text class="muted">支付状态</text><text>{{task.paymentStatusText}}</text></view>
                 <view class="divider"></view>
-                <view class="info-line total-line"><text class="bold">实付总额</text><text class="price">¥{{task.amountText}}</text></view>
+                <view class="info-line total-line"><text class="bold">实付总额</text><text class="price tabular">¥{{task.amountText}}</text></view>
                 <view class="tiny muted fee-note">资金由微信支付渠道冻结托管，验收通过或 24 小时无争议后结算给宠护师。</view>
             </view>
         </view>
@@ -234,18 +257,27 @@
         <view class="sheet-grabber"></view>
         <view class="sheet-head">
             <text class="sheet-title">订单站内沟通</text>
-            <view class="sheet-close" bindtap="closeChat">×</view>
+            <view class="sheet-close" hover-class="tap-press" bindtap="closeChat" aria-role="button" aria-label="关闭">×</view>
         </view>
         <view class="tiny muted chat-tip">沟通记录将作为履约与争议凭证留存，请勿脱离平台私下转账。</view>
         <scroll-view class="chat-list" scroll-y>
             <view wx:if="{{!messages.length}}" class="empty">暂无消息，可在此沟通钥匙交接与喂养细节</view>
             <view wx:for="{{messages}}" wx:key="id" class="chat-item {{item.senderRole === 'OWNER' ? 'chat-mine' : ''}}">
-                <view class="tiny muted chat-meta">{{item.senderName}}</view>
+                <view class="tiny tertiary chat-meta">{{item.senderName}}</view>
                 <view class="chat-bubble {{item.senderRole === 'OWNER' ? 'chat-bubble-mine' : ''}}">{{item.content}}</view>
             </view>
         </scroll-view>
         <view class="chat-composer">
-            <input class="input chat-input" value="{{chatDraft}}" bindinput="onChatInput" placeholder="输入钥匙交接、喂养细节…" confirm-type="send" bindconfirm="sendChat" />
+            <input
+                class="input chat-input"
+                cursor-spacing="20"
+                placeholder-class="field-placeholder"
+                value="{{chatDraft}}"
+                bindinput="onChatInput"
+                placeholder="输入钥匙交接、喂养细节…"
+                confirm-type="send"
+                bindconfirm="sendChat"
+            />
             <button class="btn-primary chat-send" loading="{{chatSending}}" disabled="{{chatSending}}" bindtap="sendChat">发送</button>
         </view>
     </view>
@@ -257,7 +289,7 @@
         <view class="sheet-grabber"></view>
         <view class="sheet-head">
             <text class="sheet-title">上报异常并冻结结算</text>
-            <view class="sheet-close" bindtap="closeDisputeSheet">×</view>
+            <view class="sheet-close" hover-class="tap-press" bindtap="closeDisputeSheet" aria-role="button" aria-label="关闭">×</view>
         </view>
         <view class="small muted sheet-intro">提交后系统将立即冻结该笔托管资金，由人工客服介入核查处理。</view>
         <view class="chips dispute-chips">
@@ -270,7 +302,16 @@
                 bindtap="selectDisputeCategory"
             >{{item.label}}</view>
         </view>
-        <textarea class="textarea dispute-textarea" disable-default-padding maxlength="500" value="{{disputeDesc}}" bindinput="onDisputeInput" placeholder="请详细描述遇到的问题（如未按清单照护、宠物异常、门锁问题等）" />
+        <textarea
+            class="textarea dispute-textarea"
+            disable-default-padding
+            maxlength="500"
+            cursor-spacing="24"
+            placeholder-class="field-placeholder"
+            value="{{disputeDesc}}"
+            bindinput="onDisputeInput"
+            placeholder="请详细描述遇到的问题（如未按清单照护、宠物异常、门锁问题等）"
+        />
         <button class="btn-danger sheet-submit" loading="{{actionLoading}}" disabled="{{actionLoading}}" bindtap="submitDispute">确认上报并冻结资金</button>
     </view>
 </view>
@@ -281,7 +322,7 @@
         <view class="sheet-grabber"></view>
         <view class="sheet-head">
             <text class="sheet-title">评价本次服务</text>
-            <view class="sheet-close" bindtap="closeRating">×</view>
+            <view class="sheet-close" hover-class="tap-press" bindtap="closeRating" aria-role="button" aria-label="关闭">×</view>
         </view>
         <view class="small muted sheet-intro">你的打分与评价仅用于平台智能匹配与其他主人参考，不对宠护师本人公开，请放心如实反馈。</view>
         <view class="star-row">
@@ -289,12 +330,24 @@
                 wx:for="{{starOptions}}"
                 wx:key="value"
                 class="star-choice {{item.value <= stars ? 'star-active' : ''}}"
+                hover-class="tap-press"
                 data-value="{{item.value}}"
                 bindtap="selectStar"
+                aria-role="button"
+                aria-label="{{item.value}} 星"
             >★</view>
         </view>
-        <view class="rating-value bold">{{stars}} 星</view>
-        <textarea class="textarea rating-textarea" disable-default-padding maxlength="300" value="{{ratingComment}}" bindinput="onRatingComment" placeholder="分享服务细节：是否准时、按清单喂食、环境清洁度与宠物状态（选填）" />
+        <view class="rating-value bold tabular">{{stars}} 星</view>
+        <textarea
+            class="textarea rating-textarea"
+            disable-default-padding
+            maxlength="300"
+            cursor-spacing="24"
+            placeholder-class="field-placeholder"
+            value="{{ratingComment}}"
+            bindinput="onRatingComment"
+            placeholder="分享服务细节：是否准时、按清单喂食、环境清洁度与宠物状态（选填）"
+        />
         <button class="btn-primary sheet-submit" loading="{{actionLoading}}" disabled="{{actionLoading}}" bindtap="submitRating">提交评价</button>
     </view>
 </view>

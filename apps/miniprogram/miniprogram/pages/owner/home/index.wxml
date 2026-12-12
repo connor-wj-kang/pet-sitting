@@ -1,12 +1,34 @@
 <nav-bar title="喂宠到家" right-text="宠护师端" bind:right="goStudent" />
 
 <view class="page home-page">
-    <view wx:if="{{loading}}" class="loading-wrap">正在为你准备今天的毛孩子动态…</view>
+    <view wx:if="{{loading}}" class="skeleton-stack">
+        <view class="skeleton-card">
+            <view class="skeleton-line skeleton-line-sm"></view>
+            <view class="skeleton-line skeleton-line-lg"></view>
+            <view class="skeleton-line skeleton-line-md"></view>
+        </view>
+        <view class="skeleton-grid-2">
+            <view class="skeleton-tile"></view>
+            <view class="skeleton-tile"></view>
+        </view>
+        <view class="skeleton-card skeleton-row">
+            <view class="skeleton-avatar"></view>
+            <view class="grow">
+                <view class="skeleton-line skeleton-line-lg"></view>
+                <view class="skeleton-line skeleton-line-md"></view>
+            </view>
+        </view>
+    </view>
 
-    <view wx:elif="{{error}}" class="card error-card">
-        <view class="bold">首页暂时没连上</view>
-        <view class="small muted error-text">{{error}}</view>
-        <button class="btn-primary retry-btn" bindtap="retry">再试一次</button>
+    <view wx:elif="{{error}}" class="card state-card error-card">
+        <view class="state-icon-box state-icon-box-danger">
+            <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+        </view>
+        <view class="state-title">首页暂时没连上</view>
+        <view class="state-desc">{{error}}</view>
+        <view class="state-actions">
+            <button class="btn-primary" bindtap="retry">再试一次</button>
+        </view>
     </view>
 
     <block wx:else>
@@ -38,7 +60,7 @@
                             <text class="small bold">{{activePet ? activePet.name : '今日毛孩子贴士'}}</text>
                             <text class="species-chip">{{activeDailyTip.species === '狗' ? '汪星人' : '喵星人'}}</text>
                         </view>
-                        <view class="tiny muted">{{activeDailyTip.date}} · 每日一条专属提醒</view>
+                        <view class="tiny muted tabular">{{activeDailyTip.date}} · 每日一条专属提醒</view>
                     </view>
                 </view>
                 <view class="weather-pill tabular">
@@ -54,6 +76,7 @@
                         wx:for="{{pets}}"
                         wx:key="id"
                         class="pet-switch-chip {{activePetId === item.id ? 'pet-switch-chip-on' : ''}}"
+                        hover-class="chip-hover"
                         data-id="{{item.id}}"
                         bindtap="switchDailyPet"
                     >
@@ -71,7 +94,7 @@
                 </view>
             </view>
 
-            <view wx:if="{{!pets.length}}" class="tiny muted daily-empty-hint" bindtap="goMyPets">
+            <view wx:if="{{!pets.length}}" class="tiny daily-empty-hint" hover-class="bar-btn-hover" bindtap="goMyPets">
                 想按自家猫猫/狗狗定制贴士？前往「我的」完善毛孩子名片 ›
             </view>
         </view>
@@ -118,7 +141,7 @@
         <view wx:if="{{tasks.length}}" class="section">
             <view class="section-head">
                 <text class="section-title">当前服务进度</text>
-                <text class="section-extra" bindtap="goOrders">全部订单 ›</text>
+                <text class="section-extra" hover-class="bar-btn-hover" bindtap="goOrders">全部订单 ›</text>
             </view>
             <view class="task-stack">
                 <view
@@ -133,15 +156,15 @@
                 >
                     <image class="pet-thumb" src="{{item.pet.image}}" mode="aspectFill" />
                     <view class="grow active-task-body">
-                        <view class="between">
+                        <view class="between active-task-top">
                             <text class="active-task-name">{{item.pet.name}} · {{item.categoryLabel}}</text>
                             <text class="status-pill {{item.statusClass}}">{{item.statusText}}</text>
                         </view>
-                        <view class="tiny muted active-task-time">{{item.serviceDateText}} {{item.timeWindow}} · {{item.visitDaysText}}</view>
+                        <view class="tiny muted tabular">{{item.serviceDateText}} {{item.timeWindow}} · {{item.visitDaysText}}</view>
                         <view class="between active-task-foot">
-                            <text wx:if="{{item.priceFen}}" class="price active-task-price">实付 ¥{{item.priceText}}</text>
-                            <text wx:else class="price active-task-price">预算 ≤ ¥{{item.budgetText}}</text>
-                            <text wx:if="{{item.status === 'BIDDING'}}" class="bid-count">{{item.bidCount}} 位已响应 ›</text>
+                            <text wx:if="{{item.priceFen}}" class="price active-task-price tabular">实付 ¥{{item.priceText}}</text>
+                            <text wx:else class="price active-task-price tabular">预算 ≤ ¥{{item.budgetText}}</text>
+                            <text wx:if="{{item.status === 'BIDDING'}}" class="bid-count tabular">{{item.bidCount}} 位已响应 ›</text>
                             <text wx:else class="tiny muted">看照护详情 ›</text>
                         </view>
                     </view>
@@ -152,17 +175,17 @@
         <!-- 为你推荐的 5 位宠护师（基于用户地址 5km -> 10km 匹配） -->
         <view class="section">
             <view class="section-head">
-                <view>
-                    <text class="section-title">为你推荐附近宠护师</text>
-                </view>
-                <text class="section-extra" bindtap="goMatchAll">查看 5 位匹配 ›</text>
+                <text class="section-title">为你推荐附近宠护师</text>
+                <text class="section-extra" hover-class="bar-btn-hover" bindtap="goMatchAll">查看 5 位匹配 ›</text>
             </view>
 
             <view wx:if="{{!hasAddress}}" class="card match-prompt-card" hover-class="tap-press" bindtap="goMyAddress">
-                <image class="prompt-pin" src="/assets/icons/pin.svg" mode="aspectFit" />
+                <view class="prompt-icon-box">
+                    <image class="prompt-pin" src="/assets/icons/pin.svg" mode="aspectFit" />
+                </view>
                 <view class="grow">
                     <view class="small bold">设置地址后即可智能匹配 5 位宠护师</view>
-                    <view class="tiny muted">先查 5km 内，不足自动扩至 10km，由你挑选心仪宠护师</view>
+                    <view class="tiny muted prompt-desc">先查 5km 内，不足自动扩至 10km，由你挑选心仪宠护师</view>
                 </view>
                 <text class="prompt-go">去设置 ›</text>
             </view>
@@ -180,7 +203,7 @@
                             data-name="{{item.name}}"
                             bindtap="goMatchAll"
                         >
-                            <view wx:if="{{item.recommended}}" class="top-rec-pill">系统推荐 · {{item.distanceText}}km</view>
+                            <view wx:if="{{item.recommended}}" class="top-rec-pill tabular">系统推荐 · {{item.distanceText}}km</view>
                             <view class="row sitter-head">
                                 <image class="avatar sitter-avatar" src="{{item.avatarUrl}}" mode="aspectFill" />
                                 <view class="grow">
@@ -236,7 +259,7 @@
                     />
                 </view>
 
-                <view class="between live-map-foot" hover-class="tap-press" bindtap="openTrackedOrder">
+                <view class="between live-map-foot" hover-class="bar-btn-hover" bindtap="openTrackedOrder">
                     <text class="tiny muted">{{activeTrack.categoryLabel}} · 定位仅在本次服务期间可见</text>
                     <text class="live-detail-link">查看现场凭证 ›</text>
                 </view>
@@ -251,7 +274,7 @@
         <view class="sheet-grabber"></view>
         <view class="sheet-head">
             <text class="sheet-title">平台 3 项安心守护</text>
-            <view class="sheet-close" bindtap="closeGuaranteeSheet">×</view>
+            <view class="sheet-close" hover-class="tap-press" bindtap="closeGuaranteeSheet" aria-role="button" aria-label="关闭">×</view>
         </view>
         <view class="guarantee-sheet-list">
             <view class="guarantee-sheet-item" wx:for="{{guarantees}}" wx:key="title">

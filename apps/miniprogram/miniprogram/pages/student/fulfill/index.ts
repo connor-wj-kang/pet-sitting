@@ -93,6 +93,7 @@ type FulfillPageCustom = {
       { index?: number | string }
     >,
   ) => void;
+  retry: () => void;
   selectDisputeCategory: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
@@ -127,6 +128,7 @@ type FulfillPageData = {
   disputeDesc: string;
   elapsedClockText: string;
   elapsedSec: number;
+  error: string;
   evidence: EvidenceItem[];
   id: string;
   leavePhoto: LocalPhoto | null;
@@ -194,7 +196,7 @@ Page<FulfillPageData, FulfillPageCustom>({
 
     tapFeedback();
     wx.showModal({
-      confirmColor: "#4E8A6E",
+      confirmColor: "#437D62",
       confirmText: "确认签到",
       content: `系统将核验当前 GPS（需在服务地址 500 米内）并上传到门照，签到后开启至少 ${this.data.minDurationMinutes} 分钟的服务计时。`,
       success: (result) => {
@@ -295,7 +297,7 @@ Page<FulfillPageData, FulfillPageCustom>({
     tapFeedback();
     void requestSubscribe(["ORDER_STATUS"]).then(() => {
       wx.showModal({
-        confirmColor: "#4E8A6E",
+        confirmColor: "#437D62",
         confirmText: "确认离场提交",
         content:
           "请确认宠物安全在室内、水粮清洁妥当且家门已反锁。系统将核验离场 GPS 并提交可信履约报告。",
@@ -325,6 +327,7 @@ Page<FulfillPageData, FulfillPageCustom>({
     disputeDesc: "",
     elapsedClockText: "00:00",
     elapsedSec: 0,
+    error: "",
     evidence: [],
     id: "",
     leavePhoto: null,
@@ -446,7 +449,7 @@ Page<FulfillPageData, FulfillPageCustom>({
       wx.getLocation({
         fail: () => {
           wx.showModal({
-            confirmColor: "#4E8A6E",
+            confirmColor: "#437D62",
             confirmText: "去开启",
             content:
               "上门签到与离场需核验现场 GPS 定位（500 米内），请在设置中允许使用位置信息。",
@@ -482,7 +485,7 @@ Page<FulfillPageData, FulfillPageCustom>({
 
   async loadOrder(showLoading = true) {
     if (showLoading) {
-      this.setData({ loading: true });
+      this.setData({ error: "", loading: true });
     }
 
     try {
@@ -525,6 +528,7 @@ Page<FulfillPageData, FulfillPageCustom>({
       this.setData({
         checkedCount,
         checklistItems,
+        error: "",
         evidence,
         loading: false,
         minDurationClockText: fmtTime(minDurationSec),
@@ -539,8 +543,9 @@ Page<FulfillPageData, FulfillPageCustom>({
         this.stopServiceTimer();
       }
     } catch (error) {
-      this.setData({ loading: false });
-      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+      const message = getErrorMessage(error);
+      this.setData({ error: message, loading: false });
+      void wx.showToast({ icon: "none", title: message });
     }
   },
 
@@ -655,6 +660,10 @@ Page<FulfillPageData, FulfillPageCustom>({
     const photos = this.data.photos.slice();
     photos.splice(index, 1);
     this.setData({ photos });
+  },
+
+  retry() {
+    void this.loadOrder(true);
   },
 
   selectDisputeCategory(event) {

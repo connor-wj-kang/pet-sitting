@@ -1,7 +1,28 @@
 <nav-bar title="收益与提现" right-text="规则" bind:right="contactFinance" />
 
 <view class="page earnings-page">
-    <view wx:if="{{loading}}" class="loading-wrap">正在核对托管收益…</view>
+    <view wx:if="{{loading}}" class="skeleton-stack">
+        <view class="skeleton-card">
+            <view class="skeleton-line skeleton-line-sm"></view>
+            <view class="skeleton-line skeleton-line-lg"></view>
+            <view class="skeleton-line skeleton-line-md"></view>
+        </view>
+        <view class="skeleton-card">
+            <view class="skeleton-line skeleton-line-lg"></view>
+            <view class="skeleton-line skeleton-line-md"></view>
+        </view>
+    </view>
+
+    <view wx:elif="{{error}}" class="card state-card">
+        <view class="state-icon-box state-icon-box-danger">
+            <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+        </view>
+        <view class="state-title">收益明细暂时没连上</view>
+        <view class="state-desc">{{error}}</view>
+        <view class="state-actions">
+            <button class="btn-sage" bindtap="retry">重新加载</button>
+        </view>
+    </view>
 
     <block wx:else>
         <view class="earning-hero">
@@ -17,6 +38,7 @@
                 <view class="earning-total tabular">¥{{availableText}}</view>
                 <button
                     class="withdraw-btn {{!canWithdraw ? 'withdraw-btn-disabled' : ''}}"
+                    hover-class="button-hover"
                     loading="{{submitting}}"
                     disabled="{{submitting}}"
                     bindtap="requestWithdraw"
@@ -60,7 +82,7 @@
         <view wx:if="{{withdrawals.length}}" class="section">
             <view class="section-head">
                 <text class="section-title">提现记录</text>
-                <text class="tiny muted">共 {{withdrawals.length}} 笔</text>
+                <text class="tiny tertiary">共 {{withdrawals.length}} 笔</text>
             </view>
             <view class="record-list">
                 <view class="card wd-card" wx:for="{{withdrawals}}" wx:key="id">
@@ -77,7 +99,7 @@
         </view>
 
         <view class="section">
-            <view class="section-head"><text class="section-title">托管账单明细</text><text class="tiny muted">按服务日期</text></view>
+            <view class="section-head"><text class="section-title">托管账单明细</text><text class="tiny tertiary">按服务日期</text></view>
             <view wx:if="{{records.length}}" class="record-list">
                 <view class="card record-card" wx:for="{{records}}" wx:key="orderId">
                     <view class="between record-head">
@@ -88,16 +110,21 @@
                         <text class="status-pill status-secondary">{{item.statusText}}</text>
                     </view>
                     <view class="record-money">
-                        <view class="money-cell"><text class="tiny muted">主人实付</text><text class="tabular">¥{{item.amountText}}</text></view>
-                        <view class="money-cell"><text class="tiny muted">双边服务费</text><text class="tabular">− ¥{{item.feeText}}</text></view>
-                        <view class="money-cell money-cell-main"><text class="tiny muted">预计到手</text><text class="receive tabular">¥{{item.studentText}}</text></view>
+                        <view class="money-cell"><text class="tiny tertiary">主人实付</text><text class="tabular">¥{{item.amountText}}</text></view>
+                        <view class="money-cell"><text class="tiny tertiary">双边服务费</text><text class="tabular">− ¥{{item.feeText}}</text></view>
+                        <view class="money-cell money-cell-main"><text class="tiny tertiary">预计到手</text><text class="receive tabular">¥{{item.studentText}}</text></view>
                     </view>
                 </view>
             </view>
-            <view wx:else class="card empty-state">
-                <view class="bold">暂无托管收益记录</view>
-                <view class="small muted empty-desc">完成首单并经主人验收与 24h 冷静期后，可在此一键提现到微信零钱</view>
-                <button class="btn-primary task-button" bindtap="goTasks">查看我的任务</button>
+            <view wx:else class="card state-card">
+                <view class="state-icon-box state-icon-box-sage">
+                    <image class="state-icon-svg" src="/assets/icons/paw-sage.svg" mode="aspectFit" />
+                </view>
+                <view class="state-title">暂无托管收益记录</view>
+                <view class="state-desc">完成首单并经主人验收与 24h 冷静期后，可在此一键提现到微信零钱</view>
+                <view class="state-actions">
+                    <button class="btn-sage" bindtap="goTasks">查看我的任务</button>
+                </view>
             </view>
         </view>
     </block>

@@ -1,24 +1,55 @@
 <nav-bar title="接单大厅" right-text="主人端" bind:right="goOwner" />
 
 <view class="page hall-page">
-    <view wx:if="{{loading}}" class="loading-wrap">正在帮你寻找附近毛孩子…</view>
+    <view wx:if="{{loading}}" class="skeleton-stack">
+        <view class="skeleton-card">
+            <view class="skeleton-line skeleton-line-sm"></view>
+            <view class="skeleton-line skeleton-line-lg"></view>
+            <view class="skeleton-line skeleton-line-md"></view>
+        </view>
+        <view class="skeleton-card skeleton-row">
+            <view class="skeleton-thumb"></view>
+            <view class="grow">
+                <view class="skeleton-line skeleton-line-lg"></view>
+                <view class="skeleton-line skeleton-line-md"></view>
+                <view class="skeleton-line skeleton-line-sm"></view>
+            </view>
+        </view>
+        <view class="skeleton-card skeleton-row">
+            <view class="skeleton-thumb"></view>
+            <view class="grow">
+                <view class="skeleton-line skeleton-line-lg"></view>
+                <view class="skeleton-line skeleton-line-md"></view>
+                <view class="skeleton-line skeleton-line-sm"></view>
+            </view>
+        </view>
+    </view>
 
-    <view wx:elif="{{error}}" class="card empty-error">
-        <view class="bold">暂时无法获取附近任务</view>
-        <view class="small muted error-desc">{{error}}</view>
-        <button class="btn-sage retry" bindtap="retry">再试一次</button>
-        <button wx:if="{{locationDenied}}" class="btn-ghost retry" bindtap="openLocationSetting">开启定位权限</button>
+    <view wx:elif="{{error}}" class="card state-card empty-error">
+        <view class="state-icon-box {{locationDenied ? 'state-icon-box-sage' : 'state-icon-box-danger'}}">
+            <image
+                class="state-icon-svg"
+                src="{{locationDenied ? '/assets/icons/pin.svg' : '/assets/icons/alert.svg'}}"
+                mode="aspectFit"
+            />
+        </view>
+        <view class="state-title">{{locationDenied ? '需要位置权限以匹配周边任务' : '暂时无法获取附近任务'}}</view>
+        <view class="state-desc">{{error}}</view>
+        <view class="state-actions">
+            <button wx:if="{{locationDenied}}" class="btn-sage" bindtap="openLocationSetting">开启定位权限</button>
+            <button class="{{locationDenied ? 'btn-ghost' : 'btn-sage'}}" bindtap="retry">再试一次</button>
+        </view>
     </view>
 
     <block wx:else>
-        <!-- 轻盈开放式问候头，告别沉重数据看板盒 -->
+        <!-- 轻盈开放式问候头 -->
         <view class="hall-header">
             <view class="between hall-top-row">
                 <view class="row hall-kicker">
                     <image class="inline-icon" src="/assets/icons/pin.svg" mode="aspectFit" />
                     <text>{{student.serviceRadiusKm}} km 接单范围 · 按当前定位匹配</text>
                 </view>
-                <text wx:if="{{student.earlyBirdRemaining > 0}}" class="eb-pill">早鸟 0 佣金剩 {{student.earlyBirdRemaining}} 单</text>
+                <text wx:if="{{student.earlyBirdRemaining > 0}}" class="eb-pill tabular">早鸟 0 佣金剩 {{student.earlyBirdRemaining}} 单</text>
             </view>
             <view class="hall-title tabular">附近 {{filteredTasks.length}} 位毛孩子等你照护</view>
             <view class="hall-subtitle">按距离与时间排序 · 报价仅主人可见，放心响应</view>
@@ -26,15 +57,15 @@
             <view class="hall-stat-strip">
                 <view class="stat-pill">
                     <text class="stat-val tabular">{{student.doneCount}}</text>
-                    <text class="tiny muted">累计完单</text>
+                    <text class="tiny tertiary">累计完单</text>
                 </view>
                 <view class="stat-pill">
                     <text class="stat-val stat-val-warm tabular">{{student.earlyBirdRemaining || 0}} 单</text>
-                    <text class="tiny muted">早鸟 0 佣金</text>
+                    <text class="tiny tertiary">早鸟 0 佣金</text>
                 </view>
                 <view class="stat-pill">
                     <text class="stat-val tabular">{{student.serviceRadiusKm}}km</text>
-                    <text class="tiny muted">服务半径</text>
+                    <text class="tiny tertiary">服务半径</text>
                 </view>
             </view>
         </view>
@@ -64,14 +95,14 @@
         <view class="section hall-section">
             <view class="section-head">
                 <text class="section-title">可响应的照护需求</text>
-                <text class="tiny muted">实时倒计时</text>
+                <text class="tiny tertiary">实时倒计时</text>
             </view>
             <view wx:if="{{filteredTasks.length}}" class="hall-task-list">
                 <view class="card hall-task" hover-class="tap-press" wx:for="{{filteredTasks}}" wx:key="id" data-id="{{item.id}}" bindtap="goTask">
                     <view class="hall-task-head">
                         <image class="hall-pet" src="{{item.pet.image}}" mode="aspectFill" />
                         <view class="grow">
-                            <view class="between">
+                            <view class="between hall-task-top">
                                 <text class="hall-task-name">{{item.pet.name}} · {{item.categoryLabel}}</text>
                                 <text class="status-pill status-primary tabular">{{item.remainingText}}</text>
                             </view>
@@ -83,26 +114,28 @@
                     </view>
                     <view class="hall-meta-row">
                         <view class="hall-meta">
-                            <text class="tiny muted">预约时段</text>
+                            <text class="tiny tertiary">预约时段</text>
                             <text class="small bold tabular">{{item.serviceDateText}} {{item.timeWindow}}</text>
                         </view>
                         <view class="hall-meta hall-meta-right">
-                            <text class="tiny muted">{{item.modeLabel}}</text>
+                            <text class="tiny tertiary">{{item.modeLabel}}</text>
                             <text class="hall-price tabular">¥{{item.budgetText}}</text>
                         </view>
                     </view>
                     <view class="small hall-services">{{item.servicesText}}</view>
                     <view class="between hall-task-foot">
                         <text class="tiny muted tabular">{{item.netHint}}</text>
-                        <text wx:if="{{item.myBidText}}" class="my-bid">已报价 ¥{{item.myBidText}} ›</text>
+                        <text wx:if="{{item.myBidText}}" class="my-bid tabular">已报价 ¥{{item.myBidText}} ›</text>
                         <text wx:else class="quote-link">去看看并响应 ›</text>
                     </view>
                 </view>
             </view>
-            <view wx:else class="card empty-state">
-                <image class="empty-paw" src="/assets/icons/paw-sage.svg" mode="aspectFit" />
-                <view class="bold">附近暂时没有新的照护需求</view>
-                <view class="small muted empty-desc">邻居发布新预约后，会第一时间出现在这里</view>
+            <view wx:else class="card state-card">
+                <view class="state-icon-box state-icon-box-sage">
+                    <image class="state-icon-svg" src="/assets/icons/paw-sage.svg" mode="aspectFit" />
+                </view>
+                <view class="state-title">附近暂时没有新的照护需求</view>
+                <view class="state-desc">邻居发布新预约后，会第一时间出现在这里</view>
             </view>
         </view>
     </block>

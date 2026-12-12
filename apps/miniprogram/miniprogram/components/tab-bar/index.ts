@@ -65,7 +65,7 @@ const STUDENT_TABS: TabItem[] = [
     url: "/pages/student/earnings/index",
   },
   {
-    activeIcon: "/assets/icons/tab-me-active.svg",
+    activeIcon: "/assets/icons/tab-me-sage-active.svg",
     icon: "/assets/icons/tab-me.svg",
     key: "verify",
     label: "我的",

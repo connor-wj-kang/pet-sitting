@@ -55,6 +55,7 @@ type OwnerOrderPageCustom = {
   ) => void;
   rebookDirect: () => void;
   requestRefund: () => void;
+  retry: () => void;
   selectDisputeCategory: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
@@ -81,6 +82,7 @@ type OwnerOrderPageData = {
   disputeCategories: DisputeCategoryOption[];
   disputeCategory: string;
   disputeDesc: string;
+  error: string;
   id: string;
   loading: boolean;
   messages: ChatMessage[];
@@ -177,6 +179,7 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
     disputeCategories: DISPUTE_CATEGORIES,
     disputeCategory: "INCOMPLETE_SERVICE",
     disputeDesc: "",
+    error: "",
     id: "",
     loading: true,
     messages: [],
@@ -242,7 +245,7 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
 
   async loadOrder(showLoading = true) {
     if (showLoading) {
-      this.setData({ loading: true });
+      this.setData({ error: "", loading: true });
     }
 
     try {
@@ -271,10 +274,11 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
         done: index <= currentIndex,
         isLast: index === TIMELINE.length - 1,
       }));
-      this.setData({ loading: false, task: decorated, timeline });
+      this.setData({ error: "", loading: false, task: decorated, timeline });
     } catch (error) {
-      this.setData({ loading: false });
-      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+      const message = getErrorMessage(error);
+      this.setData({ error: message, loading: false });
+      void wx.showToast({ icon: "none", title: message });
     }
   },
 
@@ -362,7 +366,7 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
 
     void requestSubscribe(["ORDER_STATUS"]).then(() => {
       wx.showModal({
-        confirmColor: "#DF7A4B",
+        confirmColor: "#D46939",
         confirmText: "提交退款",
         content: "退款审核通过后，费用将从托管通道原路退回微信支付账户。",
         editable: true,
@@ -379,6 +383,10 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
         title: "取消并申请退款",
       });
     });
+  },
+
+  retry() {
+    void this.loadOrder(true);
   },
 
   selectDisputeCategory(event) {

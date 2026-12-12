@@ -1,12 +1,23 @@
 <nav-bar title="时光纪念卡" back fallback-url="/pages/community/index?role=owner" />
 
 <view class="page page-no-tab moment-detail-page">
-    <view wx:if="{{loading}}" class="loading-wrap">正在展开这张时光纪念卡…</view>
+    <view wx:if="{{loading}}" class="skeleton-stack">
+        <view class="skeleton-card">
+            <view class="skeleton-line skeleton-line-sm"></view>
+            <view class="skeleton-tile keepsake-skeleton-media"></view>
+            <view class="skeleton-line skeleton-line-lg"></view>
+            <view class="skeleton-line skeleton-line-md"></view>
+        </view>
+    </view>
 
-    <view wx:elif="{{error}}" class="card error-box">
-        <image class="error-paw" src="/assets/icons/paw.svg" mode="aspectFit" />
-        <view class="bold">{{error}}</view>
-        <button class="btn-primary back-btn" bindtap="goGallery">逛逛时光册</button>
+    <view wx:elif="{{error}}" class="card state-card error-box">
+        <view class="state-icon-box">
+            <image class="state-icon-svg" src="/assets/icons/paw.svg" mode="aspectFit" />
+        </view>
+        <view class="state-title">{{error}}</view>
+        <view class="state-actions">
+            <button class="btn-primary" bindtap="goGallery">逛逛时光册</button>
+        </view>
     </view>
 
     <block wx:elif="{{post}}">
@@ -16,7 +27,7 @@
                 <view class="between keepsake-head">
                     <view>
                         <view class="date-en" style="color: {{post.moodAccent}};">{{post.dateStamp.monthEn}} {{post.dateStamp.day}}</view>
-                        <view class="tiny muted tabular">{{post.dateStamp.full}}</view>
+                        <view class="tiny tertiary tabular">{{post.dateStamp.full}}</view>
                     </view>
                     <view class="row stamp-badge" style="background: {{post.moodAccentSoft}}; color: {{post.moodAccent}};">
                         <image class="stamp-icon" src="{{post.moodIcon}}" mode="aspectFit" />
@@ -50,9 +61,9 @@
                 <view class="between keepsake-footer">
                     <view class="row footer-brand">
                         <image class="footer-paw" src="/assets/icons/paw.svg" mode="aspectFit" />
-                        <text class="tiny muted">喂宠到家 · 毛孩子时光册</text>
+                        <text class="tiny tertiary">喂宠到家 · 毛孩子时光册</text>
                     </view>
-                    <text class="tiny muted">{{post.author.name}}</text>
+                    <text class="tiny tertiary">{{post.author.name}}</text>
                 </view>
             </view>
         </view>
@@ -60,7 +71,7 @@
         <view class="quiet-hint">这是一张安静的时光纪念卡，不设评论区，仅留给温柔的陪伴</view>
 
         <view class="detail-actions">
-            <button class="btn-ghost action-btn" bindtap="toggleHug">
+            <button class="btn-ghost action-btn tabular" bindtap="toggleHug">
                 {{post.huggedByMe ? '已送抱抱' : '送一个抱抱'}}{{post.hugCount > 0 ? (' · ' + post.hugCount) : ''}}
             </button>
             <button class="btn-primary action-btn" bindtap="goGallery">记录我的毛孩子</button>

@@ -1,93 +1,102 @@
 .student-tasks-page {
-  padding-top: 22rpx;
+  padding-top: 16rpx;
+}
+
+.filter-scroll {
+  width: calc(100% + 64rpx);
+  margin: 0 0 24rpx -32rpx;
 }
 
 .filter-row {
   display: flex;
-  gap: 15rpx;
-  padding-bottom: 24rpx;
+  gap: 12rpx;
+  padding: 4rpx 32rpx 8rpx;
 }
 
 .filter-chip {
-  min-width: 130rpx;
+  min-width: 132rpx;
+  flex-shrink: 0;
   text-align: center;
 }
 
 .task-list {
   display: flex;
   flex-direction: column;
-  gap: 18rpx;
+  gap: 20rpx;
 }
 
 .student-task-card {
   padding: 24rpx;
+  transition:
+    transform 0.12s var(--ease-out),
+    opacity 0.12s var(--ease-out);
 }
 
 .task-head {
   align-items: flex-start;
+  gap: 12rpx;
 }
 
 .task-name-row {
   gap: 16rpx;
+  min-width: 0;
 }
 
 .task-pet {
-  width: 84rpx;
-  height: 84rpx;
-  border-radius: 20rpx;
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: var(--radius-md);
+  background: var(--bg-well);
+  flex-shrink: 0;
+}
+
+.task-title-wrap {
+  min-width: 0;
+}
+
+.task-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-primary);
+  font-size: 28rpx;
 }
 
 .task-time {
-  margin-top: 5rpx;
+  gap: 6rpx;
+  margin-top: 6rpx;
 }
 
 .task-progress {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 12rpx;
   margin-top: 20rpx;
-  padding: 16rpx 18rpx;
-  border-radius: 16rpx;
-  background: #faf6f0;
+  padding: 16rpx 20rpx;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
 }
 
 .progress-dot {
   width: 12rpx;
   height: 12rpx;
   border-radius: 50%;
-  background: #4e8a6e;
+  background: var(--brand-sage);
+  flex-shrink: 0;
+}
+
+.bid-amount {
+  color: var(--brand-sage-dark);
+  font-weight: 700;
 }
 
 .progress-arrow {
   margin-left: auto;
-  color: #9ca3af;
+  color: var(--ink-tertiary);
   font-size: 30rpx;
+  flex-shrink: 0;
 }
 
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding-top: 140rpx;
-}
-
-.empty-emoji {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 140rpx;
-  height: 140rpx;
-  margin-bottom: 22rpx;
-  border-radius: 50%;
-  background: #ffffff;
-  font-size: 58rpx;
-}
-
-.empty-text {
-  margin-top: 9rpx;
-}
-
-.go-hall {
-  width: 320rpx;
-  margin-top: 30rpx;
+.state-block {
+  margin-top: 24rpx;
 }

@@ -1,7 +1,29 @@
 <nav-bar title="上门履约" back />
 
 <view class="page page-no-tab fulfill-page">
-    <view wx:if="{{loading}}" class="loading-wrap">正在加载履约订单…</view>
+    <view wx:if="{{loading}}" class="skeleton-stack">
+        <view class="skeleton-card">
+            <view class="skeleton-line skeleton-line-sm"></view>
+            <view class="skeleton-line skeleton-line-lg"></view>
+            <view class="skeleton-line skeleton-line-md"></view>
+        </view>
+        <view class="skeleton-card">
+            <view class="skeleton-line skeleton-line-lg"></view>
+            <view class="skeleton-line skeleton-line-md"></view>
+            <view class="skeleton-line skeleton-line-sm"></view>
+        </view>
+    </view>
+
+    <view wx:elif="{{error}}" class="card state-card">
+        <view class="state-icon-box state-icon-box-danger">
+            <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+        </view>
+        <view class="state-title">履约订单加载失败</view>
+        <view class="state-desc">{{error}}</view>
+        <view class="state-actions">
+            <button class="btn-sage" bindtap="retry">重新加载</button>
+        </view>
+    </view>
 
     <block wx:elif="{{task}}">
         <view class="fulfill-hero">
@@ -63,12 +85,13 @@
         <view class="card checklist-card">
             <view class="between checklist-head">
                 <text class="form-label no-mb">照护清单</text>
-                <text class="tiny muted tabular">
+                <text class="tiny tertiary tabular">
                     已核对 {{checkedCount}} / {{checklistItems.length}}{{checklistSyncing ? ' · 同步中' : ''}}
                 </text>
             </view>
             <view
                 class="check-row"
+                hover-class="row-hover"
                 wx:for="{{checklistItems}}"
                 wx:key="label"
                 data-index="{{index}}"
@@ -93,7 +116,7 @@
                 <view class="single-shot-wrap">
                     <view wx:if="{{arrivePhoto}}" class="single-shot-preview">
                         <image class="single-shot-img" src="{{arrivePhoto.src}}" mode="aspectFill" bindtap="previewArrivePhoto" />
-                        <view class="remove-photo" catchtap="removeArrivePhoto">×</view>
+                        <view class="remove-photo" hover-class="tap-press" catchtap="removeArrivePhoto" aria-role="button" aria-label="移除到门照">×</view>
                         <view class="shot-tag">到门实拍</view>
                     </view>
                     <view wx:else class="single-shot-add" hover-class="tap-press" bindtap="chooseArrivePhoto">
@@ -103,7 +126,7 @@
                     </view>
                 </view>
 
-                <button class="btn-primary checkin-button" loading="{{actionLoading}}" disabled="{{actionLoading}}" bindtap="checkIn">核验定位并到门签到</button>
+                <button class="btn-sage checkin-button" loading="{{actionLoading}}" disabled="{{actionLoading}}" bindtap="checkIn">核验定位并到门签到</button>
             </view>
         </view>
 
@@ -117,11 +140,11 @@
                 <view class="photo-grid">
                     <view class="photo-cell" wx:for="{{photos}}" wx:key="path">
                         <image class="upload-photo" src="{{item.src}}" mode="aspectFill" data-src="{{item.src}}" bindtap="previewPhoto" />
-                        <view class="remove-photo" data-index="{{index}}" catchtap="removePhoto">×</view>
+                        <view class="remove-photo" hover-class="tap-press" data-index="{{index}}" catchtap="removePhoto" aria-role="button" aria-label="移除照片">×</view>
                     </view>
                     <view wx:if="{{photos.length < 6}}" class="add-photo" hover-class="tap-press" bindtap="choosePhotos">
                         <image class="add-photo-icon" src="/assets/icons/camera.svg" mode="aspectFit" />
-                        <text class="tiny add-photo-label">相机现拍（{{photos.length}}/6）</text>
+                        <text class="tiny add-photo-label tabular">相机现拍（{{photos.length}}/6）</text>
                     </view>
                 </view>
                 <view class="tiny muted upload-tip">拍摄宠物互动、添粮换水、铲屎清洁等实时画面；请避开他人面部、证件与密码。</view>
@@ -135,7 +158,7 @@
                 <view class="single-shot-wrap no-mt">
                     <view wx:if="{{leavePhoto}}" class="single-shot-preview">
                         <image class="single-shot-img" src="{{leavePhoto.src}}" mode="aspectFill" bindtap="previewLeavePhoto" />
-                        <view class="remove-photo" catchtap="removeLeavePhoto">×</view>
+                        <view class="remove-photo" hover-class="tap-press" catchtap="removeLeavePhoto" aria-role="button" aria-label="移除离场照">×</view>
                         <view class="shot-tag shot-tag-sage">关门反锁照</view>
                     </view>
                     <view wx:else class="single-shot-add single-shot-add-sage" hover-class="tap-press" bindtap="chooseLeavePhoto">
@@ -145,7 +168,7 @@
                     </view>
                 </view>
                 <button
-                    class="btn-primary complete-button {{!canSubmitLeave ? 'complete-button-locked' : ''}}"
+                    class="btn-sage complete-button {{!canSubmitLeave ? 'complete-button-locked' : ''}}"
                     loading="{{actionLoading}}"
                     disabled="{{actionLoading}}"
                     bindtap="complete"
@@ -164,17 +187,17 @@
             <view class="card proof-summary-card">
                 <view class="proof-metrics" wx:if="{{task.fulfillment}}">
                     <view class="proof-metric">
-                        <text class="tiny muted">到门签到</text>
+                        <text class="tiny tertiary">到门签到</text>
                         <text class="bold tabular">{{task.fulfillment.arrivedTimeText || '已签到'}}</text>
                         <text class="tiny muted">{{task.fulfillment.arriveDistanceText}}</text>
                     </view>
                     <view class="proof-metric">
-                        <text class="tiny muted">实际停留</text>
+                        <text class="tiny tertiary">实际停留</text>
                         <text class="bold tabular">{{task.fulfillment.durationText}}</text>
                         <text class="tiny muted">≥ {{task.fulfillment.minDurationMinutes}} 分钟</text>
                     </view>
                     <view class="proof-metric">
-                        <text class="tiny muted">离场确认</text>
+                        <text class="tiny tertiary">离场确认</text>
                         <text class="bold tabular">{{task.fulfillment.leftTimeText || '已离场'}}</text>
                         <text class="tiny muted">{{task.fulfillment.leaveDistanceText}}</text>
                     </view>
@@ -235,19 +258,28 @@
         <view class="sheet-grabber"></view>
         <view class="sheet-head">
             <text class="sheet-title">站内联系主人</text>
-            <view class="sheet-close" bindtap="closeChat">×</view>
+            <view class="sheet-close" hover-class="tap-press" bindtap="closeChat" aria-role="button" aria-label="关闭">×</view>
         </view>
         <view class="tiny muted chat-tip">沟通记录将随订单留痕，保护双方隐私与履约安全。</view>
         <scroll-view class="chat-list" scroll-y>
             <view wx:if="{{!messages.length}}" class="empty">暂无消息，可在此与主人确认进门方式与照护细节</view>
             <view wx:for="{{messages}}" wx:key="id" class="chat-item {{item.senderRole === 'SITTER' ? 'chat-mine' : ''}}">
-                <view class="tiny muted chat-meta">{{item.senderName}}</view>
+                <view class="tiny tertiary chat-meta">{{item.senderName}}</view>
                 <view class="chat-bubble {{item.senderRole === 'SITTER' ? 'chat-bubble-mine' : ''}}">{{item.content}}</view>
             </view>
         </scroll-view>
         <view class="chat-composer">
-            <input class="input chat-input" value="{{chatDraft}}" bindinput="onChatInput" placeholder="输入沟通内容…" confirm-type="send" bindconfirm="sendChat" />
-            <button class="btn-primary chat-send" loading="{{chatSending}}" disabled="{{chatSending}}" bindtap="sendChat">发送</button>
+            <input
+                class="input chat-input"
+                cursor-spacing="20"
+                placeholder-class="field-placeholder"
+                value="{{chatDraft}}"
+                bindinput="onChatInput"
+                placeholder="输入沟通内容…"
+                confirm-type="send"
+                bindconfirm="sendChat"
+            />
+            <button class="btn-sage chat-send" loading="{{chatSending}}" disabled="{{chatSending}}" bindtap="sendChat">发送</button>
         </view>
     </view>
 </view>
@@ -258,7 +290,7 @@
         <view class="sheet-grabber"></view>
         <view class="sheet-head">
             <text class="sheet-title">上报履约异常</text>
-            <view class="sheet-close" bindtap="closeDisputeSheet">×</view>
+            <view class="sheet-close" hover-class="tap-press" bindtap="closeDisputeSheet" aria-role="button" aria-label="关闭">×</view>
         </view>
         <view class="small muted sheet-intro">如遇无法开门、宠物应激/攻击或受伤等紧急情况，请立即停止高风险操作并上报，平台客服将第一时间介入。</view>
         <view class="chips dispute-chips">
@@ -271,7 +303,16 @@
                 bindtap="selectDisputeCategory"
             >{{item.label}}</view>
         </view>
-        <textarea class="textarea" disable-default-padding maxlength="500" value="{{disputeDesc}}" bindinput="onDisputeInput" placeholder="请描述现场情况与处理进展" />
+        <textarea
+            class="textarea"
+            disable-default-padding
+            maxlength="500"
+            cursor-spacing="24"
+            placeholder-class="field-placeholder"
+            value="{{disputeDesc}}"
+            bindinput="onDisputeInput"
+            placeholder="请描述现场情况与处理进展"
+        />
         <button class="btn-danger sheet-submit" loading="{{actionLoading}}" disabled="{{actionLoading}}" bindtap="submitDispute">确认上报异常</button>
     </view>
 </view>

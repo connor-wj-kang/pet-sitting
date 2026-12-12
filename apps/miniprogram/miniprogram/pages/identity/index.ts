@@ -39,6 +39,7 @@ type IdentityPageCustom = {
   openUserAgreement: () => void;
   queryFaceIdResult: (silent?: boolean) => Promise<void>;
   relaunchFaceId: () => void;
+  retry: () => void;
   submit: () => Promise<void>;
 };
 
@@ -47,6 +48,7 @@ type IdentityPageData = {
   checkingFaceId: boolean;
   consentContent: string;
   consentVersion: string;
+  error: string;
   faceIdEnabled: boolean;
   faceIdMpAppId: string;
   idNumber: string;
@@ -138,6 +140,7 @@ Page<IdentityPageData, IdentityPageCustom>({
     checkingFaceId: false,
     consentContent: "",
     consentVersion: "",
+    error: "",
     faceIdEnabled: false,
     faceIdMpAppId: "",
     idNumber: "",
@@ -207,6 +210,7 @@ Page<IdentityPageData, IdentityPageCustom>({
       this.setData({
         consentContent: data.consentContent || "",
         consentVersion: data.consentVersion || "",
+        error: "",
         faceIdEnabled,
         faceIdMpAppId: data.faceIdMpAppId || "",
         isPending,
@@ -220,8 +224,9 @@ Page<IdentityPageData, IdentityPageCustom>({
         verification,
       });
     } catch (error) {
-      this.setData({ loading: false });
-      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+      const message = getErrorMessage(error);
+      this.setData({ error: message, loading: false });
+      void wx.showToast({ icon: "none", title: message });
     }
   },
 
@@ -318,6 +323,11 @@ Page<IdentityPageData, IdentityPageCustom>({
       bizToken,
       verification.faceVerifyUrl,
     );
+  },
+
+  retry() {
+    this.setData({ error: "", loading: true });
+    void this.loadVerification();
   },
 
   async submit() {

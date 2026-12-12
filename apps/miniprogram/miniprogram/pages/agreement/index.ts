@@ -16,10 +16,12 @@ type AgreementDocument = {
 type AgreementPageCustom = {
   loadAgreement: (role: AgreementRole) => Promise<void>;
   openUserAgreement: () => void;
+  retry: () => void;
 };
 
 type AgreementPageData = {
   agreement: AgreementDocument | null;
+  error: string;
   loading: boolean;
   role: AgreementRole;
 };
@@ -42,6 +44,7 @@ const parseAgreementDocument = (value: unknown): AgreementDocument => {
 Page<AgreementPageData, AgreementPageCustom>({
   data: {
     agreement: null,
+    error: "",
     loading: true,
     role: "owner",
   },
@@ -52,11 +55,12 @@ Page<AgreementPageData, AgreementPageCustom>({
         `/v1/agreements/current?role=${role}`,
         parseAgreementDocument,
       );
-      this.setData({ agreement, loading: false });
+      this.setData({ agreement, error: "", loading: false });
       void wx.setNavigationBarTitle({ title: agreement.title || "服务协议" });
     } catch (error) {
-      this.setData({ loading: false });
-      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+      const message = getErrorMessage(error);
+      this.setData({ error: message, loading: false });
+      void wx.showToast({ icon: "none", title: message });
     }
   },
 
@@ -70,5 +74,10 @@ Page<AgreementPageData, AgreementPageCustom>({
     void wx.navigateTo({
       url: `/pages/user-agreement/index?role=${this.data.role}`,
     });
+  },
+
+  retry() {
+    this.setData({ error: "", loading: true });
+    void this.loadAgreement(this.data.role);
   },
 });

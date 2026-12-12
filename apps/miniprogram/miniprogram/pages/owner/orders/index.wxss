@@ -1,53 +1,70 @@
 .orders-page {
-  padding-top: 22rpx;
+  padding-top: 16rpx;
 }
 
 .filter-scroll {
+  width: calc(100% + 64rpx);
+  margin: 0 0 24rpx -32rpx;
+}
+
+.filter-row {
   display: flex;
-  gap: 15rpx;
-  padding: 2rpx 0 24rpx;
+  gap: 12rpx;
+  padding: 4rpx 32rpx 8rpx;
 }
 
 .filter-chip {
-  min-width: 130rpx;
+  min-width: 132rpx;
+  flex-shrink: 0;
   text-align: center;
 }
 
 .order-list {
   display: flex;
   flex-direction: column;
-  gap: 18rpx;
+  gap: 20rpx;
 }
 
 .order-card {
   display: flex;
+  align-items: center;
   gap: 20rpx;
   padding: 24rpx;
+  transition:
+    transform 0.12s var(--ease-out),
+    opacity 0.12s var(--ease-out);
 }
 
 .order-main {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  gap: 10rpx;
+}
+
+.order-top {
+  gap: 12rpx;
 }
 
 .order-name {
-  max-width: 330rpx;
+  max-width: 310rpx;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  color: var(--ink-primary);
   font-size: 28rpx;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .order-time {
-  margin-top: 8rpx;
-  color: #6f635b;
-  font-size: 22rpx;
+  gap: 8rpx;
+  color: var(--ink-secondary);
+  font-size: 24rpx;
 }
 
 .order-foot {
-  margin-top: 14rpx;
+  margin-top: 4rpx;
+  padding-top: 12rpx;
+  border-top: 1rpx solid var(--border-subtle);
 }
 
 .order-price {
@@ -55,42 +72,11 @@
 }
 
 .bid-count {
-  color: #df7a4b;
-  font-size: 23rpx;
+  color: var(--brand-warm-dark);
+  font-size: 24rpx;
   font-weight: 700;
 }
 
-.retry {
-  width: 260rpx;
-  min-height: 70rpx;
-  margin: 24rpx auto 0;
-}
-
 .empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding-top: 150rpx;
-  text-align: center;
-}
-
-.empty-illustration {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 150rpx;
-  height: 150rpx;
-  margin-bottom: 24rpx;
-  border-radius: 50%;
-  background: #ffffff;
-  font-size: 62rpx;
-}
-
-.empty-desc {
-  margin-top: 10rpx;
-}
-
-.empty-button {
-  width: 360rpx;
-  margin-top: 34rpx;
+  margin-top: 24rpx;
 }

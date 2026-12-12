@@ -426,7 +426,7 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
           },
           {
             callout: {
-              bgColor: "#DF7A4B",
+              bgColor: "#D46939",
               borderRadius: 10,
               color: "#FFFDF9",
               content: `${t.sitterName} · 距 ${activeTrack.distanceText}km`,
@@ -443,7 +443,7 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
         ];
         mapPolyline = [
           {
-            color: "#4E8A6E",
+            color: "#437D62",
             dottedLine: true,
             points: mapPoints,
             width: 4,
