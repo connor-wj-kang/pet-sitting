@@ -14,6 +14,8 @@ import {
   identityVerificationStatusValidator,
   studentVerificationStatusValidator,
 } from "../lib/validators";
+import { dispatchSubscribeNotification } from "../notifications/dispatch";
+import { buildAuditResultPayload } from "../notifications/model";
 import {
   buildIdentityVerificationsStream,
   buildStudentVerificationsStream,
@@ -105,6 +107,20 @@ export const approveStudentVerification = mutation({
       resourceType: "student_verification",
     });
 
+    await dispatchSubscribeNotification(ctx, {
+      eventType: "STUDENT_VERIFICATION_APPROVED",
+      now,
+      page: "pages/student/verify/index",
+      payload: buildAuditResultPayload({
+        auditItem: "大学生身份认证",
+        note: "已开通接单权限，快去接单大厅看看",
+        now,
+        result: "审核通过",
+      }),
+      templateKey: "AUDIT_RESULT",
+      userId: existing.userId,
+    });
+
     return await hydrateStudentVerification(
       ctx,
       {
@@ -161,6 +177,20 @@ export const rejectStudentVerification = mutation({
       detail: reason,
       resourceId: existing._id,
       resourceType: "student_verification",
+    });
+
+    await dispatchSubscribeNotification(ctx, {
+      eventType: "STUDENT_VERIFICATION_REJECTED",
+      now,
+      page: "pages/student/verify/index",
+      payload: buildAuditResultPayload({
+        auditItem: "大学生身份认证",
+        note: reason,
+        now,
+        result: "审核驳回",
+      }),
+      templateKey: "AUDIT_RESULT",
+      userId: existing.userId,
     });
 
     return await hydrateStudentVerification(
@@ -271,6 +301,20 @@ export const approveIdentityVerification = mutation({
       resourceType: "identity_verification",
     });
 
+    await dispatchSubscribeNotification(ctx, {
+      eventType: "IDENTITY_VERIFICATION_APPROVED",
+      now,
+      page: "pages/identity/index",
+      payload: buildAuditResultPayload({
+        auditItem: "实名认证",
+        note: "实名核验已通过，可放心发布或接单",
+        now,
+        result: "审核通过",
+      }),
+      templateKey: "AUDIT_RESULT",
+      userId: existing.userId,
+    });
+
     return await hydrateIdentityVerification(
       ctx,
       {
@@ -318,6 +362,20 @@ export const rejectIdentityVerification = mutation({
       detail: reason,
       resourceId: existing._id,
       resourceType: "identity_verification",
+    });
+
+    await dispatchSubscribeNotification(ctx, {
+      eventType: "IDENTITY_VERIFICATION_REJECTED",
+      now,
+      page: "pages/identity/index",
+      payload: buildAuditResultPayload({
+        auditItem: "实名认证",
+        note: reason,
+        now,
+        result: "审核驳回",
+      }),
+      templateKey: "AUDIT_RESULT",
+      userId: existing.userId,
     });
 
     return await hydrateIdentityVerification(ctx, {

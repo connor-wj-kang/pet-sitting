@@ -16,6 +16,7 @@ import {
   parseTaskInput,
   tapFeedback,
 } from "../../../utils/format.js";
+import { requestSubscribe } from "../../../utils/subscribe.js";
 
 type OwnerBid = DecoratedBid & {
   lowest: boolean;
@@ -160,6 +161,7 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
     }
 
     this.setData({ actionLoading: true });
+    await requestSubscribe(["ORDER_STATUS", "UNREAD_MESSAGE"]);
 
     try {
       await request(`/v1/tasks/${this.data.id}/award`, {
@@ -331,18 +333,22 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
     }
 
     const orderId = task.orderId;
-    wx.showModal({
-      confirmColor: "#EA580C",
-      confirmText: "确认支付",
-      content: `确认通过微信支付 ¥${task.priceText}？支付结果以微信回调为准。`,
-      success: (result) => {
-        if (!result.confirm) {
-          return;
-        }
+    const priceText = task.priceText;
 
-        void this.executePay(orderId);
-      },
-      title: "确认支付",
+    void requestSubscribe(["ORDER_STATUS", "UNREAD_MESSAGE"]).then(() => {
+      wx.showModal({
+        confirmColor: "#EA580C",
+        confirmText: "确认支付",
+        content: `确认通过微信支付 ¥${priceText}？支付结果以微信回调为准。`,
+        success: (result) => {
+          if (!result.confirm) {
+            return;
+          }
+
+          void this.executePay(orderId);
+        },
+        title: "确认支付",
+      });
     });
   },
 

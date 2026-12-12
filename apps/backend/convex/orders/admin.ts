@@ -9,6 +9,11 @@ import { recordAuditLog } from "../lib/audit";
 import { requireAdmin } from "../lib/auth";
 import { mutation } from "../lib/functions";
 import { orderStatusValidator, refundStatusValidator } from "../lib/validators";
+import { dispatchSubscribeNotification } from "../notifications/dispatch";
+import {
+  buildOrderStatusPayload,
+  formatServiceLabel,
+} from "../notifications/model";
 import {
   adminOrderItemValidator,
   adminRefundItemValidator,
@@ -121,6 +126,25 @@ export const approveRefund = mutation({
       resourceType: "refund",
     });
 
+    if (shouldComplete) {
+      await dispatchSubscribeNotification(ctx, {
+        eventType: "REFUND_COMPLETED",
+        now,
+        page: `pages/owner/order/index?id=${finalResult.order._id}`,
+        payload: buildOrderStatusPayload({
+          hint: "退款已原路退回，请注意查收",
+          now,
+          serviceName: formatServiceLabel(
+            finalResult.order.serviceCategory,
+            finalResult.order.community,
+          ),
+          status: "退款已完成",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: finalResult.order.ownerId,
+      });
+    }
+
     return await hydrateAdminRefund(ctx, finalResult.refund, {
       order: finalResult.order,
       payment: finalResult.payment,
@@ -135,8 +159,9 @@ export const completeRefund = mutation({
   },
   handler: async (ctx, args) => {
     const admin = await requireAdmin(ctx);
+    const now = Date.now();
     const result = await completeRefundTx(ctx, {
-      now: Date.now(),
+      now,
       refundId: args.id,
     });
 
@@ -147,6 +172,23 @@ export const completeRefund = mutation({
         detail: "人工确认退款完成",
         resourceId: args.id,
         resourceType: "refund",
+      });
+
+      await dispatchSubscribeNotification(ctx, {
+        eventType: "REFUND_COMPLETED",
+        now,
+        page: `pages/owner/order/index?id=${result.order._id}`,
+        payload: buildOrderStatusPayload({
+          hint: "退款已原路退回，请注意查收",
+          now,
+          serviceName: formatServiceLabel(
+            result.order.serviceCategory,
+            result.order.community,
+          ),
+          status: "退款已完成",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: result.order.ownerId,
       });
     }
 
@@ -197,9 +239,10 @@ export const rejectRefund = mutation({
   },
   handler: async (ctx, args) => {
     const admin = await requireAdmin(ctx);
+    const now = Date.now();
     const result = await rejectRefundTx(ctx, {
       actor: admin.actor,
-      now: Date.now(),
+      now,
       reason: args.reason,
       refundId: args.id,
     });
@@ -210,6 +253,23 @@ export const rejectRefund = mutation({
       detail: result.refund.lastError || "驳回退款申请",
       resourceId: args.id,
       resourceType: "refund",
+    });
+
+    await dispatchSubscribeNotification(ctx, {
+      eventType: "REFUND_REJECTED",
+      now,
+      page: `pages/owner/order/index?id=${result.order._id}`,
+      payload: buildOrderStatusPayload({
+        hint: result.refund.lastError || "退款申请未通过，点击查看原因",
+        now,
+        serviceName: formatServiceLabel(
+          result.order.serviceCategory,
+          result.order.community,
+        ),
+        status: "退款申请未通过",
+      }),
+      templateKey: "ORDER_STATUS",
+      userId: result.order.ownerId,
     });
 
     return await hydrateAdminRefund(ctx, result.refund, {

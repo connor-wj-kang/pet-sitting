@@ -5,6 +5,7 @@ import { communityHttp } from "./community/http";
 import { legalHttp } from "./legal/http";
 import { createApiRouter, createDomainRouter } from "./lib/http";
 import { marketplaceHttp } from "./marketplace/http";
+import { notificationsHttp } from "./notifications/http";
 import { ordersHttp } from "./orders/http";
 import { paymentsHttp } from "./payments/http";
 import { uploadsHttp } from "./uploads/http";
@@ -38,6 +39,7 @@ app.route("/v1", verificationsHttp);
 app.route("/v1", ordersHttp);
 app.route("/v1", paymentsHttp);
 app.route("/v1", marketplaceHttp);
+app.route("/v1", notificationsHttp);
 app.route("/v1", communityHttp);
 
 export default new HttpRouterWithHono(app);

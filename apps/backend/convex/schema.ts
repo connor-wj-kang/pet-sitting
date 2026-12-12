@@ -17,6 +17,10 @@ import {
   withdrawalRequestsTable,
 } from "./marketplace/schema";
 import {
+  notificationDeliveriesTable,
+  notificationSubscriptionsTable,
+} from "./notifications/schema";
+import {
   agreementAcceptancesTable,
   bidsTable,
   orderAgreementSnapshotsTable,
@@ -55,6 +59,8 @@ export default defineSchema({
   identityVerifications: identityVerificationsTable,
   leads: leadsTable,
   legalDocuments: legalDocumentsTable,
+  notificationDeliveries: notificationDeliveriesTable,
+  notificationSubscriptions: notificationSubscriptionsTable,
   orderAgreementSnapshots: orderAgreementSnapshotsTable,
   orderMessages: orderMessagesTable,
   orders: ordersTable,

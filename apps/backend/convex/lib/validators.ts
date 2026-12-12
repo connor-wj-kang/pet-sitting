@@ -216,6 +216,19 @@ export const withdrawalStatusValidator = v.union(
 
 export const legalDocumentKeyValidator = v.literal("USER_AGREEMENT");
 
+export const notificationTemplateKeyValidator = v.union(
+  v.literal("AUDIT_RESULT"),
+  v.literal("ORDER_STATUS"),
+  v.literal("UNREAD_MESSAGE"),
+);
+
+export const notificationDeliveryStatusValidator = v.union(
+  v.literal("FAILED"),
+  v.literal("QUEUED"),
+  v.literal("SENT"),
+  v.literal("SKIPPED"),
+);
+
 export const auditActionValidator = v.union(
   v.literal("ADMIN_ACCOUNT_STATUS_UPDATED"),
   v.literal("COMMUNITY_POST_APPROVED"),

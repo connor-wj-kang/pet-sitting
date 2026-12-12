@@ -17,6 +17,7 @@ import {
   parseTaskInput,
   tapFeedback,
 } from "../../../utils/format.js";
+import { requestSubscribe } from "../../../utils/subscribe.js";
 import { chooseCompressedImages } from "../../../utils/wx-compat.js";
 
 type ChatMessage = {
@@ -292,19 +293,21 @@ Page<FulfillPageData, FulfillPageCustom>({
     }
 
     tapFeedback();
-    wx.showModal({
-      confirmColor: "#4E8A6E",
-      confirmText: "确认离场提交",
-      content:
-        "请确认宠物安全在室内、水粮清洁妥当且家门已反锁。系统将核验离场 GPS 并提交可信履约报告。",
-      success: (result) => {
-        if (!result.confirm) {
-          return;
-        }
+    void requestSubscribe(["ORDER_STATUS"]).then(() => {
+      wx.showModal({
+        confirmColor: "#4E8A6E",
+        confirmText: "确认离场提交",
+        content:
+          "请确认宠物安全在室内、水粮清洁妥当且家门已反锁。系统将核验离场 GPS 并提交可信履约报告。",
+        success: (result) => {
+          if (!result.confirm) {
+            return;
+          }
 
-        void this.executeComplete();
-      },
-      title: "核验离场并提交完工",
+          void this.executeComplete();
+        },
+        title: "核验离场并提交完工",
+      });
     });
   },
 
@@ -668,6 +671,9 @@ Page<FulfillPageData, FulfillPageCustom>({
     }
 
     this.setData({ chatSending: true });
+    await requestSubscribe(["UNREAD_MESSAGE", "ORDER_STATUS"], {
+      onceKey: "student_chat",
+    });
 
     try {
       await request(`/v1/orders/${this.data.id}/messages`, {
@@ -744,6 +750,7 @@ Page<FulfillPageData, FulfillPageCustom>({
     }
 
     this.setData({ actionLoading: true });
+    await requestSubscribe(["AUDIT_RESULT", "ORDER_STATUS"]);
 
     try {
       await request(`/v1/orders/${this.data.id}/disputes`, {

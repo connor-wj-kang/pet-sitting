@@ -44,6 +44,12 @@ export const getShanghaiDateString = (ms: number): string => {
   return `${String(parts.year)}-${pad2(parts.month)}-${pad2(parts.day)}`;
 };
 
+export const formatShanghaiDateTime = (ms: number): string => {
+  const parts = getShanghaiDateParts(ms);
+
+  return `${String(parts.year)}-${pad2(parts.month)}-${pad2(parts.day)} ${pad2(parts.hour)}:${pad2(parts.minute)}`;
+};
+
 export const parseShanghaiDateStartMs = (dateStr: string): null | number => {
   const match = DATE_PATTERN.exec(dateStr.trim());
 

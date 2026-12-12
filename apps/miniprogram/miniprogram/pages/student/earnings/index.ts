@@ -11,6 +11,7 @@ import {
   STATUS_META,
   tapFeedback,
 } from "../../../utils/format.js";
+import { requestSubscribe } from "../../../utils/subscribe.js";
 
 type DecoratedEarningRecord = EarningRecordInput & {
   amountText: string;
@@ -318,18 +319,22 @@ Page<EarningsPageData, EarningsPageCustom>({
     }
 
     tapFeedback();
-    wx.showModal({
-      confirmColor: "#4E8A6E",
-      confirmText: "确认提现",
-      content: `确认提现可提余额 ¥${this.data.availableText}？免手续费，预计 T+1 工作日打款至你绑定的微信零钱账户。`,
-      success: (res) => {
-        if (!res.confirm) {
-          return;
-        }
+    const availableText = this.data.availableText;
 
-        void this.executeWithdraw();
-      },
-      title: "申请提现到微信零钱",
+    void requestSubscribe(["AUDIT_RESULT"]).then(() => {
+      wx.showModal({
+        confirmColor: "#4E8A6E",
+        confirmText: "确认提现",
+        content: `确认提现可提余额 ¥${availableText}？免手续费，预计 T+1 工作日打款至你绑定的微信零钱账户。`,
+        success: (res) => {
+          if (!res.confirm) {
+            return;
+          }
+
+          void this.executeWithdraw();
+        },
+        title: "申请提现到微信零钱",
+      });
     });
   },
 });

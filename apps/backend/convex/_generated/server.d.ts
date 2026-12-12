@@ -53,6 +53,7 @@ type Env = {
   readonly WECHAT_CONTENT_SECURITY_API_BASE_URL: string | undefined;
   readonly WECHAT_CONTENT_SECURITY_TOKEN: string | undefined;
   readonly WECHAT_MCH_ID: string | undefined;
+  readonly WECHAT_MINIPROGRAM_STATE: string | undefined;
   readonly WECHAT_PAY_API_BASE_URL: string | undefined;
   readonly WECHAT_PAY_API_V3_KEY: string | undefined;
   readonly WECHAT_PAY_NOTIFY_URL: string | undefined;
@@ -61,6 +62,10 @@ type Env = {
   readonly WECHAT_PAY_PRIVATE_KEY_PEM: string | undefined;
   readonly WECHAT_PAY_SERIAL_NO: string | undefined;
   readonly WECHAT_REFUND_NOTIFY_URL: string | undefined;
+  readonly WECHAT_SUBSCRIBE_API_BASE_URL: string | undefined;
+  readonly WECHAT_SUBSCRIBE_TMPL_AUDIT_RESULT: string | undefined;
+  readonly WECHAT_SUBSCRIBE_TMPL_ORDER_STATUS: string | undefined;
+  readonly WECHAT_SUBSCRIBE_TMPL_UNREAD_MESSAGE: string | undefined;
   readonly WITHDRAWAL_COOLING_HOURS: string | undefined;
   readonly WITHDRAWAL_MAX_DAILY_FEN: string | undefined;
   readonly WITHDRAWAL_MIN_FEN: string | undefined;

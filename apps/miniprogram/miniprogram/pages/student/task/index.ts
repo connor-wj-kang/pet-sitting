@@ -15,6 +15,7 @@ import {
   parseTaskInput,
   tapFeedback,
 } from "../../../utils/format.js";
+import { requestSubscribe } from "../../../utils/subscribe.js";
 
 type AgreementInfo = {
   title?: string;
@@ -343,6 +344,7 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
 
     tapFeedback();
     this.setData({ submitting: true });
+    await requestSubscribe(["ORDER_STATUS", "UNREAD_MESSAGE"]);
 
     try {
       await request(`/v1/tasks/${this.data.id}/bids`, {

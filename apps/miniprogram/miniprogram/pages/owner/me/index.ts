@@ -8,6 +8,10 @@ import {
   requestData,
 } from "../../../utils/api.js";
 import { tapFeedback } from "../../../utils/format.js";
+import {
+  requestSubscribe,
+  syncSubscribeTemplates,
+} from "../../../utils/subscribe.js";
 
 type AddrField = "addrCommunity" | "addrDetail";
 
@@ -257,14 +261,25 @@ Page<OwnerMePageData, OwnerMePageCustom>({
     }
 
     if (label === "订阅消息授权") {
-      wx.requestSubscribeMessage({
-        fail: () => {
-          void wx.showToast({ icon: "none", title: "模板待配置" });
-        },
-        success: () => {
-          void wx.showToast({ icon: "none", title: "消息模板尚未配置" });
-        },
-        tmplIds: [],
+      void requestSubscribe([
+        "ORDER_STATUS",
+        "UNREAD_MESSAGE",
+        "AUDIT_RESULT",
+      ]).then((res) => {
+        if (res.acceptedCount > 0) {
+          void wx.showToast({
+            icon: "success",
+            title: `已开启 ${String(res.acceptedCount)} 项提醒`,
+          });
+          return;
+        }
+
+        void wx.showToast({
+          icon: "none",
+          title: res.failed
+            ? "当前环境暂不支持订阅消息"
+            : "未开启提醒，可随时再授权",
+        });
       });
       return;
     }
@@ -295,6 +310,7 @@ Page<OwnerMePageData, OwnerMePageCustom>({
 
   onShow() {
     void this.loadProfile();
+    void syncSubscribeTemplates();
   },
 
   openAddressSheet() {
