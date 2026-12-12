@@ -5,6 +5,7 @@ import authPasswordTest from "@convex-dev/auth/components/password/test";
 import authUsernameTest from "@convex-dev/auth/components/username/test";
 import authTest, { sessionIdentity } from "@convex-dev/auth/test";
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
+import shardedCounterTest from "@convex-dev/sharded-counter/test";
 import workpoolTest from "@convex-dev/workpool/test";
 import { convexTest } from "convex-test";
 
@@ -30,6 +31,7 @@ export const createTestConvex = () => {
 
   aggregateTest.register(t);
   rateLimiterTest.register(t);
+  shardedCounterTest.register(t);
   workpoolTest.register(t, "aiWorkpool");
   workpoolTest.register(t, "notificationWorkpool");
   workpoolTest.register(t, "paymentWorkpool");

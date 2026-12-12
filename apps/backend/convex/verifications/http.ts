@@ -1,12 +1,6 @@
 import { z } from "zod";
 
 import { internal } from "../_generated/api";
-import { env } from "../_generated/server";
-import {
-  getIdentityConsentHash,
-  IDENTITY_CONSENT_CONTENT,
-  IDENTITY_CONSENT_VERSION,
-} from "../lib/agreement";
 import { createAppError } from "../lib/errors";
 import {
   createDomainRouter,
@@ -17,8 +11,12 @@ import {
   parseOptionalJsonBody,
   requireUserMiddleware,
 } from "../lib/http";
-
-const DEFAULT_FACEID_MP_APP_ID = "wx1ece204642793251";
+import {
+  DEFAULT_FACEID_PROVIDER,
+  getEnvFaceIdConfig,
+  getTencentFaceIdDetectResult,
+  startTencentFaceIdDetectAuth,
+} from "../lib/tencentFaceId";
 
 const submitStudentVerificationSchema = z.object({
   chsiCode: z.string().optional().default(""),
@@ -39,14 +37,6 @@ const submitIdentityVerificationSchema = z.object({
 const completeFaceIdSchema = z.object({
   bizToken: z.string().optional().default(""),
 });
-
-const isFaceIdEnabled = (): boolean => {
-  return (
-    (env.TENCENT_FACEID_SECRET_ID ?? "").trim().length > 0 &&
-    (env.TENCENT_FACEID_SECRET_KEY ?? "").trim().length > 0 &&
-    (env.TENCENT_FACEID_RULE_ID ?? "").trim().length > 0
-  );
-};
 
 export const verificationsHttp = createDomainRouter();
 
@@ -79,27 +69,25 @@ verificationsHttp.get(
   requireUserMiddleware,
   async (c) => {
     const user = getCurrentUser(c);
-    const [verification, consentContentHash] = await Promise.all([
-      c.env.runQuery(internal.verifications.ops.getIdentityVerification, {
-        userId: user._id,
-      }),
-      getIdentityConsentHash(),
-    ]);
-    const faceIdEnabled = isFaceIdEnabled();
-    const faceIdMpAppId = faceIdEnabled
-      ? (env.TENCENT_FACEID_MP_APP_ID ?? "").trim() || DEFAULT_FACEID_MP_APP_ID
-      : "";
+    const payload = await c.env.runQuery(
+      internal.verifications.ops.getIdentityVerification,
+      { userId: user._id },
+    );
+    const faceIdConfig = getEnvFaceIdConfig();
+    const faceIdEnabled = faceIdConfig !== null;
 
     return okData(
       c,
       {
-        consentContent: IDENTITY_CONSENT_CONTENT,
-        consentContentHash,
-        consentVersion: IDENTITY_CONSENT_VERSION,
+        consentContent: payload.consentContent,
+        consentContentHash: payload.consentContentHash,
+        consentVersion: payload.consentVersion,
         faceIdEnabled,
-        faceIdMpAppId,
-        faceIdProvider: faceIdEnabled ? "TENCENT_FACEID" : "MANUAL_REVIEW",
-        verification,
+        faceIdMpAppId: faceIdConfig?.mpAppId ?? "",
+        faceIdProvider: faceIdEnabled
+          ? DEFAULT_FACEID_PROVIDER
+          : "MANUAL_REVIEW",
+        verification: payload.verification,
       },
       200,
     );
@@ -135,7 +123,9 @@ verificationsHttp.post(
   "/identity/faceid/start",
   requireUserMiddleware,
   async (c) => {
-    if (!isFaceIdEnabled()) {
+    const config = getEnvFaceIdConfig();
+
+    if (config === null) {
       throw createAppError(
         "FACEID_NOT_CONFIGURED",
         "人脸核身服务暂未配置，请先使用人工实名审核通道",
@@ -157,14 +147,13 @@ verificationsHttp.post(
         userId: user._id,
       },
     );
-    const started = await c.env.runAction(
-      internal.verifications.node.startDetectAuth,
-      {
-        idNumber: validated.idNumber,
-        realName: validated.realName,
-        userId: user._id,
-      },
-    );
+    const started = await startTencentFaceIdDetectAuth({
+      config,
+      idNumber: validated.idNumber,
+      nowMs: Date.now(),
+      realName: validated.realName,
+      userId: user._id,
+    });
     const verification = await c.env.runMutation(
       internal.verifications.ops.startFaceIdVerification,
       {
@@ -199,55 +188,35 @@ verificationsHttp.post(
   "/identity/faceid/result",
   requireUserMiddleware,
   async (c) => {
-    if (!isFaceIdEnabled()) {
+    const config = getEnvFaceIdConfig();
+
+    if (config === null) {
       throw createAppError("FACEID_NOT_CONFIGURED", "人脸核身服务暂未配置");
     }
 
     const user = getCurrentUser(c);
     const body = await parseOptionalJsonBody(c, completeFaceIdSchema);
-    let bizToken = body.bizToken.trim();
-
-    if (bizToken.length === 0) {
-      const latest = await c.env.runQuery(
-        internal.verifications.ops.getIdentityVerification,
-        {
-          userId: user._id,
-        },
-      );
-      bizToken = latest.bizToken.trim();
-    }
-
-    if (bizToken.length === 0) {
-      throw createAppError("VALIDATION_ERROR", "缺少人脸核身会话标识");
-    }
-
-    await c.env.runQuery(internal.verifications.ops.verifyOwnedFaceIdSession, {
-      bizToken,
-      userId: user._id,
-    });
-
-    const result = await c.env.runAction(
-      internal.verifications.node.getDetectResult,
+    const session = await c.env.runQuery(
+      internal.verifications.ops.resolveOwnedFaceIdSession,
       {
-        bizToken,
+        bizToken: body.bizToken,
+        userId: user._id,
       },
     );
+    const result = await getTencentFaceIdDetectResult({
+      bizToken: session.bizToken,
+      config,
+      nowMs: Date.now(),
+    });
 
     if (result.pending) {
-      const latest = await c.env.runQuery(
-        internal.verifications.ops.getIdentityVerification,
-        {
-          userId: user._id,
-        },
-      );
-
       return okData(
         c,
         {
           passed: false,
           pending: true,
           reason: result.reason,
-          verification: latest,
+          verification: session.verification,
         },
         200,
       );
@@ -256,7 +225,7 @@ verificationsHttp.post(
     const verification = await c.env.runMutation(
       internal.verifications.ops.completeFaceIdVerification,
       {
-        bizToken,
+        bizToken: session.bizToken,
         now: Date.now(),
         passed: result.passed,
         rawResult: result.rawJson,

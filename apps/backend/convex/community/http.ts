@@ -6,6 +6,7 @@ import {
   getCurrentUser,
   okData,
   parseJsonBody,
+  parseLimitQuery,
   requireUserMiddleware,
 } from "../lib/http";
 
@@ -27,21 +28,13 @@ const createPostBodySchema = z
   })
   .strict();
 
-const parseFeedLimit = (raw: string | undefined): number => {
-  const parsed = Number.parseInt((raw ?? "").trim(), 10);
-
-  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > MAX_FEED_LIMIT) {
-    return DEFAULT_FEED_LIMIT;
-  }
-
-  return parsed;
-};
-
 export const communityHttp = createDomainRouter();
 
 communityHttp.get("/community/posts", requireUserMiddleware, async (c) => {
   const user = getCurrentUser(c);
-  const numItems = parseFeedLimit(c.req.query("limit"));
+  const numItems = parseLimitQuery(c.req.query("limit"), DEFAULT_FEED_LIMIT, {
+    max: MAX_FEED_LIMIT,
+  });
   const rawCursor = (c.req.query("cursor") ?? "").trim();
   const rawMood = (c.req.query("mood") ?? "").trim();
 
@@ -84,12 +77,21 @@ communityHttp.post(
   requireUserMiddleware,
   async (c) => {
     const user = getCurrentUser(c);
-    const result = await c.env.runMutation(internal.community.ops.toggleHug, {
+    const toggled = await c.env.runMutation(internal.community.ops.toggleHug, {
       id: c.req.param("id"),
       userId: user._id,
     });
+    const hugCount = await c.env.runQuery(
+      internal.community.ops.getPostHugCount,
+      {
+        postId: toggled.postId,
+      },
+    );
 
-    return okData(c, result);
+    return okData(c, {
+      hugCount,
+      huggedByMe: toggled.huggedByMe,
+    });
   },
 );
 
@@ -112,7 +114,7 @@ communityHttp.post("/community/posts", requireUserMiddleware, async (c) => {
   if (created.needsMachineReview) {
     try {
       const reviewed = await c.env.runAction(
-        internal.community.node.runMachineReview,
+        internal.community.actions.runMachineReview,
         {
           openId: user.openId,
           postId: created.post.id,

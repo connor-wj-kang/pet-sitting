@@ -106,6 +106,22 @@ const config = {
     },
     {
       comment:
+        'Node.js helper modules (convex/<domain>/node/*) may only be imported by "use node" action entrypoints (convex/<domain>/node.ts), sibling node helpers, or *.node.test.* tests.',
+      from: {
+        path: "^convex/",
+        pathNot: [
+          "^convex/[^/]+/node(?:\\.ts|/)",
+          "\\.node\\.test\\.(?:ts|js)$",
+        ],
+      },
+      name: "convex-no-v8-importing-node-helpers",
+      severity: "error",
+      to: {
+        path: "^convex/[^/]+/node/",
+      },
+    },
+    {
+      comment:
         "Convex runtime modules must not import build/maintenance scripts.",
       from: {
         path: "^convex/",

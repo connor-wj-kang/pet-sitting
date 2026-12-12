@@ -38,7 +38,7 @@ export const enqueueNotificationDelivery = async (
 ): Promise<string> => {
   return await notificationWorkpool.enqueueAction(
     ctx,
-    internal.notifications.node.deliverSubscribeMessage,
+    internal.notifications.actions.deliverSubscribeMessage,
     { deliveryId },
   );
 };

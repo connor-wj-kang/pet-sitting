@@ -4,12 +4,11 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 
-import { query } from "../_generated/server";
-import { requireAdmin } from "../lib/auth";
+import { adminQuery } from "../lib/functions";
 import { auditActionValidator } from "../lib/validators";
 import { auditLogDocValidator, buildAuditsStream } from "./model";
 
-export const list = query({
+export const list = adminQuery({
   args: {
     action: v.optional(auditActionValidator),
     paginationOpts: paginationOptsValidator,
@@ -17,8 +16,6 @@ export const list = query({
     search: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-
     return await buildAuditsStream(ctx, {
       action: args.action,
       resourceType: args.resourceType,

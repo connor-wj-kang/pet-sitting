@@ -4,16 +4,18 @@ import { describe, expect, test } from "vitest";
 import type { Id } from "../_generated/dataModel";
 
 import { api } from "../_generated/api";
+import {
+  DEFAULT_DISPATCH_RADIUS_KM,
+  EARTH_RADIUS_KM,
+  haversineDistanceKm,
+  isValidCoord,
+} from "../lib/geo";
 import { createTestConvex, signUpTestAdmin } from "../test.setup";
 import {
   buildDispatchCandidates,
   compareDispatchStrategies,
   computeEdgeScore,
-  DEFAULT_DISPATCH_RADIUS_KM,
-  EARTH_RADIUS_KM,
   enrichDispatchStrategy,
-  haversineDistanceKm,
-  isValidCoord,
   normalizeDispatchLimit,
   round1,
   runGreedyDispatch,
@@ -34,15 +36,13 @@ const expectConvexError = async (
 };
 
 describe("dispatch/model", () => {
-  test("validates coordinates accurately including null, non-finite, out-of-range, and (0,0)", () => {
+  test("validates coordinates accurately including non-finite, out-of-range, and (0,0)", () => {
     expect(isValidCoord(39.9998, 116.3269)).toBe(true);
     expect(isValidCoord(-90, -180)).toBe(true);
     expect(isValidCoord(90, 180)).toBe(true);
     expect(isValidCoord(0, 116.3)).toBe(true);
     expect(isValidCoord(39.9, 0)).toBe(true);
 
-    expect(isValidCoord(null, 116.3)).toBe(false);
-    expect(isValidCoord(39.9, null)).toBe(false);
     expect(isValidCoord(Number.NaN, 116.3)).toBe(false);
     expect(isValidCoord(39.9, Number.POSITIVE_INFINITY)).toBe(false);
     expect(isValidCoord(90.001, 116.3)).toBe(false);

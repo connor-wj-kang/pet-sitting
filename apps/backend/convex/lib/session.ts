@@ -4,6 +4,15 @@ const BASE64URL_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const TEXT_ENCODER = new TextEncoder();
 
+export const encodeUtf8 = (value: string): Uint8Array<ArrayBuffer> => {
+  const encoded = TEXT_ENCODER.encode(value);
+  const copy = new Uint8Array(new ArrayBuffer(encoded.byteLength));
+
+  copy.set(encoded);
+
+  return copy;
+};
+
 export const bytesToHex = (bytes: Uint8Array): string => {
   let out = "";
 
@@ -42,10 +51,7 @@ export const bytesToBase64Url = (bytes: Uint8Array): string => {
 };
 
 export const sha256Hex = async (input: string): Promise<string> => {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    TEXT_ENCODER.encode(input),
-  );
+  const digest = await crypto.subtle.digest("SHA-256", encodeUtf8(input));
 
   return bytesToHex(new Uint8Array(digest));
 };

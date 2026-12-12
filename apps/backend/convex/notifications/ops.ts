@@ -2,7 +2,6 @@ import { v } from "convex/values";
 
 import { internalQuery } from "../_generated/server";
 import { internalMutation } from "../lib/functions";
-import { notificationDeliveryStatusValidator } from "../lib/validators";
 import {
   deliveryForSendValidator,
   getDeliveryForSendQuery,
@@ -12,6 +11,7 @@ import {
   recordUserSubscriptionsTx,
   subscribeConfigResponseValidator,
 } from "./model";
+import { notificationDeliveryStatusValidator } from "./schema";
 
 export const getSubscribeConfig = internalQuery({
   args: {

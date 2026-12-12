@@ -4,7 +4,7 @@ import type { ActionCtx } from "../_generated/server";
 import type { TestConvexInstance } from "../test.setup";
 
 import { api } from "../_generated/api";
-import { IDENTITY_CONSENT_VERSION } from "../lib/agreement";
+import { IDENTITY_CONSENT_VERSION } from "../legal/model";
 import { createApiRouter } from "../lib/http";
 import {
   createTestConvex,
@@ -315,7 +315,13 @@ describe("verifications HTTP router & ops", () => {
   test("handles FaceID start and complete flows including pending, pass, fail, and 503", async () => {
     const t = createTestConvex();
     const fetchVerif = createVerificationsFetcher(t);
-    const user = await createTestUserSession(t, { user: { name: "周同学" } });
+    const user = await createTestUserSession(t, {
+      user: {
+        name: "周同学",
+        serviceLatitude: 39.993,
+        serviceLongitude: 116.306,
+      },
+    });
 
     const unconfiguredStart = await fetchVerif(
       "/v1/identity/faceid/start",
@@ -528,6 +534,9 @@ describe("verifications HTTP router & ops", () => {
       return await ctx.db.get("users", user.userId);
     });
     expect(updatedUser?.ownerVerified).toBe(true);
+    expect(updatedUser?.sitterLocationActive).toBe(true);
+    expect(updatedUser?.serviceGeohash4).toHaveLength(4);
+    expect(updatedUser?.serviceGeohash5).toHaveLength(5);
 
     const startAfterVerified = await fetchVerif(
       "/v1/identity/faceid/start",

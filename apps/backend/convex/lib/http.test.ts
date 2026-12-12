@@ -15,7 +15,9 @@ import {
   getOptionalUser,
   okData,
   optionalUserMiddleware,
+  parseFiniteQueryNumber,
   parseJsonBody,
+  parseLimitQuery,
   parseOptionalJsonBody,
   requireUserMiddleware,
 } from "./http";
@@ -400,5 +402,27 @@ describe("lib/http", () => {
       mockActionCtx(),
     );
     expect(noMw.status).toBe(401);
+  });
+
+  test("parses finite numeric and limit query parameters safely", () => {
+    expect(parseFiniteQueryNumber(undefined)).toBeNull();
+    expect(parseFiniteQueryNumber("")).toBeNull();
+    expect(parseFiniteQueryNumber("   ")).toBeNull();
+    expect(parseFiniteQueryNumber("abc")).toBeNull();
+    expect(parseFiniteQueryNumber("Infinity")).toBeNull();
+    expect(parseFiniteQueryNumber("NaN")).toBeNull();
+    expect(parseFiniteQueryNumber(" 39.9929 ")).toBe(39.9929);
+    expect(parseFiniteQueryNumber("-12.5")).toBe(-12.5);
+    expect(parseFiniteQueryNumber("0")).toBe(0);
+
+    expect(parseLimitQuery(undefined, 20)).toBe(20);
+    expect(parseLimitQuery("invalid", 20)).toBe(20);
+    expect(parseLimitQuery("0", 20)).toBe(20);
+    expect(parseLimitQuery("-5", 20)).toBe(20);
+    expect(parseLimitQuery("15.9", 20)).toBe(15);
+    expect(parseLimitQuery("50", 20, { max: 50 })).toBe(50);
+    expect(parseLimitQuery("51", 20, { max: 50 })).toBe(20);
+    expect(parseLimitQuery("0", 20, { min: 0 })).toBe(0);
+    expect(parseLimitQuery("-1", 20, { min: 0 })).toBe(20);
   });
 });

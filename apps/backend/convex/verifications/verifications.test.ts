@@ -723,6 +723,8 @@ describe("verifications admin and ops", () => {
     const ownerApprove = await seedUser(t, {
       name: "通过主人",
       ownerVerified: false,
+      serviceLatitude: 39.993,
+      serviceLongitude: 116.306,
       updatedAt: 100,
     });
     const approveId = await seedIdentityVerification(t, ownerApprove, {
@@ -754,8 +756,11 @@ describe("verifications admin and ops", () => {
     });
     expect(userApproved).toMatchObject({
       ownerVerified: true,
+      sitterLocationActive: true,
       updatedAt: approved.updatedAt,
     });
+    expect(userApproved?.serviceGeohash4).toHaveLength(4);
+    expect(userApproved?.serviceGeohash5).toHaveLength(5);
 
     await expectConvexError(
       asAdmin.mutation(api.verifications.admin.approveIdentityVerification, {

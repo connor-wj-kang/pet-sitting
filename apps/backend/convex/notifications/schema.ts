@@ -1,10 +1,18 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-import {
-  notificationDeliveryStatusValidator,
-  notificationTemplateKeyValidator,
-} from "../lib/validators";
+export const notificationTemplateKeyValidator = v.union(
+  v.literal("AUDIT_RESULT"),
+  v.literal("ORDER_STATUS"),
+  v.literal("UNREAD_MESSAGE"),
+);
+
+export const notificationDeliveryStatusValidator = v.union(
+  v.literal("FAILED"),
+  v.literal("QUEUED"),
+  v.literal("SENT"),
+  v.literal("SKIPPED"),
+);
 
 export const notificationSubscriptionsTable = defineTable({
   lastStatus: v.string(),

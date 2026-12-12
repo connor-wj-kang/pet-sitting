@@ -110,6 +110,7 @@ export default defineConfig({
                 "@convex-dev/auth",
                 "@convex-dev/batch-worker",
                 "@convex-dev/rate-limiter",
+                "@convex-dev/sharded-counter",
                 "@convex-dev/workpool",
                 "convex-test",
                 "password-hash-wasm",

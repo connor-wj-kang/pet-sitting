@@ -6,8 +6,8 @@ import {
   communityMediaReviewsTable,
   communityPostHugsTable,
   communityPostsTable,
-  wechatTokensTable,
 } from "./community/schema";
+import { petDailyTipsTable } from "./dailyTips/schema";
 import { leadsTable } from "./leads/schema";
 import { legalDocumentsTable } from "./legal/schema";
 import {
@@ -26,17 +26,15 @@ import {
   orderAgreementSnapshotsTable,
   orderMessagesTable,
   ordersTable,
-  paymentsTable,
-  refundsTable,
   reviewsTable,
   studentSlotsTable,
   tasksTable,
   taskVisitsTable,
 } from "./orders/schema";
+import { paymentsTable, refundsTable } from "./payments/schema";
 import { uploadsTable } from "./uploads/schema";
 import {
   ownerAddressesTable,
-  petDailyTipsTable,
   petsTable,
   userSessionsTable,
   usersTable,
@@ -45,6 +43,7 @@ import {
   identityVerificationsTable,
   studentVerificationsTable,
 } from "./verifications/schema";
+import { wechatTokensTable } from "./wechat/schema";
 
 export default defineSchema({
   adminAccounts: adminAccountsTable,

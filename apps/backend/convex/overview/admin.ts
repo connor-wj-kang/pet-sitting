@@ -1,16 +1,13 @@
 import { v } from "convex/values";
 
-import { query } from "../_generated/server";
-import { requireAdmin } from "../lib/auth";
+import { adminQuery } from "../lib/functions";
 import { adminOverviewValidator, getAdminOverview } from "./model";
 
-export const get = query({
+export const get = adminQuery({
   args: {
     dayStartMs: v.number(),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-
     return await getAdminOverview(ctx, args.dayStartMs);
   },
   returns: adminOverviewValidator,

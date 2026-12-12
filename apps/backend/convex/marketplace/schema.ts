@@ -1,14 +1,38 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-import {
-  disputeOpenedRoleValidator,
-  disputeStatusValidator,
-  serviceCategoryValidator,
-  settlementStatusValidator,
-  withdrawalChannelValidator,
-  withdrawalStatusValidator,
-} from "../lib/validators";
+import { serviceCategoryValidator } from "../lib/validators";
+
+export const disputeOpenedRoleValidator = v.union(
+  v.literal("OWNER"),
+  v.literal("SITTER"),
+);
+
+export const disputeStatusValidator = v.union(
+  v.literal("CLOSED"),
+  v.literal("OPEN"),
+  v.literal("RESOLVED_REFUND"),
+  v.literal("RESOLVED_RELEASE"),
+  v.literal("UNDER_REVIEW"),
+);
+
+export const settlementStatusValidator = v.union(
+  v.literal("CANCELLED"),
+  v.literal("ELIGIBLE"),
+  v.literal("FAILED"),
+  v.literal("NOT_READY"),
+  v.literal("ON_HOLD"),
+  v.literal("PROCESSING"),
+  v.literal("SETTLED"),
+);
+
+export const withdrawalChannelValidator = v.literal("WECHAT_CHANGE");
+
+export const withdrawalStatusValidator = v.union(
+  v.literal("PAID"),
+  v.literal("PENDING"),
+  v.literal("REJECTED"),
+);
 
 export const feeRulesTable = defineTable({
   active: v.boolean(),
@@ -36,14 +60,18 @@ export const disputesTable = defineTable({
   openedBy: v.id("users"),
   openedRole: disputeOpenedRoleValidator,
   orderId: v.id("orders"),
+  ownerId: v.optional(v.id("users")),
   resolution: v.string(),
   resolvedAt: v.union(v.number(), v.null()),
   resolvedBy: v.string(),
   status: disputeStatusValidator,
+  studentId: v.optional(v.id("users")),
   taskId: v.id("tasks"),
 })
   .index("by_status", ["status"])
-  .index("by_order_id", ["orderId"]);
+  .index("by_order_id", ["orderId"])
+  .index("by_owner_id", ["ownerId"])
+  .index("by_student_id", ["studentId"]);
 
 export const settlementRecordsTable = defineTable({
   baseAmountFen: v.number(),

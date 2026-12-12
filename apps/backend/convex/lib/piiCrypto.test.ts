@@ -12,6 +12,7 @@ import {
 import {
   bytesToBase64Url,
   bytesToHex,
+  encodeUtf8,
   generateSessionToken,
   hashSessionToken,
   SESSION_TTL_MS,
@@ -39,6 +40,7 @@ describe("lib/session and lib/piiCrypto", () => {
     expect(bytesToBase64Url(new Uint8Array([0xfb, 0xff]))).toBe("-_8");
     expect(bytesToBase64Url(new Uint8Array([0xfb]))).toBe("-w");
     expect(bytesToHex(new Uint8Array([0, 15, 255]))).toBe("000fff");
+    expect([...encodeUtf8("猫")]).toEqual([0xe7, 0x8c, 0xab]);
   });
 
   test("parses hex, standard base64, base64url, and raw 32-byte keys", () => {

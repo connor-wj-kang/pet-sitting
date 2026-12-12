@@ -4,11 +4,12 @@ import type { Id } from "../_generated/dataModel";
 import type { TestConvexInstance } from "../test.setup";
 
 import { internal } from "../_generated/api";
+import { homeHttp } from "../home/http";
 import {
   AGREEMENT_VERSION,
   OWNER_REQUIRED_ITEMS,
   SITTER_REQUIRED_ITEMS,
-} from "../lib/agreement";
+} from "../legal/model";
 import { createApiRouter } from "../lib/http";
 import { createFrozenSettlementTx } from "../marketplace/model";
 import { createTestConvex, createTestUserSession } from "../test.setup";
@@ -23,6 +24,7 @@ const SITTER_AGREEMENT_ITEMS = SITTER_REQUIRED_ITEMS.map((item) => item.code);
 const createOrdersApp = () => {
   const app = createApiRouter();
 
+  app.route("/v1", homeHttp);
   app.route("/v1", ordersHttp);
 
   return app;

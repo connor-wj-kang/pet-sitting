@@ -4,15 +4,8 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 
-import { query } from "../_generated/server";
-import { requireAdmin } from "../lib/auth";
-import { mutation } from "../lib/functions";
-import {
-  disputeStatusValidator,
-  serviceCategoryValidator,
-  settlementStatusValidator,
-  withdrawalStatusValidator,
-} from "../lib/validators";
+import { adminMutation, adminQuery } from "../lib/functions";
+import { serviceCategoryValidator } from "../lib/validators";
 import { dispatchSubscribeNotification } from "../notifications/dispatch";
 import { buildAuditResultPayload } from "../notifications/model";
 import {
@@ -35,28 +28,29 @@ import {
   upsertFeeRuleTx,
   withdrawalActionValidator,
 } from "./model";
+import {
+  disputeStatusValidator,
+  settlementStatusValidator,
+  withdrawalStatusValidator,
+} from "./schema";
 
-export const listFeeRules = query({
+export const listFeeRules = adminQuery({
   args: {},
   handler: async (ctx) => {
-    await requireAdmin(ctx);
-
     return await listFeeRulesSorted(ctx);
   },
   returns: v.array(feeRuleDocValidator),
 });
 
-export const ensureDefaultFeeRules = mutation({
+export const ensureDefaultFeeRules = adminMutation({
   args: {},
   handler: async (ctx) => {
-    await requireAdmin(ctx);
-
     return await ensureDefaultFeeRulesTx(ctx, Date.now());
   },
   returns: v.array(feeRuleDocValidator),
 });
 
-export const upsertFeeRule = mutation({
+export const upsertFeeRule = adminMutation({
   args: {
     active: v.optional(v.boolean()),
     earlyBirdQuota: v.number(),
@@ -74,10 +68,8 @@ export const upsertFeeRule = mutation({
     sitterFeeBps: v.number(),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
-
     return await upsertFeeRuleTx(ctx, {
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       input: args,
       now: Date.now(),
     });
@@ -85,14 +77,12 @@ export const upsertFeeRule = mutation({
   returns: feeRuleDocValidator,
 });
 
-export const listDisputes = query({
+export const listDisputes = adminQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     status: v.optional(disputeStatusValidator),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-
     const result = await buildDisputesStream(ctx, {
       status: args.status,
     }).paginate(args.paginationOpts);
@@ -107,18 +97,17 @@ export const listDisputes = query({
   returns: paginationResultValidator(adminDisputeItemValidator),
 });
 
-export const resolveDispute = mutation({
+export const resolveDispute = adminMutation({
   args: {
     action: disputeResolutionActionValidator,
     id: v.id("disputes"),
     resolution: v.string(),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
     const now = Date.now();
     const resolved = await resolveDisputeTx(ctx, {
       action: args.action,
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       disputeId: args.id,
       now,
       resolution: args.resolution,
@@ -153,14 +142,12 @@ export const resolveDispute = mutation({
   returns: adminDisputeItemValidator,
 });
 
-export const listSettlements = query({
+export const listSettlements = adminQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     status: v.optional(settlementStatusValidator),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-
     const result = await buildSettlementsStream(ctx, {
       status: args.status,
     }).paginate(args.paginationOpts);
@@ -175,16 +162,15 @@ export const listSettlements = query({
   returns: paginationResultValidator(adminSettlementItemValidator),
 });
 
-export const settleRecord = mutation({
+export const settleRecord = adminMutation({
   args: {
     channelOrderId: v.optional(v.string()),
     id: v.id("settlementRecords"),
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
     const settled = await settleRecordTx(ctx, {
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       channelOrderId: args.channelOrderId,
       note: args.note,
       now: Date.now(),
@@ -199,14 +185,12 @@ export const settleRecord = mutation({
   returns: adminSettlementItemValidator,
 });
 
-export const listWithdrawals = query({
+export const listWithdrawals = adminQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     status: v.optional(withdrawalStatusValidator),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-
     const result = await buildWithdrawalsStream(ctx, {
       status: args.status,
     }).paginate(args.paginationOpts);
@@ -223,7 +207,7 @@ export const listWithdrawals = query({
   returns: paginationResultValidator(adminWithdrawalItemValidator),
 });
 
-export const processWithdrawal = mutation({
+export const processWithdrawal = adminMutation({
   args: {
     action: withdrawalActionValidator,
     channelOrderId: v.optional(v.string()),
@@ -231,11 +215,10 @@ export const processWithdrawal = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
     const now = Date.now();
     const updated = await processWithdrawalTx(ctx, {
       action: args.action,
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       channelOrderId: args.channelOrderId,
       note: args.note,
       now,

@@ -2,19 +2,56 @@ import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
 import {
-  agreementAcceptanceSnapshotValidator,
   agreementRoleValidator,
-  bidStatusValidator,
   orderStatusValidator,
-  paymentStatusValidator,
-  petSnapshotValidator,
   pricingBreakdownValidator,
-  refundStatusValidator,
   serviceCategoryValidator,
-  taskModeValidator,
   taskStatusValidator,
-  taskVisitStatusValidator,
 } from "../lib/validators";
+
+export const taskModeValidator = v.union(
+  v.literal("bid"),
+  v.literal("direct"),
+  v.literal("fixed"),
+);
+
+export const bidStatusValidator = v.union(
+  v.literal("ACTIVE"),
+  v.literal("EXPIRED"),
+  v.literal("INVALIDATED"),
+  v.literal("LOST"),
+  v.literal("WITHDRAWN"),
+  v.literal("WON"),
+);
+
+export const taskVisitStatusValidator = v.union(
+  v.literal("COMPLETED"),
+  v.literal("IN_SERVICE"),
+  v.literal("PENDING"),
+);
+
+const agreementAcceptanceSnapshotValidator = v.object({
+  acceptedAt: v.number(),
+  clientIp: v.string(),
+  contentHash: v.string(),
+  id: v.string(),
+  requiredItems: v.array(v.string()),
+  role: agreementRoleValidator,
+  userAgent: v.string(),
+  userId: v.id("users"),
+});
+
+const petSnapshotValidator = v.object({
+  age: v.string(),
+  breed: v.string(),
+  flags: v.array(v.string()),
+  id: v.id("pets"),
+  imageStorageId: v.union(v.id("_storage"), v.null()),
+  imageUrl: v.string(),
+  name: v.string(),
+  note: v.string(),
+  species: v.string(),
+});
 
 export const tasksTable = defineTable({
   addressDetail: v.optional(v.string()),
@@ -24,6 +61,8 @@ export const tasksTable = defineTable({
   checklist: v.optional(v.array(v.string())),
   community: v.string(),
   dogWeightKg: v.union(v.number(), v.null()),
+  geohash4: v.optional(v.string()),
+  geohash5: v.optional(v.string()),
   latitude: v.union(v.number(), v.null()),
   locationName: v.optional(v.string()),
   longitude: v.union(v.number(), v.null()),
@@ -56,6 +95,16 @@ export const tasksTable = defineTable({
 })
   .index("by_status_and_start_at", ["status", "startAt"])
   .index("by_status_and_bid_deadline_at", ["status", "bidDeadlineAt"])
+  .index("by_status_and_geohash5_and_bid_deadline_at", [
+    "status",
+    "geohash5",
+    "bidDeadlineAt",
+  ])
+  .index("by_status_and_geohash4_and_bid_deadline_at", [
+    "status",
+    "geohash4",
+    "bidDeadlineAt",
+  ])
   .index("by_status_and_pay_deadline_at", ["status", "payDeadlineAt"])
   .index("by_status_and_owner_id", ["status", "ownerId"])
   .index("by_owner_id", ["ownerId"])
@@ -187,21 +236,6 @@ export const orderMessagesTable = defineTable({
   taskId: v.id("tasks"),
 }).index("by_order_id", ["orderId"]);
 
-export const paymentsTable = defineTable({
-  amountFen: v.number(),
-  lastError: v.string(),
-  orderId: v.id("orders"),
-  outTradeNo: v.string(),
-  paidAt: v.union(v.number(), v.null()),
-  prepayId: v.optional(v.string()),
-  status: paymentStatusValidator,
-  updatedAt: v.number(),
-  wechatTransactionId: v.string(),
-})
-  .index("by_order_id", ["orderId"])
-  .index("by_out_trade_no", ["outTradeNo"])
-  .index("by_wechat_transaction_id", ["wechatTransactionId"]);
-
 export const studentSlotsTable = defineTable({
   orderId: v.id("orders"),
   slotAt: v.number(),
@@ -209,22 +243,3 @@ export const studentSlotsTable = defineTable({
 })
   .index("by_order_id", ["orderId"])
   .index("by_student_id_and_slot_at", ["studentId", "slotAt"]);
-
-export const refundsTable = defineTable({
-  amountFen: v.number(),
-  lastError: v.string(),
-  orderId: v.id("orders"),
-  outRefundNo: v.string(),
-  paymentId: v.id("payments"),
-  reason: v.string(),
-  requestedBy: v.id("users"),
-  reviewedBy: v.string(),
-  status: refundStatusValidator,
-  succeededAt: v.union(v.number(), v.null()),
-  totalFen: v.number(),
-  updatedAt: v.number(),
-  wechatRefundId: v.optional(v.string()),
-})
-  .index("by_status", ["status"])
-  .index("by_order_id", ["orderId"])
-  .index("by_out_refund_no", ["outRefundNo"]);

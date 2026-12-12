@@ -1,12 +1,16 @@
 import { describe, expect, test } from "vitest";
 
 import { createTestConvex, createTestUserSession } from "../test.setup";
+import { getShanghaiDateString } from "./time";
 import {
   bidsByTaskAggregate,
   clearAllAggregates,
+  ordersByShanghaiDateAggregate,
+  ordersByStudentStatusAggregate,
   ownerTasksByStatusAggregate,
   publicCommunityPostsAggregate,
   reviewsByRevieweeAggregate,
+  settlementsBySitterStatusAggregate,
   triggers,
 } from "./triggers";
 
@@ -147,6 +151,81 @@ describe("lib/triggers aggregates", () => {
         timeWindow: "10:00-12:00",
       });
 
+      const orderDoc = await ctx.db.get("orders", orderId);
+      const orderDateKey = getShanghaiDateString(
+        orderDoc?._creationTime ?? now,
+      );
+
+      expect(
+        await ordersByShanghaiDateAggregate.count(ctx, {
+          namespace: orderDateKey,
+        }),
+      ).toBe(1);
+      expect(
+        await ordersByStudentStatusAggregate.sum(ctx, {
+          namespace: `${sitter.userId}:COMPLETED`,
+        }),
+      ).toBe(8500);
+
+      await ctx.db.patch("orders", orderId, { community: "朗润园二期" });
+      await ctx.db.patch("orders", orderId, { status: "SETTLED" });
+      expect(
+        await ordersByStudentStatusAggregate.sum(ctx, {
+          namespace: `${sitter.userId}:COMPLETED`,
+        }),
+      ).toBe(0);
+      expect(
+        await ordersByStudentStatusAggregate.sum(ctx, {
+          namespace: `${sitter.userId}:SETTLED`,
+        }),
+      ).toBe(8500);
+
+      const settlementId = await ctx.db.insert("settlementRecords", {
+        baseAmountFen: 10000,
+        channel: "MANUAL_LEDGER",
+        channelOrderId: "",
+        earlyBirdApplied: false,
+        eligibleAt: now,
+        holdReason: "",
+        lastError: "",
+        orderId,
+        outOrderNo: `zooS_${orderId}`,
+        ownerFeeFen: 600,
+        ownerPayFen: 10600,
+        platformRevenueFen: 2100,
+        settledAt: null,
+        sitterFeeFen: 1500,
+        sitterId: sitter.userId,
+        sitterPayoutFen: 8500,
+        status: "ELIGIBLE",
+        taskId,
+        updatedAt: now,
+        withdrawalId: null,
+      });
+
+      expect(
+        await settlementsBySitterStatusAggregate.sum(ctx, {
+          namespace: `${sitter.userId}:ELIGIBLE`,
+        }),
+      ).toBe(8500);
+
+      await ctx.db.patch("settlementRecords", settlementId, {
+        holdReason: "备注更新",
+      });
+      await ctx.db.patch("settlementRecords", settlementId, {
+        status: "SETTLED",
+      });
+      expect(
+        await settlementsBySitterStatusAggregate.sum(ctx, {
+          namespace: `${sitter.userId}:ELIGIBLE`,
+        }),
+      ).toBe(0);
+      expect(
+        await settlementsBySitterStatusAggregate.sum(ctx, {
+          namespace: `${sitter.userId}:SETTLED`,
+        }),
+      ).toBe(8500);
+
       const reviewId = await ctx.db.insert("reviews", {
         comment: "非常细心",
         dimensions: { punctuality: 5 },
@@ -179,9 +258,27 @@ describe("lib/triggers aggregates", () => {
       ).toBe(4);
 
       await ctx.db.delete("reviews", reviewId);
+      await ctx.db.delete("settlementRecords", settlementId);
+      await ctx.db.delete("orders", orderId);
       await ctx.db.delete("bids", bidId);
       await ctx.db.delete("tasks", taskId);
       await ctx.db.delete("communityPosts", postId);
+
+      expect(
+        await ordersByShanghaiDateAggregate.count(ctx, {
+          namespace: orderDateKey,
+        }),
+      ).toBe(0);
+      expect(
+        await ordersByStudentStatusAggregate.sum(ctx, {
+          namespace: `${sitter.userId}:SETTLED`,
+        }),
+      ).toBe(0);
+      expect(
+        await settlementsBySitterStatusAggregate.sum(ctx, {
+          namespace: `${sitter.userId}:SETTLED`,
+        }),
+      ).toBe(0);
 
       await clearAllAggregates(ctx);
     });

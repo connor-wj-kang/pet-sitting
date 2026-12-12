@@ -3,14 +3,14 @@ import { v } from "convex/values";
 import { components } from "../_generated/api";
 import { query } from "../_generated/server";
 import { recordAuditLog } from "../lib/audit";
-import { getOptionalAdmin, requireAdmin, requireSuperAdmin } from "../lib/auth";
+import { getOptionalAdmin } from "../lib/auth";
 import { createAppError } from "../lib/errors";
-import { mutation } from "../lib/functions";
+import { adminQuery, superAdminMutation } from "../lib/functions";
 import { charLength } from "../lib/text";
 import {
   adminAccountRoleValidator,
   adminAccountStatusValidator,
-} from "../lib/validators";
+} from "./schema";
 
 const MAX_DISPLAY_NAME_LENGTH = 40;
 const MIN_OPERATOR_PASSWORD_LENGTH = 8;
@@ -47,19 +47,19 @@ export const me = query({
   returns: v.union(adminProfileValidator, v.null()),
 });
 
-export const listAccounts = query({
+export const listAccounts = adminQuery({
   args: {},
   handler: async (ctx) => {
-    await requireAdmin(ctx);
-
     const accounts = await ctx.db.query("adminAccounts").order("desc").take(50);
 
     return await Promise.all(
       accounts.map(async (account) => {
-        const username = await ctx.runQuery(
-          components.authUsername.public.getUsername,
-          { userId: account._id },
-        );
+        const username =
+          account.username !== undefined && account.username.length > 0
+            ? account.username
+            : await ctx.runQuery(components.authUsername.public.getUsername, {
+                userId: account._id,
+              });
 
         return {
           createdAt: account._creationTime,
@@ -76,7 +76,7 @@ export const listAccounts = query({
   returns: v.array(adminProfileValidator),
 });
 
-export const createOperator = mutation({
+export const createOperator = superAdminMutation({
   args: {
     displayName: v.string(),
     password: v.string(),
@@ -84,7 +84,6 @@ export const createOperator = mutation({
     username: v.string(),
   },
   handler: async (ctx, args) => {
-    const admin = await requireSuperAdmin(ctx);
     const displayName = args.displayName.trim();
 
     if (
@@ -94,6 +93,7 @@ export const createOperator = mutation({
       throw createAppError("VALIDATION_ERROR", "请填写显示名称（40字以内）");
     }
 
+    const normalizedUsername = args.username.trim();
     const now = Date.now();
     const accountId = await ctx.db.insert("adminAccounts", {
       displayName,
@@ -101,6 +101,7 @@ export const createOperator = mutation({
       role: args.role,
       status: "ACTIVE",
       updatedAt: now,
+      username: normalizedUsername,
     });
 
     const usernameResult = await ctx.runMutation(
@@ -140,8 +141,8 @@ export const createOperator = mutation({
 
     await recordAuditLog(ctx, {
       action: "ADMIN_ACCOUNT_STATUS_UPDATED",
-      actor: admin.actor,
-      detail: `创建管理员账号 ${args.username.trim()}（${args.role}）`,
+      actor: ctx.admin.actor,
+      detail: `创建管理员账号 ${normalizedUsername}（${args.role}）`,
       resourceId: accountId,
       resourceType: "admin_account",
     });
@@ -153,21 +154,19 @@ export const createOperator = mutation({
       lastSignInAt: null,
       role: args.role,
       status: "ACTIVE" as const,
-      username: args.username.trim(),
+      username: normalizedUsername,
     };
   },
   returns: adminProfileValidator,
 });
 
-export const updateAccountStatus = mutation({
+export const updateAccountStatus = superAdminMutation({
   args: {
     id: v.id("adminAccounts"),
     status: adminAccountStatusValidator,
   },
   handler: async (ctx, args) => {
-    const admin = await requireSuperAdmin(ctx);
-
-    if (args.id === admin.userId && args.status === "DISABLED") {
+    if (args.id === ctx.admin.userId && args.status === "DISABLED") {
       throw createAppError("CONFLICT", "不能停用当前登录的管理员账号");
     }
 
@@ -200,17 +199,19 @@ export const updateAccountStatus = mutation({
 
       await recordAuditLog(ctx, {
         action: "ADMIN_ACCOUNT_STATUS_UPDATED",
-        actor: admin.actor,
+        actor: ctx.admin.actor,
         detail: `账号状态变更为 ${args.status}`,
         resourceId: target._id,
         resourceType: "admin_account",
       });
     }
 
-    const username = await ctx.runQuery(
-      components.authUsername.public.getUsername,
-      { userId: target._id },
-    );
+    const username =
+      target.username !== undefined && target.username.length > 0
+        ? target.username
+        : await ctx.runQuery(components.authUsername.public.getUsername, {
+            userId: target._id,
+          });
 
     return {
       createdAt: target._creationTime,

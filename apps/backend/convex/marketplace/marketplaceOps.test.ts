@@ -7,6 +7,7 @@ import type { TestConvexInstance } from "../test.setup";
 
 import { api, internal } from "../_generated/api";
 import { createApiRouter } from "../lib/http";
+import { triggers } from "../lib/triggers";
 import {
   createTestConvex,
   createTestUserSession,
@@ -92,7 +93,8 @@ const seedOrderWithSettlement = async (
   const taskStatus = options.taskStatus ?? "COMPLETED";
   const settlementStatus = options.settlementStatus ?? "ELIGIBLE";
 
-  return await t.run(async (ctx) => {
+  return await t.run(async (rawCtx) => {
+    const ctx = triggers.wrapDB(rawCtx);
     const taskId = await ctx.db.insert("tasks", {
       addressMasked: "海淀区朗润园",
       bidDeadlineAt: options.now + 3_600_000,
@@ -408,6 +410,11 @@ describe("marketplace non-admin ops and http routes", () => {
       userId: owner.userId,
     });
     expect(ownerList.map((item) => item.id)).toEqual([opened.id]);
+
+    const sitterList = await t.query(internal.marketplace.ops.listDisputes, {
+      userId: sitter.userId,
+    });
+    expect(sitterList.map((item) => item.id)).toEqual([opened.id]);
 
     const orderList = await t.query(internal.marketplace.ops.listDisputes, {
       orderId,
@@ -1201,6 +1208,30 @@ describe("marketplace non-admin ops and http routes", () => {
       {},
     );
     expect(releaseDefault.checked).toBeGreaterThanOrEqual(0);
+
+    const disputedSitter = await createTestUserSession(t, {
+      now: baseNow,
+      user: { ownerVerified: true },
+    });
+    await seedOrderWithSettlement(t, {
+      baseAmountFen: 5000,
+      eligibleAt: null,
+      now: baseNow,
+      orderStatus: "DISPUTED",
+      ownerId: owner.userId,
+      settlementStatus: "ON_HOLD",
+      sitterId: disputedSitter.userId,
+      sitterPayoutFen: 4250,
+      taskStatus: "DISPUTED",
+    });
+
+    const disputedEarnings = await t.query(
+      internal.marketplace.ops.getStudentEarnings,
+      { now: baseNow, studentId: disputedSitter.userId },
+    );
+    expect(disputedEarnings.pendingFen).toBe(4250);
+    expect(disputedEarnings.totalFen).toBe(4250);
+    expect(disputedEarnings.availableFen).toBe(0);
 
     vi.useRealTimers();
   });

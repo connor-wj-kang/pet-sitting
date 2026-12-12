@@ -4,18 +4,13 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 
-import { query } from "../_generated/server";
 import { recordAuditLog } from "../lib/audit";
-import { requireAdmin } from "../lib/auth";
 import { createAppError } from "../lib/errors";
-import { mutation } from "../lib/functions";
+import { adminMutation, adminQuery } from "../lib/functions";
 import { normalizeTrimmed } from "../lib/text";
-import {
-  identityVerificationStatusValidator,
-  studentVerificationStatusValidator,
-} from "../lib/validators";
 import { dispatchSubscribeNotification } from "../notifications/dispatch";
 import { buildAuditResultPayload } from "../notifications/model";
+import { computeSitterLocationIndexFields } from "../users/model";
 import {
   buildIdentityVerificationsStream,
   buildStudentVerificationsStream,
@@ -29,15 +24,17 @@ import {
   studentVerificationItemValidator,
   validateRejectReason,
 } from "./model";
+import {
+  identityVerificationStatusValidator,
+  studentVerificationStatusValidator,
+} from "./schema";
 
-export const listStudentVerifications = query({
+export const listStudentVerifications = adminQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     status: v.optional(studentVerificationStatusValidator),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-
     const result = await buildStudentVerificationsStream(ctx, {
       status: args.status,
     }).paginate(args.paginationOpts);
@@ -54,13 +51,12 @@ export const listStudentVerifications = query({
   returns: paginationResultValidator(studentVerificationItemValidator),
 });
 
-export const approveStudentVerification = mutation({
+export const approveStudentVerification = adminMutation({
   args: {
     id: v.id("studentVerifications"),
     validUntilDate: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
     const now = Date.now();
     const trimmedDate = normalizeTrimmed(args.validUntilDate);
     const validUntil = parseValidUntilMs(
@@ -81,7 +77,7 @@ export const approveStudentVerification = mutation({
 
     const verificationPatch = {
       reviewedAt: now,
-      reviewedBy: admin.actor,
+      reviewedBy: ctx.admin.actor,
       reviewNote: "",
       status: "VERIFIED" as const,
       updatedAt: now,
@@ -100,7 +96,7 @@ export const approveStudentVerification = mutation({
 
     await recordAuditLog(ctx, {
       action: "STUDENT_VERIFICATION_APPROVED",
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       detail:
         trimmedDate.length > 0 ? `有效期至 ${trimmedDate}` : "默认一年有效期",
       resourceId: existing._id,
@@ -133,13 +129,12 @@ export const approveStudentVerification = mutation({
   returns: studentVerificationItemValidator,
 });
 
-export const rejectStudentVerification = mutation({
+export const rejectStudentVerification = adminMutation({
   args: {
     id: v.id("studentVerifications"),
     reason: v.string(),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
     const reason = validateRejectReason(args.reason);
     const existing = await getStudentVerificationOrThrow(ctx, args.id);
 
@@ -156,7 +151,7 @@ export const rejectStudentVerification = mutation({
     const now = Date.now();
     const verificationPatch = {
       reviewedAt: now,
-      reviewedBy: admin.actor,
+      reviewedBy: ctx.admin.actor,
       reviewNote: reason,
       status: "REJECTED" as const,
       updatedAt: now,
@@ -173,7 +168,7 @@ export const rejectStudentVerification = mutation({
 
     await recordAuditLog(ctx, {
       action: "STUDENT_VERIFICATION_REJECTED",
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       detail: reason,
       resourceId: existing._id,
       resourceType: "student_verification",
@@ -205,14 +200,12 @@ export const rejectStudentVerification = mutation({
   returns: studentVerificationItemValidator,
 });
 
-export const listIdentityVerifications = query({
+export const listIdentityVerifications = adminQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     status: v.optional(identityVerificationStatusValidator),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-
     const result = await buildIdentityVerificationsStream(ctx, {
       status: args.status,
     }).paginate(args.paginationOpts);
@@ -229,17 +222,16 @@ export const listIdentityVerifications = query({
   returns: paginationResultValidator(identityVerificationItemValidator),
 });
 
-export const revealIdentityPii = mutation({
+export const revealIdentityPii = adminMutation({
   args: {
     id: v.id("identityVerifications"),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
     const existing = await getIdentityVerificationOrThrow(ctx, args.id);
 
     await recordAuditLog(ctx, {
       action: "IDENTITY_PII_VIEWED",
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       detail: "管理员查看实名核验敏感证件号",
       resourceId: existing._id,
       resourceType: "identity_verification",
@@ -254,12 +246,11 @@ export const revealIdentityPii = mutation({
   returns: identityPiiValidator,
 });
 
-export const approveIdentityVerification = mutation({
+export const approveIdentityVerification = adminMutation({
   args: {
     id: v.id("identityVerifications"),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
     const existing = await getIdentityVerificationOrThrow(ctx, args.id);
 
     if (existing.status !== "PENDING") {
@@ -275,7 +266,7 @@ export const approveIdentityVerification = mutation({
     const now = Date.now();
     const verificationPatch = {
       reviewedAt: now,
-      reviewedBy: admin.actor,
+      reviewedBy: ctx.admin.actor,
       reviewNote: "",
       status: "VERIFIED" as const,
       updatedAt: now,
@@ -289,13 +280,17 @@ export const approveIdentityVerification = mutation({
     );
 
     await ctx.db.patch("users", user._id, {
+      ...computeSitterLocationIndexFields({
+        ...user,
+        ownerVerified: true,
+      }),
       ownerVerified: true,
       updatedAt: now,
     });
 
     await recordAuditLog(ctx, {
       action: "IDENTITY_VERIFICATION_APPROVED",
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       detail: "人工核验通过",
       resourceId: existing._id,
       resourceType: "identity_verification",
@@ -327,13 +322,12 @@ export const approveIdentityVerification = mutation({
   returns: identityVerificationItemValidator,
 });
 
-export const rejectIdentityVerification = mutation({
+export const rejectIdentityVerification = adminMutation({
   args: {
     id: v.id("identityVerifications"),
     reason: v.string(),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
     const reason = validateRejectReason(args.reason);
     const existing = await getIdentityVerificationOrThrow(ctx, args.id);
 
@@ -344,7 +338,7 @@ export const rejectIdentityVerification = mutation({
     const now = Date.now();
     const verificationPatch = {
       reviewedAt: now,
-      reviewedBy: admin.actor,
+      reviewedBy: ctx.admin.actor,
       reviewNote: reason,
       status: "REJECTED" as const,
       updatedAt: now,
@@ -358,7 +352,7 @@ export const rejectIdentityVerification = mutation({
 
     await recordAuditLog(ctx, {
       action: "IDENTITY_VERIFICATION_REJECTED",
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       detail: reason,
       resourceId: existing._id,
       resourceType: "identity_verification",

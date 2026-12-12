@@ -9,7 +9,7 @@ import {
   IDENTITY_CONSENT_VERSION,
   OWNER_REQUIRED_ITEMS,
   SITTER_REQUIRED_ITEMS,
-} from "./lib/agreement";
+} from "./legal/model";
 import { createTestConvex, signUpTestAdmin } from "./test.setup";
 
 const ADULT_ID = "11010519491231002X";

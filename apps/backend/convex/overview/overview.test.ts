@@ -76,7 +76,7 @@ describe("overview", () => {
 
   test("computes all 18 aggregate KPIs, todayOrders boundary, and trigger updates accurately", async () => {
     vi.useFakeTimers();
-    const dayStartMs = Date.UTC(2026, 11, 9, 0, 0, 0);
+    const dayStartMs = Date.UTC(2026, 11, 8, 16, 0, 0);
     vi.setSystemTime(dayStartMs - 3_600_000);
 
     const t = createTestConvex();
@@ -722,10 +722,20 @@ describe("overview", () => {
       verifiedStudents: 2,
     });
 
-    const afterBoundary = await asAdmin.query(api.overview.admin.get, {
+    const sameShanghaiDay = await asAdmin.query(api.overview.admin.get, {
       dayStartMs: dayStartMs + 1,
     });
-    expect(afterBoundary.todayOrders).toBe(6);
+    expect(sameShanghaiDay.todayOrders).toBe(7);
+
+    const previousShanghaiDay = await asAdmin.query(api.overview.admin.get, {
+      dayStartMs: dayStartMs - 3_600_000,
+    });
+    expect(previousShanghaiDay.todayOrders).toBe(2);
+
+    const nextShanghaiDay = await asAdmin.query(api.overview.admin.get, {
+      dayStartMs: dayStartMs + 86_400_000,
+    });
+    expect(nextShanghaiDay.todayOrders).toBe(0);
 
     await t.run(async (ctx) => {
       await clearAllAggregates(ctx);

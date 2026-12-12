@@ -4,29 +4,26 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 
-import { query } from "../_generated/server";
 import { recordAuditLog } from "../lib/audit";
-import { requireAdmin } from "../lib/auth";
-import { mutation } from "../lib/functions";
-import { userAccountStatusValidator } from "../lib/validators";
+import { adminMutation, adminQuery } from "../lib/functions";
 import {
   adminUserItemValidator,
   buildUsersStream,
+  computeSitterLocationIndexFields,
   getUserOrThrow,
   hydrateAdminUser,
   validateDisableReason,
   validateEarlyBirdQuota,
 } from "./model";
+import { userAccountStatusValidator } from "./schema";
 
-export const list = query({
+export const list = adminQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     search: v.optional(v.string()),
     status: v.optional(userAccountStatusValidator),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-
     const result = await buildUsersStream(ctx, {
       search: args.search,
       status: args.status,
@@ -44,13 +41,11 @@ export const list = query({
   returns: paginationResultValidator(adminUserItemValidator),
 });
 
-export const get = query({
+export const get = adminQuery({
   args: {
     id: v.id("users"),
   },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-
     const user = await ctx.db.get("users", args.id);
 
     if (!user) {
@@ -62,20 +57,23 @@ export const get = query({
   returns: v.union(adminUserItemValidator, v.null()),
 });
 
-export const updateStatus = mutation({
+export const updateStatus = adminMutation({
   args: {
     id: v.id("users"),
     reason: v.optional(v.string()),
     status: userAccountStatusValidator,
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
     const validatedReason = validateDisableReason(args.status, args.reason);
     const existing = await getUserOrThrow(ctx, args.id);
     const now = Date.now();
 
     if (args.status === "DISABLED") {
       const patch = {
+        ...computeSitterLocationIndexFields({
+          ...existing,
+          accountStatus: "DISABLED",
+        }),
         accountStatus: "DISABLED" as const,
         disabledAt: now,
         disabledReason: validatedReason,
@@ -92,7 +90,7 @@ export const updateStatus = mutation({
 
       await recordAuditLog(ctx, {
         action: "USER_DISABLED",
-        actor: admin.actor,
+        actor: ctx.admin.actor,
         detail: validatedReason,
         resourceId: existing._id,
         resourceType: "user",
@@ -105,6 +103,10 @@ export const updateStatus = mutation({
     }
 
     const patch = {
+      ...computeSitterLocationIndexFields({
+        ...existing,
+        accountStatus: "ACTIVE",
+      }),
       accountStatus: "ACTIVE" as const,
       disabledAt: null,
       disabledReason: "",
@@ -115,7 +117,7 @@ export const updateStatus = mutation({
 
     await recordAuditLog(ctx, {
       action: "USER_ENABLED",
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       detail: validatedReason,
       resourceId: existing._id,
       resourceType: "user",
@@ -129,14 +131,13 @@ export const updateStatus = mutation({
   returns: adminUserItemValidator,
 });
 
-export const updateEarlyBird = mutation({
+export const updateEarlyBird = adminMutation({
   args: {
     enabled: v.boolean(),
     id: v.id("users"),
     quota: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const admin = await requireAdmin(ctx);
     const quota = validateEarlyBirdQuota(args.quota);
     const existing = await getUserOrThrow(ctx, args.id);
     const now = Date.now();
@@ -150,7 +151,7 @@ export const updateEarlyBird = mutation({
 
     await recordAuditLog(ctx, {
       action: "SITTER_EARLY_BIRD_UPDATED",
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       detail: "调整早鸟 0 佣金资格",
       resourceId: existing._id,
       resourceType: "user",

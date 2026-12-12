@@ -728,7 +728,7 @@ describe("payments domain", () => {
       );
       expect(fetchedByNo?.id).toBe(lateRefund._id);
 
-      await t.mutation(internal.orders.ops.startRefund, {
+      await t.mutation(internal.payments.ops.startRefund, {
         actor: "admin",
         id: lateRefund._id,
       });
@@ -935,7 +935,7 @@ describe("payments domain", () => {
       { code: "CONFLICT" },
     );
 
-    await t.mutation(internal.orders.ops.startRefund, {
+    await t.mutation(internal.payments.ops.startRefund, {
       actor: "admin",
       id: requested.id,
     });
@@ -1536,7 +1536,7 @@ describe("payments domain", () => {
       orderId: badOrderStateRefund.orderId,
       ownerId: badOrderStateRefund.owner.userId,
     });
-    await t.mutation(internal.orders.ops.startRefund, {
+    await t.mutation(internal.payments.ops.startRefund, {
       actor: "admin",
       id: badRefund.id,
     });

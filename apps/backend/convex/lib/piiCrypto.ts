@@ -1,6 +1,6 @@
 import { env } from "../_generated/server";
 import { createAppError } from "./errors";
-import { bytesToBase64Url, bytesToHex } from "./session";
+import { bytesToBase64Url, bytesToHex, encodeUtf8 } from "./session";
 
 export type PiiKeySet = {
   aesKey: CryptoKey;
@@ -16,7 +16,6 @@ const ENCRYPTED_PREFIX = "enc:v1:";
 const HEX_64_PATTERN = /^[0-9a-fA-F]{64}$/;
 const KEY_BYTES_LENGTH = 32;
 const TEXT_DECODER = new TextDecoder();
-const TEXT_ENCODER = new TextEncoder();
 
 const decodeBase64 = (raw: string): null | Uint8Array<ArrayBuffer> => {
   if (raw.length === 0 || !BASE64_PATTERN.test(raw)) {
@@ -54,15 +53,6 @@ const decodeHex64 = (raw: string): Uint8Array<ArrayBuffer> => {
   }
 
   return bytes;
-};
-
-const encodeUtf8 = (value: string): Uint8Array<ArrayBuffer> => {
-  const encoded = TEXT_ENCODER.encode(value);
-  const copy = new Uint8Array(new ArrayBuffer(encoded.byteLength));
-
-  copy.set(encoded);
-
-  return copy;
 };
 
 export const isEncryptedPii = (value: string): boolean => {

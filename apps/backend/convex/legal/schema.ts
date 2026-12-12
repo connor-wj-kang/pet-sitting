@@ -1,7 +1,7 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-import { legalDocumentKeyValidator } from "../lib/validators";
+export const legalDocumentKeyValidator = v.literal("USER_AGREEMENT");
 
 export const legalDocumentsTable = defineTable({
   content: v.string(),

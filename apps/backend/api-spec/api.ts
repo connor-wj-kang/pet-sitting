@@ -1463,9 +1463,12 @@ export type PublicApiType = {
           rating: number;
           resolvedAvatarUrl: string | null;
           school: string;
+          serviceGeohash4?: string;
+          serviceGeohash5?: string;
           serviceLatitude: number | null;
           serviceLongitude: number | null;
           serviceRadiusKm: number;
+          sitterLocationActive?: boolean;
           studentStatus:
             "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
           studentVerified: boolean;
@@ -1515,9 +1518,12 @@ export type PublicApiType = {
             rating: number;
             resolvedAvatarUrl: string | null;
             school: string;
+            serviceGeohash4?: string;
+            serviceGeohash5?: string;
             serviceLatitude: number | null;
             serviceLongitude: number | null;
             serviceRadiusKm: number;
+            sitterLocationActive?: boolean;
             studentStatus:
               "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
             studentVerified: boolean;
@@ -1556,9 +1562,12 @@ export type PublicApiType = {
           rating: number;
           resolvedAvatarUrl: string | null;
           school: string;
+          serviceGeohash4?: string;
+          serviceGeohash5?: string;
           serviceLatitude: number | null;
           serviceLongitude: number | null;
           serviceRadiusKm: number;
+          sitterLocationActive?: boolean;
           studentStatus:
             "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
           studentVerified: boolean;
@@ -1594,9 +1603,12 @@ export type PublicApiType = {
           rating: number;
           resolvedAvatarUrl: string | null;
           school: string;
+          serviceGeohash4?: string;
+          serviceGeohash5?: string;
           serviceLatitude: number | null;
           serviceLongitude: number | null;
           serviceRadiusKm: number;
+          sitterLocationActive?: boolean;
           studentStatus:
             "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
           studentVerified: boolean;
