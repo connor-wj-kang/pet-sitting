@@ -1,7 +1,3 @@
-.moment-detail-page {
-  padding-top: 20rpx;
-}
-
 .keepsake-skeleton-media {
   height: 360rpx;
   margin: 20rpx 0;

@@ -2,8 +2,11 @@ import { getNavBarMetrics } from "../../utils/wx-compat.js";
 
 Component({
   data: {
+    capsuleHeight: 32,
     capsuleRightInset: 104,
+    capsuleTop: 26,
     navBarHeight: 44,
+    navBottomPadding: 6,
     statusBarHeight: 20,
     totalHeight: 64,
   },

@@ -76,9 +76,7 @@
         <view class="card form-card">
             <view class="between form-head">
                 <view class="form-title">提交实名资料</view>
-                <text class="provider-pill {{faceIdEnabled ? 'provider-pill-live' : ''}}">
-                    {{faceIdEnabled ? '腾讯云慧眼人脸核身' : '实名核验通道'}}
-                </text>
+                <view class="provider-pill {{faceIdEnabled ? 'provider-pill-live' : ''}}">{{faceIdEnabled ? '腾讯云慧眼人脸核身' : '实名核验通道'}}</view>
             </view>
             <view class="form-desc">
                 {{faceIdEnabled

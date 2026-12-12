@@ -1,7 +1,3 @@
-.order-page {
-  padding-top: 16rpx;
-}
-
 .order-heading {
   display: flex;
   align-items: flex-start;

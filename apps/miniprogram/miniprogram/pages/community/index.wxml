@@ -209,13 +209,15 @@
 <!-- 抽屉 1：记录毛孩子时光抽屉 -->
 <view wx:if="{{showComposer}}" class="sheet-mask" bindtap="closeComposer">
     <view class="sheet composer-sheet" catchtap="noop">
-        <view class="sheet-grabber"></view>
-        <view class="sheet-head">
-            <text class="sheet-title">记下这一刻</text>
-            <view class="sheet-close" hover-class="tap-press" bindtap="closeComposer" aria-role="button" aria-label="关闭">×</view>
-        </view>
+        <view class="composer-section">
+            <view class="sheet-grabber"></view>
+            <view class="sheet-head">
+                <text class="sheet-title">记下这一刻</text>
+                <view class="sheet-close" hover-class="tap-press" bindtap="closeComposer" aria-role="button" aria-label="关闭">×</view>
+            </view>
 
-        <view class="composer-label">此刻是什么心情或日子？</view>
+            <view class="composer-label">此刻是什么心情或日子？</view>
+        </view>
         <scroll-view class="mood-pick-scroll" scroll-x enhanced show-scrollbar="{{false}}">
             <view class="mood-pick-row">
                 <view
@@ -233,81 +235,83 @@
                 </view>
             </view>
         </scroll-view>
-        <view class="tiny mood-prompt-tip" style="color: {{draftMoodTheme.accent}};">{{draftMoodTheme.prompt}}</view>
+        <view class="composer-section">
+            <view class="tiny mood-prompt-tip" style="color: {{draftMoodTheme.accent}};">{{draftMoodTheme.prompt}}</view>
 
-        <!-- 生日 / 纪念日专属小标签 -->
-        <block wx:if="{{draftMoodTheme.milestoneLabel}}">
-            <view class="composer-label">{{draftMoodTheme.milestoneLabel}}</view>
-            <input
-                class="soft-field"
-                maxlength="24"
-                confirm-type="next"
+            <!-- 生日 / 纪念日专属小标签 -->
+            <block wx:if="{{draftMoodTheme.milestoneLabel}}">
+                <view class="composer-label">{{draftMoodTheme.milestoneLabel}}</view>
+                <input
+                    class="soft-field"
+                    maxlength="24"
+                    confirm-type="next"
+                    cursor-spacing="24"
+                    placeholder-class="field-placeholder"
+                    value="{{milestoneText}}"
+                    bindinput="onMilestoneInput"
+                    placeholder="{{draftMoodTheme.milestonePlaceholder}}"
+                />
+            </block>
+
+            <!-- 关联自家毛孩子（选填） -->
+            <block wx:if="{{myPets.length}}">
+                <view class="composer-label">关于哪位毛孩子？（选填）</view>
+                <view class="chips">
+                    <view
+                        wx:for="{{myPets}}"
+                        wx:key="id"
+                        class="chip {{selectedPetId === item.id ? 'chip-active' : ''}}"
+                        hover-class="chip-hover"
+                        data-id="{{item.id}}"
+                        bindtap="toggleDraftPet"
+                    >{{item.name}}</view>
+                </view>
+            </block>
+
+            <view class="composer-label">想对 TA 或自己说些什么？</view>
+            <textarea
+                class="textarea composer-textarea"
+                disable-default-padding
+                maxlength="500"
                 cursor-spacing="24"
                 placeholder-class="field-placeholder"
-                value="{{milestoneText}}"
-                bindinput="onMilestoneInput"
-                placeholder="{{draftMoodTheme.milestonePlaceholder}}"
+                value="{{content}}"
+                bindinput="onContentInput"
+                placeholder="{{draftMoodTheme.placeholder}}"
             />
-        </block>
 
-        <!-- 关联自家毛孩子（选填） -->
-        <block wx:if="{{myPets.length}}">
-            <view class="composer-label">关于哪位毛孩子？（选填）</view>
-            <view class="chips">
+            <!-- 图片选择区 -->
+            <view class="composer-photos">
+                <view class="selected-item" wx:for="{{images}}" wx:key="src">
+                    <image class="selected-image" src="{{item.src}}" mode="aspectFill" data-src="{{item.src}}" bindtap="previewSelectedImage" />
+                    <view class="remove-image" hover-class="tap-press" data-index="{{index}}" catchtap="removeImage" aria-role="button" aria-label="移除图片">×</view>
+                </view>
+                <view wx:if="{{images.length < 9}}" class="add-img-tile" hover-class="tap-press" bindtap="chooseImages">
+                    <image class="add-img-svg" src="/assets/icons/camera.svg" mode="aspectFit" />
+                    <text class="tiny muted tabular">{{images.length}}/9 图</text>
+                </view>
+            </view>
+
+            <!-- 可见性开关：公开静享（无评论）或仅自己珍藏 -->
+            <view class="visibility-bar">
                 <view
-                    wx:for="{{myPets}}"
-                    wx:key="id"
-                    class="chip {{selectedPetId === item.id ? 'chip-active' : ''}}"
+                    class="vis-pill {{visibility === 'PUBLIC' ? 'vis-pill-on' : ''}}"
                     hover-class="chip-hover"
-                    data-id="{{item.id}}"
-                    bindtap="toggleDraftPet"
-                >{{item.name}}</view>
+                    data-value="PUBLIC"
+                    bindtap="selectVisibility"
+                >公开到时光墙（无评论）</view>
+                <view
+                    class="vis-pill {{visibility === 'PRIVATE' ? 'vis-pill-on' : ''}}"
+                    hover-class="chip-hover"
+                    data-value="PRIVATE"
+                    bindtap="selectVisibility"
+                >仅自己珍藏</view>
             </view>
-        </block>
 
-        <view class="composer-label">想对 TA 或自己说些什么？</view>
-        <textarea
-            class="textarea composer-textarea"
-            disable-default-padding
-            maxlength="500"
-            cursor-spacing="24"
-            placeholder-class="field-placeholder"
-            value="{{content}}"
-            bindinput="onContentInput"
-            placeholder="{{draftMoodTheme.placeholder}}"
-        />
-
-        <!-- 图片选择区 -->
-        <view class="composer-photos">
-            <view class="selected-item" wx:for="{{images}}" wx:key="src">
-                <image class="selected-image" src="{{item.src}}" mode="aspectFill" data-src="{{item.src}}" bindtap="previewSelectedImage" />
-                <view class="remove-image" hover-class="tap-press" data-index="{{index}}" catchtap="removeImage" aria-role="button" aria-label="移除图片">×</view>
-            </view>
-            <view wx:if="{{images.length < 9}}" class="add-img-tile" hover-class="tap-press" bindtap="chooseImages">
-                <image class="add-img-svg" src="/assets/icons/camera.svg" mode="aspectFit" />
-                <text class="tiny muted tabular">{{images.length}}/9 图</text>
-            </view>
+            <button class="btn-primary publish-btn" loading="{{publishing}}" disabled="{{publishing || !canPublish}}" bindtap="publish">
+                留住这一刻
+            </button>
         </view>
-
-        <!-- 可见性开关：公开静享（无评论）或仅自己珍藏 -->
-        <view class="visibility-bar">
-            <view
-                class="vis-pill {{visibility === 'PUBLIC' ? 'vis-pill-on' : ''}}"
-                hover-class="chip-hover"
-                data-value="PUBLIC"
-                bindtap="selectVisibility"
-            >公开到时光墙（无评论）</view>
-            <view
-                class="vis-pill {{visibility === 'PRIVATE' ? 'vis-pill-on' : ''}}"
-                hover-class="chip-hover"
-                data-value="PRIVATE"
-                bindtap="selectVisibility"
-            >仅自己珍藏</view>
-        </view>
-
-        <button class="btn-primary publish-btn" loading="{{publishing}}" disabled="{{publishing || !canPublish}}" bindtap="publish">
-            留住这一刻
-        </button>
     </view>
 </view>
 

@@ -1,7 +1,10 @@
-<view class="nav-shell" style="padding-top: {{statusBarHeight}}px;">
+<view
+    class="nav-shell"
+    style="padding-top: {{capsuleTop}}px; padding-bottom: {{navBottomPadding}}px;"
+>
     <view
         class="nav-inner"
-        style="height: {{navBarHeight}}px; padding-right: {{capsuleRightInset}}px;"
+        style="height: {{capsuleHeight}}px; padding-right: {{capsuleRightInset}}px;"
     >
         <view
             wx:if="{{back}}"
@@ -23,7 +26,7 @@
             aria-label="{{rightText || '更多操作'}}"
         >
             <text wx:if="{{rightIcon}}" class="nav-right-icon">{{rightIcon}}</text>
-            <text wx:if="{{rightText}}" class="nav-right-text">{{rightText}}</text>
+            <view wx:if="{{rightText}}" class="nav-right-text">{{rightText}}</view>
         </view>
     </view>
 </view>

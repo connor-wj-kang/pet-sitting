@@ -1,7 +1,3 @@
-.profile-page {
-  padding-top: 20rpx;
-}
-
 .avatar-hero {
   display: flex;
   flex-direction: column;

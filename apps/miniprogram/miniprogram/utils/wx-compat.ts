@@ -6,14 +6,19 @@ type ChooseCompressedImagesOptions = {
 };
 
 type NavBarMetrics = {
+  capsuleHeight: number;
   capsuleRightInset: number;
+  capsuleTop: number;
   navBarHeight: number;
+  navBottomPadding: number;
   statusBarHeight: number;
   totalHeight: number;
 };
 
+const DEFAULT_CAPSULE_HEIGHT = 32;
 const DEFAULT_CAPSULE_RIGHT_INSET = 104;
 const DEFAULT_NAV_BAR_HEIGHT = 44;
+const DEFAULT_NAV_BOTTOM_PADDING = 8;
 const DEFAULT_WINDOW_WIDTH = 375;
 
 const chooseCompressedImages = ({
@@ -98,14 +103,18 @@ const getNavBarMetrics = (fallbackStatusBarHeight = 20): NavBarMetrics => {
     try {
       const capsule = wx.getMenuButtonBoundingClientRect();
 
-      if (
-        capsule.height > 0 &&
-        capsule.left > 0 &&
-        capsule.top >= statusBarHeight
-      ) {
+      if (capsule.height > 0 && capsule.left > 0 && capsule.top > 0) {
+        const capsuleTop = Math.round(capsule.top);
+        const capsuleHeight = Math.round(capsule.height);
+        const topGap = Math.max(0, capsuleTop - statusBarHeight);
+        const navBottomPadding = Math.min(
+          12,
+          Math.max(DEFAULT_NAV_BOTTOM_PADDING, topGap),
+        );
+        const totalHeight = capsuleTop + capsuleHeight + navBottomPadding;
         const navBarHeight = Math.max(
-          DEFAULT_NAV_BAR_HEIGHT,
-          Math.round((capsule.top - statusBarHeight) * 2 + capsule.height),
+          capsuleHeight + navBottomPadding,
+          totalHeight - statusBarHeight,
         );
         const capsuleRightInset = Math.max(
           96,
@@ -113,10 +122,13 @@ const getNavBarMetrics = (fallbackStatusBarHeight = 20): NavBarMetrics => {
         );
 
         return {
+          capsuleHeight,
           capsuleRightInset,
+          capsuleTop,
           navBarHeight,
+          navBottomPadding,
           statusBarHeight,
-          totalHeight: statusBarHeight + navBarHeight,
+          totalHeight,
         };
       }
     } catch {
@@ -124,9 +136,19 @@ const getNavBarMetrics = (fallbackStatusBarHeight = 20): NavBarMetrics => {
     }
   }
 
+  const fallbackTopGap = Math.round(
+    (DEFAULT_NAV_BAR_HEIGHT - DEFAULT_CAPSULE_HEIGHT) / 2,
+  );
+  const capsuleTop = statusBarHeight + fallbackTopGap;
+  const navBottomPadding =
+    DEFAULT_NAV_BAR_HEIGHT - DEFAULT_CAPSULE_HEIGHT - fallbackTopGap;
+
   return {
+    capsuleHeight: DEFAULT_CAPSULE_HEIGHT,
     capsuleRightInset: DEFAULT_CAPSULE_RIGHT_INSET,
+    capsuleTop,
     navBarHeight: DEFAULT_NAV_BAR_HEIGHT,
+    navBottomPadding,
     statusBarHeight,
     totalHeight: statusBarHeight + DEFAULT_NAV_BAR_HEIGHT,
   };

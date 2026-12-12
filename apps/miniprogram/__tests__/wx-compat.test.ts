@@ -93,10 +93,13 @@ describe("miniprogram utils/wx-compat.ts", () => {
     });
 
     expect(getNavBarMetrics()).toEqual({
+      capsuleHeight: 32,
       capsuleRightInset: 109,
-      navBarHeight: 46,
+      capsuleTop: 54,
+      navBarHeight: 47,
+      navBottomPadding: 8,
       statusBarHeight: 47,
-      totalHeight: 93,
+      totalHeight: 94,
     });
 
     setWx({
@@ -112,10 +115,35 @@ describe("miniprogram utils/wx-compat.ts", () => {
     });
 
     expect(getNavBarMetrics()).toEqual({
+      capsuleHeight: 32,
       capsuleRightInset: 96,
-      navBarHeight: 44,
+      capsuleTop: 44,
+      navBarHeight: 40,
+      navBottomPadding: 8,
       statusBarHeight: 44,
-      totalHeight: 88,
+      totalHeight: 84,
+    });
+
+    setWx({
+      getMenuButtonBoundingClientRect: () => ({
+        height: 32,
+        left: 296,
+        top: 51,
+      }),
+      getWindowInfo: () => ({
+        statusBarHeight: 59,
+        windowWidth: 393,
+      }),
+    });
+
+    expect(getNavBarMetrics()).toEqual({
+      capsuleHeight: 32,
+      capsuleRightInset: 109,
+      capsuleTop: 51,
+      navBarHeight: 40,
+      navBottomPadding: 8,
+      statusBarHeight: 59,
+      totalHeight: 91,
     });
   });
 
@@ -133,8 +161,11 @@ describe("miniprogram utils/wx-compat.ts", () => {
     });
 
     expect(getNavBarMetrics()).toEqual({
+      capsuleHeight: 32,
       capsuleRightInset: 104,
+      capsuleTop: 50,
       navBarHeight: 44,
+      navBottomPadding: 6,
       statusBarHeight: 44,
       totalHeight: 88,
     });
@@ -150,16 +181,22 @@ describe("miniprogram utils/wx-compat.ts", () => {
     });
 
     expect(getNavBarMetrics(24)).toEqual({
+      capsuleHeight: 32,
       capsuleRightInset: 104,
+      capsuleTop: 30,
       navBarHeight: 44,
+      navBottomPadding: 6,
       statusBarHeight: 24,
       totalHeight: 68,
     });
 
     setWx({});
     expect(getNavBarMetrics()).toEqual({
+      capsuleHeight: 32,
       capsuleRightInset: 104,
+      capsuleTop: 26,
       navBarHeight: 44,
+      navBottomPadding: 6,
       statusBarHeight: 20,
       totalHeight: 64,
     });
