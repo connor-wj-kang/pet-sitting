@@ -15,6 +15,7 @@ type AgreementDocument = {
 
 type AgreementPageCustom = {
   loadAgreement: (role: AgreementRole) => Promise<void>;
+  openUserAgreement: () => void;
 };
 
 type AgreementPageData = {
@@ -63,5 +64,11 @@ Page<AgreementPageData, AgreementPageCustom>({
     const role: AgreementRole = options.role === "sitter" ? "sitter" : "owner";
     this.setData({ role });
     void this.loadAgreement(role);
+  },
+
+  openUserAgreement() {
+    void wx.navigateTo({
+      url: `/pages/user-agreement/index?role=${this.data.role}`,
+    });
   },
 });

@@ -40,6 +40,7 @@ const EXPECTED_MINIPROGRAM_ROUTES: readonly [string, string][] = [
   ["GET", "/v1/health"],
   ["GET", "/v1/healthz"],
   ["POST", "/v1/uploads"],
+  ["GET", "/v1/legal/user-agreement"],
   ["POST", "/v1/auth/wechat/login"],
   ["GET", "/v1/auth/me"],
   ["POST", "/v1/auth/logout"],
@@ -139,13 +140,13 @@ describe("http router", () => {
     });
   });
 
-  test("registers all 59 non-admin /v1 routes with zero /v1/admin/* exposure", () => {
+  test("registers all 60 non-admin /v1 routes with zero /v1/admin/* exposure", () => {
     const routes = http.getRoutes();
     const registered = new Set(
       routes.map(([path, method]) => `${method} ${path}`),
     );
 
-    expect(EXPECTED_MINIPROGRAM_ROUTES).toHaveLength(59);
+    expect(EXPECTED_MINIPROGRAM_ROUTES).toHaveLength(60);
 
     for (const [method, path] of EXPECTED_MINIPROGRAM_ROUTES) {
       expect(registered.has(`${method} ${path}`)).toBe(true);
@@ -337,6 +338,12 @@ describe("http router", () => {
       metaJson.data.serviceTypes.length > 0
         ? metaJson.data.serviceTypes.slice(0, 2)
         : ["喂食", "换水"];
+
+    const userAgreementRes = await t.fetch("/v1/legal/user-agreement", {
+      method: "GET",
+    });
+    expect(userAgreementRes.status).toBe(200);
+    expect(userAgreementRes.headers.get("Cache-Control")).toBe("no-store");
 
     const agreementRes = await t.fetch(
       "/v1/agreements/current?role=owner",

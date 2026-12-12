@@ -20,6 +20,14 @@
             </view>
         </view>
 
+        <view class="card user-agreement-entry" hover-class="tap-press" bindtap="openUserAgreement">
+            <view class="grow">
+                <view class="small bold">查看平台《用户服务协议》全文</view>
+                <view class="tiny muted user-agreement-entry-desc">了解平台角色、双边费率、取消退款、紧急就医授权及争议规则</view>
+            </view>
+            <text class="user-agreement-entry-arrow">›</text>
+        </view>
+
         <view class="agreement-footnote">平台会保存本版本、内容摘要、确认时间、确认角色和必要的安全日志。试跑阶段为在线确认留痕；高风险订单将另行接入可靠电子签名。</view>
     </block>
 </view>

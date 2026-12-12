@@ -148,3 +148,11 @@
   font-size: 22rpx;
   text-align: center;
 }
+
+.agreement-link-note {
+  margin-top: 12rpx;
+  color: #df7a4b;
+  font-size: 23rpx;
+  font-weight: 600;
+  text-align: center;
+}

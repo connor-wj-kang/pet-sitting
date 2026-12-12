@@ -153,6 +153,18 @@ test("executes real Convex admin workflows across dispatch, verifications, commu
   await expect(adminPage.getByText("林宠主")).toBeVisible();
   await expect(adminPage.getByText("周同学")).toBeVisible();
 
+  await adminPage.goto("/user-agreement");
+  await expect(
+    adminPage.getByRole("heading", { level: 1, name: "用户协议配置" }),
+  ).toBeVisible();
+  await expect(adminPage.getByText("内置默认模板")).toBeVisible();
+  await adminPage.getByLabel("协议版本号").fill("2026-12-28");
+  await adminPage.getByRole("button", { name: "保存并发布" }).click();
+  await expect(adminPage.getByText("已自定义发布")).toBeVisible();
+  await expect(
+    adminPage.getByText("版本 2026-12-28", { exact: true }),
+  ).toBeVisible();
+
   await adminPage.goto("/audits");
   await expect(
     adminPage.getByRole("heading", { level: 1, name: "管理操作审计日志" }),
@@ -164,4 +176,5 @@ test("executes real Convex admin workflows across dispatch, verifications, commu
   await expect(adminPage.getByText("退款审核通过").first()).toBeVisible();
   await expect(adminPage.getByText("争议裁决完成").first()).toBeVisible();
   await expect(adminPage.getByText("提现审核打款").first()).toBeVisible();
+  await expect(adminPage.getByText("更新用户协议").first()).toBeVisible();
 });

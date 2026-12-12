@@ -38,6 +38,9 @@ type SettlementItem = FunctionReturnType<
 type StudentVerificationItem = FunctionReturnType<
   typeof api.verifications.admin.listStudentVerifications
 >["page"][number];
+type UserAgreementItem = FunctionReturnType<
+  typeof api.legal.admin.getUserAgreement
+>;
 type UserItem = FunctionReturnType<typeof api.users.admin.list>["page"][number];
 type WithdrawalItem = FunctionReturnType<
   typeof api.marketplace.admin.listWithdrawals
@@ -453,6 +456,36 @@ const createInitialWithdrawals = (): WithdrawalItem[] => [
   },
 ];
 
+const createInitialUserAgreement = (): UserAgreementItem => ({
+  content: `欢迎使用「邻宠到家」（亦称“喂宠到家”）社区上门宠物照护平台。请您在注册、登录及下单前仔细阅读本协议全部条款。
+
+一、定义与适用范围
+1.1 本平台为宠物主人与 18+ 实名宠护师提供社区上门宠物照护信息撮合、履约留痕、资金托管结算与争议协调技术服务。
+1.2 本协议及订单《上门宠物照护服务三方确认书》共同构成双方权利义务依据。
+
+二、平台角色与服务边界
+2.1 宠护师为独立提供非医疗类上门照护服务的自然人，与平台不存在劳动或雇佣关系。
+2.2 本平台非宠物诊疗机构，亦非商业保险人，不包含动物诊疗、处方喂药、寄养与烈性犬牵引服务。
+
+三、费用结算、取消退款与争议解决
+3.1 双边平台服务费按页面实时试算及订单快照执行；完工后 24 小时无争议自动确认验收，经 T+1 冷静期解冻提现。
+3.2 已付款服务开始前可申请审核原路退回；服务开始后如有异议请发起争议冻结结算，由客服依证据调解处理。`,
+  contentHash:
+    "a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0",
+  docKey: "USER_AGREEMENT",
+  effectiveDate: "2026-12-12",
+  isCustomized: false,
+  operatorName: "邻宠到家 / 喂宠到家平台运营团队",
+  serviceContact:
+    "客服在线时间 09:00–21:00（小程序“我的-联系客服”或订单内一键上报异常）",
+  summary:
+    "【重要提示】平台为非医疗上门宠护撮合与履约保障技术平台，宠护师为 18+ 实名独立服务者，严禁私下跳单交易，重大修订将提前不少于 7 日公示。",
+  title: "邻宠到家用户服务协议",
+  updatedAt: null,
+  updatedBy: "",
+  version: "2026-12-12",
+});
+
 const createInitialAudits = (): AuditLogItem[] => [
   {
     _creationTime: BASE_TIMESTAMP - 30 * 60 * 1000,
@@ -578,6 +611,7 @@ export const createDefaultMockConvexClient = () => {
   let disputes = createInitialDisputes();
   let settlements = createInitialSettlements();
   let withdrawals = createInitialWithdrawals();
+  let userAgreement = createInitialUserAgreement();
   let audits = createInitialAudits();
   let nextSequence = 5;
 
@@ -1423,6 +1457,53 @@ export const createDefaultMockConvexClient = () => {
     client.invalidateQueries();
 
     return updated;
+  });
+
+  client.setQueryResolver(
+    api.legal.admin.getUserAgreement,
+    () => userAgreement,
+  );
+
+  client.setMutation(api.legal.admin.saveUserAgreement, (args) => {
+    const now = Date.now();
+    const updated: UserAgreementItem = {
+      content: args.content.trim(),
+      contentHash: `custom_${String(now).padStart(16, "0")}_hash_0123456789abcdef`,
+      docKey: "USER_AGREEMENT",
+      effectiveDate: args.effectiveDate.trim(),
+      isCustomized: true,
+      operatorName: args.operatorName.trim(),
+      serviceContact: args.serviceContact.trim(),
+      summary: args.summary.trim(),
+      title: args.title.trim(),
+      updatedAt: now,
+      updatedBy: mockAdminProfile.username,
+      version: args.version.trim(),
+    };
+
+    userAgreement = updated;
+    appendAudit(
+      "LEGAL_DOCUMENT_UPDATED",
+      "legalDocument",
+      "USER_AGREEMENT",
+      `更新用户协议（版本 ${updated.version}，生效日期 ${updated.effectiveDate}）`,
+    );
+    client.invalidateQueries();
+
+    return updated;
+  });
+
+  client.setMutation(api.legal.admin.resetUserAgreement, () => {
+    userAgreement = createInitialUserAgreement();
+    appendAudit(
+      "LEGAL_DOCUMENT_UPDATED",
+      "legalDocument",
+      "USER_AGREEMENT",
+      "恢复用户协议为系统默认模板",
+    );
+    client.invalidateQueries();
+
+    return userAgreement;
   });
 
   client.setQueryResolver(api.audits.admin.list, (args) => {

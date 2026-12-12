@@ -9,6 +9,7 @@ import {
   wechatTokensTable,
 } from "./community/schema";
 import { leadsTable } from "./leads/schema";
+import { legalDocumentsTable } from "./legal/schema";
 import {
   disputesTable,
   feeRulesTable,
@@ -53,6 +54,7 @@ export default defineSchema({
   feeRules: feeRulesTable,
   identityVerifications: identityVerificationsTable,
   leads: leadsTable,
+  legalDocuments: legalDocumentsTable,
   orderAgreementSnapshots: orderAgreementSnapshotsTable,
   orderMessages: orderMessagesTable,
   orders: ordersTable,

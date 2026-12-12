@@ -12,6 +12,7 @@ const MIGRATED_ROUTES = [
   { heading: "宠托师提现审核", path: "/withdrawals" },
   { heading: "双边服务费率配置", path: "/fee-rules" },
   { heading: "平台用户管理", path: "/users" },
+  { heading: "用户协议配置", path: "/user-agreement" },
   { heading: "管理操作审计日志", path: "/audits" },
 ] as const;
 
@@ -60,6 +61,17 @@ test("renders dispatch and fee-rules static shells immediately under instant()",
       await page.goto("/fee-rules");
       await expect(
         page.getByRole("heading", { level: 1, name: "双边服务费率配置" }),
+      ).toBeVisible();
+    },
+    { baseURL },
+  );
+
+  await instant(
+    page,
+    async () => {
+      await page.goto("/user-agreement");
+      await expect(
+        page.getByRole("heading", { level: 1, name: "用户协议配置" }),
       ).toBeVisible();
     },
     { baseURL },

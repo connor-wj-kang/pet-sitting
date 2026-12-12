@@ -67,3 +67,21 @@
   line-height: 1.65;
   text-align: center;
 }
+
+.user-agreement-entry {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 22rpx;
+  padding: 26rpx 30rpx;
+}
+
+.user-agreement-entry-desc {
+  margin-top: 6rpx;
+}
+
+.user-agreement-entry-arrow {
+  color: #df7a4b;
+  font-size: 34rpx;
+  font-weight: 700;
+}

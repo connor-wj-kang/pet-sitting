@@ -89,6 +89,7 @@ const MENU: MenuItem[] = [
   { desc: "18+ 实名核验，保障入户安全", label: "实名认证" },
   { desc: "接单、签到与完工节点提醒", label: "订阅消息授权" },
   { desc: "门牌限时开放与访问留痕", label: "隐私设置" },
+  { desc: "平台规则、权责边界与隐私保障", label: "用户协议" },
   { desc: "查看三方安心照护确认书", label: "服务协议与退款规则" },
   { desc: "09:00–21:00 在线协助", label: "联系客服" },
 ];
@@ -270,6 +271,11 @@ Page<OwnerMePageData, OwnerMePageCustom>({
 
     if (label === "实名认证") {
       void wx.navigateTo({ url: "/pages/identity/index" });
+      return;
+    }
+
+    if (label === "用户协议") {
+      void wx.navigateTo({ url: "/pages/user-agreement/index?role=owner" });
       return;
     }
 

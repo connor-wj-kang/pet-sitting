@@ -129,6 +129,7 @@ describe("formatters", () => {
 
   test("getAuditActionLabel maps known audit actions and falls back to raw action", () => {
     expect(getAuditActionLabel("FEE_RULE_UPDATED")).toBe("更新费率配置");
+    expect(getAuditActionLabel("LEGAL_DOCUMENT_UPDATED")).toBe("更新用户协议");
     expect(getAuditActionLabel("IDENTITY_PII_VIEWED")).toBe("查看实名证件号");
     expect(getAuditActionLabel("SETTLEMENT_COMPLETED")).toBe("托管结算放款");
     expect(getAuditActionLabel("WITHDRAWAL_APPROVE")).toBe("提现审核打款");
