@@ -627,7 +627,7 @@ Page<CommunityPageData, CommunityPageCustom>({
 
     return {
       path: "/pages/community/index?role=owner",
-      title: "邻宠到家 · 毛孩子时光册",
+      title: "喂宠到家 · 毛孩子时光册",
     };
   },
 

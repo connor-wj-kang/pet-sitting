@@ -79,5 +79,5 @@
     </block>
 
     <view class="policy-note">平台不会要求提供微信密码、支付密码或短信验证码。</view>
-    <view class="agreement-link-note" hover-class="tap-press" bindtap="openUserAgreement">查看《邻宠到家用户服务协议》 ›</view>
+    <view class="agreement-link-note" hover-class="tap-press" bindtap="openUserAgreement">查看《喂宠到家用户服务协议》 ›</view>
 </view>

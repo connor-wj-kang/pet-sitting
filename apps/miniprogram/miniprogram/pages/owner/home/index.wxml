@@ -1,4 +1,4 @@
-<nav-bar title="邻宠到家" right-text="宠护师端" bind:right="goStudent" />
+<nav-bar title="喂宠到家" right-text="宠护师端" bind:right="goStudent" />
 
 <view class="page home-page">
     <view wx:if="{{loading}}" class="loading-wrap">正在为你准备今天的毛孩子动态…</view>

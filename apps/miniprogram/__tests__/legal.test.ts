@@ -11,10 +11,10 @@ describe("miniprogram/utils/legal", () => {
       content: "一、总则\n第一段说明",
       contentHash: "0123456789abcdef0123456789abcdef",
       effectiveDate: "2026-12-12",
-      operatorName: "邻宠到家团队",
+      operatorName: "喂宠到家团队",
       serviceContact: "09:00-21:00 在线客服",
       summary: "重要提示内容",
-      title: "邻宠到家用户服务协议",
+      title: "喂宠到家用户服务协议",
       version: "2026-12-12",
     });
 
@@ -24,10 +24,10 @@ describe("miniprogram/utils/legal", () => {
       docKey: "USER_AGREEMENT",
       effectiveDate: "2026-12-12",
       isCustomized: false,
-      operatorName: "邻宠到家团队",
+      operatorName: "喂宠到家团队",
       serviceContact: "09:00-21:00 在线客服",
       summary: "重要提示内容",
-      title: "邻宠到家用户服务协议",
+      title: "喂宠到家用户服务协议",
       updatedAt: null,
       updatedBy: "",
       version: "2026-12-12",
@@ -63,7 +63,7 @@ describe("miniprogram/utils/legal", () => {
   test("splits agreement text into preamble and navigable chapter sections", () => {
     const parsed = parseAgreementSections(
       [
-        "欢迎使用邻宠到家。",
+        "欢迎使用喂宠到家。",
         "",
         "一、定义与适用范围",
         "1.1 本平台提供上门宠物照护撮合服务。",
@@ -77,7 +77,7 @@ describe("miniprogram/utils/legal", () => {
       ].join("\r\n"),
     );
 
-    expect(parsed.preamble).toEqual(["欢迎使用邻宠到家。"]);
+    expect(parsed.preamble).toEqual(["欢迎使用喂宠到家。"]);
     expect(parsed.sections).toHaveLength(3);
     expect(parsed.sections[0]).toEqual({
       heading: "一、定义与适用范围",
