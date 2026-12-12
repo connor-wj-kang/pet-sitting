@@ -4,7 +4,13 @@
 
 {$PROD_API_DOMAIN} {
 	encode zstd gzip
-	reverse_proxy convex-backend-prod:3210
+	handle /gHUd1rHhHT.txt {
+		header Content-Type "text/plain; charset=utf-8"
+		respond "ef18287be6a2c1c06d487b2a80ac4bd7" 200
+	}
+	handle {
+		reverse_proxy convex-backend-prod:3210
+	}
 }
 
 {$PROD_SITE_DOMAIN} {
@@ -12,7 +18,13 @@
 		not header Accept *text/event-stream*
 	}
 	encode @compressible zstd gzip
-	reverse_proxy convex-backend-prod:3211
+	handle /gHUd1rHhHT.txt {
+		header Content-Type "text/plain; charset=utf-8"
+		respond "ef18287be6a2c1c06d487b2a80ac4bd7" 200
+	}
+	handle {
+		reverse_proxy convex-backend-prod:3211
+	}
 }
 
 {$PROD_DASHBOARD_DOMAIN} {
