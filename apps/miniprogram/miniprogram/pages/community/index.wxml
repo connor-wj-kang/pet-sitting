@@ -239,6 +239,7 @@
         <view class="composer-label">想对 TA 或自己说些什么？</view>
         <textarea
             class="textarea composer-textarea"
+            disable-default-padding
             maxlength="500"
             value="{{content}}"
             bindinput="onContentInput"

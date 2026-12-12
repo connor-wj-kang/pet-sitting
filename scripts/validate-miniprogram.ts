@@ -63,6 +63,8 @@ const IMPORT_PATTERN =
 const STATIC_ASSET_SRC_PATTERN = /\bsrc\s*=\s*["'](\/assets\/[^"']+)["']/g;
 const OVERFLOW_SCROLL_PATTERN = /\boverflow(?:-[xy])?\s*:\s*(?:scroll|auto)\b/i;
 const TOUCH_SCROLL_PATTERN = /-webkit-overflow-scrolling\s*:\s*touch\b/i;
+const WECHAT_DEFAULT_INPUT_HEIGHT_RPX = 44.8;
+const MIN_INPUT_CONTENT_HEIGHT_RPX = 40;
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 const isRecord = (value: unknown): value is Record<string, unknown> => {
@@ -267,6 +269,239 @@ const validateWxmlFile = (resolvedRoot: string, filePath: string): void => {
     if (!fs.existsSync(assetPath) || !fs.statSync(assetPath).isFile()) {
       throw new Error(
         `${filePath}: referenced static asset "${assetSrc}" does not exist`,
+      );
+    }
+  }
+};
+
+const parseLengthToRpx = (rawValue: string): null | number => {
+  const value = rawValue.trim().toLowerCase();
+
+  if (value === "0") {
+    return 0;
+  }
+
+  const match = /^(\d+(?:\.\d+)?)(rpx|px|rem)$/.exec(value);
+
+  if (!match) {
+    return null;
+  }
+
+  const amount = Number(match[1]);
+  const unit = match[2];
+
+  if (!Number.isFinite(amount)) {
+    return null;
+  }
+
+  if (unit === "rpx") {
+    return amount;
+  }
+
+  if (unit === "px") {
+    return amount * 2;
+  }
+
+  return amount * 32;
+};
+
+const extractWxssRules = (
+  wxssSource: string,
+): Map<string, Map<string, string>> => {
+  const stripped = wxssSource.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = new Map<string, Map<string, string>>();
+
+  for (const match of stripped.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const rawSelectors = match[1];
+    const rawBody = match[2];
+
+    if (rawSelectors === undefined || rawBody === undefined) {
+      continue;
+    }
+
+    const declarations: Array<[string, string]> = [];
+
+    for (const part of rawBody.split(";")) {
+      const colonIndex = part.indexOf(":");
+
+      if (colonIndex <= 0) {
+        continue;
+      }
+
+      const property = part.slice(0, colonIndex).trim().toLowerCase();
+      const value = part
+        .slice(colonIndex + 1)
+        .replace(/!important\s*$/i, "")
+        .trim();
+
+      if (property && value) {
+        declarations.push([property, value]);
+      }
+    }
+
+    if (declarations.length === 0) {
+      continue;
+    }
+
+    for (const rawSelector of rawSelectors.split(",")) {
+      const selector = rawSelector.trim();
+      const key =
+        selector === "input"
+          ? "__input__"
+          : /^\.([a-zA-Z_-][\w-]*)$/.exec(selector)?.[1];
+
+      if (!key) {
+        continue;
+      }
+
+      const target = rules.get(key) ?? new Map<string, string>();
+
+      for (const [property, value] of declarations) {
+        target.set(property, value);
+      }
+
+      rules.set(key, target);
+    }
+  }
+
+  return rules;
+};
+
+const parseVerticalPaddingRpx = (declarations: Map<string, string>): number => {
+  let top = 0;
+  let bottom = 0;
+  const shorthand = declarations.get("padding");
+
+  if (shorthand !== undefined) {
+    const tokens = shorthand.trim().split(/\s+/);
+    const first = tokens[0] !== undefined ? parseLengthToRpx(tokens[0]) : null;
+    const third = tokens[2] !== undefined ? parseLengthToRpx(tokens[2]) : null;
+
+    if (first !== null) {
+      top = first;
+      bottom = tokens.length >= 3 && third !== null ? third : first;
+    }
+  }
+
+  const paddingTop = declarations.get("padding-top");
+
+  if (paddingTop !== undefined) {
+    const parsedTop = parseLengthToRpx(paddingTop);
+
+    if (parsedTop !== null) {
+      top = parsedTop;
+    }
+  }
+
+  const paddingBottom = declarations.get("padding-bottom");
+
+  if (paddingBottom !== undefined) {
+    const parsedBottom = parseLengthToRpx(paddingBottom);
+
+    if (parsedBottom !== null) {
+      bottom = parsedBottom;
+    }
+  }
+
+  return top + bottom;
+};
+
+const mergeRuleDeclarations = (
+  target: Map<string, string>,
+  rules: Map<string, Map<string, string>>,
+  key: string,
+): void => {
+  const source = rules.get(key);
+
+  if (!source) {
+    return;
+  }
+
+  for (const [property, value] of source) {
+    target.set(property, value);
+  }
+};
+
+const validateInputHeightsInWxml = (
+  filePath: string,
+  appWxssRules: Map<string, Map<string, string>>,
+): void => {
+  const withoutComments = readUtf8File(filePath).replace(
+    /<!--[\s\S]*?-->/g,
+    "",
+  );
+  const siblingWxssPath = filePath.replace(/\.wxml$/, ".wxss");
+  const siblingWxssRules = fs.existsSync(siblingWxssPath)
+    ? extractWxssRules(readUtf8File(siblingWxssPath))
+    : new Map<string, Map<string, string>>();
+
+  for (const match of withoutComments.matchAll(/<input\b([^<>]*?)\/?\s*>/g)) {
+    const attrs = match[1] ?? "";
+    const classMatch = /\bclass\s*=\s*["']([^"']*)["']/.exec(attrs);
+    const rawClassAttr = classMatch?.[1] ?? "";
+    const staticClasses = rawClassAttr
+      .replace(/{{[\s\S]*?}}/g, " ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+
+    const effective = new Map<string, string>();
+    mergeRuleDeclarations(effective, appWxssRules, "__input__");
+    mergeRuleDeclarations(effective, siblingWxssRules, "__input__");
+
+    for (const className of staticClasses) {
+      mergeRuleDeclarations(effective, appWxssRules, className);
+    }
+
+    for (const className of staticClasses) {
+      mergeRuleDeclarations(effective, siblingWxssRules, className);
+    }
+
+    const boxSizing = (
+      effective.get("box-sizing") ?? "content-box"
+    ).toLowerCase();
+    const rawHeight = effective.get("height");
+    const rawMinHeight = effective.get("min-height");
+    const parsedHeight =
+      rawHeight !== undefined ? parseLengthToRpx(rawHeight) : null;
+    const parsedMinHeight =
+      rawMinHeight !== undefined ? parseLengthToRpx(rawMinHeight) : null;
+    const verticalPaddingRpx = parseVerticalPaddingRpx(effective);
+    const label = rawClassAttr ? `<input class="${rawClassAttr}">` : "<input>";
+
+    if (
+      boxSizing === "border-box" &&
+      verticalPaddingRpx > 0 &&
+      rawHeight === undefined
+    ) {
+      throw new Error(
+        `${filePath}: ${label} sets vertical padding (${String(verticalPaddingRpx)}rpx) under box-sizing: border-box without an explicit height; WeChat's default 1.4rem <input> height collapses the text area`,
+      );
+    }
+
+    if (rawHeight !== undefined && parsedHeight === null) {
+      if (boxSizing === "border-box" && verticalPaddingRpx > 0) {
+        throw new Error(
+          `${filePath}: ${label} combines non-fixed height "${rawHeight}" with vertical padding (${String(verticalPaddingRpx)}rpx) under box-sizing: border-box`,
+        );
+      }
+
+      continue;
+    }
+
+    const baseHeightRpx = parsedHeight ?? WECHAT_DEFAULT_INPUT_HEIGHT_RPX;
+    const effectiveHeightRpx =
+      parsedMinHeight !== null
+        ? Math.max(baseHeightRpx, parsedMinHeight)
+        : baseHeightRpx;
+    const contentHeightRpx =
+      boxSizing === "border-box"
+        ? effectiveHeightRpx - verticalPaddingRpx
+        : effectiveHeightRpx;
+
+    if (contentHeightRpx < MIN_INPUT_CONTENT_HEIGHT_RPX) {
+      throw new Error(
+        `${filePath}: ${label} has only ${contentHeightRpx.toFixed(1)}rpx of content height (height ${effectiveHeightRpx.toFixed(1)}rpx minus ${String(verticalPaddingRpx)}rpx vertical padding); single-line <input> needs at least ${String(MIN_INPUT_CONTENT_HEIGHT_RPX)}rpx`,
       );
     }
   }
@@ -500,9 +735,13 @@ export const validateMiniprogram = (
   const wxmlFiles = allFiles.filter((file) => file.endsWith(".wxml"));
   const wxssFiles = allFiles.filter((file) => file.endsWith(".wxss"));
   const tsFiles = allFiles.filter((file) => file.endsWith(".ts"));
+  const appWxssRules = extractWxssRules(
+    readUtf8File(path.join(resolvedRoot, "app.wxss")),
+  );
 
   for (const file of wxmlFiles) {
     validateWxmlFile(resolvedRoot, file);
+    validateInputHeightsInWxml(file, appWxssRules);
   }
 
   for (const file of wxssFiles) {

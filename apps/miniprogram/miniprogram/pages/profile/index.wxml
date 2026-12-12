@@ -16,19 +16,24 @@
             <view class="tiny muted avatar-desc">点头像可以直接选微信头像，或换一张毛孩子的萌照</view>
         </view>
 
-        <view class="card form-card">
-            <view class="field-prompt">邻居们怎么称呼你？</view>
-            <input
-                class="soft-field"
-                type="nickname"
-                maxlength="24"
-                value="{{name}}"
-                bindinput="onNameInput"
-                placeholder="点这里填入微信昵称，或起个好记的名字"
-            />
-            <view class="tiny muted field-hint">昵称与头像会展示在预约沟通和邻里动态中，随时可以修改。</view>
-        </view>
+        <form bindsubmit="onFormSubmit">
+            <view class="card form-card">
+                <view class="field-prompt">邻居们怎么称呼你？</view>
+                <input
+                    class="soft-field"
+                    name="nickname"
+                    type="nickname"
+                    maxlength="24"
+                    value="{{name}}"
+                    bindinput="onNameInput"
+                    bindblur="onNameInput"
+                    bindchange="onNameInput"
+                    placeholder="点这里填入微信昵称，或起个好记的名字"
+                />
+                <view class="tiny muted field-hint">昵称与头像会展示在预约沟通和邻里动态中，随时可以修改。</view>
+            </view>
 
-        <button class="btn-primary save-button" loading="{{saving}}" disabled="{{saving}}" bindtap="save">保存我的名片</button>
+            <button class="btn-primary save-button" form-type="submit" loading="{{saving}}" disabled="{{saving}}">保存我的名片</button>
+        </form>
     </block>
 </view>

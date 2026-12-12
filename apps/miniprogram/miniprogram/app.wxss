@@ -432,19 +432,28 @@ button::after {
 }
 
 .input,
-.textarea,
 .soft-field {
   width: 100%;
-  padding: 24rpx 28rpx;
+  height: 88rpx;
+  min-height: 88rpx;
+  padding: 0 28rpx;
   border-radius: 26rpx;
   background: var(--bg-well);
   font-size: 28rpx;
+  line-height: 88rpx;
   color: var(--ink-primary);
 }
 
 .textarea {
-  min-height: 160rpx;
+  width: 100%;
+  height: 180rpx;
+  min-height: 180rpx;
+  padding: 24rpx 28rpx;
+  border-radius: 26rpx;
+  background: var(--bg-well);
+  font-size: 28rpx;
   line-height: 1.6;
+  color: var(--ink-primary);
 }
 
 .drawer-trigger {

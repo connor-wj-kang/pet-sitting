@@ -302,7 +302,8 @@
 
 .note-area {
   margin-top: 18rpx;
-  min-height: 136rpx;
+  height: 156rpx;
+  min-height: 156rpx;
 }
 
 .trigger-stack {

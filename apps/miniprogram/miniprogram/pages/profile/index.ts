@@ -13,8 +13,13 @@ type ProfilePageCustom = {
   onChooseAvatar: (
     event: WechatMiniprogram.CustomEvent<{ avatarUrl?: string }>,
   ) => void;
-  onNameInput: (event: WechatMiniprogram.Input) => void;
-  save: () => Promise<void>;
+  onFormSubmit: (
+    event: WechatMiniprogram.CustomEvent<{ value?: { nickname?: unknown } }>,
+  ) => Promise<void>;
+  onNameInput: (
+    event: WechatMiniprogram.CustomEvent<{ value?: string }>,
+  ) => void;
+  save: (submittedName?: string) => Promise<void>;
 };
 
 type ProfilePageData = {
@@ -64,24 +69,39 @@ Page<ProfilePageData, ProfilePageCustom>({
     });
   },
 
+  async onFormSubmit(event) {
+    const rawNickname = event.detail.value?.nickname;
+    const submittedName =
+      typeof rawNickname === "string" ? rawNickname : undefined;
+
+    if (submittedName !== undefined && submittedName !== this.data.name) {
+      this.setData({
+        initials: (submittedName.trim() || "宠").slice(0, 1),
+        name: submittedName,
+      });
+    }
+
+    await this.save(submittedName);
+  },
+
   onLoad() {
     void this.loadProfile();
   },
 
   onNameInput(event) {
-    const name = event.detail.value;
+    const name = event.detail.value ?? "";
     this.setData({
       initials: (name.trim() || "宠").slice(0, 1),
       name,
     });
   },
 
-  async save() {
+  async save(submittedName) {
     if (this.data.saving) {
       return;
     }
 
-    const name = this.data.name.trim();
+    const name = (submittedName ?? this.data.name).trim();
 
     if (!name) {
       void wx.showToast({ icon: "none", title: "请填写昵称" });

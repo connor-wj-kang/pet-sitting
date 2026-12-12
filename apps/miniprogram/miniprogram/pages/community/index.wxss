@@ -392,7 +392,8 @@
 }
 
 .composer-textarea {
-  min-height: 168rpx;
+  height: 180rpx;
+  min-height: 180rpx;
 }
 
 .composer-photos {
@@ -666,8 +667,12 @@
 
 .milestone-title-input {
   flex: 1;
-  padding: 16rpx 22rpx;
+  min-width: 0;
+  height: 76rpx;
+  min-height: 76rpx;
+  padding: 0 22rpx;
   font-size: 26rpx;
+  line-height: 76rpx;
 }
 
 .refresh-title-btn {
