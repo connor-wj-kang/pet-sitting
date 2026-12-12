@@ -19,8 +19,8 @@ COPY tsconfig.base.json ./tsconfig.base.json
 COPY apps/backend/api-spec ./apps/backend/api-spec
 COPY apps/web ./apps/web
 
-# Baked into the client bundle at build time (self-hosted Convex API origin).
-ARG NEXT_PUBLIC_SITE_URL=https://homepet.cn
+# Baked into the client bundle at build time (marketing site & self-hosted Convex API origins).
+ARG NEXT_PUBLIC_SITE_URL=https://www.homepet.app
 ARG NEXT_PUBLIC_CONVEX_URL=https://api.homepet.cn
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 ENV NEXT_PUBLIC_CONVEX_URL=$NEXT_PUBLIC_CONVEX_URL
