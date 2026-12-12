@@ -44,6 +44,10 @@ jobs:
     name: MiniProgram Quality Gates
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      ci_version: ${{ steps.meta.outputs.ci_version }}
+      desc: ${{ steps.meta.outputs.desc }}
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -55,64 +59,7 @@ jobs:
         with:
           turbo-cache-scope: release-miniprogram
 
-      - name: Run root and miniprogram quality gates
-        run: |
-          npm run format:check
-          npm run knip
-          npx --no-install turbo run //#lint:root //#arch:check:root //#typecheck:root
-          npx --no-install turbo run lint arch:check typecheck test:coverage build --filter=@pet-sitting/miniprogram
-
-      - name: Run miniprogram clock-skew verification (shifted future epoch)
-        env:
-          VITEST_SYSTEM_TIME_ISO: "2035-11-20T15:59:59.000Z"
-        run: npx --no-install turbo run test --filter=@pet-sitting/miniprogram
-
-      - name: Resolve pinned miniprogram-ci version
-        id: mp-ci
-        run: |
-          version="$(node -e 'import("./scripts/miniprogram-ci-loader.ts").then((m) => process.stdout.write(m.MINIPROGRAM_CI_VERSION))')"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-
-      - name: Cache isolated miniprogram-ci installation
-        uses: actions/cache@v6
-        with:
-          path: node_modules/.cache/miniprogram-ci/${{ steps.mp-ci.outputs.version }}
-          key: ${{ runner.os }}-node24-miniprogram-ci-${{ steps.mp-ci.outputs.version }}
-
-      - name: Run offline WeChat compile and Code Quality check
-        run: npm run test:miniprogram:compile
-
-  upload:
-    name: Upload MiniProgram (production)
-    needs: [quality-gates]
-    runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 20
-    environment:
-      name: production
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Check system Node.js and npm
-        run: |
-          command -v node
-          command -v npm
-          node -v
-          npm -v
-          node_major="$(node -p 'process.versions.node.split(".")[0]')"
-          if [[ "$node_major" -lt 24 ]]; then
-            echo "need Node.js 24+ on the self-hosted runner (found $(node -v))" >&2
-            exit 1
-          fi
-          npm_major="$(npm -v | cut -d. -f1)"
-          if [[ "$npm_major" -lt 11 ]]; then
-            echo "need npm 11+ on the self-hosted runner (found $(npm -v))" >&2
-            exit 1
-          fi
-
-      - name: Resolve version, desc, and pinned miniprogram-ci version
+      - name: Resolve release metadata and pinned miniprogram-ci version
         id: meta
         env:
           INPUT_VERSION: ${{ inputs.version }}
@@ -136,24 +83,99 @@ jobs:
             desc="${desc:-ci upload ${short_sha}}"
           fi
           ci_version="$(node -e 'import("./scripts/miniprogram-ci-loader.ts").then((m) => process.stdout.write(m.MINIPROGRAM_CI_VERSION))')"
-          sourcemap_path="${RUNNER_TEMP:-/tmp}/miniprogram-sourcemap-${version}.zip"
           {
-            echo "version=${version}"
-            echo "desc=${desc}"
-            echo "ci_version=${ci_version}"
-            echo "sourcemap_path=${sourcemap_path}"
+            printf 'version=%s\n' "$version"
+            printf 'desc=%s\n' "$desc"
+            printf 'ci_version=%s\n' "$ci_version"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Run root and miniprogram quality gates
+        run: |
+          npm run format:check
+          npm run knip
+          npx --no-install turbo run //#lint:root //#arch:check:root //#typecheck:root
+          npx --no-install turbo run lint arch:check typecheck test:coverage build --filter=@pet-sitting/miniprogram
+
+      - name: Run miniprogram clock-skew verification (shifted future epoch)
+        env:
+          VITEST_SYSTEM_TIME_ISO: "2035-11-20T15:59:59.000Z"
+        run: npx --no-install turbo run test --filter=@pet-sitting/miniprogram
+
+      - name: Cache isolated miniprogram-ci installation
+        uses: actions/cache@v6
+        with:
+          path: node_modules/.cache/miniprogram-ci/${{ steps.meta.outputs.ci_version }}
+          key: ${{ runner.os }}-node24-miniprogram-ci-${{ steps.meta.outputs.ci_version }}
+
+      - name: Run offline WeChat compile and Code Quality check
+        run: npm run test:miniprogram:compile
+
+      - name: Stage verified MiniProgram release bundle
+        run: |
+          bundle_dir="${RUNNER_TEMP}/miniprogram-release-bundle"
+          rm -rf "$bundle_dir"
+          mkdir -p "${bundle_dir}/apps/miniprogram" "${bundle_dir}/scripts"
+          printf '{"private":true,"type":"module"}\n' > "${bundle_dir}/package.json"
+          cp -R apps/miniprogram/miniprogram "${bundle_dir}/apps/miniprogram/miniprogram"
+          cp \
+            scripts/eslint-workspaces.ts \
+            scripts/miniprogram-ci-loader.ts \
+            scripts/upload-miniprogram.ts \
+            scripts/validate-miniprogram.ts \
+            "${bundle_dir}/scripts/"
+          node "${bundle_dir}/scripts/validate-miniprogram.ts"
+
+      - name: Upload verified MiniProgram release bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: miniprogram-release-bundle
+          path: ${{ runner.temp }}/miniprogram-release-bundle
+          if-no-files-found: error
+          retention-days: 1
+
+  upload:
+    name: Upload MiniProgram (production)
+    needs: [quality-gates]
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 20
+    environment:
+      name: production
+    steps:
+      - name: Check system Node.js and npm and prepare bundle directory
+        run: |
+          command -v node
+          command -v npm
+          node -v
+          npm -v
+          node_major="$(node -p 'process.versions.node.split(".")[0]')"
+          if [[ "$node_major" -lt 24 ]]; then
+            echo "need Node.js 24+ on the self-hosted runner (found $(node -v))" >&2
+            exit 1
+          fi
+          npm_major="$(npm -v | cut -d. -f1)"
+          if [[ "$npm_major" -lt 11 ]]; then
+            echo "need npm 11+ on the self-hosted runner (found $(npm -v))" >&2
+            exit 1
+          fi
+          rm -rf "${RUNNER_TEMP}/miniprogram-release-bundle"
+
+      - name: Download verified MiniProgram release bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: miniprogram-release-bundle
+          path: ${{ runner.temp }}/miniprogram-release-bundle
+
       - name: Upload MiniProgram and fetch SourceMap via pinned miniprogram-ci
+        working-directory: ${{ runner.temp }}/miniprogram-release-bundle
         env:
           WECHAT_APPID: ${{ secrets.WECHAT_APPID }}
           WECHAT_MINIPROGRAM_PRIVATE_KEY: ${{ secrets.WECHAT_MINIPROGRAM_PRIVATE_KEY }}
-          MINIPROGRAM_VERSION: ${{ steps.meta.outputs.version }}
-          MINIPROGRAM_DESC: ${{ steps.meta.outputs.desc }}
+          MINIPROGRAM_VERSION: ${{ needs.quality-gates.outputs.version }}
+          MINIPROGRAM_DESC: ${{ needs.quality-gates.outputs.desc }}
           MINIPROGRAM_ROBOT: ${{ vars.MINIPROGRAM_ROBOT || '1' }}
-          MINIPROGRAM_CI_VERSION: ${{ steps.meta.outputs.ci_version }}
+          MINIPROGRAM_CI_VERSION: ${{ needs.quality-gates.outputs.ci_version }}
           MINIPROGRAM_CI_REGISTRY: https://registry.npmmirror.com
-          MINIPROGRAM_SOURCEMAP_OUT: ${{ (github.event_name != 'workflow_dispatch' || inputs.download_sourcemap) && steps.meta.outputs.sourcemap_path || '' }}
+          MINIPROGRAM_SOURCEMAP_OUT: ${{ (github.event_name != 'workflow_dispatch' || inputs.download_sourcemap) && format('{0}/miniprogram-sourcemap-{1}.zip', runner.temp, needs.quality-gates.outputs.version) || '' }}
         run: |
           MINIPROGRAM_CI_DIR="${HOME}/.cache/pet-sitting/miniprogram-ci/${MINIPROGRAM_CI_VERSION}" \
             node scripts/upload-miniprogram.ts
@@ -162,7 +184,7 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.download_sourcemap }}
         uses: actions/upload-artifact@v7
         with:
-          name: miniprogram-sourcemap-${{ steps.meta.outputs.version }}
-          path: ${{ steps.meta.outputs.sourcemap_path }}
+          name: miniprogram-sourcemap-${{ needs.quality-gates.outputs.version }}
+          path: ${{ runner.temp }}/miniprogram-sourcemap-${{ needs.quality-gates.outputs.version }}.zip
           if-no-files-found: error
           retention-days: 90
