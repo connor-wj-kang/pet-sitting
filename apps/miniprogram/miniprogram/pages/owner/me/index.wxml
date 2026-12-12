@@ -13,7 +13,7 @@
                     <text class="profile-name">{{profile.name}}</text>
                     <text wx:if="{{profile.verified}}" class="verified">已实名</text>
                 </view>
-                <view class="tiny muted profile-phone">{{profile.phoneMask || '邻宠好友'}} · 编辑头像与昵称 ›</view>
+                <view class="tiny muted profile-phone">{{profile.phoneMask || '喂宠好友'}} · 编辑头像与昵称 ›</view>
             </view>
             <view class="profile-stat">
                 <view class="profile-count tabular">{{profile.completedOrders}}</view>
@@ -108,7 +108,7 @@
             </view>
         </view>
 
-        <view class="policy-note">邻宠到家 · 仅提供非医疗类上门喂养与陪伴照护</view>
+        <view class="policy-note">喂宠到家 · 仅提供非医疗类上门喂养与陪伴照护</view>
     </block>
 </view>
 

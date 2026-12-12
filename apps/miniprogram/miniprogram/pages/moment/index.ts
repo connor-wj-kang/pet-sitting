@@ -108,7 +108,7 @@ Page<MomentPageData, MomentPageCustom>({
 
     return {
       path: "/pages/community/index?role=owner",
-      title: "邻宠到家 · 毛孩子时光纪念卡",
+      title: "喂宠到家 · 毛孩子时光纪念卡",
     };
   },
 

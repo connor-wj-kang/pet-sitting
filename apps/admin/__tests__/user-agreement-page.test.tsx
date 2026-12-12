@@ -11,7 +11,7 @@ import {
 } from "@/lib/user-agreement";
 import { renderWithProviders } from "@/test-utils/render";
 
-const LONG_VALID_CONTENT = `欢迎阅读修订后的邻宠到家用户服务协议。
+const LONG_VALID_CONTENT = `欢迎阅读修订后的喂宠到家用户服务协议。
 
 一、定义与适用范围
 1.1 本平台为社区上门宠物照护信息撮合与交易保障平台，用户须年满 18 周岁并完成实名核验。
@@ -28,7 +28,7 @@ describe("lib/user-agreement", () => {
     expect(isValidEffectiveDate("2026-02-29")).toBe(false);
     expect(isValidEffectiveDate("2026-13-01")).toBe(false);
     expect(isValidEffectiveDate("2026/12/12")).toBe(false);
-    expect(countAgreementChars("邻宠到家")).toBe(4);
+    expect(countAgreementChars("喂宠到家")).toBe(4);
   });
 
   test("parses preamble and chapter sections for preview", () => {
@@ -86,13 +86,13 @@ describe("UserAgreementPageClient", () => {
     expect(dateInput).toHaveValue("2026-12-12");
 
     await user.clear(titleInput);
-    await user.type(titleInput, "邻宠到家用户服务协议（2026 修订版）");
+    await user.type(titleInput, "喂宠到家用户服务协议（2026 修订版）");
     await user.clear(versionInput);
     await user.type(versionInput, "2026-12-20");
     await user.clear(dateInput);
     await user.type(dateInput, "2026-12-20");
     await user.clear(operatorInput);
-    await user.type(operatorInput, "北京邻宠科技有限公司");
+    await user.type(operatorInput, "北京喂宠科技有限公司");
     await user.clear(contactInput);
     await user.type(contactInput, "400-800-9999（09:00–21:00）");
     await user.clear(contentInput);
@@ -102,7 +102,7 @@ describe("UserAgreementPageClient", () => {
     expect(
       screen.getByRole("heading", {
         level: 2,
-        name: "邻宠到家用户服务协议（2026 修订版）",
+        name: "喂宠到家用户服务协议（2026 修订版）",
       }),
     ).toBeVisible();
     expect(

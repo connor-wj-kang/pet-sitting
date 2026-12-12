@@ -705,7 +705,7 @@ const renderPosterCard = async (
   ctx.font = '600 22px -apple-system, "PingFang SC", sans-serif';
   ctx.textBaseline = "middle";
   ctx.fillText(
-    showFooter ? "邻宠到家 · 毛孩子时光册" : theme.prompt,
+    showFooter ? "喂宠到家 · 毛孩子时光册" : theme.prompt,
     contentX + 42,
     footY + 42,
   );
@@ -782,7 +782,7 @@ const renderShareCard54 = async (
     ctx.fillStyle = theme.accent;
     ctx.font = '600 18px -apple-system, "PingFang SC", sans-serif';
     ctx.textAlign = "right";
-    ctx.fillText("邻宠时光卡", W - 36, 344);
+    ctx.fillText("喂宠时光卡", W - 36, 344);
     ctx.textAlign = "left";
   } else {
     ctx.save();
@@ -824,7 +824,7 @@ const renderShareCard54 = async (
     ctx.fillText(
       post.petName
         ? `${post.petName} · ${dateStamp.full}`
-        : `邻宠时光册 · ${dateStamp.full}`,
+        : `喂宠时光册 · ${dateStamp.full}`,
       78,
       H - 56,
     );
@@ -1121,7 +1121,7 @@ const renderMilestoneCard = async (
   ctx.font = '600 22px -apple-system, "PingFang SC", sans-serif';
   ctx.textBaseline = "middle";
   ctx.fillText(
-    showFooter ? "邻宠到家 · 毛孩子成长里程卡" : title,
+    showFooter ? "喂宠到家 · 毛孩子成长里程卡" : title,
     contentX + 42,
     footY + 42,
   );
@@ -1215,7 +1215,7 @@ const renderMilestoneShare54 = async (
   ctx.fillStyle = "#8C7E73";
   ctx.font = '500 17px -apple-system, "PingFang SC", sans-serif';
   ctx.textBaseline = "middle";
-  ctx.fillText("邻宠到家 · 毛孩子时光册", 70, H - 46);
+  ctx.fillText("喂宠到家 · 毛孩子时光册", 70, H - 46);
 
   return new Promise((resolve, reject) => {
     wx.canvasToTempFilePath({

@@ -129,7 +129,7 @@ const XML_PARSER = new XMLParser({
   trimValues: true,
 });
 
-export const DAILY_PET_TIP_SYSTEM_PROMPT = `你是「邻宠到家」的宠物日常照护顾问，风格温暖、轻松、懂猫懂狗，像靠谱的养宠邻居。
+export const DAILY_PET_TIP_SYSTEM_PROMPT = `你是「喂宠到家」的宠物日常照护顾问，风格温暖、轻松、懂猫懂狗，像靠谱的养宠邻居。
 你的任务是根据「今日天气、气温、湿度」以及「单只毛孩子的档案」，为宠物主人生成 1 条今日专属照护小贴士。
 
 写作原则：
@@ -145,7 +145,7 @@ export const DAILY_PET_TIP_SYSTEM_PROMPT = `你是「邻宠到家」的宠物日
   "tags": ["2-4字关键词1", "2-4字关键词2"]
 }`;
 
-export const MOMENT_MODERATION_SYSTEM_PROMPT = `你是「邻宠到家 · 毛孩子时光册」的内容安全审核助手。
+export const MOMENT_MODERATION_SYSTEM_PROMPT = `你是「喂宠到家 · 毛孩子时光册」的内容安全审核助手。
 时光册是一个无评论区的安静宠物纪念空间，主人会在这里用图文记录毛孩子的生日、纪念日、快乐日常，也会记录毛孩子生病养病、想念离世宠物或自己情绪低落的时刻。
 
 审核判定标准（务必精准，避免误杀正常情感内容）：

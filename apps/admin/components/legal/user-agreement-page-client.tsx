@@ -344,7 +344,7 @@ const UserAgreementEditor = ({
                       onChange={(event) => {
                         updateField("title", event.target.value);
                       }}
-                      placeholder="例如：邻宠到家用户服务协议"
+                      placeholder="例如：喂宠到家用户服务协议"
                       value={draft.title}
                     />
                     <FieldDescription>

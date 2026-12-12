@@ -457,7 +457,7 @@ const createInitialWithdrawals = (): WithdrawalItem[] => [
 ];
 
 const createInitialUserAgreement = (): UserAgreementItem => ({
-  content: `欢迎使用「邻宠到家」（亦称“喂宠到家”）社区上门宠物照护平台。请您在注册、登录及下单前仔细阅读本协议全部条款。
+  content: `欢迎使用「喂宠到家」社区上门宠物照护平台。请您在注册、登录及下单前仔细阅读本协议全部条款。
 
 一、定义与适用范围
 1.1 本平台为宠物主人与 18+ 实名宠护师提供社区上门宠物照护信息撮合、履约留痕、资金托管结算与争议协调技术服务。
@@ -475,12 +475,12 @@ const createInitialUserAgreement = (): UserAgreementItem => ({
   docKey: "USER_AGREEMENT",
   effectiveDate: "2026-12-12",
   isCustomized: false,
-  operatorName: "邻宠到家 / 喂宠到家平台运营团队",
+  operatorName: "喂宠到家平台运营团队",
   serviceContact:
     "客服在线时间 09:00–21:00（小程序“我的-联系客服”或订单内一键上报异常）",
   summary:
     "【重要提示】平台为非医疗上门宠护撮合与履约保障技术平台，宠护师为 18+ 实名独立服务者，严禁私下跳单交易，重大修订将提前不少于 7 日公示。",
-  title: "邻宠到家用户服务协议",
+  title: "喂宠到家用户服务协议",
   updatedAt: null,
   updatedBy: "",
   version: "2026-12-12",

@@ -68,16 +68,16 @@ const callLegalHttp = async (
 
 const VALID_CUSTOM_AGREEMENT = {
   content: `一、定义与适用范围
-本协议适用于邻宠到家微信小程序及官网全部服务，用户须年满十八周岁并具有完全民事行为能力方可使用。
+本协议适用于喂宠到家微信小程序及官网全部服务，用户须年满十八周岁并具有完全民事行为能力方可使用。
 
 二、服务边界与责任
 本平台提供社区上门宠物照护撮合、实名核验辅助、服务留痕、资金托管结算与争议协调服务，不提供动物医疗诊疗、寄养与商业保险服务。`,
   effectiveDate: "2026-12-20",
-  operatorName: "北京邻宠科技有限公司",
+  operatorName: "北京喂宠科技有限公司",
   serviceContact: "客服热线 400-800-1234（09:00–21:00）",
   summary:
     "【重要提示】请仔细阅读平台定位、双边费率、取消退款、紧急就医授权及争议冻结结算条款。",
-  title: "邻宠到家用户服务协议（修订版）",
+  title: "喂宠到家用户服务协议（修订版）",
   version: "2026-12-20",
 };
 
@@ -86,17 +86,17 @@ describe("legal/model validation", () => {
     const normalized = validateUserAgreementInput({
       ...VALID_CUSTOM_AGREEMENT,
       content: `  ${VALID_CUSTOM_AGREEMENT.content.replaceAll("\n", "\r\n")}  `,
-      operatorName: "  北京邻宠科技有限公司  ",
+      operatorName: "  北京喂宠科技有限公司  ",
       serviceContact: "  400-800-1234  ",
       summary: "  【重要提示】请仔细阅读平台定位与核心规则摘要。  ",
-      title: "  邻宠到家用户服务协议  ",
+      title: "  喂宠到家用户服务协议  ",
       version: "  v2.0  ",
     });
 
-    expect(normalized.title).toBe("邻宠到家用户服务协议");
+    expect(normalized.title).toBe("喂宠到家用户服务协议");
     expect(normalized.version).toBe("v2.0");
     expect(normalized.content).not.toContain("\r");
-    expect(normalized.operatorName).toBe("北京邻宠科技有限公司");
+    expect(normalized.operatorName).toBe("北京喂宠科技有限公司");
     expect(normalized.serviceContact).toBe("400-800-1234");
   });
 

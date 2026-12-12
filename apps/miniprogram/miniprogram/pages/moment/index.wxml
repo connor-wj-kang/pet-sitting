@@ -50,7 +50,7 @@
                 <view class="between keepsake-footer">
                     <view class="row footer-brand">
                         <image class="footer-paw" src="/assets/icons/paw.svg" mode="aspectFit" />
-                        <text class="tiny muted">邻宠到家 · 毛孩子时光册</text>
+                        <text class="tiny muted">喂宠到家 · 毛孩子时光册</text>
                     </view>
                     <text class="tiny muted">{{post.author.name}}</text>
                 </view>
