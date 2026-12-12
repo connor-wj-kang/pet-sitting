@@ -165,6 +165,7 @@
 
             <textarea
                 class="textarea note-area"
+                disable-default-padding
                 maxlength="300"
                 value="{{note}}"
                 bindinput="onNoteInput"

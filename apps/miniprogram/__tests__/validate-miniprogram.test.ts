@@ -178,6 +178,41 @@ describe("scripts/validate-miniprogram.ts", () => {
     expect(runValidator(validScrollDir)).toContain("Mini program checks OK:");
   });
 
+  it("rejects border-box <input> styles whose vertical padding collapses content height", () => {
+    const missingHeightDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(missingHeightDir, "app.wxss"),
+      "input { box-sizing: border-box; }\n.soft-field { width: 100%; padding: 24rpx 28rpx; }\n",
+    );
+    fs.writeFileSync(
+      path.join(missingHeightDir, "pages", "home", "index.wxml"),
+      '<view><input class="soft-field" /></view>',
+    );
+    expect(() => runValidator(missingHeightDir)).toThrow();
+
+    const crushedHeightDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(crushedHeightDir, "app.wxss"),
+      "input { box-sizing: border-box; }\n.soft-field { width: 100%; height: 64rpx; padding: 20rpx 28rpx; }\n",
+    );
+    fs.writeFileSync(
+      path.join(crushedHeightDir, "pages", "home", "index.wxml"),
+      '<view><input class="soft-field" /></view>',
+    );
+    expect(() => runValidator(crushedHeightDir)).toThrow();
+
+    const validInputDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(validInputDir, "app.wxss"),
+      "input { box-sizing: border-box; }\n.soft-field { width: 100%; height: 88rpx; min-height: 88rpx; padding: 0 28rpx; line-height: 88rpx; }\n",
+    );
+    fs.writeFileSync(
+      path.join(validInputDir, "pages", "home", "index.wxml"),
+      '<view><input class="soft-field" /></view>',
+    );
+    expect(runValidator(validInputDir)).toContain("Mini program checks OK:");
+  });
+
   it("rejects missing page files, subpackage pages, and page-level usingComponents", () => {
     const missingPageDir = makeMinimalFixture();
     fs.rmSync(path.join(missingPageDir, "pages", "home", "index.wxss"));

@@ -177,9 +177,11 @@
 .price-input {
   width: 160rpx;
   height: 74rpx;
+  min-height: 74rpx;
   color: #df7a4b;
   font-size: 55rpx;
   font-weight: 800;
+  line-height: 74rpx;
   text-align: center;
 }
 
@@ -219,7 +221,8 @@
 }
 
 .message-input {
-  min-height: 125rpx;
+  height: 150rpx;
+  min-height: 150rpx;
 }
 
 .quote-submit {

@@ -467,7 +467,11 @@
 
 .chat-input {
   flex: 1;
+  min-width: 0;
+  height: 84rpx;
   min-height: 84rpx;
+  padding: 0 26rpx;
+  line-height: 84rpx;
 }
 
 .chat-send {

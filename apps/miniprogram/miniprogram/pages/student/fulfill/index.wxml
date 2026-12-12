@@ -271,7 +271,7 @@
                 bindtap="selectDisputeCategory"
             >{{item.label}}</view>
         </view>
-        <textarea class="textarea" maxlength="500" value="{{disputeDesc}}" bindinput="onDisputeInput" placeholder="请描述现场情况与处理进展" />
+        <textarea class="textarea" disable-default-padding maxlength="500" value="{{disputeDesc}}" bindinput="onDisputeInput" placeholder="请描述现场情况与处理进展" />
         <button class="btn-danger sheet-submit" loading="{{actionLoading}}" disabled="{{actionLoading}}" bindtap="submitDispute">确认上报异常</button>
     </view>
 </view>

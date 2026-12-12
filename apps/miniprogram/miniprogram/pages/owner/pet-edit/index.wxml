@@ -129,6 +129,7 @@
             <view class="field-prompt">还有什么想叮嘱宠护师的吗？</view>
             <textarea
                 class="textarea"
+                disable-default-padding
                 maxlength="300"
                 value="{{note}}"
                 bindinput="onNoteInput"

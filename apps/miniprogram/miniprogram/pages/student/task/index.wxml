@@ -62,7 +62,7 @@
             </view>
 
             <view class="message-label">给主人的说明（选填）</view>
-            <textarea class="textarea message-input" maxlength="200" value="{{message}}" bindinput="onMessageInput" placeholder="例如：本小区附近，可提前 10 分钟到…" />
+            <textarea class="textarea message-input" disable-default-padding maxlength="200" value="{{message}}" bindinput="onMessageInput" placeholder="例如：本小区附近，可提前 10 分钟到…" />
 
             <view wx:if="{{!identityVerified}}" class="identity-warning" bindtap="goIdentity">
                 <view class="grow">

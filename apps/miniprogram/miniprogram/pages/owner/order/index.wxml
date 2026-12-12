@@ -270,7 +270,7 @@
                 bindtap="selectDisputeCategory"
             >{{item.label}}</view>
         </view>
-        <textarea class="textarea dispute-textarea" maxlength="500" value="{{disputeDesc}}" bindinput="onDisputeInput" placeholder="请详细描述遇到的问题（如未按清单照护、宠物异常、门锁问题等）" />
+        <textarea class="textarea dispute-textarea" disable-default-padding maxlength="500" value="{{disputeDesc}}" bindinput="onDisputeInput" placeholder="请详细描述遇到的问题（如未按清单照护、宠物异常、门锁问题等）" />
         <button class="btn-danger sheet-submit" loading="{{actionLoading}}" disabled="{{actionLoading}}" bindtap="submitDispute">确认上报并冻结资金</button>
     </view>
 </view>
@@ -294,7 +294,7 @@
             >★</view>
         </view>
         <view class="rating-value bold">{{stars}} 星</view>
-        <textarea class="textarea rating-textarea" maxlength="300" value="{{ratingComment}}" bindinput="onRatingComment" placeholder="分享服务细节：是否准时、按清单喂食、环境清洁度与宠物状态（选填）" />
+        <textarea class="textarea rating-textarea" disable-default-padding maxlength="300" value="{{ratingComment}}" bindinput="onRatingComment" placeholder="分享服务细节：是否准时、按清单喂食、环境清洁度与宠物状态（选填）" />
         <button class="btn-primary sheet-submit" loading="{{actionLoading}}" disabled="{{actionLoading}}" bindtap="submitRating">提交评价</button>
     </view>
 </view>
