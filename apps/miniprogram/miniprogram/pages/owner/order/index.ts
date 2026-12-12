@@ -14,6 +14,7 @@ import {
   parseTaskInput,
   tapFeedback,
 } from "../../../utils/format.js";
+import { requestSubscribe } from "../../../utils/subscribe.js";
 
 type ChatMessage = {
   content?: string;
@@ -359,22 +360,24 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
       return;
     }
 
-    wx.showModal({
-      confirmColor: "#DF7A4B",
-      confirmText: "提交退款",
-      content: "退款审核通过后，费用将从托管通道原路退回微信支付账户。",
-      editable: true,
-      placeholderText: "请填写退款原因（选填）",
-      success: (result) => {
-        if (!result.confirm) {
-          return;
-        }
+    void requestSubscribe(["ORDER_STATUS"]).then(() => {
+      wx.showModal({
+        confirmColor: "#DF7A4B",
+        confirmText: "提交退款",
+        content: "退款审核通过后，费用将从托管通道原路退回微信支付账户。",
+        editable: true,
+        placeholderText: "请填写退款原因（选填）",
+        success: (result) => {
+          if (!result.confirm) {
+            return;
+          }
 
-        const reason =
-          (result.content || "").trim() || "主人申请取消服务并退款";
-        void this.executeRefund(reason);
-      },
-      title: "取消并申请退款",
+          const reason =
+            (result.content || "").trim() || "主人申请取消服务并退款";
+          void this.executeRefund(reason);
+        },
+        title: "取消并申请退款",
+      });
     });
   },
 
@@ -397,6 +400,9 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
     }
 
     this.setData({ chatSending: true });
+    await requestSubscribe(["UNREAD_MESSAGE", "ORDER_STATUS"], {
+      onceKey: "owner_chat",
+    });
 
     try {
       await request(`/v1/orders/${this.data.id}/messages`, {
@@ -425,6 +431,7 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
     }
 
     this.setData({ actionLoading: true });
+    await requestSubscribe(["AUDIT_RESULT", "ORDER_STATUS"]);
 
     try {
       await request(`/v1/orders/${this.data.id}/disputes`, {

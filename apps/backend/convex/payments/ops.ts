@@ -5,6 +5,11 @@ import { internalQuery } from "../_generated/server";
 import { createAppError } from "../lib/errors";
 import { internalMutation } from "../lib/functions";
 import { paymentWorkpool } from "../lib/workpool";
+import { dispatchSubscribeNotification } from "../notifications/dispatch";
+import {
+  buildOrderStatusPayload,
+  formatServiceLabel,
+} from "../notifications/model";
 import {
   applyPaymentNoticeTx,
   applyRefundResultTx,
@@ -101,7 +106,17 @@ export const applyPaymentNotice = internalMutation({
     transactionId: v.string(),
   },
   handler: async (ctx, args) => {
-    return await applyPaymentNoticeTx(ctx, {
+    const existingPayment = await ctx.db
+      .query("payments")
+      .withIndex("by_out_trade_no", (q) =>
+        q.eq("outTradeNo", args.outTradeNo.trim()),
+      )
+      .first();
+    const wasAlreadyPaid =
+      existingPayment?.status === "PAID" ||
+      existingPayment?.status === "PAID_LATE";
+
+    const result = await applyPaymentNoticeTx(ctx, {
       amountFen: args.amountFen,
       now: args.now,
       outTradeNo: args.outTradeNo,
@@ -109,6 +124,31 @@ export const applyPaymentNotice = internalMutation({
       tradeState: args.tradeState,
       transactionId: args.transactionId,
     });
+
+    if (!wasAlreadyPaid && !result.late) {
+      const order = await ctx.db.get("orders", result.orderId);
+
+      if (order !== null) {
+        await dispatchSubscribeNotification(ctx, {
+          eventType: "ORDER_PAID",
+          now: args.now,
+          page: `pages/student/fulfill/index?id=${order._id}`,
+          payload: buildOrderStatusPayload({
+            hint: `${order.serviceDate} ${order.timeWindow}待上门`,
+            now: args.now,
+            serviceName: formatServiceLabel(
+              order.serviceCategory,
+              order.community,
+            ),
+            status: "新订单已支付",
+          }),
+          templateKey: "ORDER_STATUS",
+          userId: order.studentId,
+        });
+      }
+    }
+
+    return result;
   },
   returns: v.object({
     late: v.boolean(),
@@ -152,7 +192,10 @@ export const applyRefundResult = internalMutation({
     wechatRefundId: v.string(),
   },
   handler: async (ctx, args) => {
-    return await applyRefundResultTx(ctx, {
+    const existingRefund = await ctx.db.get("refunds", args.refundId);
+    const wasAlreadySuccess = existingRefund?.status === "SUCCESS";
+
+    const result = await applyRefundResultTx(ctx, {
       amountFen: args.amountFen,
       now: args.now,
       refundId: args.refundId,
@@ -160,6 +203,35 @@ export const applyRefundResult = internalMutation({
       successAt: args.successAt,
       wechatRefundId: args.wechatRefundId,
     });
+
+    if (
+      !wasAlreadySuccess &&
+      result.status === "SUCCESS" &&
+      existingRefund !== null
+    ) {
+      const order = await ctx.db.get("orders", existingRefund.orderId);
+
+      if (order !== null) {
+        await dispatchSubscribeNotification(ctx, {
+          eventType: "REFUND_COMPLETED",
+          now: args.now,
+          page: `pages/owner/order/index?id=${order._id}`,
+          payload: buildOrderStatusPayload({
+            hint: "退款已原路退回，请注意查收",
+            now: args.now,
+            serviceName: formatServiceLabel(
+              order.serviceCategory,
+              order.community,
+            ),
+            status: "退款已完成",
+          }),
+          templateKey: "ORDER_STATUS",
+          userId: order.ownerId,
+        });
+      }
+    }
+
+    return result;
   },
   returns: refundViewValidator,
 });

@@ -13,6 +13,8 @@ import {
   settlementStatusValidator,
   withdrawalStatusValidator,
 } from "../lib/validators";
+import { dispatchSubscribeNotification } from "../notifications/dispatch";
+import { buildAuditResultPayload } from "../notifications/model";
 import {
   adminDisputeItemValidator,
   adminSettlementItemValidator,
@@ -113,12 +115,37 @@ export const resolveDispute = mutation({
   },
   handler: async (ctx, args) => {
     const admin = await requireAdmin(ctx);
+    const now = Date.now();
     const resolved = await resolveDisputeTx(ctx, {
       action: args.action,
       actor: admin.actor,
       disputeId: args.id,
-      now: Date.now(),
+      now,
       resolution: args.resolution,
+    });
+
+    const disputePayload = buildAuditResultPayload({
+      auditItem: "订单争议处理",
+      note: resolved.dispute.resolution,
+      now,
+      result: "处理完成",
+    });
+
+    await dispatchSubscribeNotification(ctx, {
+      eventType: "DISPUTE_RESOLVED",
+      now,
+      page: `pages/owner/order/index?id=${resolved.order._id}`,
+      payload: disputePayload,
+      templateKey: "AUDIT_RESULT",
+      userId: resolved.order.ownerId,
+    });
+    await dispatchSubscribeNotification(ctx, {
+      eventType: "DISPUTE_RESOLVED",
+      now,
+      page: `pages/student/fulfill/index?id=${resolved.order._id}`,
+      payload: disputePayload,
+      templateKey: "AUDIT_RESULT",
+      userId: resolved.order.studentId,
     });
 
     return await hydrateDispute(ctx, resolved.dispute, resolved.order);
@@ -205,13 +232,33 @@ export const processWithdrawal = mutation({
   },
   handler: async (ctx, args) => {
     const admin = await requireAdmin(ctx);
+    const now = Date.now();
     const updated = await processWithdrawalTx(ctx, {
       action: args.action,
       actor: admin.actor,
       channelOrderId: args.channelOrderId,
       note: args.note,
-      now: Date.now(),
+      now,
       withdrawalId: args.id,
+    });
+
+    const isPaid = updated.status === "PAID";
+    const yuanText = (updated.netAmountFen / 100).toFixed(2);
+
+    await dispatchSubscribeNotification(ctx, {
+      eventType: isPaid ? "WITHDRAWAL_PAID" : "WITHDRAWAL_REJECTED",
+      now,
+      page: "pages/student/earnings/index",
+      payload: buildAuditResultPayload({
+        auditItem: "余额提现申请",
+        note: isPaid
+          ? `提现¥${yuanText}已打款，请注意查收`
+          : updated.note || "提现申请未通过，点击查看详情",
+        now,
+        result: isPaid ? "打款成功" : "审核驳回",
+      }),
+      templateKey: "AUDIT_RESULT",
+      userId: updated.sitterId,
     });
 
     return await hydrateWithdrawal(ctx, updated);

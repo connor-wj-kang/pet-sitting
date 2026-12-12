@@ -32,6 +32,7 @@ const app = defineApp({
     WECHAT_CONTENT_SECURITY_API_BASE_URL: v.optional(v.string()),
     WECHAT_CONTENT_SECURITY_TOKEN: v.optional(v.string()),
     WECHAT_MCH_ID: v.optional(v.string()),
+    WECHAT_MINIPROGRAM_STATE: v.optional(v.string()),
     WECHAT_PAY_API_BASE_URL: v.optional(v.string()),
     WECHAT_PAY_API_V3_KEY: v.optional(v.string()),
     WECHAT_PAY_NOTIFY_URL: v.optional(v.string()),
@@ -40,6 +41,10 @@ const app = defineApp({
     WECHAT_PAY_PRIVATE_KEY_PEM: v.optional(v.string()),
     WECHAT_PAY_SERIAL_NO: v.optional(v.string()),
     WECHAT_REFUND_NOTIFY_URL: v.optional(v.string()),
+    WECHAT_SUBSCRIBE_API_BASE_URL: v.optional(v.string()),
+    WECHAT_SUBSCRIBE_TMPL_AUDIT_RESULT: v.optional(v.string()),
+    WECHAT_SUBSCRIBE_TMPL_ORDER_STATUS: v.optional(v.string()),
+    WECHAT_SUBSCRIBE_TMPL_UNREAD_MESSAGE: v.optional(v.string()),
     WITHDRAWAL_COOLING_HOURS: v.optional(v.string()),
     WITHDRAWAL_MAX_DAILY_FEN: v.optional(v.string()),
     WITHDRAWAL_MIN_FEN: v.optional(v.string()),
@@ -57,6 +62,7 @@ app.use(authPassword);
 app.use(authUsername);
 app.use(rateLimiter);
 app.use(workpool, { name: "aiWorkpool" });
+app.use(workpool, { name: "notificationWorkpool" });
 app.use(workpool, { name: "paymentWorkpool" });
 
 export default app;

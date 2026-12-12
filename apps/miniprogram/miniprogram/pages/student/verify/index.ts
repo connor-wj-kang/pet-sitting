@@ -7,6 +7,10 @@ import {
   requestData,
 } from "../../../utils/api.js";
 import { money, tapFeedback } from "../../../utils/format.js";
+import {
+  requestSubscribe,
+  syncSubscribeTemplates,
+} from "../../../utils/subscribe.js";
 
 type EarningsSummaryResponse = {
   availableFen?: number;
@@ -103,6 +107,7 @@ type VerifyPageData = {
 
 const MENU: MenuItem[] = [
   { desc: "设置接单范围", label: "常驻区域与接单半径" },
+  { desc: "派单、验收、消息与审核提醒", label: "订阅消息授权" },
   { desc: "工作日 18:00 后 / 周末", label: "空闲时段设置" },
   { desc: "平台规则、费率结算与行为规范", label: "用户协议" },
   { desc: "到场签到、照护清单、照片凭证", label: "服务承诺与履约规范" },
@@ -281,6 +286,30 @@ Page<VerifyPageData, VerifyPageCustom>({
   onMenu(event) {
     const label = event.currentTarget.dataset.label;
 
+    if (label === "订阅消息授权") {
+      void requestSubscribe([
+        "ORDER_STATUS",
+        "UNREAD_MESSAGE",
+        "AUDIT_RESULT",
+      ]).then((res) => {
+        if (res.acceptedCount > 0) {
+          void wx.showToast({
+            icon: "success",
+            title: `已开启 ${String(res.acceptedCount)} 项提醒`,
+          });
+          return;
+        }
+
+        void wx.showToast({
+          icon: "none",
+          title: res.failed
+            ? "当前环境暂不支持订阅消息"
+            : "未开启提醒，可随时再授权",
+        });
+      });
+      return;
+    }
+
     if (label === "用户协议") {
       void wx.navigateTo({ url: "/pages/user-agreement/index?role=sitter" });
       return;
@@ -302,6 +331,7 @@ Page<VerifyPageData, VerifyPageCustom>({
 
   onShow() {
     void this.loadProfile();
+    void syncSubscribeTemplates();
   },
 
   openChsiSheet() {
@@ -371,6 +401,7 @@ Page<VerifyPageData, VerifyPageCustom>({
     }
 
     this.setData({ submitting: true });
+    await requestSubscribe(["AUDIT_RESULT", "ORDER_STATUS"]);
 
     try {
       await request("/v1/student/verification", {

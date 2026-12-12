@@ -31,6 +31,7 @@ export const createTestConvex = () => {
   aggregateTest.register(t);
   rateLimiterTest.register(t);
   workpoolTest.register(t, "aiWorkpool");
+  workpoolTest.register(t, "notificationWorkpool");
   workpoolTest.register(t, "paymentWorkpool");
   authTest.registerCore(t);
   authPasswordTest.registerPassword(t);

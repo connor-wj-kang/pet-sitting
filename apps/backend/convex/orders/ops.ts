@@ -3,6 +3,12 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import { internalQuery } from "../_generated/server";
 import { internalMutation } from "../lib/functions";
+import { dispatchSubscribeNotification } from "../notifications/dispatch";
+import {
+  buildOrderStatusPayload,
+  buildUnreadMessagePayload,
+  formatServiceLabel,
+} from "../notifications/model";
 import {
   adminRefundItemValidator,
   autoConfirmOrdersBatchTx,
@@ -226,7 +232,26 @@ export const submitBid = internalMutation({
     userAgent: v.string(),
   },
   handler: async (ctx, args) => {
-    return await submitBidTx(ctx, args);
+    const view = await submitBidTx(ctx, args);
+
+    await dispatchSubscribeNotification(ctx, {
+      eventType: "BID_SUBMITTED",
+      now: args.now,
+      page: `pages/owner/task/index?id=${view.id}`,
+      payload: buildOrderStatusPayload({
+        hint: "附近宠托师已报价，点击查看并选人",
+        now: args.now,
+        serviceName: formatServiceLabel(
+          view.serviceCategory,
+          view.pet.name || view.community,
+        ),
+        status: "收到新报价",
+      }),
+      templateKey: "ORDER_STATUS",
+      userId: view.ownerId,
+    });
+
+    return view;
   },
   returns: taskViewValidator,
 });
@@ -276,11 +301,32 @@ export const cancelTask = internalMutation({
     taskId: v.string(),
   },
   handler: async (ctx, args) => {
-    return await cancelTaskTx(ctx, {
+    const result = await cancelTaskTx(ctx, {
       now: args.now,
       ownerId: args.ownerId,
       taskId: args.taskId,
     });
+
+    if (result.task.order !== undefined) {
+      await dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_CANCELLED",
+        now: args.now,
+        page: "pages/student/tasks/index",
+        payload: buildOrderStatusPayload({
+          hint: "宠主已取消该订单，点击查看详情",
+          now: args.now,
+          serviceName: formatServiceLabel(
+            result.task.serviceCategory,
+            result.task.community,
+          ),
+          status: "订单已取消",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: result.task.order.studentId,
+      });
+    }
+
+    return result;
   },
   returns: v.object({
     closedOrderId: v.union(v.id("orders"), v.null()),
@@ -300,7 +346,27 @@ export const checkIn = internalMutation({
     studentId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    return await checkInOrderTx(ctx, args);
+    const view = await checkInOrderTx(ctx, args);
+    const targetOrderId = view.order?.id ?? args.orderId;
+
+    await dispatchSubscribeNotification(ctx, {
+      eventType: "ORDER_CHECKED_IN",
+      now: args.now,
+      page: `pages/owner/order/index?id=${targetOrderId}`,
+      payload: buildOrderStatusPayload({
+        hint: "宠托师已到达并拍照签到，点击查看",
+        now: args.now,
+        serviceName: formatServiceLabel(
+          view.serviceCategory,
+          view.pet.name || view.community,
+        ),
+        status: "已上门签到",
+      }),
+      templateKey: "ORDER_STATUS",
+      userId: view.ownerId,
+    });
+
+    return view;
   },
   returns: taskViewValidator,
 });
@@ -331,7 +397,30 @@ export const completeOrder = internalMutation({
     studentId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    return await completeOrderTx(ctx, args);
+    const view = await completeOrderTx(ctx, args);
+    const targetOrderId = view.order?.id ?? args.orderId;
+    const isAllCompleted = view.status === "PENDING_CONFIRM";
+
+    await dispatchSubscribeNotification(ctx, {
+      eventType: isAllCompleted ? "ORDER_COMPLETED" : "VISIT_COMPLETED",
+      now: args.now,
+      page: `pages/owner/order/index?id=${targetOrderId}`,
+      payload: buildOrderStatusPayload({
+        hint: isAllCompleted
+          ? "请查看照护反馈并在24小时内确认"
+          : "今日照护反馈已上传，点击查看",
+        now: args.now,
+        serviceName: formatServiceLabel(
+          view.serviceCategory,
+          view.pet.name || view.community,
+        ),
+        status: isAllCompleted ? "服务已完成待验收" : "今日照护已完成",
+      }),
+      templateKey: "ORDER_STATUS",
+      userId: view.ownerId,
+    });
+
+    return view;
   },
   returns: taskViewValidator,
 });
@@ -343,11 +432,32 @@ export const confirmOrder = internalMutation({
     ownerId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    return await confirmOrderTx(ctx, {
+    const view = await confirmOrderTx(ctx, {
       now: args.now,
       orderId: args.orderId,
       ownerId: args.ownerId,
     });
+
+    if (view.order !== undefined) {
+      await dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_CONFIRMED",
+        now: args.now,
+        page: "pages/student/earnings/index",
+        payload: buildOrderStatusPayload({
+          hint: "宠主已确认验收，酬劳按周期结算",
+          now: args.now,
+          serviceName: formatServiceLabel(
+            view.serviceCategory,
+            view.pet.name || view.community,
+          ),
+          status: "宠主已确认验收",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: view.order.studentId,
+      });
+    }
+
+    return view;
   },
   returns: taskViewValidator,
 });
@@ -376,7 +486,39 @@ export const sendOrderMessage = internalMutation({
     senderId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    return await sendOrderMessageTx(ctx, args);
+    const message = await sendOrderMessageTx(ctx, args);
+    const order = await ctx.db.get("orders", message.orderId);
+
+    if (order !== null) {
+      const now = Date.now();
+      const recipientId =
+        message.senderId === order.ownerId ? order.studentId : order.ownerId;
+      const page =
+        recipientId === order.ownerId
+          ? `pages/owner/order/index?id=${order._id}`
+          : `pages/student/fulfill/index?id=${order._id}`;
+
+      await dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_MESSAGE",
+        now,
+        page,
+        payload: buildUnreadMessagePayload({
+          content: message.content || "[图片消息]",
+          now,
+          senderName:
+            message.senderName ||
+            (message.senderRole === "OWNER" ? "宠主" : "宠托师"),
+          serviceTitle: formatServiceLabel(
+            order.serviceCategory,
+            order.community,
+          ),
+        }),
+        templateKey: "UNREAD_MESSAGE",
+        userId: recipientId,
+      });
+    }
+
+    return message;
   },
   returns: orderMessageViewValidator,
 });
@@ -509,10 +651,30 @@ export const completeRefund = internalMutation({
     id: v.id("refunds"),
   },
   handler: async (ctx, args) => {
+    const now = Date.now();
     const result = await completeRefundTx(ctx, {
-      now: Date.now(),
+      now,
       refundId: args.id,
     });
+
+    if (!result.alreadyCompleted) {
+      await dispatchSubscribeNotification(ctx, {
+        eventType: "REFUND_COMPLETED",
+        now,
+        page: `pages/owner/order/index?id=${result.order._id}`,
+        payload: buildOrderStatusPayload({
+          hint: "退款已原路退回，请注意查收",
+          now,
+          serviceName: formatServiceLabel(
+            result.order.serviceCategory,
+            result.order.community,
+          ),
+          status: "退款已完成",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: result.order.ownerId,
+      });
+    }
 
     return await hydrateAdminRefund(ctx, result.refund, {
       order: result.order,

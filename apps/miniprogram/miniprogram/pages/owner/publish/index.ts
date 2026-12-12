@@ -8,6 +8,7 @@ import {
   requestData,
 } from "../../../utils/api.js";
 import { money, tapFeedback } from "../../../utils/format.js";
+import { requestSubscribe } from "../../../utils/subscribe.js";
 
 type AgreementInfo = {
   title?: string;
@@ -834,6 +835,7 @@ Page<PublishPageData, PublishPageCustom>({
     }
 
     this.setData({ submitting: true });
+    await requestSubscribe(["ORDER_STATUS", "UNREAD_MESSAGE"]);
 
     try {
       const payload: PublishTaskPayload = {

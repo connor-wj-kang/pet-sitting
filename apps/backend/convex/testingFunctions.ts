@@ -47,6 +47,8 @@ const ALL_TABLES_BY_NAME: { [K in TableNames]: K } = {
   identityVerifications: "identityVerifications",
   leads: "leads",
   legalDocuments: "legalDocuments",
+  notificationDeliveries: "notificationDeliveries",
+  notificationSubscriptions: "notificationSubscriptions",
   orderAgreementSnapshots: "orderAgreementSnapshots",
   orderMessages: "orderMessages",
   orders: "orders",

@@ -5,6 +5,7 @@ import {
   request,
   requestData,
 } from "../../utils/api.js";
+import { requestSubscribe } from "../../utils/subscribe.js";
 
 type FaceIdResultResponse = {
   passed?: boolean;
@@ -346,6 +347,7 @@ Page<IdentityPageData, IdentityPageCustom>({
     }
 
     this.setData({ submitting: true });
+    await requestSubscribe(["AUDIT_RESULT"]);
 
     try {
       if (this.data.faceIdEnabled) {

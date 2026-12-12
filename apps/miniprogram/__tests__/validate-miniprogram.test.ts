@@ -111,7 +111,7 @@ describe("scripts/validate-miniprogram.ts", () => {
     expect(output).toContain("20 pages");
     expect(output).toContain("22 WXML files");
     expect(output).toContain("23 WXSS files");
-    expect(output).toContain("28 TS files");
+    expect(output).toContain("29 TS files");
   });
 
   it("rejects unclosed WXML tags and accepts paired image/textarea tags", () => {
