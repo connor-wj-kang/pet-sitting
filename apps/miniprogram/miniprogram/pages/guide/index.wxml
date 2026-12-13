@@ -1,0 +1,110 @@
+<nav-bar title="{{pageTitle}}" back fallback-url="{{fallbackUrl}}" />
+<pet-backdrop variant="home" />
+
+<view class="page page-no-tab guide-page {{isSitter ? 'guide-page-sitter' : 'guide-page-owner'}}">
+    <!-- 顶部手账贴纸风导览头卡 -->
+    <view class="guide-hero {{isSitter ? 'guide-hero-sitter' : 'guide-hero-owner'}}">
+        <view class="guide-hero-bg" aria-hidden="true">
+            <image class="hero-sticker hero-cat-paw" src="/assets/decor/sticker-cat-paw.svg" mode="aspectFit" />
+            <image class="hero-sticker hero-dog-paw" src="/assets/decor/sticker-dog-paw.svg" mode="aspectFit" />
+            <image class="hero-sticker hero-fur" src="/assets/decor/fur-wisps.svg" mode="aspectFit" />
+            <image
+                class="hero-sticker hero-pet"
+                src="{{isSitter ? '/assets/decor/sticker-kitty.svg' : '/assets/decor/sticker-puppy.svg'}}"
+                mode="aspectFit"
+            />
+        </view>
+        <view class="guide-hero-body">
+            <view class="hero-badge {{isSitter ? 'hero-badge-sitter' : 'hero-badge-owner'}}">
+                <image class="hero-badge-icon" src="{{isSitter ? '/assets/icons/paw-sage.svg' : '/assets/icons/paw.svg'}}" mode="aspectFit" />
+                <text>{{heroBadge}}</text>
+            </view>
+            <view class="hero-title">{{heroTitle}}</view>
+            <view class="small muted hero-desc">{{heroDesc}}</view>
+
+            <view class="quick-grid">
+                <view
+                    wx:for="{{quickLinks}}"
+                    wx:key="action"
+                    class="quick-pill {{item.primary ? (isSitter ? 'quick-pill-sitter' : 'quick-pill-owner') : ''}}"
+                    hover-class="tap-press"
+                    data-action="{{item.action}}"
+                    bindtap="onGuideAction"
+                >{{item.label}}</view>
+            </view>
+        </view>
+    </view>
+
+    <!-- 分步图文教程卡片 -->
+    <view class="step-list">
+        <view class="card step-card" wx:for="{{steps}}" wx:key="stepNo">
+            <view class="step-head">
+                <view class="step-no tabular {{isSitter ? 'step-no-sitter' : 'step-no-owner'}}">{{item.stepNo}}</view>
+                <view class="grow">
+                    <view class="tiny step-badge {{isSitter ? 'step-badge-sitter' : 'step-badge-owner'}}">{{item.badge}}</view>
+                    <view class="step-title">{{item.title}}</view>
+                </view>
+            </view>
+
+            <view class="point-list">
+                <view class="point-item" wx:for="{{item.points}}" wx:for-item="point" wx:key="title">
+                    <view class="point-dot {{isSitter ? 'point-dot-sitter' : 'point-dot-owner'}}"></view>
+                    <view class="grow">
+                        <view class="small bold point-title">{{point.title}}</view>
+                        <view class="tiny muted point-desc">{{point.desc}}</view>
+                    </view>
+                </view>
+            </view>
+
+            <view wx:if="{{item.actions.length}}" class="step-actions">
+                <view
+                    wx:for="{{item.actions}}"
+                    wx:for-item="act"
+                    wx:key="action"
+                    class="step-action-pill {{act.primary ? (isSitter ? 'step-action-sitter' : 'step-action-owner') : ''}}"
+                    hover-class="tap-press"
+                    data-action="{{act.action}}"
+                    bindtap="onGuideAction"
+                >{{act.label}}</view>
+            </view>
+        </view>
+    </view>
+
+    <!-- 常见问题手风琴 -->
+    <view class="section">
+        <view class="section-head">
+            <text class="section-title">常见问题与授权排障</text>
+            <text class="tiny tertiary">点击展开查看</text>
+        </view>
+        <view class="card faq-card">
+            <view
+                wx:for="{{faqs}}"
+                wx:key="question"
+                class="faq-item"
+                hover-class="row-hover"
+                data-index="{{index}}"
+                bindtap="toggleFaq"
+            >
+                <view class="between faq-q-row">
+                    <text class="small bold grow faq-q">{{item.question}}</text>
+                    <text class="faq-toggle">{{openFaqIndex === index ? '−' : '＋'}}</text>
+                </view>
+                <view wx:if="{{openFaqIndex === index}}" class="tiny muted faq-a">{{item.answer}}</view>
+            </view>
+        </view>
+    </view>
+
+    <!-- 协议文档与在线客服兜底 -->
+    <view class="section">
+        <view class="card help-card">
+            <view class="small bold help-title">需要人工协助或查阅合规文档？</view>
+            <view class="tiny muted help-desc">定位授权、实名审核、订单与结算问题，09:00–21:00 微信在线客服随时响应。</view>
+            <view class="help-links">
+                <view class="help-link-chip" hover-class="chip-hover" data-action="privacy_contract" bindtap="onGuideAction">隐私保护指引 ›</view>
+                <view class="help-link-chip" hover-class="chip-hover" data-action="user_agreement" bindtap="onGuideAction">用户协议 ›</view>
+                <view class="help-link-chip" hover-class="chip-hover" data-action="service_agreement" bindtap="onGuideAction">三方确认书 ›</view>
+            </view>
+            <button class="{{isSitter ? 'btn-sage' : 'btn-primary'}} help-contact-btn" open-type="contact">联系微信在线客服</button>
+        </view>
+    </view>
+</view>

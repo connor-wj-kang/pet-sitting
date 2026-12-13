@@ -1,4 +1,5 @@
 <nav-bar title="我的" />
+<pet-backdrop variant="soft" />
 
 <view class="page me-page">
     <view wx:if="{{loading}}" class="skeleton-stack">
@@ -45,6 +46,30 @@
             </view>
         </view>
 
+        <!-- 明显使用教程横幅 Bar（猫爪 + 狗爪 + 贴纸手账风背景） -->
+        <view class="guide-bar guide-bar-owner" hover-class="tap-press" bindtap="goGuide">
+            <view class="guide-bar-bg" aria-hidden="true">
+                <image class="guide-bar-sticker guide-bar-cat-paw" src="/assets/decor/sticker-cat-paw.svg" mode="aspectFit" />
+                <image class="guide-bar-sticker guide-bar-dog-paw" src="/assets/decor/sticker-dog-paw.svg" mode="aspectFit" />
+                <image class="guide-bar-sticker guide-bar-fur" src="/assets/decor/fur-wisps.svg" mode="aspectFit" />
+                <image class="guide-bar-sticker guide-bar-pet" src="/assets/decor/sticker-puppy.svg" mode="aspectFit" />
+            </view>
+            <view class="guide-bar-content">
+                <view class="guide-bar-medallion">
+                    <image class="guide-bar-medallion-img" src="/assets/decor/sticker-cat-paw.svg" mode="aspectFit" />
+                </view>
+                <view class="grow">
+                    <view class="guide-bar-kicker">
+                        <text class="guide-bar-tag guide-bar-tag-owner">新手必看</text>
+                        <text class="guide-bar-time">1 分钟上手</text>
+                    </view>
+                    <view class="guide-bar-title">宠物主使用教程</view>
+                    <view class="guide-bar-desc">服务授权 · 设置位置 · 预约下单与验收</view>
+                </view>
+                <view class="guide-bar-cta guide-bar-cta-owner">去看看 ›</view>
+            </view>
+        </view>
+
         <!-- 我的毛孩子管理模块 -->
         <view class="card manage-card">
             <view class="between manage-head">
@@ -73,7 +98,7 @@
 
             <view wx:else class="empty-pet-box" hover-class="row-hover" bindtap="goAddPet">
                 <view class="small bold">还没有添加毛孩子名片</view>
-                <view class="tiny muted empty-pet-desc">添加后首页会自动按猫/狗和天气推送每日照护贴士</view>
+                <view class="tiny muted empty-pet-desc">建好毛孩子名片，预约上门喂养或遛狗时一键勾选即可</view>
             </view>
         </view>
 
@@ -99,18 +124,6 @@
                 </view>
                 <text class="drawer-trigger-arrow">{{address ? '编辑 ›' : '添加 ›'}}</text>
             </view>
-        </view>
-
-        <!-- 切换宠护师身份 -->
-        <view class="switch-card" hover-class="tap-press" bindtap="switchStudent">
-            <view class="switch-icon-box">
-                <image class="switch-svg" src="/assets/icons/paw-sage.svg" mode="aspectFit" />
-            </view>
-            <view class="grow">
-                <view class="small bold switch-title">切换到邻里宠护师端</view>
-                <view class="tiny switch-desc">18+ 实名即可接单 · 支持早鸟 0 佣金权益</view>
-            </view>
-            <text class="switch-arrow">›</text>
         </view>
 
         <!-- 账户与安全设置 -->

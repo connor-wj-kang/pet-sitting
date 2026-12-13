@@ -7,8 +7,10 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type {
   ProfileView,
   ServiceCategory,
+  SitterRegistrationView,
   StudentView,
   UserAccountStatus,
+  UserPrimaryRole,
 } from "./validators";
 
 import { createAppError } from "../../lib/errors";
@@ -286,6 +288,22 @@ export const getEffectiveStudentFields = (
   };
 };
 
+export const resolveEffectiveIsSitter = (
+  user: Pick<Doc<"users">, "isSitter" | "studentStatus" | "studentVerified">,
+): boolean => {
+  if (user.isSitter !== undefined) {
+    return user.isSitter;
+  }
+
+  return user.studentVerified || user.studentStatus === "PENDING";
+};
+
+export const resolveEffectivePrimaryRole = (
+  user: Pick<Doc<"users">, "primaryRole">,
+): UserPrimaryRole => {
+  return user.primaryRole ?? "OWNER";
+};
+
 export const buildProfileView = async (
   ctx: MutationCtx | QueryCtx,
   user: Doc<"users">,
@@ -321,8 +339,10 @@ export const buildProfileView = async (
     identityMasked: latestIdentity?.idNumberMask ?? "",
     identityStatus: latestIdentity?.status ?? "UNVERIFIED",
     intro: user.intro,
+    isSitter: resolveEffectiveIsSitter(user),
     name: user.name,
     phoneMask: user.phoneMask,
+    primaryRole: resolveEffectivePrimaryRole(user),
     rating: user.rating,
     school: user.school,
     serviceRadiusKm: user.serviceRadiusKm,
@@ -402,10 +422,12 @@ export const buildStudentView = async (
     earlyBirdRemaining,
     id: user._id,
     intro: user.intro,
+    isSitter: resolveEffectiveIsSitter(user),
     locationEnabled,
     maxDogWeightKg:
       user.maxDogWeightKg > 0 ? user.maxDogWeightKg : MAX_WALK_DOG_WEIGHT_KG,
     name: user.name,
+    primaryRole: resolveEffectivePrimaryRole(user),
     rating: user.rating,
     school: user.school,
     serviceRadiusKm: user.serviceRadiusKm,
@@ -519,4 +541,58 @@ export const updateSitterProfileTx = async (
   await ctx.db.patch("users", user._id, patch);
 
   return await buildStudentView(ctx, { ...user, ...patch }, params.now);
+};
+
+export const registerSitterTx = async (
+  ctx: MutationCtx,
+  params: {
+    acceptedCategories?: string[];
+    intro?: string;
+    maxDogWeightKg?: number;
+    now: number;
+    userId: Id<"users">;
+  },
+): Promise<SitterRegistrationView> => {
+  const user = await getUserOrThrow(ctx, params.userId);
+  const intro = (params.intro ?? user.intro).trim();
+
+  if (charLength(intro) > MAX_INTRO_CHARS) {
+    throw createAppError("VALIDATION_ERROR", "个人简介不能超过 200 字");
+  }
+
+  const acceptedCategories =
+    params.acceptedCategories !== undefined
+      ? normalizeAcceptedCategories(params.acceptedCategories)
+      : user.acceptedCategories.length > 0
+        ? user.acceptedCategories
+        : (["FEEDING", "WALKING"] satisfies ServiceCategory[]);
+  const rawWeight = params.maxDogWeightKg ?? user.maxDogWeightKg;
+  const maxDogWeightKg = rawWeight <= 0 ? MAX_WALK_DOG_WEIGHT_KG : rawWeight;
+
+  if (maxDogWeightKg > MAX_WALK_DOG_WEIGHT_KG) {
+    throw createAppError(
+      "VALIDATION_ERROR",
+      "首期上门遛狗仅支持 15kg 以下中小型犬",
+    );
+  }
+
+  const patch = {
+    acceptedCategories,
+    intro,
+    isSitter: true,
+    maxDogWeightKg,
+    primaryRole: "SITTER" as const,
+    sitterRegisteredAt: user.sitterRegisteredAt ?? params.now,
+    updatedAt: params.now,
+  };
+
+  await ctx.db.patch("users", user._id, patch);
+
+  const updated = { ...user, ...patch };
+  const [profile, student] = await Promise.all([
+    buildProfileView(ctx, updated, params.now),
+    buildStudentView(ctx, updated, params.now),
+  ]);
+
+  return { profile, student };
 };

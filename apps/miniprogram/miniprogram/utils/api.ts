@@ -14,7 +14,9 @@ export type AuthProfile = {
   id?: string;
   identityMasked?: string;
   identityStatus?: string;
+  isSitter?: boolean;
   name?: string;
+  primaryRole?: "OWNER" | "SITTER";
   verified?: boolean;
 };
 

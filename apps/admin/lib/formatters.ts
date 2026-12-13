@@ -218,6 +218,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   STUDENT_VERIFICATION_REJECTED: "学籍审核驳回",
   USER_DISABLED: "停用用户账号",
   USER_ENABLED: "恢复用户账号",
+  USER_ROLE_UPDATED: "调整用户端角色",
   WITHDRAWAL_APPROVE: "提现审核打款",
   WITHDRAWAL_CANCEL: "撤销微信转账",
   WITHDRAWAL_REJECT: "提现审核驳回",

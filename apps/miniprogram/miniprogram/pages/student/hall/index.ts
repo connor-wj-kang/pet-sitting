@@ -1,4 +1,4 @@
-import type { AuthProfile } from "../../../utils/api.js";
+import type { AppInstance, AuthProfile } from "../../../utils/api.js";
 import type { DecoratedTask } from "../../../utils/format.js";
 
 import {
@@ -20,7 +20,6 @@ import {
 type HallPageCustom = {
   filterByCategory: (list: HallTaskView[], filter: string) => HallTaskView[];
   getCurrentLocation: () => Promise<WechatMiniprogram.GetLocationSuccessCallbackResult>;
-  goOwner: () => void;
   goTask: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
@@ -66,7 +65,9 @@ type StudentProfile = {
   doneCount?: number;
   earlyBird?: boolean;
   earlyBirdRemaining?: number;
+  isSitter?: boolean;
   name?: string;
+  primaryRole?: "OWNER" | "SITTER";
   rating?: number;
   school?: string;
   serviceRadiusKm?: number;
@@ -132,10 +133,6 @@ Page<HallPageData, HallPageCustom>({
     });
   },
 
-  goOwner() {
-    void wx.reLaunch({ url: "/pages/owner/home/index" });
-  },
-
   goTask(event) {
     void wx.navigateTo({
       url: `/pages/student/task/index?id=${event.currentTarget.dataset.id || ""}`,
@@ -159,6 +156,19 @@ Page<HallPageData, HallPageCustom>({
     this.setData({ locating: true });
 
     try {
+      const [profile, student] = await Promise.all([
+        requestData("/v1/auth/me", parseAuthProfile),
+        requestData("/v1/student/profile", parseStudentProfile),
+      ]);
+      getApp<AppInstance>().setProfile(profile);
+
+      if (student.isSitter === false) {
+        void wx.reLaunch({
+          url: "/pages/student/verify/index?entry=recruit",
+        });
+        return;
+      }
+
       const location = await this.getCurrentLocation();
       await request("/v1/student/location", {
         data: {
@@ -167,11 +177,10 @@ Page<HallPageData, HallPageCustom>({
         },
         method: "POST",
       });
-      const [profile, student, tasks] = await Promise.all([
-        requestData("/v1/auth/me", parseAuthProfile),
-        requestData("/v1/student/profile", parseStudentProfile),
-        requestData("/v1/student/tasks/available", parseTaskList),
-      ]);
+      const tasks = await requestData(
+        "/v1/student/tasks/available",
+        parseTaskList,
+      );
       const earlyBirdActive = Boolean(
         student.earlyBird && (student.earlyBirdRemaining ?? 0) > 0,
       );

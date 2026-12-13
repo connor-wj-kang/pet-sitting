@@ -47,6 +47,14 @@ const createPetRequestSchema = z.object({
   species: z.string().optional().default(""),
 });
 
+const registerSitterRequestSchema = z
+  .object({
+    acceptedCategories: z.array(z.string()).optional(),
+    intro: z.string().optional(),
+    maxDogWeightKg: z.number().optional(),
+  })
+  .strict();
+
 const updateSitterProfileRequestSchema = z.object({
   acceptedCategories: z.array(z.string()).optional(),
   intro: z.string().optional().default(""),
@@ -230,6 +238,24 @@ usersHttp.get("/sitters/:id/reviews", requireUserMiddleware, async (c) => {
   });
 
   return okData(c, reviews, 200);
+});
+
+usersHttp.post("/sitter/register", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  const body = await parseJsonBody(c, registerSitterRequestSchema);
+  const result = await c.env.runMutation(internal.users.ops.registerSitter, {
+    ...(body.acceptedCategories !== undefined
+      ? { acceptedCategories: body.acceptedCategories }
+      : {}),
+    ...(body.intro !== undefined ? { intro: body.intro } : {}),
+    ...(body.maxDogWeightKg !== undefined
+      ? { maxDogWeightKg: body.maxDogWeightKg }
+      : {}),
+    now: Date.now(),
+    userId: user._id,
+  });
+
+  return okData(c, result, 200);
 });
 
 usersHttp.post("/sitter/profile", requireUserMiddleware, async (c) => {

@@ -8,6 +8,11 @@ export const userAccountStatusValidator = v.union(
   v.literal("DISABLED"),
 );
 
+export const userPrimaryRoleValidator = v.union(
+  v.literal("OWNER"),
+  v.literal("SITTER"),
+);
+
 export const studentStatusValidator = v.union(
   v.literal("EXPIRED"),
   v.literal("PENDING"),
@@ -28,12 +33,14 @@ export const usersTable = defineTable({
   earlyBirdQuota: v.number(),
   earlyBirdUsed: v.number(),
   intro: v.string(),
+  isSitter: v.optional(v.boolean()),
   locationUpdatedAt: v.union(v.number(), v.null()),
   maxDogWeightKg: v.number(),
   name: v.string(),
   openId: v.string(),
   ownerVerified: v.boolean(),
   phoneMask: v.string(),
+  primaryRole: v.optional(userPrimaryRoleValidator),
   rating: v.number(),
   school: v.string(),
   serviceGeohash4: v.optional(v.string()),
@@ -42,6 +49,7 @@ export const usersTable = defineTable({
   serviceLongitude: v.union(v.number(), v.null()),
   serviceRadiusKm: v.number(),
   sitterLocationActive: v.optional(v.boolean()),
+  sitterRegisteredAt: v.optional(v.number()),
   studentStatus: studentStatusValidator,
   studentVerified: v.boolean(),
   updatedAt: v.number(),

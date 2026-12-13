@@ -357,6 +357,27 @@ describe("UsersPageClient", () => {
     expect(within(sheet).getByText("林宠主 的账号详情")).toBeVisible();
 
     await user.click(
+      within(sheet).getByRole("switch", { name: "开通宠护师身份" }),
+    );
+    await user.click(
+      within(sheet).getByRole("combobox", { name: "默认启动端" }),
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "宠护师端（默认接单大厅）" }),
+    );
+    await user.click(
+      within(sheet).getByRole("button", { name: "保存角色配置" }),
+    );
+
+    expect(convexClient.getMutationCalls(api.users.admin.updateRole)).toEqual([
+      {
+        id: "user_mock_owner_01",
+        isSitter: true,
+        primaryRole: "SITTER",
+      },
+    ]);
+
+    await user.click(
       within(sheet).getByRole("switch", { name: "启用早鸟 0 佣金资格" }),
     );
     const quotaInput = within(sheet).getByLabelText("早鸟免佣配额（单）");

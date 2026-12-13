@@ -28,6 +28,8 @@ import {
   getEffectiveStudentFields,
   getUserOrThrow,
   isStudentVerificationActive,
+  resolveEffectiveIsSitter,
+  resolveEffectivePrimaryRole,
 } from "./profile";
 import { MAX_WALK_DOG_WEIGHT_KG } from "./validators";
 
@@ -393,12 +395,14 @@ export const findNearbySitters = async (
         earlyBirdRemaining,
         id: user._id,
         intro: user.intro,
+        isSitter: resolveEffectiveIsSitter(user),
         locationEnabled: true,
         maxDogWeightKg:
           user.maxDogWeightKg > 0
             ? user.maxDogWeightKg
             : MAX_WALK_DOG_WEIGHT_KG,
         name: user.name,
+        primaryRole: resolveEffectivePrimaryRole(user),
         rating: user.rating,
         school: user.school,
         serviceRadiusKm: user.serviceRadiusKm,

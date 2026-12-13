@@ -1,4 +1,4 @@
-<nav-bar title="接单大厅" right-text="主人端" bind:right="goOwner" />
+<nav-bar title="接单大厅" />
 
 <view class="page hall-page">
     <view wx:if="{{loading}}" class="skeleton-stack">

@@ -1,4 +1,5 @@
 <nav-bar title="为你匹配宠护师" back />
+<pet-backdrop variant="soft" />
 
 <view class="page page-no-tab match-page">
     <view wx:if="{{loading}}" class="skeleton-stack">
@@ -86,7 +87,8 @@
                 </view>
 
                 <view class="nurse-head">
-                    <image class="avatar nurse-avatar" src="{{item.avatarUrl}}" mode="aspectFill" />
+                    <image wx:if="{{item.avatarUrl}}" class="avatar nurse-avatar" src="{{item.avatarUrl}}" mode="aspectFill" />
+                    <view wx:else class="avatar avatar-initial nurse-avatar">{{item.initial}}</view>
                     <view class="grow">
                         <view class="row nurse-name-row">
                             <text class="nurse-name">{{item.name}}</text>

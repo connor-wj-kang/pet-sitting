@@ -11,6 +11,7 @@
     "pages/profile/index",
     "pages/identity/index",
     "pages/agreement/index",
+    "pages/guide/index",
     "pages/user-agreement/index",
     "pages/student/hall/index",
     "pages/student/task/index",
@@ -28,6 +29,7 @@
   },
   "usingComponents": {
     "nav-bar": "/components/nav-bar/index",
+    "pet-backdrop": "/components/pet-backdrop/index",
     "tab-bar": "/components/tab-bar/index"
   },
   "permission": {

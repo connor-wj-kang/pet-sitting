@@ -1,6 +1,7 @@
-<nav-bar title="我的" right-text="主人端" bind:right="switchOwner" />
+<nav-bar title="{{onboardingMode ? '宠护师入驻' : '我的'}}" />
+<pet-backdrop variant="soft" />
 
-<view class="page verify-page">
+<view class="page verify-page {{onboardingMode ? 'page-no-tab' : ''}}">
     <view wx:if="{{loading}}" class="skeleton-stack">
         <view class="skeleton-card skeleton-row">
             <view class="skeleton-avatar"></view>
@@ -26,6 +27,92 @@
         </view>
     </view>
 
+    <block wx:elif="{{student && onboardingMode}}">
+        <view class="onboard-hero">
+            <view class="onboard-kicker">
+                <image class="onboard-kicker-icon" src="/assets/icons/paw-sage.svg" mode="aspectFit" />
+                <text>喂宠到家 · 邻里宠护师招募</text>
+            </view>
+            <view class="onboard-title">成为核验宠护师，用课余时间陪伴毛孩子</view>
+            <view class="tiny onboard-sub">
+                完成入驻后，你的微信账号将默认进入宠护师端，随时接附近 3–5km 上门照护单。
+            </view>
+            <view class="onboard-perks">
+                <view class="onboard-perk">
+                    <text class="onboard-perk-title">早鸟 0 佣金</text>
+                    <text class="tiny muted">前 10 单平台免抽佣</text>
+                </view>
+                <view class="onboard-perk">
+                    <text class="onboard-perk-title">秒到微信零钱</text>
+                    <text class="tiny muted">商家转账 0 手续费</text>
+                </view>
+                <view class="onboard-perk">
+                    <text class="onboard-perk-title">全程安全留痕</text>
+                    <text class="tiny muted">GPS 打卡与资金托管</text>
+                </view>
+            </view>
+        </view>
+
+        <view class="card onboard-form-card">
+            <view class="field-prompt no-top">你想承接哪些服务？（可多选）</view>
+            <view class="chips">
+                <view class="chip {{acceptFeeding ? 'chip-sitter-active' : ''}}" hover-class="chip-hover" data-value="FEEDING" bindtap="toggleCategory">上门喂养</view>
+                <view class="chip {{acceptWalking ? 'chip-sitter-active' : ''}}" hover-class="chip-hover" data-value="WALKING" bindtap="toggleCategory">上门遛狗</view>
+            </view>
+
+            <block wx:if="{{acceptWalking}}">
+                <view class="field-prompt">可承接最大犬重</view>
+                <view class="chips">
+                    <view
+                        wx:for="{{dogWeightOptions}}"
+                        wx:key="*this"
+                        class="chip {{maxDogWeightInput === item ? 'chip-sitter-active' : ''}}"
+                        hover-class="chip-hover"
+                        data-value="{{item}}"
+                        bindtap="selectMaxDogWeight"
+                    >≤ {{item}}kg</view>
+                </view>
+            </block>
+
+            <view class="field-prompt">简单介绍一下你的养宠经验（选填）</view>
+            <textarea
+                class="textarea prefs-intro"
+                disable-default-padding
+                maxlength="200"
+                cursor-spacing="24"
+                placeholder-class="field-placeholder"
+                value="{{introInput}}"
+                bindinput="onIntroInput"
+                placeholder="例如：中国农大在读，家里养猫 3 年，细心有耐心…"
+            />
+
+            <view class="agree-row" hover-class="row-hover" bindtap="toggleOnboardingAgreed">
+                <view class="agree-dot {{onboardingAgreed ? 'agree-dot-on' : ''}}">{{onboardingAgreed ? '✓' : ''}}</view>
+                <view class="tiny muted grow">
+                    <text>我已阅读并同意</text>
+                    <text class="onboard-link" catchtap="openUserAgreement">《喂宠到家用户协议与宠护师行为规范》</text>
+                    <text>，确认入驻后将默认打开宠护师接单端（接单前须完成 18+ 实名认证）。</text>
+                </view>
+            </view>
+
+            <button
+                class="btn-sage verify-submit"
+                hover-class="button-hover"
+                loading="{{registering}}"
+                disabled="{{registering}}"
+                bindtap="registerAsSitter"
+            >确认入驻，开启宠护师端</button>
+        </view>
+
+        <view class="onboard-escape" hover-class="bar-btn-hover" bindtap="goGuide">
+            先看看宠护师接单流程、定位授权与提现说明 ›
+        </view>
+
+        <view class="onboard-escape" hover-class="bar-btn-hover" bindtap="goOwnerBack">
+            误点了？我是宠物主人，返回预约首页 ›
+        </view>
+    </block>
+
     <block wx:elif="{{student}}">
         <!-- 宠护师个人暖心名片 -->
         <view class="profile-hero" hover-class="tap-press" bindtap="goProfile">
@@ -42,6 +129,30 @@
                     <view class="stat-chip"><text class="stat-num tabular">{{student.doneCount}}</text><text class="tiny tertiary">完单</text></view>
                     <view class="stat-chip"><text class="stat-num stat-num-sage tabular">¥{{availableText}}</text><text class="tiny tertiary">可结算</text></view>
                 </view>
+            </view>
+        </view>
+
+        <!-- 明显使用教程横幅 Bar（猫爪 + 狗爪 + 贴纸手账风背景） -->
+        <view class="guide-bar guide-bar-sitter" hover-class="tap-press" bindtap="goGuide">
+            <view class="guide-bar-bg" aria-hidden="true">
+                <image class="guide-bar-sticker guide-bar-cat-paw" src="/assets/decor/sticker-cat-paw.svg" mode="aspectFit" />
+                <image class="guide-bar-sticker guide-bar-dog-paw" src="/assets/decor/sticker-dog-paw.svg" mode="aspectFit" />
+                <image class="guide-bar-sticker guide-bar-fur" src="/assets/decor/fur-wisps.svg" mode="aspectFit" />
+                <image class="guide-bar-sticker guide-bar-pet" src="/assets/decor/sticker-kitty.svg" mode="aspectFit" />
+            </view>
+            <view class="guide-bar-content">
+                <view class="guide-bar-medallion">
+                    <image class="guide-bar-medallion-img" src="/assets/decor/sticker-dog-paw.svg" mode="aspectFit" />
+                </view>
+                <view class="grow">
+                    <view class="guide-bar-kicker">
+                        <text class="guide-bar-tag guide-bar-tag-sitter">接单必看</text>
+                        <text class="guide-bar-time">1 分钟上手</text>
+                    </view>
+                    <view class="guide-bar-title">宠护师接单教程</view>
+                    <view class="guide-bar-desc">实名与定位授权 · 报价打卡 · 提现零钱</view>
+                </view>
+                <view class="guide-bar-cta guide-bar-cta-sitter">去看看 ›</view>
             </view>
         </view>
 
@@ -97,18 +208,6 @@
                     <text class="menu-arrow">›</text>
                 </button>
             </view>
-        </view>
-
-        <!-- 切回主人端 -->
-        <view class="switch-owner-card" hover-class="tap-press" bindtap="switchOwner">
-            <view class="switch-owner-icon">
-                <image class="switch-svg" src="/assets/icons/paw.svg" mode="aspectFit" />
-            </view>
-            <view class="grow">
-                <view class="small bold">切换回宠物主人端</view>
-                <view class="tiny muted switch-owner-desc">给自家毛孩子约照护、看邻里动态</view>
-            </view>
-            <text class="switch-arrow">›</text>
         </view>
 
         <view class="policy-note">喂宠到家 · 仅限非医疗类室内照护 · 隐私全程加密保护</view>
@@ -236,4 +335,4 @@
     </view>
 </view>
 
-<tab-bar role="student" active="verify" />
+<tab-bar wx:if="{{!onboardingMode}}" role="student" active="verify" />

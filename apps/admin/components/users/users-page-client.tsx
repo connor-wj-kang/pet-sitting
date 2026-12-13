@@ -62,6 +62,14 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import {
   Sheet,
@@ -98,7 +106,33 @@ type UserManageFormProps = {
   user: UserItem;
 };
 
+type UserPrimaryRole = "OWNER" | "SITTER";
+
 type UserStatusFilter = "ACTIVE" | "ALL" | "DISABLED";
+
+const PRIMARY_ROLE_ITEMS: readonly {
+  label: string;
+  value: UserPrimaryRole;
+}[] = [
+  { label: "宠主端（默认首页预约）", value: "OWNER" },
+  { label: "宠护师端（默认接单大厅）", value: "SITTER" },
+];
+
+const isUserPrimaryRole = (value: unknown): value is UserPrimaryRole => {
+  return value === "OWNER" || value === "SITTER";
+};
+
+const getEffectiveIsSitter = (user: UserItem): boolean => {
+  if (user.isSitter !== undefined) {
+    return user.isSitter;
+  }
+
+  return user.studentVerified || user.studentStatus === "PENDING";
+};
+
+const getEffectivePrimaryRole = (user: UserItem): UserPrimaryRole => {
+  return user.primaryRole ?? "OWNER";
+};
 
 const MAX_DISABLE_REASON_LENGTH = 200;
 const MAX_EARLY_BIRD_QUOTA = 100;
@@ -120,10 +154,39 @@ const isUserStatusFilter = (value: unknown): value is UserStatusFilter => {
 
 const UserManageForm = ({ onClose, user }: UserManageFormProps) => {
   const updateEarlyBird = useMutation(api.users.admin.updateEarlyBird);
+  const updateRole = useMutation(api.users.admin.updateRole);
   const [earlyBirdEnabled, setEarlyBirdEnabled] = useState(user.earlyBird);
   const [quotaInput, setQuotaInput] = useState(String(user.earlyBirdQuota));
+  const [isSitter, setIsSitter] = useState(getEffectiveIsSitter(user));
+  const [primaryRole, setPrimaryRole] = useState<UserPrimaryRole>(
+    getEffectivePrimaryRole(user),
+  );
   const [errorMessage, setErrorMessage] = useState<null | string>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isSavingRole, setIsSavingRole] = useState(false);
+
+  const handleSaveRole = async () => {
+    setErrorMessage(null);
+    setIsSavingRole(true);
+
+    try {
+      await updateRole({
+        id: user._id,
+        isSitter,
+        primaryRole,
+      });
+
+      toast.add({
+        description: `已将「${user.name}」的默认启动端更新为${primaryRole === "SITTER" ? "宠护师端" : "宠主端"}。`,
+        title: "用户端角色已保存",
+        type: "success",
+      });
+    } catch (error) {
+      setErrorMessage(getAdminErrorMessage(error, "保存用户端角色失败"));
+    } finally {
+      setIsSavingRole(false);
+    }
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -178,6 +241,17 @@ const UserManageForm = ({ onClose, user }: UserManageFormProps) => {
       <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-4 pb-4">
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={user.accountStatus} />
+          <Badge
+            variant={
+              getEffectivePrimaryRole(user) === "SITTER"
+                ? "default"
+                : "secondary"
+            }
+          >
+            {getEffectivePrimaryRole(user) === "SITTER"
+              ? "默认宠护师端"
+              : "默认宠主端"}
+          </Badge>
           {user.ownerVerified ? (
             <Badge variant="secondary">已认证宠主</Badge>
           ) : (
@@ -273,6 +347,87 @@ const UserManageForm = ({ onClose, user }: UserManageFormProps) => {
             </AlertDescription>
           </Alert>
         ) : null}
+
+        <Separator />
+
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1">
+            <h3 className="text-sm font-medium">小程序端角色与默认入口</h3>
+            <p className="text-xs text-muted-foreground">
+              小程序已移除端内手动切换按钮；用户下次打开小程序时将按此配置自动进入对应端。
+            </p>
+          </div>
+
+          <FieldGroup>
+            <Field orientation="horizontal">
+              <FieldLabel htmlFor="user-is-sitter">开通宠护师身份</FieldLabel>
+              <Switch
+                checked={isSitter}
+                disabled={isSavingRole}
+                id="user-is-sitter"
+                onCheckedChange={(checked) => {
+                  setIsSitter(checked);
+
+                  if (!checked && primaryRole === "SITTER") {
+                    setPrimaryRole("OWNER");
+                  }
+                }}
+              />
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor="user-primary-role">默认启动端</FieldLabel>
+              <Select
+                items={PRIMARY_ROLE_ITEMS}
+                onValueChange={(value) => {
+                  if (isUserPrimaryRole(value)) {
+                    setPrimaryRole(value);
+
+                    if (value === "SITTER") {
+                      setIsSitter(true);
+                    }
+                  }
+                }}
+                value={primaryRole}
+              >
+                <SelectTrigger
+                  aria-label="默认启动端"
+                  disabled={isSavingRole}
+                  id="user-primary-role"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {PRIMARY_ROLE_ITEMS.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <FieldDescription>
+                设为「宠护师端」时将自动开启宠护师身份；变更立即生效并写入审计日志。
+              </FieldDescription>
+            </Field>
+          </FieldGroup>
+
+          <div className="flex justify-end">
+            <Button
+              disabled={isSavingRole}
+              onClick={() => {
+                void handleSaveRole();
+              }}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              {isSavingRole ? <Spinner data-icon="inline-start" /> : null}
+              保存角色配置
+            </Button>
+          </div>
+        </div>
 
         <Separator />
 
@@ -508,6 +663,17 @@ const UsersPageClient = () => {
               <TableCell>
                 <div className="flex flex-col items-start gap-1">
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge
+                      variant={
+                        getEffectivePrimaryRole(user) === "SITTER"
+                          ? "default"
+                          : "outline"
+                      }
+                    >
+                      {getEffectivePrimaryRole(user) === "SITTER"
+                        ? "宠护师端"
+                        : "宠主端"}
+                    </Badge>
                     {user.ownerVerified ? (
                       <Badge variant="secondary">已认证宠主</Badge>
                     ) : null}

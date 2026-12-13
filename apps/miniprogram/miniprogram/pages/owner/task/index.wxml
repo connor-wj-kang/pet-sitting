@@ -1,4 +1,5 @@
 <nav-bar title="{{navTitle}}" back />
+<pet-backdrop variant="soft" />
 
 <view class="page page-no-tab task-page">
     <view wx:if="{{loading}}" class="skeleton-stack">

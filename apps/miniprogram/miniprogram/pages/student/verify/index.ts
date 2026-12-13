@@ -1,8 +1,11 @@
+import type { AppInstance, AuthProfile } from "../../../utils/api.js";
+
 import {
   createApiError,
   getErrorMessage,
   isRecord,
   mediaUrl,
+  parseAuthProfile,
   request,
   requestData,
 } from "../../../utils/api.js";
@@ -31,15 +34,22 @@ type MenuItem = {
   label: string;
 };
 
+type RegisterSitterResponse = {
+  profile: AuthProfile;
+  student: StudentProfileResponse;
+};
+
 type StudentProfileResponse = {
   acceptedCategories?: string[];
   avatar?: string;
   doneCount?: number;
   intro?: string;
+  isSitter?: boolean;
   locationEnabled?: boolean;
   major?: string;
   maxDogWeightKg?: number;
   name?: string;
+  primaryRole?: "OWNER" | "SITTER";
   rating?: number;
   school?: string;
   serviceRadiusKm?: number;
@@ -60,7 +70,9 @@ type VerifyField =
 type VerifyPageCustom = {
   closeChsiSheet: () => void;
   closePrefsSheet: () => void;
+  goGuide: () => void;
   goIdentity: () => void;
+  goOwnerBack: () => void;
   goProfile: () => void;
   loadProfile: () => Promise<void>;
   noop: () => void;
@@ -81,6 +93,8 @@ type VerifyPageCustom = {
   ) => void;
   openChsiSheet: () => void;
   openPrefsSheet: () => void;
+  openUserAgreement: () => void;
+  registerAsSitter: () => Promise<void>;
   retry: () => void;
   savePreferences: () => Promise<void>;
   selectMaxDogWeight: (
@@ -99,7 +113,6 @@ type VerifyPageCustom = {
   ) => void;
   showVerificationHelp: () => void;
   submitVerification: () => Promise<void>;
-  switchOwner: () => void;
   toggleAgreed: () => void;
   toggleCategory: (
     event: WechatMiniprogram.TouchEvent<
@@ -108,6 +121,7 @@ type VerifyPageCustom = {
       { value?: string }
     >,
   ) => void;
+  toggleOnboardingAgreed: () => void;
 };
 
 type VerifyPageData = {
@@ -133,9 +147,12 @@ type VerifyPageData = {
   majorInput: string;
   maxDogWeightInput: number;
   menu: MenuItem[];
+  onboardingAgreed: boolean;
+  onboardingMode: boolean;
   radiusInput: number;
   radiusOptions: number[];
   realNameInput: string;
+  registering: boolean;
   reviewNote: string;
   savingPrefs: boolean;
   schoolInput: string;
@@ -223,6 +240,19 @@ const parseIdentityVerificationResponse = (
   return value;
 };
 
+const parseRegisterSitterResponse = (
+  value: unknown,
+): RegisterSitterResponse => {
+  if (!isRecord(value)) {
+    throw createApiError("宠护师入驻返回格式不正确");
+  }
+
+  return {
+    profile: parseAuthProfile(value.profile),
+    student: parseStudentProfileResponse(value.student),
+  };
+};
+
 Page<VerifyPageData, VerifyPageCustom>({
   closeChsiSheet() {
     this.setData({ showChsiSheet: false });
@@ -257,9 +287,12 @@ Page<VerifyPageData, VerifyPageCustom>({
     majorInput: "",
     maxDogWeightInput: 15,
     menu: MENU,
+    onboardingAgreed: false,
+    onboardingMode: false,
     radiusInput: 5,
     radiusOptions: RADIUS_OPTIONS,
     realNameInput: "",
+    registering: false,
     reviewNote: "",
     savingPrefs: false,
     schoolInput: "",
@@ -270,9 +303,19 @@ Page<VerifyPageData, VerifyPageCustom>({
     submitting: false,
   },
 
+  goGuide() {
+    tapFeedback();
+    void wx.navigateTo({ url: "/pages/guide/index?role=student" });
+  },
+
   goIdentity() {
     tapFeedback();
     void wx.navigateTo({ url: "/pages/identity/index" });
+  },
+
+  goOwnerBack() {
+    tapFeedback();
+    void wx.reLaunch({ url: "/pages/owner/home/index" });
   },
 
   goProfile() {
@@ -346,6 +389,7 @@ Page<VerifyPageData, VerifyPageCustom>({
 
           return item;
         }),
+        onboardingMode: student.isSitter === false,
         radiusInput: radiusKm,
         reviewNote: student.verificationNote || "",
         schoolInput: student.school || "",
@@ -438,6 +482,69 @@ Page<VerifyPageData, VerifyPageCustom>({
   openPrefsSheet() {
     tapFeedback();
     this.setData({ showPrefsSheet: true });
+  },
+
+  openUserAgreement() {
+    tapFeedback();
+    void wx.navigateTo({ url: "/pages/user-agreement/index?role=sitter" });
+  },
+
+  async registerAsSitter() {
+    if (this.data.registering) {
+      return;
+    }
+
+    const acceptedCategories: string[] = [];
+
+    if (this.data.acceptFeeding) {
+      acceptedCategories.push("FEEDING");
+    }
+
+    if (this.data.acceptWalking) {
+      acceptedCategories.push("WALKING");
+    }
+
+    if (acceptedCategories.length === 0) {
+      void wx.showToast({ icon: "none", title: "请至少选择一项可接服务品类" });
+      return;
+    }
+
+    if (!this.data.onboardingAgreed) {
+      void wx.showToast({
+        icon: "none",
+        title: "请先勾选同意用户协议与宠护师行为规范",
+      });
+      return;
+    }
+
+    tapFeedback();
+    this.setData({ registering: true });
+    await requestSubscribe(["AUDIT_RESULT", "ORDER_STATUS"]);
+
+    try {
+      const registered = await requestData(
+        "/v1/sitter/register",
+        parseRegisterSitterResponse,
+        {
+          data: {
+            acceptedCategories,
+            intro: this.data.introInput.trim(),
+            maxDogWeightKg: this.data.maxDogWeightInput,
+          },
+          method: "POST",
+        },
+      );
+      getApp<AppInstance>().setProfile(registered.profile);
+      void wx.showToast({
+        icon: "success",
+        title: "入驻成功，欢迎加入宠护师端",
+      });
+      void wx.reLaunch({ url: "/pages/student/hall/index" });
+    } catch (error) {
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+    } finally {
+      this.setData({ registering: false });
+    }
   },
 
   retry() {
@@ -617,11 +724,6 @@ Page<VerifyPageData, VerifyPageCustom>({
     }
   },
 
-  switchOwner() {
-    tapFeedback();
-    void wx.reLaunch({ url: "/pages/owner/home/index" });
-  },
-
   toggleAgreed() {
     tapFeedback();
     this.setData({ agreed: !this.data.agreed });
@@ -639,5 +741,10 @@ Page<VerifyPageData, VerifyPageCustom>({
     if (value === "WALKING") {
       this.setData({ acceptWalking: !this.data.acceptWalking });
     }
+  },
+
+  toggleOnboardingAgreed() {
+    tapFeedback();
+    this.setData({ onboardingAgreed: !this.data.onboardingAgreed });
   },
 });

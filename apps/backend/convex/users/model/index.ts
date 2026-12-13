@@ -17,6 +17,9 @@ export {
   getUserOrThrow,
   hydrateAdminUser,
   isStudentVerificationActive,
+  registerSitterTx,
+  resolveEffectiveIsSitter,
+  resolveEffectivePrimaryRole,
   updateProfileTx,
   updateSitterProfileTx,
   validateDisableReason,
@@ -31,6 +34,7 @@ export {
   profileViewValidator,
   reviewViewValidator,
   sitterMatchResultValidator,
+  sitterRegistrationViewValidator,
   studentLocationViewValidator,
   studentViewValidator,
 } from "./validators";

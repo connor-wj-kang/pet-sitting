@@ -5,6 +5,7 @@ import {
 import { v } from "convex/values";
 
 import { recordAuditLog } from "../lib/audit";
+import { createAppError } from "../lib/errors";
 import { adminMutation, adminQuery } from "../lib/functions";
 import {
   adminUserItemValidator,
@@ -15,7 +16,7 @@ import {
   validateDisableReason,
   validateEarlyBirdQuota,
 } from "./model";
-import { userAccountStatusValidator } from "./schema";
+import { userAccountStatusValidator, userPrimaryRoleValidator } from "./schema";
 
 export const list = adminQuery({
   args: {
@@ -153,6 +154,49 @@ export const updateEarlyBird = adminMutation({
       action: "SITTER_EARLY_BIRD_UPDATED",
       actor: ctx.admin.actor,
       detail: "调整早鸟 0 佣金资格",
+      resourceId: existing._id,
+      resourceType: "user",
+    });
+
+    return await hydrateAdminUser(ctx, {
+      ...existing,
+      ...patch,
+    });
+  },
+  returns: adminUserItemValidator,
+});
+
+export const updateRole = adminMutation({
+  args: {
+    id: v.id("users"),
+    isSitter: v.boolean(),
+    primaryRole: userPrimaryRoleValidator,
+  },
+  handler: async (ctx, args) => {
+    if (args.primaryRole === "SITTER" && !args.isSitter) {
+      throw createAppError(
+        "VALIDATION_ERROR",
+        "需先开通宠护师身份，才能将默认端设为宠护师端",
+      );
+    }
+
+    const existing = await getUserOrThrow(ctx, args.id);
+    const now = Date.now();
+    const patch = {
+      isSitter: args.isSitter,
+      primaryRole: args.primaryRole,
+      ...(args.isSitter
+        ? { sitterRegisteredAt: existing.sitterRegisteredAt ?? now }
+        : {}),
+      updatedAt: now,
+    };
+
+    await ctx.db.patch("users", existing._id, patch);
+
+    await recordAuditLog(ctx, {
+      action: "USER_ROLE_UPDATED",
+      actor: ctx.admin.actor,
+      detail: `默认端：${args.primaryRole === "SITTER" ? "宠护师端" : "宠主端"} · 宠护师身份：${args.isSitter ? "已开通" : "未开通"}`,
       resourceId: existing._id,
       resourceType: "user",
     });

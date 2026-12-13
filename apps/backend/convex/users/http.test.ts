@@ -1160,4 +1160,103 @@ describe("users HTTP router & ops", () => {
     expect(denseMatchJson.data.expandedTo10Km).toBe(false);
     expect(denseMatchJson.data.sitters).toHaveLength(5);
   });
+
+  test("registers a sitter via POST /v1/sitter/register and persists primaryRole across logins", async () => {
+    vi.stubEnv("DEV_AUTH", "true");
+    const t = createTestConvex();
+    const fetchUsers = createUsersFetcher(t);
+
+    const loginRes = await fetchUsers(
+      "/v1/auth/wechat/login",
+      jsonInit({ deviceId: "dev_sitter_reg", nickname: "小李同学" }),
+    );
+    expect(loginRes.status).toBe(200);
+    const loginJson = (await loginRes.json()) as {
+      data: {
+        profile: { isSitter: boolean; primaryRole: string };
+        token: string;
+      };
+    };
+    expect(loginJson.data.profile.isSitter).toBe(false);
+    expect(loginJson.data.profile.primaryRole).toBe("OWNER");
+
+    const invalidWeight = await fetchUsers(
+      "/v1/sitter/register",
+      jsonInit(
+        {
+          acceptedCategories: ["FEEDING", "WALKING"],
+          intro: "农大动医本科在读",
+          maxDogWeightKg: 25,
+        },
+        loginJson.data.token,
+      ),
+    );
+    expect(invalidWeight.status).toBe(400);
+
+    const tooLongIntro = await fetchUsers(
+      "/v1/sitter/register",
+      jsonInit({ intro: "猫".repeat(201) }, loginJson.data.token),
+    );
+    expect(tooLongIntro.status).toBe(400);
+
+    const registerRes = await fetchUsers(
+      "/v1/sitter/register",
+      jsonInit(
+        {
+          acceptedCategories: ["FEEDING"],
+          intro: "农大西区同学，熟悉多猫照护",
+          maxDogWeightKg: 10,
+        },
+        loginJson.data.token,
+      ),
+    );
+    expect(registerRes.status).toBe(200);
+    const registerJson = (await registerRes.json()) as {
+      data: {
+        profile: { isSitter: boolean; primaryRole: string };
+        student: {
+          acceptedCategories: string[];
+          intro: string;
+          isSitter: boolean;
+          primaryRole: string;
+        };
+      };
+    };
+    expect(registerJson.data.profile).toMatchObject({
+      isSitter: true,
+      primaryRole: "SITTER",
+    });
+    expect(registerJson.data.student).toMatchObject({
+      acceptedCategories: ["FEEDING"],
+      intro: "农大西区同学，熟悉多猫照护",
+      isSitter: true,
+      primaryRole: "SITTER",
+    });
+
+    const reloginRes = await fetchUsers(
+      "/v1/auth/wechat/login",
+      jsonInit({ deviceId: "dev_sitter_reg" }),
+    );
+    expect(reloginRes.status).toBe(200);
+    expect(await reloginRes.json()).toMatchObject({
+      data: {
+        isNewUser: false,
+        profile: {
+          isSitter: true,
+          primaryRole: "SITTER",
+        },
+      },
+    });
+
+    const idempotentRes = await fetchUsers(
+      "/v1/sitter/register",
+      jsonInit({}, loginJson.data.token),
+    );
+    expect(idempotentRes.status).toBe(200);
+    expect(await idempotentRes.json()).toMatchObject({
+      data: {
+        profile: { isSitter: true, primaryRole: "SITTER" },
+      },
+    });
+  });
 });
