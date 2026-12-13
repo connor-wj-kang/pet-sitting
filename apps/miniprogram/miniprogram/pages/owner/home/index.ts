@@ -305,9 +305,13 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
       const home = await requestData("/v1/owner/home", parseOwnerHomeResponse);
 
       if (home.profile) {
-        getApp<AppInstance>().setProfile(home.profile);
+        const app = getApp<AppInstance>();
+        app.setProfile(home.profile);
+        const allowOwner =
+          Boolean(this.allowOwnerOverride) ||
+          Boolean(app.globalData.ownerOverride);
 
-        if (!this.allowOwnerOverride && home.profile.primaryRole === "SITTER") {
+        if (!allowOwner && home.profile.primaryRole === "SITTER") {
           void wx.reLaunch({ url: "/pages/student/hall/index" });
           return;
         }
@@ -441,13 +445,17 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
   noop() {},
 
   onLoad(options: Record<string, string | undefined>) {
+    const app = getApp<AppInstance>();
     const forceOwner = options.role === "owner";
-    this.allowOwnerOverride = forceOwner;
 
-    if (
-      !forceOwner &&
-      getApp<AppInstance>().globalData.profile?.primaryRole === "SITTER"
-    ) {
+    if (forceOwner) {
+      app.globalData.ownerOverride = true;
+    }
+
+    const allowOwner = forceOwner || Boolean(app.globalData.ownerOverride);
+    this.allowOwnerOverride = allowOwner;
+
+    if (!allowOwner && app.globalData.profile?.primaryRole === "SITTER") {
       void wx.reLaunch({ url: "/pages/student/hall/index" });
       return;
     }

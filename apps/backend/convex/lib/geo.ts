@@ -1,6 +1,6 @@
 export const EARTH_RADIUS_KM = 6371.0088;
 export const DEFAULT_DISPATCH_RADIUS_KM = 5;
-export const MAX_DISPATCH_RADIUS_KM = 5;
+export const MAX_DISPATCH_RADIUS_KM = 20;
 export const DEFAULT_GEOHASH_PRECISION = 7;
 
 type GeohashBounds = {

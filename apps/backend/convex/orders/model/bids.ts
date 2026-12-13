@@ -1,4 +1,4 @@
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import type { TaskView } from "./validators";
 
@@ -79,17 +79,20 @@ export const submitBidTx = async (
     throw createAppError("CONFLICT", "报价已截止");
   }
 
-  if (
+  const isDirectTask =
     task.mode === "direct" &&
     task.targetSitterId !== null &&
-    task.targetSitterId !== undefined &&
-    task.targetSitterId !== params.studentId
-  ) {
+    task.targetSitterId !== undefined;
+
+  if (isDirectTask && task.targetSitterId !== params.studentId) {
     throw createAppError(
       "FORBIDDEN",
-      "该任务为熟人指定直约单，仅被指定宠护师可响应",
+      "该任务为指定直约单，仅被指定宠护师可响应",
     );
   }
+
+  const isTargetedDirect =
+    isDirectTask && task.targetSitterId === params.studentId;
 
   if (!effectiveAcceptedCategories(student).includes(task.serviceCategory)) {
     throw createAppError("FORBIDDEN", "你的服务偏好未开启该品类");
@@ -102,38 +105,44 @@ export const submitBidTx = async (
     throw createAppError("FORBIDDEN", "狗狗体重超出你设置的可接上限");
   }
 
-  const studentLat = student.serviceLatitude ?? 0;
-  const studentLng = student.serviceLongitude ?? 0;
+  if (!isTargetedDirect) {
+    const studentLat = student.serviceLatitude ?? 0;
+    const studentLng = student.serviceLongitude ?? 0;
 
-  if (!isValidCoord(studentLat, studentLng)) {
-    throw createAppError("LOCATION_REQUIRED", "请先开启定位后再报价");
-  }
+    if (!isValidCoord(studentLat, studentLng)) {
+      throw createAppError("LOCATION_REQUIRED", "请先开启定位后再报价");
+    }
 
-  const taskLat = task.latitude ?? 0;
-  const taskLng = task.longitude ?? 0;
+    const taskLat = task.latitude ?? 0;
+    const taskLng = task.longitude ?? 0;
 
-  if (!isValidCoord(taskLat, taskLng)) {
-    throw createAppError("CONFLICT", "该任务缺少有效服务位置，无法报价");
-  }
+    if (!isValidCoord(taskLat, taskLng)) {
+      throw createAppError("CONFLICT", "该任务缺少有效服务位置，无法报价");
+    }
 
-  const radius = effectiveServiceRadiusKm(student);
+    const radius = effectiveServiceRadiusKm(student);
 
-  if (haversineDistanceKm(studentLat, studentLng, taskLat, taskLng) > radius) {
-    throw createAppError(
-      "FORBIDDEN",
-      "任务距离超过接单范围，仅可承接 5 公里内任务",
-    );
+    if (
+      haversineDistanceKm(studentLat, studentLng, taskLat, taskLng) > radius
+    ) {
+      throw createAppError("FORBIDDEN", "任务距离超过接单范围");
+    }
   }
 
   let priceFen = params.priceFen ?? 0;
 
-  if (task.mode === "fixed") {
+  if (task.mode === "fixed" || isTargetedDirect) {
     if (priceFen === 0) {
       priceFen = task.budgetFen;
     }
 
     if (priceFen !== task.budgetFen) {
-      throw createAppError("VALIDATION_ERROR", "一口价任务需按固定价格响应");
+      throw createAppError(
+        "VALIDATION_ERROR",
+        isTargetedDirect
+          ? "指定直约单需按约定服务费确认接单"
+          : "一口价任务需按固定价格响应",
+      );
     }
   }
 
@@ -219,7 +228,18 @@ export const submitBidTx = async (
     version: params.agreementVersion,
   });
 
-  const view = await buildTaskView(ctx, task, params.studentId, {
+  const nextTask = isTargetedDirect
+    ? await finalizeTaskOrderTx(ctx, {
+        bidId,
+        now: params.now,
+        ownerId: task.ownerId,
+        priceFen,
+        studentId: params.studentId,
+        task,
+      })
+    : task;
+
+  const view = await buildTaskView(ctx, nextTask, params.studentId, {
     detail: true,
     now: params.now,
     ownerView: false,
@@ -227,6 +247,260 @@ export const submitBidTx = async (
   });
 
   return sanitizeTaskViewForSitter(view);
+};
+
+export const declineDirectTaskTx = async (
+  ctx: MutationCtx,
+  params: {
+    now: number;
+    studentId: Id<"users">;
+    taskId: string;
+  },
+): Promise<TaskView> => {
+  const [task, piiKeys] = await Promise.all([
+    getTaskByRawIdOrThrow(ctx, params.taskId),
+    getConfiguredPiiKeySet(),
+  ]);
+
+  if (task.mode !== "direct" || task.targetSitterId !== params.studentId) {
+    throw createAppError("FORBIDDEN", "无权操作该直约邀请");
+  }
+
+  if (task.status !== "BIDDING") {
+    throw createAppError("CONFLICT", "该直约邀请已处理或已关闭");
+  }
+
+  const taskPatch = {
+    status: "CANCELLED" as const,
+  };
+
+  await ctx.db.patch("tasks", task._id, taskPatch);
+
+  for await (const bid of ctx.db
+    .query("bids")
+    .withIndex("by_task_id_and_status", (q) =>
+      q.eq("taskId", task._id).eq("status", "ACTIVE"),
+    )) {
+    await ctx.db.patch("bids", bid._id, {
+      status: "INVALIDATED",
+      updatedAt: params.now,
+    });
+  }
+
+  const view = await buildTaskView(
+    ctx,
+    { ...task, ...taskPatch },
+    params.studentId,
+    {
+      detail: true,
+      now: params.now,
+      ownerView: false,
+      piiKeys,
+    },
+  );
+
+  return sanitizeTaskViewForSitter(view);
+};
+
+const finalizeTaskOrderTx = async (
+  ctx: MutationCtx,
+  params: {
+    bidId: Id<"bids">;
+    now: number;
+    ownerId: Id<"users">;
+    priceFen: number;
+    studentId: Id<"users">;
+    task: Doc<"tasks">;
+  },
+): Promise<Doc<"tasks">> => {
+  const { bidId, now, ownerId, priceFen, studentId, task } = params;
+  const sitter = await ctx.db.get("users", studentId);
+
+  if (
+    sitter === null ||
+    !sitter.ownerVerified ||
+    sitter.accountStatus === "DISABLED"
+  ) {
+    throw createAppError("CONFLICT", "该宠护师实名或账号状态异常");
+  }
+
+  const [ownerDef, sitterDef, ownerAcceptance, sitterAcceptance] =
+    await Promise.all([
+      getCurrentAgreement(AGREEMENT_ROLE_OWNER),
+      getCurrentAgreement(AGREEMENT_ROLE_SITTER),
+      ctx.db
+        .query("agreementAcceptances")
+        .withIndex("by_task_id_and_role_and_user_id", (q) =>
+          q
+            .eq("taskId", task._id)
+            .eq("role", AGREEMENT_ROLE_OWNER)
+            .eq("userId", ownerId),
+        )
+        .first(),
+      ctx.db
+        .query("agreementAcceptances")
+        .withIndex("by_task_id_and_role_and_user_id", (q) =>
+          q
+            .eq("taskId", task._id)
+            .eq("role", AGREEMENT_ROLE_SITTER)
+            .eq("userId", studentId),
+        )
+        .first(),
+    ]);
+
+  if (
+    ownerDef === null ||
+    sitterDef === null ||
+    ownerAcceptance === null ||
+    sitterAcceptance === null ||
+    ownerAcceptance.agreementVersion !== ownerDef.version ||
+    ownerAcceptance.contentHash !== ownerDef.contentHash ||
+    sitterAcceptance.agreementVersion !== sitterDef.version ||
+    sitterAcceptance.contentHash !== sitterDef.contentHash
+  ) {
+    throw createAppError(
+      "CONFLICT",
+      "双方尚未确认当前版本的服务协议，不能成交",
+    );
+  }
+
+  for await (const existingOrder of ctx.db
+    .query("orders")
+    .withIndex("by_task_id", (q) => q.eq("taskId", task._id))) {
+    if (ACTIVE_ORDER_STATUSES.has(existingOrder.status)) {
+      throw createAppError("CONFLICT", "任务已经成交，请刷新");
+    }
+  }
+
+  const slots = computeReservationSlots(
+    task.startAt,
+    task.timeWindow,
+    task.visitDays,
+  );
+
+  for (const slotAt of slots) {
+    const slotConflict = await ctx.db
+      .query("studentSlots")
+      .withIndex("by_student_id_and_slot_at", (q) =>
+        q.eq("studentId", studentId).eq("slotAt", slotAt),
+      )
+      .first();
+
+    if (slotConflict !== null) {
+      throw createAppError("CONFLICT", "该宠护师在预约时段内已有其他有效订单");
+    }
+  }
+
+  const pricing = await computeOrderPricing(ctx, {
+    baseAmountFen: priceFen,
+    ownerId,
+    serviceCategory: task.serviceCategory,
+    sitterId: studentId,
+  });
+
+  const payDeadlineAt = now + PAYMENT_TIMEOUT_MS;
+  const orderId = await ctx.db.insert("orders", {
+    amountFen: pricing.ownerPayFen,
+    autoConfirmAt: null,
+    baseAmountFen: pricing.baseAmountFen,
+    bidId,
+    checkInAt: null,
+    community: task.community,
+    completedAt: null,
+    confirmedAt: null,
+    feeFen: pricing.platformRevenueFen,
+    ownerFeeFen: pricing.ownerFeeFen,
+    ownerId,
+    paidAt: null,
+    paymentKey: "",
+    petId: task.petId,
+    pricingSnapshot: pricing,
+    ratingStars: null,
+    serviceCategory: task.serviceCategory,
+    serviceDate: task.serviceDate,
+    sitterFeeFen: pricing.sitterFeeFen,
+    status: "UNPAID",
+    studentFen: pricing.sitterPayoutFen,
+    studentId,
+    taskId: task._id,
+    timeWindow: task.timeWindow,
+  });
+
+  for (const slotAt of slots) {
+    await ctx.db.insert("studentSlots", {
+      orderId,
+      slotAt,
+      studentId,
+    });
+  }
+
+  const taskPatch = {
+    orderId,
+    payDeadlineAt,
+    priceFen: pricing.ownerPayFen,
+    status: "PENDING_PAYMENT" as const,
+    winnerBidId: bidId,
+  };
+
+  await ctx.db.patch("tasks", task._id, taskPatch);
+
+  await ctx.db.patch("bids", bidId, {
+    status: "WON",
+    updatedAt: now,
+  });
+
+  for await (const otherBid of ctx.db
+    .query("bids")
+    .withIndex("by_task_id_and_status", (q) =>
+      q.eq("taskId", task._id).eq("status", "ACTIVE"),
+    )) {
+    if (otherBid._id !== bidId) {
+      await ctx.db.patch("bids", otherBid._id, {
+        status: "INVALIDATED",
+        updatedAt: now,
+      });
+    }
+  }
+
+  for await (const visit of ctx.db
+    .query("taskVisits")
+    .withIndex("by_task_id_and_day_index", (q) => q.eq("taskId", task._id))) {
+    await ctx.db.patch("taskVisits", visit._id, { orderId });
+  }
+
+  await Promise.all([
+    ctx.db.patch("agreementAcceptances", ownerAcceptance._id, { orderId }),
+    ctx.db.patch("agreementAcceptances", sitterAcceptance._id, { orderId }),
+    ctx.db.insert("orderAgreementSnapshots", {
+      agreementVersion: ownerDef.version,
+      content: ownerDef.content,
+      contentHash: ownerDef.contentHash,
+      orderId,
+      ownerAcceptance: {
+        acceptedAt: ownerAcceptance.acceptedAt,
+        clientIp: ownerAcceptance.clientIp,
+        contentHash: ownerAcceptance.contentHash,
+        id: ownerAcceptance._id,
+        requiredItems: [...ownerAcceptance.requiredItems],
+        role: AGREEMENT_ROLE_OWNER,
+        userAgent: ownerAcceptance.userAgent,
+        userId: ownerId,
+      },
+      sitterAcceptance: {
+        acceptedAt: sitterAcceptance.acceptedAt,
+        clientIp: sitterAcceptance.clientIp,
+        contentHash: sitterAcceptance.contentHash,
+        id: sitterAcceptance._id,
+        requiredItems: [...sitterAcceptance.requiredItems],
+        role: AGREEMENT_ROLE_SITTER,
+        userAgent: sitterAcceptance.userAgent,
+        userId: studentId,
+      },
+      title: ownerDef.title,
+    }),
+  ]);
+
+  return { ...task, ...taskPatch };
 };
 
 export const awardTaskTx = async (
@@ -267,193 +541,16 @@ export const awardTaskTx = async (
     throw createAppError("CONFLICT", "报价已失效，请刷新后重试");
   }
 
-  const sitter = await ctx.db.get("users", bid.studentId);
-
-  if (
-    sitter === null ||
-    !sitter.ownerVerified ||
-    sitter.accountStatus === "DISABLED"
-  ) {
-    throw createAppError("CONFLICT", "该宠护师实名或账号状态异常");
-  }
-
-  const [ownerDef, sitterDef, ownerAcceptance, sitterAcceptance] =
-    await Promise.all([
-      getCurrentAgreement(AGREEMENT_ROLE_OWNER),
-      getCurrentAgreement(AGREEMENT_ROLE_SITTER),
-      ctx.db
-        .query("agreementAcceptances")
-        .withIndex("by_task_id_and_role_and_user_id", (q) =>
-          q
-            .eq("taskId", task._id)
-            .eq("role", AGREEMENT_ROLE_OWNER)
-            .eq("userId", params.ownerId),
-        )
-        .first(),
-      ctx.db
-        .query("agreementAcceptances")
-        .withIndex("by_task_id_and_role_and_user_id", (q) =>
-          q
-            .eq("taskId", task._id)
-            .eq("role", AGREEMENT_ROLE_SITTER)
-            .eq("userId", bid.studentId),
-        )
-        .first(),
-    ]);
-
-  if (
-    ownerDef === null ||
-    sitterDef === null ||
-    ownerAcceptance === null ||
-    sitterAcceptance === null ||
-    ownerAcceptance.agreementVersion !== ownerDef.version ||
-    ownerAcceptance.contentHash !== ownerDef.contentHash ||
-    sitterAcceptance.agreementVersion !== sitterDef.version ||
-    sitterAcceptance.contentHash !== sitterDef.contentHash
-  ) {
-    throw createAppError(
-      "CONFLICT",
-      "双方尚未确认当前版本的服务协议，不能成交",
-    );
-  }
-
-  for await (const existingOrder of ctx.db
-    .query("orders")
-    .withIndex("by_task_id", (q) => q.eq("taskId", task._id))) {
-    if (ACTIVE_ORDER_STATUSES.has(existingOrder.status)) {
-      throw createAppError("CONFLICT", "任务已经成交，请刷新");
-    }
-  }
-
-  const slots = computeReservationSlots(
-    task.startAt,
-    task.timeWindow,
-    task.visitDays,
-  );
-
-  for (const slotAt of slots) {
-    const slotConflict = await ctx.db
-      .query("studentSlots")
-      .withIndex("by_student_id_and_slot_at", (q) =>
-        q.eq("studentId", bid.studentId).eq("slotAt", slotAt),
-      )
-      .first();
-
-    if (slotConflict !== null) {
-      throw createAppError("CONFLICT", "该宠护师在预约时段内已有其他有效订单");
-    }
-  }
-
-  const pricing = await computeOrderPricing(ctx, {
-    baseAmountFen: bid.priceFen,
-    ownerId: params.ownerId,
-    serviceCategory: task.serviceCategory,
-    sitterId: bid.studentId,
-  });
-
-  const payDeadlineAt = params.now + PAYMENT_TIMEOUT_MS;
-  const orderId = await ctx.db.insert("orders", {
-    amountFen: pricing.ownerPayFen,
-    autoConfirmAt: null,
-    baseAmountFen: pricing.baseAmountFen,
+  const updatedTask = await finalizeTaskOrderTx(ctx, {
     bidId: bid._id,
-    checkInAt: null,
-    community: task.community,
-    completedAt: null,
-    confirmedAt: null,
-    feeFen: pricing.platformRevenueFen,
-    ownerFeeFen: pricing.ownerFeeFen,
+    now: params.now,
     ownerId: params.ownerId,
-    paidAt: null,
-    paymentKey: "",
-    petId: task.petId,
-    pricingSnapshot: pricing,
-    ratingStars: null,
-    serviceCategory: task.serviceCategory,
-    serviceDate: task.serviceDate,
-    sitterFeeFen: pricing.sitterFeeFen,
-    status: "UNPAID",
-    studentFen: pricing.sitterPayoutFen,
+    priceFen: bid.priceFen,
     studentId: bid.studentId,
-    taskId: task._id,
-    timeWindow: task.timeWindow,
+    task,
   });
 
-  for (const slotAt of slots) {
-    await ctx.db.insert("studentSlots", {
-      orderId,
-      slotAt,
-      studentId: bid.studentId,
-    });
-  }
-
-  const taskPatch = {
-    orderId,
-    payDeadlineAt,
-    priceFen: pricing.ownerPayFen,
-    status: "PENDING_PAYMENT" as const,
-    winnerBidId: bid._id,
-  };
-
-  await ctx.db.patch("tasks", task._id, taskPatch);
-
-  await ctx.db.patch("bids", bid._id, {
-    status: "WON",
-    updatedAt: params.now,
-  });
-
-  for await (const otherBid of ctx.db
-    .query("bids")
-    .withIndex("by_task_id_and_status", (q) =>
-      q.eq("taskId", task._id).eq("status", "ACTIVE"),
-    )) {
-    if (otherBid._id !== bid._id) {
-      await ctx.db.patch("bids", otherBid._id, {
-        status: "INVALIDATED",
-        updatedAt: params.now,
-      });
-    }
-  }
-
-  for await (const visit of ctx.db
-    .query("taskVisits")
-    .withIndex("by_task_id_and_day_index", (q) => q.eq("taskId", task._id))) {
-    await ctx.db.patch("taskVisits", visit._id, { orderId });
-  }
-
-  await Promise.all([
-    ctx.db.patch("agreementAcceptances", ownerAcceptance._id, { orderId }),
-    ctx.db.patch("agreementAcceptances", sitterAcceptance._id, { orderId }),
-    ctx.db.insert("orderAgreementSnapshots", {
-      agreementVersion: ownerDef.version,
-      content: ownerDef.content,
-      contentHash: ownerDef.contentHash,
-      orderId,
-      ownerAcceptance: {
-        acceptedAt: ownerAcceptance.acceptedAt,
-        clientIp: ownerAcceptance.clientIp,
-        contentHash: ownerAcceptance.contentHash,
-        id: ownerAcceptance._id,
-        requiredItems: [...ownerAcceptance.requiredItems],
-        role: AGREEMENT_ROLE_OWNER,
-        userAgent: ownerAcceptance.userAgent,
-        userId: params.ownerId,
-      },
-      sitterAcceptance: {
-        acceptedAt: sitterAcceptance.acceptedAt,
-        clientIp: sitterAcceptance.clientIp,
-        contentHash: sitterAcceptance.contentHash,
-        id: sitterAcceptance._id,
-        requiredItems: [...sitterAcceptance.requiredItems],
-        role: AGREEMENT_ROLE_SITTER,
-        userAgent: sitterAcceptance.userAgent,
-        userId: bid.studentId,
-      },
-      title: ownerDef.title,
-    }),
-  ]);
-
-  return await buildTaskView(ctx, { ...task, ...taskPatch }, params.ownerId, {
+  return await buildTaskView(ctx, updatedTask, params.ownerId, {
     detail: true,
     now: params.now,
     ownerView: true,

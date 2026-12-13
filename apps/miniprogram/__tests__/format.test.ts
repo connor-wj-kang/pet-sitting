@@ -408,5 +408,44 @@ describe("miniprogram utils/format", () => {
       { id: "t1", status: "BIDDING" },
     ]);
     expect(() => parseTaskList("not-array")).toThrow("任务列表格式不正确");
+
+    const directDecorated = decorateTask({
+      budgetFen: 6000,
+      mode: "direct",
+      pricing: {
+        baseAmountFen: 6000,
+        ownerFeeBps: 500,
+        ownerFeeFen: 300,
+        ownerPayFen: 6300,
+        platformRevenueFen: 300,
+        sitterFeeBps: 0,
+        sitterFeeFen: 0,
+        sitterPayoutFen: 6000,
+      },
+      status: "BIDDING",
+      targetSitter: {
+        avatar: "/uploads/sitter.jpg",
+        distanceKm: 2.34,
+        doneCount: 8,
+        id: "sitter_1",
+        name: "林同学",
+        rating: 4.9,
+      },
+    });
+    expect(directDecorated.isDirect).toBe(true);
+    expect(directDecorated.statusText).toBe("待宠护师接单");
+    expect(directDecorated.targetSitterName).toBe("林同学");
+    expect(directDecorated.targetSitterInitial).toBe("林");
+    expect(directDecorated.targetSitterDistanceText).toBe("2.3");
+    expect(directDecorated.targetSitterRatingText).toBe("4.9");
+    expect(directDecorated.estimatedPayText).toBe("63");
+
+    const fixedDecorated = decorateTask({
+      budgetFen: 5000,
+      mode: "fixed",
+      status: "BIDDING",
+    });
+    expect(fixedDecorated.isFixed).toBe(true);
+    expect(fixedDecorated.statusText).toBe("待接单");
   });
 });

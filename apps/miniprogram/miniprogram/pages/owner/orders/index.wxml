@@ -69,8 +69,10 @@
                 <view class="between order-foot">
                     <text wx:if="{{item.hasOrder}}" class="price order-price tabular">实付 ¥{{item.amountText}}</text>
                     <text wx:elif="{{item.priceFen}}" class="price order-price tabular">报价 ¥{{item.priceText}}</text>
+                    <text wx:elif="{{item.isDirect}}" class="price order-price tabular">约定 ¥{{item.budgetText}}</text>
                     <text wx:else class="price order-price tabular">预算 ≤ ¥{{item.budgetText}}</text>
-                    <text wx:if="{{item.status === 'BIDDING'}}" class="bid-count tabular">{{item.bidCount}} 位已报价 ›</text>
+                    <text wx:if="{{item.status === 'BIDDING' && item.isDirect}}" class="bid-count">直约待确认 ›</text>
+                    <text wx:elif="{{item.status === 'BIDDING'}}" class="bid-count tabular">{{item.bidCount}} 位已报价 ›</text>
                     <text wx:else class="tiny muted">查看详情 ›</text>
                 </view>
             </view>

@@ -216,6 +216,7 @@ export const registerSitter = internalMutation({
     intro: v.optional(v.string()),
     maxDogWeightKg: v.optional(v.number()),
     now: v.number(),
+    serviceRadiusKm: v.optional(v.number()),
     userId: v.id("users"),
   },
   handler: async (ctx, args) => {
@@ -230,6 +231,7 @@ export const updateSitterProfile = internalMutation({
     intro: v.string(),
     maxDogWeightKg: v.optional(v.number()),
     now: v.number(),
+    serviceRadiusKm: v.optional(v.number()),
     userId: v.id("users"),
   },
   handler: async (ctx, args) => {

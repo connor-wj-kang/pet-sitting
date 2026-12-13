@@ -60,8 +60,9 @@
                 <view wx:if="{{item.wonActive}}" class="tiny muted grow">主人已选择你，请按时履约</view>
                 <view wx:elif="{{item.won && item.status === 'PENDING_PAYMENT'}}" class="tiny muted grow">主人已选择你，等待主人完成支付</view>
                 <view wx:elif="{{item.won}}" class="tiny muted grow">订单已取消或退款处理中</view>
+                <view wx:elif="{{item.pendingDirect}}" class="tiny muted grow tabular">主人指定直约 · 约定 <text class="bid-amount">¥{{item.budgetText}}</text>，点击确认接单</view>
                 <view wx:elif="{{item.myBidText}}" class="tiny muted grow tabular">你的报价 <text class="bid-amount">¥{{item.myBidText}}</text> · {{item.myBidStatusText}}</view>
-                <view wx:else class="tiny muted grow">报价已提交，等待主人选择</view>
+                <view wx:else class="tiny muted grow">查看直约或任务详情</view>
                 <text class="progress-arrow">›</text>
             </view>
         </view>

@@ -40,6 +40,7 @@ type StudentTasksPageData = {
 type StudentTaskView = DecoratedTask & {
   myBidStatusText: string;
   myBidText: string;
+  pendingDirect: boolean;
   won: boolean;
   wonActive: boolean;
 };
@@ -108,13 +109,18 @@ Page<StudentTasksPageData, StudentTasksPageCustom>({
         const view = decorateTask(task);
         const myBidStatus = task.myBid ? task.myBid.status : "";
         const won = myBidStatus === "WON";
+        const pendingDirect =
+          task.mode === "direct" && task.status === "BIDDING" && !task.myBid;
 
         return {
           ...view,
           myBidStatusText: task.myBid
             ? MY_BID_STATUS_TEXT[myBidStatus] || "等待选择"
-            : "",
+            : pendingDirect
+              ? "指定直约 · 待确认"
+              : "",
           myBidText: task.myBid ? money(task.myBid.priceFen) : "",
+          pendingDirect,
           won,
           wonActive: won && DEAL_STATUSES.includes(task.status),
         };

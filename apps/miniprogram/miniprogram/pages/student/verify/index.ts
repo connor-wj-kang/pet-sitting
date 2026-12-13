@@ -68,8 +68,10 @@ type VerifyField =
   | "studentNoInput";
 
 type VerifyPageCustom = {
+  clearCache: () => void;
   closeChsiSheet: () => void;
   closePrefsSheet: () => void;
+  executeClearCache: () => Promise<void>;
   goGuide: () => void;
   goIdentity: () => void;
   goOwnerBack: () => void;
@@ -164,7 +166,7 @@ type VerifyPageData = {
 };
 
 const DOG_WEIGHT_OPTIONS = [5, 10, 15];
-const RADIUS_OPTIONS = [1, 2, 3, 5];
+const RADIUS_OPTIONS = [1, 2, 3, 5, 10, 20];
 
 const MENU: MenuItem[] = [
   { desc: "设置接单品类、服务半径与个人简介", label: "接单偏好与服务范围" },
@@ -254,6 +256,22 @@ const parseRegisterSitterResponse = (
 };
 
 Page<VerifyPageData, VerifyPageCustom>({
+  clearCache() {
+    tapFeedback();
+    wx.showModal({
+      confirmColor: "#437D62",
+      confirmText: "清理缓存",
+      content:
+        "将清除本机登录态与本地缓存并重新登录，不会删除云端订单与收益记录。",
+      success: (result) => {
+        if (result.confirm) {
+          void this.executeClearCache();
+        }
+      },
+      title: "清理本地缓存",
+    });
+  },
+
   closeChsiSheet() {
     this.setData({ showChsiSheet: false });
   },
@@ -303,6 +321,25 @@ Page<VerifyPageData, VerifyPageCustom>({
     submitting: false,
   },
 
+  async executeClearCache() {
+    try {
+      const savedApiBase: unknown = wx.getStorageSync("apiBase");
+      await getApp<AppInstance>().logout();
+      wx.clearStorageSync();
+
+      if (typeof savedApiBase === "string" && savedApiBase.length > 0) {
+        wx.setStorageSync("apiBase", savedApiBase);
+      }
+
+      void wx.showToast({ icon: "success", title: "本地缓存已清理" });
+      setTimeout(() => {
+        void wx.reLaunch({ url: "/pages/owner/home/index" });
+      }, 350);
+    } catch (error) {
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+    }
+  },
+
   goGuide() {
     tapFeedback();
     void wx.navigateTo({ url: "/pages/guide/index?role=student" });
@@ -349,7 +386,7 @@ Page<VerifyPageData, VerifyPageCustom>({
       const acceptWalking = categories.includes("WALKING");
       const radiusKm = Math.max(
         1,
-        Math.min(5, Math.round(student.serviceRadiusKm ?? 5)),
+        Math.min(20, Math.round(student.serviceRadiusKm ?? 5)),
       );
       const maxDogWeightKg = Math.max(
         5,
@@ -530,6 +567,7 @@ Page<VerifyPageData, VerifyPageCustom>({
             acceptedCategories,
             intro: this.data.introInput.trim(),
             maxDogWeightKg: this.data.maxDogWeightInput,
+            serviceRadiusKm: this.data.radiusInput,
           },
           method: "POST",
         },
@@ -580,11 +618,11 @@ Page<VerifyPageData, VerifyPageCustom>({
           acceptedCategories,
           intro: this.data.introInput.trim(),
           maxDogWeightKg: this.data.maxDogWeightInput,
+          serviceRadiusKm: this.data.radiusInput,
         },
         method: "POST",
       });
 
-      let radiusHint = "";
       const currentRadius = this.data.student?.serviceRadiusKm ?? 5;
 
       if (this.data.radiusInput !== currentRadius) {
@@ -610,15 +648,15 @@ Page<VerifyPageData, VerifyPageCustom>({
             method: "POST",
           });
         } catch {
-          radiusHint = "（未开启定位，服务半径将在接单大厅定位后生效）";
+          // WHY: serviceRadiusKm is already persisted via /v1/sitter/profile; live GPS refresh is best-effort.
         }
       }
 
       this.setData({ showPrefsSheet: false });
       await this.loadProfile();
       void wx.showToast({
-        icon: radiusHint ? "none" : "success",
-        title: radiusHint ? `偏好已保存${radiusHint}` : "接单偏好已保存",
+        icon: "success",
+        title: `接单偏好已保存（${String(this.data.radiusInput)}km）`,
       });
     } catch (error) {
       void wx.showToast({ icon: "none", title: getErrorMessage(error) });

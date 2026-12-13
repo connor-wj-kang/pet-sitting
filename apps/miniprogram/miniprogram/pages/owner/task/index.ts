@@ -137,10 +137,13 @@ const requestPayment = (
 
 Page<OwnerTaskPageData, OwnerTaskPageCustom>({
   cancelTask() {
+    const isDirect = Boolean(this.data.task?.isDirect);
     wx.showModal({
       confirmColor: "#B8423B",
       confirmText: "确认撤单",
-      content: "撤销后所有报价自动失效；当前未付款，无需退款。",
+      content: isDirect
+        ? "撤销后本次指定直约将取消；当前未付款，无需退款。"
+        : "撤销后所有报价自动失效；当前未付款，无需退款。",
       success: (result) => {
         if (!result.confirm) {
           return;
@@ -148,7 +151,7 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
 
         void this.executeCancelTask();
       },
-      title: "撤销任务",
+      title: isDirect ? "撤销直约" : "撤销任务",
     });
   },
 
@@ -304,7 +307,11 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
         loading: false,
         navTitle:
           task.status === "BIDDING"
-            ? "报价详情"
+            ? task.mode === "direct"
+              ? "直约详情"
+              : task.mode === "fixed"
+                ? "一口价详情"
+                : "报价详情"
             : task.status === "PENDING_PAYMENT"
               ? "待付款"
               : "任务详情",
@@ -384,6 +391,7 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
   },
 
   async reopen() {
+    const wasDirect = Boolean(this.data.task?.isDirect);
     this.setData({ actionLoading: true });
 
     try {
@@ -391,7 +399,12 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
         data: {},
         method: "POST",
       });
-      void wx.showToast({ icon: "none", title: "已重新开放竞价" });
+      void wx.showToast({
+        icon: "none",
+        title: wasDirect
+          ? "已改为公开一口价，等待附近宠护师接单"
+          : "已重新开放竞价",
+      });
       await this.loadTask();
       this.setData({ actionLoading: false });
       this.startTimer();

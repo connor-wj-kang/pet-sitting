@@ -18,6 +18,7 @@ import {
   checkInOrderTx,
   completeOrderTx,
   confirmOrderTx,
+  declineDirectTaskTx,
   expireBiddingTasksBatchTx,
   getOrderAgreementData,
   getOrderData,
@@ -180,7 +181,32 @@ export const publishTask = internalMutation({
     walkDurationMinutes: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    return await publishTaskTx(ctx, args);
+    const view = await publishTaskTx(ctx, args);
+
+    if (view.mode === "direct" && view.targetSitterId !== undefined) {
+      const targetSitterId = ctx.db.normalizeId("users", view.targetSitterId);
+
+      if (targetSitterId !== null) {
+        await dispatchSubscribeNotification(ctx, {
+          eventType: "DIRECT_BOOKING_INVITED",
+          now: args.now,
+          page: `pages/student/task/index?id=${view.id}`,
+          payload: buildOrderStatusPayload({
+            hint: "有宠主指定预约了你，点击查看并确认接单",
+            now: args.now,
+            serviceName: formatServiceLabel(
+              view.serviceCategory,
+              view.pet.name || view.community,
+            ),
+            status: "收到指定直约",
+          }),
+          templateKey: "ORDER_STATUS",
+          userId: targetSitterId,
+        });
+      }
+    }
+
+    return view;
   },
   returns: taskViewValidator,
 });
@@ -200,19 +226,54 @@ export const submitBid = internalMutation({
   },
   handler: async (ctx, args) => {
     const view = await submitBidTx(ctx, args);
+    const directAccepted =
+      view.mode === "direct" && view.status === "PENDING_PAYMENT";
 
     await dispatchSubscribeNotification(ctx, {
-      eventType: "BID_SUBMITTED",
+      eventType: directAccepted ? "DIRECT_BOOKING_ACCEPTED" : "BID_SUBMITTED",
       now: args.now,
       page: `pages/owner/task/index?id=${view.id}`,
       payload: buildOrderStatusPayload({
-        hint: "附近宠托师已报价，点击查看并选人",
+        hint: directAccepted
+          ? "指定宠护师已确认接单，请尽快完成支付"
+          : "附近宠托师已报价，点击查看并选人",
         now: args.now,
         serviceName: formatServiceLabel(
           view.serviceCategory,
           view.pet.name || view.community,
         ),
-        status: "收到新报价",
+        status: directAccepted ? "宠护师已接单" : "收到新报价",
+      }),
+      templateKey: "ORDER_STATUS",
+      userId: view.ownerId,
+    });
+
+    return view;
+  },
+  returns: taskViewValidator,
+});
+
+export const declineDirectTask = internalMutation({
+  args: {
+    now: v.number(),
+    studentId: v.id("users"),
+    taskId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const view = await declineDirectTaskTx(ctx, args);
+
+    await dispatchSubscribeNotification(ctx, {
+      eventType: "DIRECT_BOOKING_DECLINED",
+      now: args.now,
+      page: `pages/owner/task/index?id=${view.id}`,
+      payload: buildOrderStatusPayload({
+        hint: "指定宠护师暂无法接单，可重新选择其他宠护师",
+        now: args.now,
+        serviceName: formatServiceLabel(
+          view.serviceCategory,
+          view.pet.name || view.community,
+        ),
+        status: "宠护师暂无法接单",
       }),
       templateKey: "ORDER_STATUS",
       userId: view.ownerId,

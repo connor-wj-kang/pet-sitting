@@ -213,6 +213,17 @@ ordersHttp.post("/tasks/:id/bids", requireUserMiddleware, async (c) => {
   return okData(c, view);
 });
 
+ordersHttp.post("/tasks/:id/decline", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  const view = await c.env.runMutation(internal.orders.ops.declineDirectTask, {
+    now: Date.now(),
+    studentId: user._id,
+    taskId: c.req.param("id"),
+  });
+
+  return okData(c, view);
+});
+
 ordersHttp.post("/tasks/:id/award", requireUserMiddleware, async (c) => {
   const user = getCurrentUser(c);
   const body = await parseJsonBody(c, awardTaskBodySchema);

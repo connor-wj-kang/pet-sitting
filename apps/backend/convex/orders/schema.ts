@@ -107,6 +107,7 @@ export const tasksTable = defineTable({
   ])
   .index("by_status_and_pay_deadline_at", ["status", "payDeadlineAt"])
   .index("by_status_and_owner_id", ["status", "ownerId"])
+  .index("by_target_sitter_id", ["targetSitterId"])
   .index("by_owner_id", ["ownerId"])
   .index("by_order_id", ["orderId"]);
 

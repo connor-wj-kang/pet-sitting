@@ -261,7 +261,7 @@ export const updateStudentLocationTx = async (
   const radiusKm = rawRadius === 0 ? fallbackRadius : rawRadius;
 
   if (radiusKm < 1 || radiusKm > MAX_DISPATCH_RADIUS_KM) {
-    throw createAppError("VALIDATION_ERROR", "接单范围必须在 1–5 公里之间");
+    throw createAppError("VALIDATION_ERROR", "接单范围必须在 1–20 公里之间");
   }
 
   await ctx.db.patch("users", params.userId, {
@@ -307,12 +307,20 @@ export const findNearbySitters = async (
       : rawRadius;
   const category = normalizeOptionalCategory(params.category);
 
-  let pool = await queryIndexedSittersByGeohash5(
-    ctx,
-    params.lat,
-    params.lng,
-    effectiveSearchRadius,
-  );
+  let pool =
+    effectiveSearchRadius <= DEFAULT_DISPATCH_RADIUS_KM
+      ? await queryIndexedSittersByGeohash5(
+          ctx,
+          params.lat,
+          params.lng,
+          effectiveSearchRadius,
+        )
+      : await queryIndexedSittersByGeohash4(
+          ctx,
+          params.lat,
+          params.lng,
+          effectiveSearchRadius,
+        );
 
   if (pool.length === 0) {
     pool = await queryLegacyUnindexedSitters(ctx);
