@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
 import { internalQuery } from "../_generated/server";
+import { recordAuditLog } from "../lib/audit";
 import { createAppError } from "../lib/errors";
 import { internalMutation } from "../lib/functions";
 import { paymentWorkpool } from "../lib/workpool";
@@ -202,6 +203,14 @@ export const startRefund = internalMutation({
       refundId: args.id,
     });
 
+    await recordAuditLog(ctx, {
+      action: "REFUND_APPROVED",
+      actor,
+      detail: "已审核通过并向微信支付发起原路退款",
+      resourceId: args.id,
+      resourceType: "refund",
+    });
+
     return {
       outTradeNo: result.payment.outTradeNo,
       refund: await hydrateAdminRefund(ctx, result.refund, {
@@ -214,6 +223,81 @@ export const startRefund = internalMutation({
     outTradeNo: v.string(),
     refund: adminRefundItemValidator,
   }),
+});
+
+export const approveRefundInTestMode = internalMutation({
+  args: {
+    actor: v.string(),
+    completeImmediately: v.optional(v.boolean()),
+    id: v.id("refunds"),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const actor = args.actor.trim() || "admin";
+    const shouldComplete = args.completeImmediately !== false;
+    const started = await startRefundTx(ctx, {
+      actor,
+      now,
+      refundId: args.id,
+    });
+    const finalResult = shouldComplete
+      ? await completeRefundTx(ctx, {
+          now,
+          refundId: args.id,
+        })
+      : started;
+
+    await recordAuditLog(ctx, {
+      action: "REFUND_APPROVED",
+      actor,
+      detail: shouldComplete
+        ? "测试模式审核通过并完成退款"
+        : "测试模式退款已进入处理中",
+      resourceId: args.id,
+      resourceType: "refund",
+    });
+
+    if (shouldComplete) {
+      await dispatchSubscribeNotification(ctx, {
+        eventType: "REFUND_COMPLETED",
+        now,
+        page: `pages/owner/order/index?id=${finalResult.order._id}`,
+        payload: buildOrderStatusPayload({
+          hint: "退款已原路退回，请注意查收",
+          now,
+          serviceName: formatServiceLabel(
+            finalResult.order.serviceCategory,
+            finalResult.order.community,
+          ),
+          status: "退款已完成",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: finalResult.order.ownerId,
+      });
+    }
+
+    return await hydrateAdminRefund(ctx, finalResult.refund, {
+      order: finalResult.order,
+      payment: finalResult.payment,
+    });
+  },
+  returns: adminRefundItemValidator,
+});
+
+export const getAdminRefund = internalQuery({
+  args: {
+    id: v.id("refunds"),
+  },
+  handler: async (ctx, args) => {
+    const refund = await ctx.db.get("refunds", args.id);
+
+    if (refund === null) {
+      throw createAppError("NOT_FOUND", "退款申请不存在");
+    }
+
+    return await hydrateAdminRefund(ctx, refund);
+  },
+  returns: adminRefundItemValidator,
 });
 
 export const completeRefund = internalMutation({

@@ -7,6 +7,12 @@ const REFUND_NOT_EXIST_CODES = new Set([
   "RESOURCE_NOT_EXISTS",
   "RESOURCE_NOT_FOUND",
 ]);
+const TRANSFER_NOT_EXIST_CODES = new Set([
+  "NOT_EXIST",
+  "NOT_FOUND",
+  "RESOURCE_NOT_EXISTS",
+  "RESOURCE_NOT_FOUND",
+]);
 
 export const wechatWebhookHeadersValidator = v.object({
   nonce: v.string(),
@@ -16,9 +22,13 @@ export const wechatWebhookHeadersValidator = v.object({
 });
 
 export type WeChatPayClient = {
+  cancelTransfer: (outBillNo: string) => Promise<WeChatTransferNotice>;
   closePayment: (outTradeNo: string) => Promise<void>;
   createJsapi: (attempt: PaymentAttempt) => Promise<PaymentParams>;
   createRefund: (request: WeChatRefundRequest) => Promise<WeChatRefundNotice>;
+  createTransfer: (
+    request: WeChatTransferRequest,
+  ) => Promise<WeChatTransferNotice>;
   parsePaymentNotification: (
     headers: WeChatWebhookHeaders,
     rawBody: string,
@@ -27,8 +37,13 @@ export type WeChatPayClient = {
     headers: WeChatWebhookHeaders,
     rawBody: string,
   ) => WeChatRefundEvent;
+  parseTransferNotification: (
+    headers: WeChatWebhookHeaders,
+    rawBody: string,
+  ) => WeChatTransferEvent;
   queryPayment: (outTradeNo: string) => Promise<WeChatPaymentNotice>;
   queryRefund: (outRefundNo: string) => Promise<WeChatRefundNotice>;
+  queryTransfer: (outBillNo: string) => Promise<WeChatTransferNotice>;
 };
 
 export type WeChatPayConfig = {
@@ -42,6 +57,7 @@ export type WeChatPayConfig = {
   platformPublicKeyPem: string;
   platformSerialNo: string;
   refundNotifyUrl: string;
+  transferNotifyUrl?: string;
 };
 
 export type WeChatPaymentEvent = {
@@ -80,6 +96,31 @@ export type WeChatRefundRequest = {
   totalFen: number;
 };
 
+export type WeChatTransferEvent = {
+  eventType: string;
+  notice: WeChatTransferNotice;
+};
+
+export type WeChatTransferNotice = {
+  amountFen: number;
+  failReason: string;
+  mchId: string;
+  openId: string;
+  outBillNo: string;
+  packageInfo: string;
+  state: string;
+  transferBillNo: string;
+  updateTime: null | number;
+};
+
+export type WeChatTransferRequest = {
+  amountFen: number;
+  openId: string;
+  outBillNo: string;
+  remark: string;
+  userName?: string;
+};
+
 export type WeChatWebhookHeaders = {
   nonce: string;
   serial: string;
@@ -116,6 +157,13 @@ export const isWeChatRefundNotExistError = (error: unknown): boolean => {
   return (
     error instanceof WeChatPayApiError &&
     REFUND_NOT_EXIST_CODES.has(error.code.toUpperCase())
+  );
+};
+
+export const isWeChatTransferNotExistError = (error: unknown): boolean => {
+  return (
+    error instanceof WeChatPayApiError &&
+    TRANSFER_NOT_EXIST_CODES.has(error.code.toUpperCase())
   );
 };
 

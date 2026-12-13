@@ -252,7 +252,11 @@ export const updateStudentLocationTx = async (
   }
 
   const rawRadius = params.radiusKm ?? 0;
-  const radiusKm = rawRadius === 0 ? DEFAULT_DISPATCH_RADIUS_KM : rawRadius;
+  const fallbackRadius =
+    user.serviceRadiusKm >= 1 && user.serviceRadiusKm <= MAX_DISPATCH_RADIUS_KM
+      ? user.serviceRadiusKm
+      : DEFAULT_DISPATCH_RADIUS_KM;
+  const radiusKm = rawRadius === 0 ? fallbackRadius : rawRadius;
 
   if (radiusKm < 1 || radiusKm > MAX_DISPATCH_RADIUS_KM) {
     throw createAppError("VALIDATION_ERROR", "接单范围必须在 1–5 公里之间");

@@ -3,7 +3,7 @@
 import type { FunctionReturnType } from "convex/server";
 
 import { api } from "@pet-sitting/backend/api-spec";
-import { useMutation, usePaginatedQuery } from "convex/react";
+import { useAction, useMutation, usePaginatedQuery } from "convex/react";
 import { RotateCcw } from "lucide-react";
 import { useState } from "react";
 
@@ -260,7 +260,7 @@ const RefundsPageClient = () => {
     { initialNumItems: REFUNDS_PAGE_SIZE },
   );
 
-  const approveRefund = useMutation(api.orders.admin.approveRefund);
+  const approveRefund = useAction(api.orders.admin.approveRefund);
   const rejectRefund = useMutation(api.orders.admin.rejectRefund);
   const completeRefund = useMutation(api.orders.admin.completeRefund);
   const failRefund = useMutation(api.orders.admin.failRefund);

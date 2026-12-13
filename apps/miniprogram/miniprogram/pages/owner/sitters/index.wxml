@@ -132,6 +132,9 @@
                         <view class="tiny muted review-text">“{{rev.comment}}”</view>
                     </view>
                 </view>
+                <view wx:else class="review-box">
+                    <view class="tiny muted">暂无历史评价，欢迎成为首位评价宠主</view>
+                </view>
             </view>
         </view>
 

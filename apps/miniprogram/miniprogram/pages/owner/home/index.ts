@@ -112,7 +112,13 @@ type OwnerAddress = {
 
 type OwnerHomePageCustom = {
   closeGuaranteeSheet: () => void;
-  goMatchAll: () => void;
+  goMatchAll: (
+    event?: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { id?: string }
+    >,
+  ) => void;
   goMatchFeeding: () => void;
   goMatchWalking: () => void;
   goMyAddress: () => void;
@@ -290,9 +296,13 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
     tasks: [],
   },
 
-  goMatchAll() {
+  goMatchAll(event) {
     tapFeedback();
-    void wx.navigateTo({ url: "/pages/owner/sitters/index" });
+    const sitterId = event?.currentTarget.dataset.id || "";
+    const url = sitterId
+      ? `/pages/owner/sitters/index?sitterId=${encodeURIComponent(sitterId)}`
+      : "/pages/owner/sitters/index";
+    void wx.navigateTo({ url });
   },
 
   goMatchFeeding() {
@@ -325,9 +335,10 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
 
   goTask(event) {
     const { id = "", orderId = "", status = "" } = event.currentTarget.dataset;
-    const url = ["BIDDING", "PENDING_PAYMENT"].includes(status)
-      ? `/pages/owner/task/index?id=${id}`
-      : `/pages/owner/order/index?id=${orderId}`;
+    const url =
+      ["BIDDING", "PENDING_PAYMENT"].includes(status) || !orderId
+        ? `/pages/owner/task/index?id=${id}`
+        : `/pages/owner/order/index?id=${orderId}`;
     void wx.navigateTo({ url });
   },
 
@@ -381,7 +392,7 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
             ratingText:
               item.rating && item.rating > 0
                 ? Number(item.rating).toFixed(1)
-                : "4.8",
+                : "新入驻",
           }));
         } catch {
           matchedSitters = [];

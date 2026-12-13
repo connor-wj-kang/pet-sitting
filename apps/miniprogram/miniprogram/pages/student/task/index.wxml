@@ -122,7 +122,7 @@
 
             <view class="earnings-row">
                 <view class="earning-cell">
-                    <view class="tiny muted">平台服务费（10%）</view>
+                    <view class="tiny muted">{{feeRateLabel}}</view>
                     <view class="earning-value tabular">− ¥{{feeText}}</view>
                 </view>
                 <view class="earning-divider"></view>
@@ -131,6 +131,7 @@
                     <view class="earning-value receive tabular">¥{{receiveText}}</view>
                 </view>
             </view>
+            <view wx:if="{{task.tierLabel}}" class="tiny muted tier-hint">当前费率档位：{{task.tierLabel}}（以平台配置规则实时计算）</view>
 
             <view class="message-label">给主人的说明（选填）</view>
             <textarea
@@ -184,6 +185,7 @@
             <block wx:if="{{myBidStatus === 'WON'}}">
                 <view class="state-title">你已中选</view>
                 <view wx:if="{{task.status === 'PENDING_PAYMENT'}}" class="state-desc">主人已选择你，请等待主人完成支付。</view>
+                <view wx:elif="{{task.status === 'DISPUTED'}}" class="state-desc">订单处于争议冻结状态，请进入履约页查看争议详情并通过站内沟通配合平台核查。</view>
                 <view wx:elif="{{task.status === 'REFUNDING' || task.status === 'CANCELLED'}}" class="state-desc">订单已取消或退款处理中，可以返回大厅查看其他任务。</view>
                 <view wx:else class="state-desc">主人已选择你，请按时履约并提交服务凭证。</view>
             </block>
@@ -206,7 +208,7 @@
                 <view class="state-desc">任务状态：{{task.statusText}}。{{myBidStatus ? '你的报价已提交，请等待主人选择。' : '可以返回大厅查看其他任务。'}}</view>
             </block>
             <view class="state-actions">
-                <button wx:if="{{canFulfill}}" class="btn-sage" bindtap="goFulfill">查看我的履约订单</button>
+                <button wx:if="{{canFulfill}}" class="btn-sage" bindtap="goFulfill">{{task.status === 'DISPUTED' ? '查看履约与争议详情' : '查看我的履约订单'}}</button>
                 <button class="btn-ghost" bindtap="goHall">返回接单大厅</button>
             </view>
         </view>

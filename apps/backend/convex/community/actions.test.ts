@@ -688,6 +688,10 @@ describe("community/actions V8 internalActions end-to-end with convex-test", () 
     });
 
     expect(stored?.aiReviewStatus).toBe("REVIEWED");
-    expect(stored?.moderationStatus).toBe("APPROVED");
+    expect(stored?.moderationStatus).toBe("PENDING");
+    expect(stored?.moderationRisk).toBe("LOW");
+    expect(stored?.moderationReason).toBe(
+      "AI初审建议通过（待人工复核）：正常养病护理记录",
+    );
   });
 });

@@ -38,7 +38,6 @@ export type SettlementAccountingFields = {
   sitterPayoutFen: number;
 };
 export type SettlementStatus = Doc<"settlementRecords">["status"];
-export type WithdrawalAction = Infer<typeof withdrawalActionValidator>;
 export type WithdrawalPolicyLimits = {
   coolingHours: number;
   coolingMs: number;
@@ -137,11 +136,6 @@ export const adminWithdrawalItemValidator = schema
     sitterName: v.string(),
   });
 
-export const withdrawalActionValidator = v.union(
-  v.literal("APPROVE"),
-  v.literal("REJECT"),
-);
-
 export const disputeViewValidator = v.object({
   category: v.string(),
   createdAt: v.string(),
@@ -168,19 +162,51 @@ export const withdrawalPolicyViewValidator = v.object({
   weeklyUsed: v.number(),
 });
 
+export const withdrawalClaimParamsValidator = v.object({
+  appId: v.string(),
+  mchId: v.string(),
+  packageInfo: v.string(),
+});
+
 export const withdrawalRecordViewValidator = v.object({
   amountFen: v.number(),
   channel: withdrawalChannelValidator,
   channelOrderId: v.optional(v.string()),
+  claimParams: v.optional(withdrawalClaimParamsValidator),
   createdAt: v.string(),
   feeFen: v.number(),
   id: v.id("withdrawalRequests"),
   netAmountFen: v.number(),
   note: v.optional(v.string()),
+  outBillNo: v.optional(v.string()),
   processedAt: v.optional(v.string()),
   settlementIds: v.array(v.id("settlementRecords")),
   sitterId: v.id("users"),
   status: withdrawalStatusValidator,
+  transferFailReason: v.optional(v.string()),
+  transferState: v.optional(v.string()),
+});
+
+export const withdrawalTransferAttemptValidator = v.object({
+  amountFen: v.number(),
+  openId: v.string(),
+  outBillNo: v.string(),
+  remark: v.string(),
+  userName: v.optional(v.string()),
+  withdrawalId: v.id("withdrawalRequests"),
+});
+
+export const inFlightWithdrawalTransferValidator = v.object({
+  amountFen: v.number(),
+  outBillNo: v.string(),
+  status: withdrawalStatusValidator,
+  withdrawalId: v.id("withdrawalRequests"),
+});
+
+export const sitterWithdrawalSyncRefValidator = v.object({
+  outBillNo: v.string(),
+  status: withdrawalStatusValidator,
+  withdrawalId: v.id("withdrawalRequests"),
 });
 
 export const earningRecordViewValidator = v.object({
@@ -210,10 +236,23 @@ export const studentEarningsViewValidator = v.object({
   withdrawnFen: v.number(),
 });
 
+export type AdminWithdrawalItem = Infer<typeof adminWithdrawalItemValidator>;
 export type DisputeView = Infer<typeof disputeViewValidator>;
 export type EarningRecordView = Infer<typeof earningRecordViewValidator>;
+export type InFlightWithdrawalTransfer = Infer<
+  typeof inFlightWithdrawalTransferValidator
+>;
+export type SitterWithdrawalSyncRef = Infer<
+  typeof sitterWithdrawalSyncRefValidator
+>;
 export type StudentEarningsView = Infer<typeof studentEarningsViewValidator>;
+export type WithdrawalClaimParams = Infer<
+  typeof withdrawalClaimParamsValidator
+>;
 export type WithdrawalRecordView = Infer<typeof withdrawalRecordViewValidator>;
+export type WithdrawalTransferAttempt = Infer<
+  typeof withdrawalTransferAttemptValidator
+>;
 
 export const isIntegerInRange = (
   value: number,

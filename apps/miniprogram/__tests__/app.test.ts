@@ -59,6 +59,7 @@ const loadAppModule = async ({
     App: (config: AppInstance) => {
       registered.app = config;
     },
+    getApp: () => registered.app,
     wx: {
       getAccountInfoSync:
         getAccountInfoSync ?? (() => ({ miniProgram: { envVersion } })),
@@ -94,6 +95,7 @@ const loadAppModule = async ({
 describe("miniprogram app.ts", () => {
   afterEach(() => {
     Reflect.deleteProperty(globalThis, "App");
+    Reflect.deleteProperty(globalThis, "getApp");
     Reflect.deleteProperty(globalThis, "wx");
     vi.restoreAllMocks();
   });
@@ -132,6 +134,14 @@ describe("miniprogram app.ts", () => {
         return;
       }
 
+      if (options.url.endsWith("/v1/notifications/subscribe/templates")) {
+        options.success?.({
+          data: { data: { templates: {} } },
+          statusCode: 200,
+        });
+        return;
+      }
+
       options.complete?.();
     });
 
@@ -141,6 +151,7 @@ describe("miniprogram app.ts", () => {
 
     expect(token).toBe("tok-1");
     expect(store.get("zoo.authToken")).toBe("tok-1");
+    expect(store.get("zoo.authProfile")).toEqual({ id: "u1", name: "小橘" });
     expect(wxRequest).toHaveBeenCalledWith(
       expect.objectContaining({
         method: "POST",
@@ -148,9 +159,20 @@ describe("miniprogram app.ts", () => {
       }),
     );
 
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(wxRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "GET",
+        url: "https://site.homepet.cn/v1/notifications/subscribe/templates",
+      }),
+    );
+
     await app.logout();
     expect(app.globalData.token).toBe("");
     expect(store.has("zoo.authToken")).toBe(false);
+    expect(store.has("zoo.authProfile")).toBe(false);
     expect(wxRequest).toHaveBeenLastCalledWith(
       expect.objectContaining({
         header: {

@@ -108,7 +108,7 @@
             </view>
             <view class="grow">
                 <view class="small bold switch-title">切换到邻里宠护师端</view>
-                <view class="tiny switch-desc">18+ 实名即可接单 · 早鸟前 10 单 0 佣金</view>
+                <view class="tiny switch-desc">18+ 实名即可接单 · 支持早鸟 0 佣金权益</view>
             </view>
             <text class="switch-arrow">›</text>
         </view>
@@ -130,9 +130,19 @@
                 </view>
                 <text class="menu-arrow">›</text>
             </view>
+            <button class="menu-item menu-contact-btn" open-type="contact" hover-class="tap-press">
+                <view class="menu-dot"></view>
+                <view class="grow">
+                    <view class="menu-label">联系在线客服</view>
+                    <view class="tiny muted menu-desc">09:00–21:00 微信客服实时协助</view>
+                </view>
+                <text class="menu-arrow">›</text>
+            </button>
         </view>
 
-        <view class="policy-note">喂宠到家 · 仅提供非医疗类上门喂养与陪伴照护</view>
+        <button class="btn-ghost logout-btn" bindtap="logout">退出登录</button>
+
+        <view class="policy-note">喂宠到家 · 仅提供非医疗类上门喂养与合规遛狗照护</view>
     </block>
 </view>
 

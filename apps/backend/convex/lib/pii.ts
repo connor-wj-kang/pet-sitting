@@ -4,6 +4,17 @@ const CHINA_ID_WEIGHTS = [
 const CHINA_ID_CHECKS = "10X98765432";
 const CHINA_ID_PATTERN = /^\d{17}[\dX]$/;
 
+export const maskChsiCode = (raw: string): string => {
+  const trimmed = raw.trim().toUpperCase();
+  const len = trimmed.length;
+
+  if (len <= 6) {
+    return "*".repeat(len);
+  }
+
+  return `${trimmed.slice(0, 2)}${"*".repeat(len - 6)}${trimmed.slice(len - 4)}`;
+};
+
 export const maskIdNumber = (raw: string): string => {
   const normalized = raw.trim().toUpperCase();
   const len = normalized.length;

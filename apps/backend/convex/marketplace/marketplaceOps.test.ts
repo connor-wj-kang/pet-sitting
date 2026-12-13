@@ -676,8 +676,8 @@ describe("marketplace non-admin ops and http routes", () => {
     expect(whileWithdrawing.withdrawingFen).toBe(8800);
     expect(whileWithdrawing.policy.weeklyUsed).toBe(1);
 
-    await asAdmin.mutation(api.marketplace.admin.processWithdrawal, {
-      action: "REJECT",
+    vi.stubEnv("IS_TEST", "true");
+    await asAdmin.mutation(api.marketplace.admin.rejectWithdrawal, {
       id: wd1.id,
       note: "通道维护",
     });
@@ -697,9 +697,7 @@ describe("marketplace non-admin ops and http routes", () => {
       now: afterCool + 180_000,
       sitterId: sitter.userId,
     });
-    await asAdmin.mutation(api.marketplace.admin.processWithdrawal, {
-      action: "APPROVE",
-      channelOrderId: "wx_batch_01",
+    await asAdmin.action(api.marketplace.admin.approveWithdrawal, {
       id: wd2.id,
     });
 
@@ -832,7 +830,20 @@ describe("marketplace non-admin ops and http routes", () => {
       });
     });
 
+    const runAction = vi.fn(async () => ({
+      amountFen: 5400,
+      channel: "WECHAT_CHANGE",
+      createdAt: new Date(now).toISOString(),
+      feeFen: 0,
+      id: "wd_sync_mock",
+      netAmountFen: 5400,
+      settlementIds: [],
+      sitterId: sitter.userId,
+      status: "WAIT_USER_CONFIRM",
+    })) as ActionCtx["runAction"];
+
     const actionCtx = {
+      runAction,
       runMutation: t.mutation,
       runQuery: t.query,
     } as ActionCtx;
@@ -913,6 +924,21 @@ describe("marketplace non-admin ops and http routes", () => {
     };
     expect(withdrawBody.data.amountFen).toBe(5400);
     expect(withdrawBody.data.status).toBe("PENDING");
+
+    const syncWithdrawResp = await app.fetch(
+      new Request(
+        "https://example.test/v1/student/withdrawals/wd_sync_1/sync",
+        {
+          headers: {
+            Authorization: `Bearer ${sitter.token}`,
+          },
+          method: "POST",
+        },
+      ),
+      actionCtx,
+    );
+    expect(syncWithdrawResp.status).toBe(200);
+    expect(runAction).toHaveBeenCalledTimes(1);
 
     const disputable = await seedOrderWithSettlement(t, {
       now,

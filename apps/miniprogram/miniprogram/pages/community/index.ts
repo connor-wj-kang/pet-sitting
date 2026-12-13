@@ -810,8 +810,9 @@ Page<CommunityPageData, CommunityPageCustom>({
         title:
           this.data.visibility === "PRIVATE"
             ? "已珍藏到时光册"
-            : created.moderationStatus === "PENDING"
-              ? "已记下，等待审核公开"
+            : created.moderationStatus === "PENDING" ||
+                created.moderationStatus === "MACHINE_REVIEWING"
+              ? "已提交，审核通过后公开"
               : "时光卡已记下",
       });
       await this.loadPosts(true, false);

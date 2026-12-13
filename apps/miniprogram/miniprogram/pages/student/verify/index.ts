@@ -11,6 +11,7 @@ import {
   requestSubscribe,
   syncSubscribeTemplates,
 } from "../../../utils/subscribe.js";
+import { openPrivacyManagement } from "../../../utils/wx-compat.js";
 
 type EarningsSummaryResponse = {
   availableFen?: number;
@@ -31,9 +32,13 @@ type MenuItem = {
 };
 
 type StudentProfileResponse = {
+  acceptedCategories?: string[];
   avatar?: string;
   doneCount?: number;
+  intro?: string;
+  locationEnabled?: boolean;
   major?: string;
+  maxDogWeightKg?: number;
   name?: string;
   rating?: number;
   school?: string;
@@ -54,6 +59,7 @@ type VerifyField =
 
 type VerifyPageCustom = {
   closeChsiSheet: () => void;
+  closePrefsSheet: () => void;
   goIdentity: () => void;
   goProfile: () => void;
   loadProfile: () => Promise<void>;
@@ -65,6 +71,7 @@ type VerifyPageCustom = {
       { field?: string }
     >,
   ) => void;
+  onIntroInput: (event: WechatMiniprogram.Input) => void;
   onMenu: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
@@ -73,18 +80,44 @@ type VerifyPageCustom = {
     >,
   ) => void;
   openChsiSheet: () => void;
+  openPrefsSheet: () => void;
   retry: () => void;
+  savePreferences: () => Promise<void>;
+  selectMaxDogWeight: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { value?: number | string }
+    >,
+  ) => void;
+  selectRadius: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { value?: number | string }
+    >,
+  ) => void;
   showVerificationHelp: () => void;
   submitVerification: () => Promise<void>;
   switchOwner: () => void;
   toggleAgreed: () => void;
+  toggleCategory: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { value?: string }
+    >,
+  ) => void;
 };
 
 type VerifyPageData = {
+  acceptFeeding: boolean;
+  acceptWalking: boolean;
   agreed: boolean;
   availableText: string;
   canSubmit: boolean;
   chsiCodeInput: string;
+  dogWeightOptions: number[];
   enrollmentYearInput: string;
   error: string;
   expiresText: string;
@@ -92,29 +125,36 @@ type VerifyPageData = {
   identityStatusText: string;
   identityVerified: boolean;
   initial: string;
+  introInput: string;
   isExpired: boolean;
   isPending: boolean;
   isRejected: boolean;
   loading: boolean;
   majorInput: string;
+  maxDogWeightInput: number;
   menu: MenuItem[];
+  radiusInput: number;
+  radiusOptions: number[];
   realNameInput: string;
   reviewNote: string;
+  savingPrefs: boolean;
   schoolInput: string;
   showChsiSheet: boolean;
+  showPrefsSheet: boolean;
   student: null | StudentProfileResponse;
   studentNoInput: string;
   submitting: boolean;
 };
 
+const DOG_WEIGHT_OPTIONS = [5, 10, 15];
+const RADIUS_OPTIONS = [1, 2, 3, 5];
+
 const MENU: MenuItem[] = [
-  { desc: "设置接单范围", label: "常驻区域与接单半径" },
+  { desc: "设置接单品类、服务半径与个人简介", label: "接单偏好与服务范围" },
   { desc: "派单、验收、消息与审核提醒", label: "订阅消息授权" },
-  { desc: "工作日 18:00 后 / 周末", label: "空闲时段设置" },
   { desc: "平台规则、费率结算与行为规范", label: "用户协议" },
   { desc: "到场签到、照护清单、照片凭证", label: "服务承诺与履约规范" },
-  { desc: "门牌限时开放与访问留痕", label: "隐私与授权管理" },
-  { desc: "订单异常与争议处理", label: "违规申诉与客服" },
+  { desc: "查看隐私保护指引与定位/相册授权", label: "隐私与授权管理" },
 ];
 
 const dateText = (value?: null | number | string): string => {
@@ -188,11 +228,20 @@ Page<VerifyPageData, VerifyPageCustom>({
     this.setData({ showChsiSheet: false });
   },
 
+  closePrefsSheet() {
+    if (!this.data.savingPrefs) {
+      this.setData({ showPrefsSheet: false });
+    }
+  },
+
   data: {
+    acceptFeeding: true,
+    acceptWalking: true,
     agreed: false,
     availableText: "0",
     canSubmit: false,
     chsiCodeInput: "",
+    dogWeightOptions: DOG_WEIGHT_OPTIONS,
     enrollmentYearInput: "",
     error: "",
     expiresText: "",
@@ -200,16 +249,22 @@ Page<VerifyPageData, VerifyPageCustom>({
     identityStatusText: "接单前须完成",
     identityVerified: false,
     initial: "宠",
+    introInput: "",
     isExpired: false,
     isPending: false,
     isRejected: false,
     loading: true,
     majorInput: "",
+    maxDogWeightInput: 15,
     menu: MENU,
+    radiusInput: 5,
+    radiusOptions: RADIUS_OPTIONS,
     realNameInput: "",
     reviewNote: "",
+    savingPrefs: false,
     schoolInput: "",
     showChsiSheet: false,
+    showPrefsSheet: false,
     student: null,
     studentNoInput: "",
     submitting: false,
@@ -243,7 +298,29 @@ Page<VerifyPageData, VerifyPageCustom>({
           : verification.status === "REJECTED"
             ? "上次未通过，点此重新提交"
             : "18+ 成年人均可实名接单";
+      const categories =
+        student.acceptedCategories && student.acceptedCategories.length > 0
+          ? student.acceptedCategories
+          : ["FEEDING", "WALKING"];
+      const acceptFeeding = categories.includes("FEEDING");
+      const acceptWalking = categories.includes("WALKING");
+      const radiusKm = Math.max(
+        1,
+        Math.min(5, Math.round(student.serviceRadiusKm ?? 5)),
+      );
+      const maxDogWeightKg = Math.max(
+        5,
+        Math.min(15, Math.round(student.maxDogWeightKg ?? 15)),
+      );
+      const categoryLabel =
+        acceptFeeding && acceptWalking
+          ? "喂养+遛狗"
+          : acceptWalking
+            ? "仅上门遛狗"
+            : "仅上门喂养";
       this.setData({
+        acceptFeeding,
+        acceptWalking,
         availableText: money(earnings.availableFen),
         canSubmit:
           !student.verified && student.verificationStatus !== "PENDING",
@@ -253,20 +330,23 @@ Page<VerifyPageData, VerifyPageCustom>({
         identityStatusText,
         identityVerified,
         initial: (student.name || "宠").slice(0, 1),
+        introInput: student.intro || "",
         isExpired: student.verificationStatus === "EXPIRED",
         isPending: student.verificationStatus === "PENDING",
         isRejected: student.verificationStatus === "REJECTED",
         loading: false,
+        maxDogWeightInput: maxDogWeightKg,
         menu: MENU.map((item) => {
-          if (item.label === "常驻区域与接单半径") {
+          if (item.label === "接单偏好与服务范围") {
             return {
               ...item,
-              desc: `当前定位周边 · 约 ${student.serviceRadiusKm ?? 5}km 内`,
+              desc: `${categoryLabel} · 服务半径 ${String(radiusKm)}km`,
             };
           }
 
           return item;
         }),
+        radiusInput: radiusKm,
         reviewNote: student.verificationNote || "",
         schoolInput: student.school || "",
         student: { ...student, avatar: mediaUrl(student.avatar) },
@@ -288,8 +368,17 @@ Page<VerifyPageData, VerifyPageCustom>({
     }
   },
 
+  onIntroInput(event) {
+    this.setData({ introInput: event.detail.value });
+  },
+
   onMenu(event) {
     const label = event.currentTarget.dataset.label;
+
+    if (label === "接单偏好与服务范围") {
+      this.openPrefsSheet();
+      return;
+    }
 
     if (label === "订阅消息授权") {
       void requestSubscribe([
@@ -315,6 +404,11 @@ Page<VerifyPageData, VerifyPageCustom>({
       return;
     }
 
+    if (label === "隐私与授权管理") {
+      openPrivacyManagement();
+      return;
+    }
+
     if (label === "用户协议") {
       void wx.navigateTo({ url: "/pages/user-agreement/index?role=sitter" });
       return;
@@ -322,10 +416,7 @@ Page<VerifyPageData, VerifyPageCustom>({
 
     if (label === "服务承诺与履约规范") {
       void wx.navigateTo({ url: "/pages/agreement/index?role=sitter" });
-      return;
     }
-
-    void wx.showToast({ icon: "none", title: "更多偏好设置即将上线" });
   },
 
   onPullDownRefresh() {
@@ -344,9 +435,107 @@ Page<VerifyPageData, VerifyPageCustom>({
     this.setData({ showChsiSheet: true });
   },
 
+  openPrefsSheet() {
+    tapFeedback();
+    this.setData({ showPrefsSheet: true });
+  },
+
   retry() {
     this.setData({ error: "", loading: true });
     void this.loadProfile();
+  },
+
+  async savePreferences() {
+    if (this.data.savingPrefs) {
+      return;
+    }
+
+    const acceptedCategories: string[] = [];
+
+    if (this.data.acceptFeeding) {
+      acceptedCategories.push("FEEDING");
+    }
+
+    if (this.data.acceptWalking) {
+      acceptedCategories.push("WALKING");
+    }
+
+    if (acceptedCategories.length === 0) {
+      void wx.showToast({ icon: "none", title: "请至少保留一项可接服务品类" });
+      return;
+    }
+
+    this.setData({ savingPrefs: true });
+
+    try {
+      await request("/v1/sitter/profile", {
+        data: {
+          acceptedCategories,
+          intro: this.data.introInput.trim(),
+          maxDogWeightKg: this.data.maxDogWeightInput,
+        },
+        method: "POST",
+      });
+
+      let radiusHint = "";
+      const currentRadius = this.data.student?.serviceRadiusKm ?? 5;
+
+      if (this.data.radiusInput !== currentRadius) {
+        try {
+          const location =
+            await new Promise<WechatMiniprogram.GetLocationSuccessCallbackResult>(
+              (resolve, reject) => {
+                wx.getLocation({
+                  fail: reject,
+                  highAccuracyExpireTime: 4000,
+                  isHighAccuracy: true,
+                  success: resolve,
+                  type: "gcj02",
+                });
+              },
+            );
+          await request("/v1/student/location", {
+            data: {
+              latitude: location.latitude,
+              longitude: location.longitude,
+              radiusKm: this.data.radiusInput,
+            },
+            method: "POST",
+          });
+        } catch {
+          radiusHint = "（未开启定位，服务半径将在接单大厅定位后生效）";
+        }
+      }
+
+      this.setData({ showPrefsSheet: false });
+      await this.loadProfile();
+      void wx.showToast({
+        icon: radiusHint ? "none" : "success",
+        title: radiusHint ? `偏好已保存${radiusHint}` : "接单偏好已保存",
+      });
+    } catch (error) {
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+    } finally {
+      this.setData({ savingPrefs: false });
+    }
+  },
+
+  selectMaxDogWeight(event) {
+    tapFeedback();
+    const value = Number(event.currentTarget.dataset.value);
+
+    if (DOG_WEIGHT_OPTIONS.includes(value)) {
+      this.setData({ maxDogWeightInput: value });
+    }
+  },
+
+  selectRadius(event) {
+    tapFeedback();
+    const value = Number(event.currentTarget.dataset.value);
+
+    if (RADIUS_OPTIONS.includes(value)) {
+      this.setData({ radiusInput: value });
+    }
   },
 
   showVerificationHelp() {
@@ -436,5 +625,19 @@ Page<VerifyPageData, VerifyPageCustom>({
   toggleAgreed() {
     tapFeedback();
     this.setData({ agreed: !this.data.agreed });
+  },
+
+  toggleCategory(event) {
+    tapFeedback();
+    const value = event.currentTarget.dataset.value;
+
+    if (value === "FEEDING") {
+      this.setData({ acceptFeeding: !this.data.acceptFeeding });
+      return;
+    }
+
+    if (value === "WALKING") {
+      this.setData({ acceptWalking: !this.data.acceptWalking });
+    }
   },
 });

@@ -28,7 +28,8 @@ type OwnerTaskPageCustom = {
   confirmAward: () => Promise<void>;
   executeCancelTask: () => Promise<void>;
   executePay: (orderId: string) => Promise<void>;
-  goStudentHall: () => void;
+  goHome: () => void;
+  goPublish: () => void;
   loadTask: () => Promise<void>;
   noop: () => void;
   pay: () => void;
@@ -265,8 +266,12 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
     }
   },
 
-  goStudentHall() {
-    void wx.navigateTo({ url: `/pages/student/task/index?id=${this.data.id}` });
+  goHome() {
+    void wx.reLaunch({ url: "/pages/owner/home/index" });
+  },
+
+  goPublish() {
+    void wx.redirectTo({ url: "/pages/owner/publish/index" });
   },
 
   async loadTask() {
@@ -276,9 +281,12 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
         parseTaskInput,
       );
 
-      if (!["BIDDING", "PENDING_PAYMENT"].includes(task.status)) {
+      if (
+        !["BIDDING", "PENDING_PAYMENT"].includes(task.status) &&
+        task.orderId
+      ) {
         void wx.redirectTo({
-          url: `/pages/owner/order/index?id=${task.orderId || task.id || ""}`,
+          url: `/pages/owner/order/index?id=${task.orderId}`,
         });
         return;
       }
@@ -294,7 +302,12 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
         bids,
         error: "",
         loading: false,
-        navTitle: task.status === "BIDDING" ? "报价详情" : "待付款",
+        navTitle:
+          task.status === "BIDDING"
+            ? "报价详情"
+            : task.status === "PENDING_PAYMENT"
+              ? "待付款"
+              : "任务详情",
         task: decorated,
       });
     } catch (error) {
@@ -338,13 +351,17 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
     }
 
     const orderId = task.orderId;
-    const priceText = task.priceText;
+    const amountText = task.amountText;
+    const feeDetail =
+      task.ownerFeeFen > 0
+        ? `（含基础服务费 ¥${task.baseAmountText} + 平台安心保障费 ¥${task.ownerFeeText}）`
+        : "";
 
     void requestSubscribe(["ORDER_STATUS", "UNREAD_MESSAGE"]).then(() => {
       wx.showModal({
         confirmColor: "#D46939",
         confirmText: "确认支付",
-        content: `确认通过微信支付 ¥${priceText}？支付结果以微信回调为准。`,
+        content: `确认通过微信支付 ¥${amountText}${feeDetail}？支付结果以微信回调为准。`,
         success: (result) => {
           if (!result.confirm) {
             return;

@@ -15,30 +15,29 @@ export const buildCommunityPostsStream = (
   const db = stream(ctx.db, schema);
   const { status } = filters;
 
-  if (status === "PENDING") {
-    return db
-      .query("communityPosts")
-      .withIndex("by_moderation_status_and_risk_priority", (q) =>
-        q.eq("moderationStatus", "PENDING"),
-      )
-      .order("asc");
-  }
-
-  if (status !== undefined) {
-    return mergedStream(
-      [0, 1, 2].map((priority) =>
-        db
+  const baseStream =
+    status === "PENDING"
+      ? db
           .query("communityPosts")
           .withIndex("by_moderation_status_and_risk_priority", (q) =>
-            q.eq("moderationStatus", status).eq("riskPriority", priority),
+            q.eq("moderationStatus", "PENDING"),
           )
-          .order("desc"),
-      ),
-      ["_creationTime"],
-    );
-  }
+          .order("asc")
+      : status !== undefined
+        ? mergedStream(
+            [0, 1, 2].map((priority) =>
+              db
+                .query("communityPosts")
+                .withIndex("by_moderation_status_and_risk_priority", (q) =>
+                  q.eq("moderationStatus", status).eq("riskPriority", priority),
+                )
+                .order("desc"),
+            ),
+            ["_creationTime"],
+          )
+        : db.query("communityPosts").order("desc");
 
-  return db.query("communityPosts").order("desc");
+  return baseStream.filterWith(async (doc) => doc.visibility === "PUBLIC");
 };
 
 export const buildViewerCommunityFeedStream = (

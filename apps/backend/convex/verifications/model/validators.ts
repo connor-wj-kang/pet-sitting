@@ -10,10 +10,10 @@ import { createAppError } from "../../lib/errors";
 import { encryptPii, lookupPii } from "../../lib/piiCrypto";
 import { sha256Hex } from "../../lib/session";
 import { charLength } from "../../lib/text";
-import schema from "../../schema";
 import {
   identityProviderValidator,
   identityVerificationStatusValidator,
+  studentVerificationStatusValidator,
 } from "../schema";
 
 export type IdentityVerificationView = Infer<
@@ -24,13 +24,32 @@ export const MAX_REAL_NAME_CHARS = 40;
 export const MAX_REJECT_REASON_LENGTH = 300;
 export const MIN_REAL_NAME_CHARS = 2;
 
-const studentVerificationDocValidator = schema.doc("studentVerifications");
+export const studentVerificationItemValidator = v.object({
+  _creationTime: v.number(),
+  _id: v.id("studentVerifications"),
+  chsiCodeMasked: v.string(),
+  enrollmentYear: v.number(),
+  major: v.string(),
+  realNameMasked: v.string(),
+  reviewedAt: v.union(v.number(), v.null()),
+  reviewedBy: v.string(),
+  reviewNote: v.string(),
+  school: v.string(),
+  status: studentVerificationStatusValidator,
+  studentNoMasked: v.string(),
+  submittedAt: v.number(),
+  updatedAt: v.number(),
+  userId: v.id("users"),
+  userName: v.string(),
+  validUntil: v.union(v.number(), v.null()),
+});
 
-export const studentVerificationItemValidator =
-  studentVerificationDocValidator.extend({
-    studentNoMasked: v.string(),
-    userName: v.string(),
-  });
+export const studentPiiValidator = v.object({
+  chsiCode: v.string(),
+  id: v.id("studentVerifications"),
+  realName: v.string(),
+  studentNo: v.string(),
+});
 
 export const identityVerificationItemValidator = v.object({
   _creationTime: v.number(),

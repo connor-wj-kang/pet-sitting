@@ -78,6 +78,10 @@ test("executes real Convex admin workflows across dispatch, verifications, commu
   ).toBeHidden();
 
   await adminPage.goto("/verifications/students");
+  const studentRow = adminPage.locator("tbody tr", { hasText: "陈*雅" });
+  await expect(studentRow).toBeVisible();
+  await expect(adminPage.getByText("陈小雅")).toBeHidden();
+  await studentRow.getByRole("button", { name: "查看明文" }).click();
   await expect(
     adminPage.locator("tbody tr", { hasText: "陈小雅" }),
   ).toBeVisible();
@@ -138,7 +142,7 @@ test("executes real Convex admin workflows across dispatch, verifications, commu
   await adminPage.getByRole("button", { name: "通过打款" }).click();
   await adminPage
     .getByRole("dialog")
-    .getByRole("button", { name: /确认通过打款/ })
+    .getByRole("button", { name: /确认发起转账/ })
     .click();
   await expect(
     adminPage.locator("tbody tr", { hasText: "申请提现至微信零钱" }),

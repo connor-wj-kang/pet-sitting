@@ -2,15 +2,59 @@ import type { QueryStream } from "convex-helpers/server/stream";
 
 import { stream } from "convex-helpers/server/stream";
 
-import type { Doc } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { OrderStatus } from "./constants";
-import type { AdminOrderItem } from "./validators";
+import type {
+  AdminOrderDetail,
+  AdminOrderItem,
+  AdminOrderVisit,
+} from "./validators";
 
+import { createAppError } from "../../lib/errors";
+import { charLength, normalizeTrimmed, truncateChars } from "../../lib/text";
+import { formatDisputeView } from "../../marketplace/model";
+import {
+  ACTIVE_REFUND_STATUSES,
+  CANCELLABLE_SETTLEMENT_STATUSES,
+  closePaymentsForOrderTx,
+  formatRefundView,
+  insertRefundWithOutRefundNo,
+} from "../../payments/model";
 import schema from "../../schema";
+import { resolveMediaUrl, resolveMediaUrls } from "../../uploads/model";
+import {
+  MAX_ORDER_MESSAGES_LIMIT,
+  MAX_VISIT_DAYS,
+  releaseStudentSlotsTx,
+} from "./constants";
 
 type OrderListFilters = {
+  search?: string;
   status?: OrderStatus;
+};
+
+const ADMIN_CANCEL_REASON_MAX_CHARS = 300;
+const CANCELLABLE_ADMIN_ORDER_STATUSES = new Set<OrderStatus>([
+  "DISPUTED",
+  "IN_SERVICE",
+  "PAID",
+  "PENDING_CONFIRM",
+  "UNPAID",
+]);
+const PAID_PAYMENT_STATUSES = new Set(["PAID", "PAID_LATE"]);
+
+export const validateAdminCancelReason = (reason: string): string => {
+  const trimmed = normalizeTrimmed(reason);
+
+  if (
+    trimmed.length === 0 ||
+    charLength(trimmed) > ADMIN_CANCEL_REASON_MAX_CHARS
+  ) {
+    throw createAppError("VALIDATION_ERROR", "请填写 300 字以内的取消原因");
+  }
+
+  return trimmed;
 };
 
 export const hydrateAdminOrder = async (
@@ -59,19 +103,331 @@ export const hydrateAdminOrder = async (
   };
 };
 
+export const hydrateAdminOrderDetail = async (
+  ctx: MutationCtx | QueryCtx,
+  order: Doc<"orders">,
+): Promise<AdminOrderDetail> => {
+  const [
+    base,
+    task,
+    visitDocs,
+    messageDocs,
+    latestRefund,
+    latestDispute,
+    settlementDoc,
+  ] = await Promise.all([
+    hydrateAdminOrder(ctx, order),
+    ctx.db.get("tasks", order.taskId),
+    ctx.db
+      .query("taskVisits")
+      .withIndex("by_task_id_and_day_index", (q) =>
+        q.eq("taskId", order.taskId),
+      )
+      .order("asc")
+      .take(MAX_VISIT_DAYS),
+    ctx.db
+      .query("orderMessages")
+      .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
+      .order("asc")
+      .take(MAX_ORDER_MESSAGES_LIMIT),
+    ctx.db
+      .query("refunds")
+      .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
+      .order("desc")
+      .first(),
+    ctx.db
+      .query("disputes")
+      .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
+      .order("desc")
+      .first(),
+    ctx.db
+      .query("settlementRecords")
+      .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
+      .first(),
+  ]);
+
+  const nameByUserId = new Map<Id<"users">, string>([
+    [order.ownerId, base.ownerName],
+    [order.studentId, base.studentName],
+  ]);
+
+  const [visits, messages, dispute] = await Promise.all([
+    Promise.all(
+      visitDocs.map(async (visit): Promise<AdminOrderVisit> => {
+        const [arrivePhotoUrl, leavePhotoUrl, photoUrls] = await Promise.all([
+          resolveMediaUrl(
+            ctx,
+            visit.arrivePhotoStorageId,
+            visit.arrivePhotoUrl,
+          ),
+          resolveMediaUrl(ctx, visit.leavePhotoStorageId, visit.leavePhotoUrl),
+          resolveMediaUrls(ctx, visit.photoStorageIds, visit.photoUrls),
+        ]);
+
+        return {
+          arriveDistanceM: visit.arriveDistanceM,
+          arrivePhotoUrl,
+          checkInAt: visit.checkInAt,
+          checklistDone: [...visit.checklistDone],
+          completedAt: visit.completedAt,
+          dayIndex: visit.dayIndex,
+          durationSeconds: visit.durationSeconds,
+          id: visit._id,
+          leaveDistanceM: visit.leaveDistanceM,
+          leavePhotoUrl,
+          photoUrls,
+          status: visit.status,
+          timeWindow: visit.timeWindow,
+          visitDate: visit.visitDate,
+        };
+      }),
+    ),
+    Promise.all(
+      messageDocs.map(async (message) => {
+        const imageUrl = await resolveMediaUrl(
+          ctx,
+          message.imageStorageId,
+          message.imageUrl,
+        );
+
+        return {
+          content: message.content,
+          createdAt: message._creationTime,
+          id: message._id,
+          imageUrl,
+          senderId: message.senderId,
+          senderName: nameByUserId.get(message.senderId) ?? "",
+          senderRole: message.senderRole,
+        };
+      }),
+    ),
+    latestDispute !== null
+      ? formatDisputeView(ctx, latestDispute)
+      : Promise.resolve(null),
+  ]);
+
+  return {
+    ...base,
+    addressMasked: task?.addressMasked ?? "",
+    dispute,
+    messages,
+    note: task?.note ?? "",
+    refund: latestRefund !== null ? formatRefundView(latestRefund) : null,
+    settlement:
+      settlementDoc !== null
+        ? {
+            channel: settlementDoc.channel,
+            channelOrderId: settlementDoc.channelOrderId,
+            holdReason: settlementDoc.holdReason,
+            id: settlementDoc._id,
+            status: settlementDoc.status,
+          }
+        : null,
+    visitDays: task !== null && task.visitDays >= 1 ? task.visitDays : 1,
+    visits,
+  };
+};
+
+export const cancelOrderByAdminTx = async (
+  ctx: MutationCtx,
+  params: {
+    now: number;
+    orderId: Id<"orders">;
+    reason: string;
+  },
+): Promise<{
+  createdRefund: boolean;
+  order: Doc<"orders">;
+  reason: string;
+}> => {
+  const reason = validateAdminCancelReason(params.reason);
+  const order = await ctx.db.get("orders", params.orderId);
+
+  if (order === null) {
+    throw createAppError("NOT_FOUND", "订单不存在");
+  }
+
+  if (!CANCELLABLE_ADMIN_ORDER_STATUSES.has(order.status)) {
+    throw createAppError("CONFLICT", "当前订单状态不支持运营取消");
+  }
+
+  const task = await ctx.db.get("tasks", order.taskId);
+
+  await releaseStudentSlotsTx(ctx, order._id);
+
+  if (order.status === "UNPAID") {
+    await closePaymentsForOrderTx(ctx, order._id, params.now);
+
+    const orderPatch = {
+      autoConfirmAt: null,
+      status: "CANCELLED" as const,
+    };
+
+    await ctx.db.patch("orders", order._id, orderPatch);
+
+    if (task !== null) {
+      await ctx.db.patch("tasks", task._id, {
+        status: "CANCELLED",
+      });
+
+      for (const bidStatus of ["ACTIVE", "WON"] as const) {
+        for await (const bid of ctx.db
+          .query("bids")
+          .withIndex("by_task_id_and_status", (q) =>
+            q.eq("taskId", task._id).eq("status", bidStatus),
+          )) {
+          await ctx.db.patch("bids", bid._id, {
+            status: "INVALIDATED",
+            updatedAt: params.now,
+          });
+        }
+      }
+    }
+
+    return {
+      createdRefund: false,
+      order: {
+        ...order,
+        ...orderPatch,
+      },
+      reason,
+    };
+  }
+
+  for await (const settlement of ctx.db
+    .query("settlementRecords")
+    .withIndex("by_order_id", (q) => q.eq("orderId", order._id))) {
+    if (CANCELLABLE_SETTLEMENT_STATUSES.has(settlement.status)) {
+      await ctx.db.patch("settlementRecords", settlement._id, {
+        holdReason: "运营取消订单转退款",
+        status: "CANCELLED",
+        updatedAt: params.now,
+      });
+    }
+  }
+
+  let paidPayment: Doc<"payments"> | null = null;
+
+  for await (const payment of ctx.db
+    .query("payments")
+    .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
+    .order("desc")) {
+    if (PAID_PAYMENT_STATUSES.has(payment.status)) {
+      paidPayment = payment;
+      break;
+    }
+  }
+
+  let hasActiveRefund = false;
+
+  for await (const existingRefund of ctx.db
+    .query("refunds")
+    .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
+    .order("desc")) {
+    if (ACTIVE_REFUND_STATUSES.has(existingRefund.status)) {
+      hasActiveRefund = true;
+      break;
+    }
+  }
+
+  let createdRefund = false;
+  let nextStatus: "CANCELLED" | "REFUNDING" = "CANCELLED";
+
+  if (paidPayment !== null) {
+    nextStatus = "REFUNDING";
+
+    if (!hasActiveRefund) {
+      await insertRefundWithOutRefundNo(ctx, {
+        amountFen: paidPayment.amountFen,
+        now: params.now,
+        orderId: order._id,
+        paymentId: paidPayment._id,
+        reason: truncateChars(`运营取消订单：${reason}`, 80),
+        requestedBy: order.ownerId,
+        totalFen: paidPayment.amountFen,
+      });
+      createdRefund = true;
+    }
+  } else if (hasActiveRefund) {
+    nextStatus = "REFUNDING";
+  }
+
+  const orderPatch = {
+    autoConfirmAt: null,
+    status: nextStatus,
+  };
+
+  await ctx.db.patch("orders", order._id, orderPatch);
+
+  if (task !== null) {
+    await ctx.db.patch("tasks", task._id, {
+      status: nextStatus,
+    });
+  }
+
+  return {
+    createdRefund,
+    order: {
+      ...order,
+      ...orderPatch,
+    },
+    reason,
+  };
+};
+
 export const buildOrdersStream = (
   ctx: QueryCtx,
   filters: OrderListFilters,
 ): QueryStream<Doc<"orders">> => {
   const db = stream(ctx.db, schema);
-  const { status } = filters;
+  const { search, status } = filters;
+  const baseStream =
+    status !== undefined
+      ? db
+          .query("orders")
+          .withIndex("by_status", (q) => q.eq("status", status))
+          .order("desc")
+      : db.query("orders").order("desc");
+  const normalizedSearch = normalizeTrimmed(search).toLowerCase();
 
-  if (status !== undefined) {
-    return db
-      .query("orders")
-      .withIndex("by_status", (q) => q.eq("status", status))
-      .order("desc");
+  if (normalizedSearch.length === 0) {
+    return baseStream;
   }
 
-  return db.query("orders").order("desc");
+  return baseStream.filterWith(async (order) => {
+    const directFields = [
+      order._id,
+      order.taskId,
+      order.community,
+      order.serviceDate,
+      order.ownerId,
+      order.studentId,
+    ];
+
+    if (
+      directFields.some((value) =>
+        value.toLowerCase().includes(normalizedSearch),
+      )
+    ) {
+      return true;
+    }
+
+    const [task, owner, student, pet] = await Promise.all([
+      ctx.db.get("tasks", order.taskId),
+      ctx.db.get("users", order.ownerId),
+      ctx.db.get("users", order.studentId),
+      order.petId !== null
+        ? ctx.db.get("pets", order.petId)
+        : Promise.resolve(null),
+    ]);
+    const relatedFields = [
+      owner?.name ?? "",
+      student?.name ?? "",
+      pet?.name ?? task?.petSnapshot ?? "",
+    ];
+
+    return relatedFields.some((value) =>
+      value.toLowerCase().includes(normalizedSearch),
+    );
+  });
 };

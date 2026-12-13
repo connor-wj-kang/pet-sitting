@@ -7,11 +7,11 @@ import { easeOut, Reveal, viewport } from "@/components/marketing/reveal";
 import { PET_IMAGES } from "@/lib/images";
 import { onHashLinkClick } from "@/lib/scroll-to-id";
 
-const areas = [
-  "马连洼·朗润园附近",
-  "马连洼·农大南路附近",
-  "马连洼·圆明园西路附近",
-];
+const coverageHighlights = [
+  { detail: "优先匹配 5km 内实名邻里宠护师", label: "5km 近邻优先响应" },
+  { detail: "不足 5 位自动扩展至 10km 择优", label: "10km 自动扩区兜底" },
+  { detail: "自由地图选点发单，不限固定片区", label: "按小区定位自由发单" },
+] as const;
 
 const Coverage = () => {
   const reduceMotion = useReducedMotion();
@@ -41,7 +41,9 @@ const Coverage = () => {
             覆盖各省各市已开通小区
           </h2>
           <p className="mt-4 max-w-prose leading-relaxed text-muted-foreground">
-            当前服务覆盖各省各市已开通小区。未在开放范围内的地址无法发单——若你的小区尚未开通，留下联系方式，我们会优先评估扩区。
+            小程序支持按地图定位自由填写小区发单，系统优先在 5
+            公里内匹配实名邻里宠护师，不足时自动扩展至 10
+            公里。若附近暂无活跃宠护师，留下联系方式，我们会优先协助招募开通。
           </p>
           <motion.div
             className="mt-8 inline-flex"
@@ -99,18 +101,18 @@ const Coverage = () => {
               "
             >
               <h3 className="text-sm font-semibold text-foreground">
-                已开通示例区域
+                按距离智能匹配机制
               </h3>
               <ul
                 className="
                   mt-4 divide-y divide-border/70 border-y border-border/70
                 "
               >
-                {areas.map((area, index) => (
+                {coverageHighlights.map((item, index) => (
                   <motion.li
                     className="flex items-center justify-between gap-4 py-3.5"
                     initial={reduceMotion ? false : { x: 10 }}
-                    key={area}
+                    key={item.label}
                     transition={{
                       delay: 0.06 * index,
                       duration: 0.4,
@@ -119,15 +121,18 @@ const Coverage = () => {
                     viewport={viewport}
                     whileInView={{ x: 0 }}
                   >
-                    <span className="font-medium text-foreground">{area}</span>
+                    <span className="font-medium text-foreground">
+                      {item.label}
+                    </span>
                     <span className="text-xs font-medium text-trust">
-                      已开通
+                      {item.detail}
                     </span>
                   </motion.li>
                 ))}
               </ul>
               <p className="mt-5 text-xs/relaxed text-muted-foreground">
-                当前服务为非医疗室内照护：喂食、换水、清理猫砂/生活区、拍照反馈。不含遛狗、喂药与夜间入户。
+                当前服务涵盖非医疗上门喂养（喂食、换水、清理猫砂/生活区、拍照反馈）与合规上门遛狗（≤15kg
+                温顺犬、牵绳打卡），暂不含喂药、医疗注射、洗护与夜间入户。
               </p>
             </div>
           </div>

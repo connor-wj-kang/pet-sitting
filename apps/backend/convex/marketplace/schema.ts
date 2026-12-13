@@ -29,9 +29,13 @@ export const settlementStatusValidator = v.union(
 export const withdrawalChannelValidator = v.literal("WECHAT_CHANGE");
 
 export const withdrawalStatusValidator = v.union(
+  v.literal("CANCELLED"),
+  v.literal("FAILED"),
   v.literal("PAID"),
   v.literal("PENDING"),
+  v.literal("PROCESSING"),
   v.literal("REJECTED"),
+  v.literal("WAIT_USER_CONFIRM"),
 );
 
 export const feeRulesTable = defineTable({
@@ -112,11 +116,18 @@ export const withdrawalRequestsTable = defineTable({
   feeFen: v.number(),
   netAmountFen: v.number(),
   note: v.string(),
+  outBillNo: v.optional(v.string()),
+  packageInfo: v.optional(v.string()),
   processedAt: v.union(v.number(), v.null()),
+  reviewedBy: v.optional(v.string()),
   settlementIds: v.array(v.id("settlementRecords")),
   sitterId: v.id("users"),
   status: withdrawalStatusValidator,
+  transferFailReason: v.optional(v.string()),
+  transferState: v.optional(v.string()),
   updatedAt: v.number(),
+  wechatTransferBillNo: v.optional(v.string()),
 })
   .index("by_status", ["status"])
-  .index("by_sitter_id", ["sitterId"]);
+  .index("by_sitter_id", ["sitterId"])
+  .index("by_out_bill_no", ["outBillNo"]);

@@ -270,6 +270,25 @@
   font-size: 34rpx;
 }
 
+.menu-contact-btn {
+  width: 100%;
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  line-height: inherit;
+  font-weight: normal;
+}
+
+.menu-contact-btn::after {
+  border: 0;
+}
+
+.logout-btn {
+  margin-top: 24rpx;
+  color: var(--ink-secondary);
+}
+
 .policy-note {
   margin-top: 36rpx;
   text-align: center;

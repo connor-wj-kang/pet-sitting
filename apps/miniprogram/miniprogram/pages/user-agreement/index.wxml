@@ -115,6 +115,13 @@
                 </view>
                 <text class="cross-link-arrow">›</text>
             </view>
+            <view class="cross-link cross-link-privacy" hover-class="tap-press" bindtap="openPrivacyGuidelines">
+                <view class="grow">
+                    <view class="small bold">查看《喂宠到家小程序隐私保护指引》</view>
+                    <view class="tiny muted cross-link-desc">查看微信官方托管的正式隐私保护与权限说明</view>
+                </view>
+                <text class="cross-link-arrow cross-link-arrow-warm">›</text>
+            </view>
         </view>
 
         <view class="agreement-footnote">平台将提前公示协议重大修订；下拉本页可同步后台最新生效版本。</view>

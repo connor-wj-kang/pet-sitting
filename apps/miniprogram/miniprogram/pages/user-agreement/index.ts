@@ -10,12 +10,14 @@ import {
   parseUserAgreementResponse,
   shortContentHash,
 } from "../../utils/legal.js";
+import { openPrivacyContract } from "../../utils/wx-compat.js";
 
 type AgreementViewerRole = "owner" | "sitter";
 
 type UserAgreementPageCustom = {
   copyHash: () => void;
   loadAgreement: () => Promise<void>;
+  openPrivacyGuidelines: () => void;
   openServiceAgreement: () => void;
   retryLoad: () => void;
   scrollToSection: (
@@ -115,6 +117,11 @@ Page<UserAgreementPageData, UserAgreementPageCustom>({
     void this.loadAgreement().finally(() => {
       void wx.stopPullDownRefresh();
     });
+  },
+
+  openPrivacyGuidelines() {
+    tapFeedback();
+    openPrivacyContract();
   },
 
   openServiceAgreement() {

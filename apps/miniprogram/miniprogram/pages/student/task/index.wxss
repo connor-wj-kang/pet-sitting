@@ -231,6 +231,11 @@
   background: var(--border-subtle);
 }
 
+.tier-hint {
+  margin-top: 10rpx;
+  text-align: center;
+}
+
 .message-label {
   margin: 28rpx 0 12rpx;
   color: var(--ink-primary);

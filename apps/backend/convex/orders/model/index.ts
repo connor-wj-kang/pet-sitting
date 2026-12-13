@@ -1,4 +1,10 @@
-export { buildOrdersStream, hydrateAdminOrder } from "./admin";
+export {
+  buildOrdersStream,
+  cancelOrderByAdminTx,
+  hydrateAdminOrder,
+  hydrateAdminOrderDetail,
+  validateAdminCancelReason,
+} from "./admin";
 export {
   getOrderAgreementData,
   upsertAgreementAcceptanceTx,
@@ -46,8 +52,12 @@ export {
   reopenTaskTx,
 } from "./tasks";
 export {
+  type AdminOrderDetail,
+  adminOrderDetailValidator,
   type AdminOrderItem,
   adminOrderItemValidator,
+  type AdminOrderVisit,
+  adminOrderVisitValidator,
   agreementAcceptanceViewValidator,
   type BidView,
   bidViewValidator,

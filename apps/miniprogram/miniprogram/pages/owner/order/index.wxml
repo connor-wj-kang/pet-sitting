@@ -38,7 +38,7 @@
         <view wx:if="{{task.dispute}}" class="card dispute-banner">
             <view class="between">
                 <text class="bold dispute-title">争议处理中 · 资金已冻结</text>
-                <text class="status-pill status-danger">{{task.dispute.status}}</text>
+                <text class="status-pill status-danger">{{task.disputeStatusText}}</text>
             </view>
             <view class="small dispute-desc">{{task.dispute.description}}</view>
             <view class="tiny muted dispute-note">平台已暂停自动结算，客服将依据聊天记录、签到与照片证据介入裁决。</view>
@@ -86,27 +86,51 @@
             <view wx:if="{{task.status === 'BOOKED'}}" class="service-hint">宠护师将在预约时段上门，如有钥匙交接细节请点「站内沟通」。</view>
         </view>
 
-        <view wx:if="{{task.fulfillment && task.fulfillment.hasAnyProof}}" class="section">
+        <view wx:if="{{task.isMultiDay && task.visits.length}}" class="card visit-progress-card">
+            <view class="between visit-progress-head">
+                <text class="bold visit-progress-title">多日履约进度</text>
+                <text class="trust-pill tabular">{{task.visitProgressText}}</text>
+            </view>
+            <view class="visit-day-grid">
+                <view
+                    wx:for="{{task.visits}}"
+                    wx:key="dayIndex"
+                    class="visit-day-pill {{activeDayIndex === item.dayIndex ? 'visit-day-pill-active' : ''}} {{item.isCompleted ? 'visit-day-pill-done' : item.isInService ? 'visit-day-pill-live' : ''}}"
+                    hover-class="tap-press"
+                    data-day="{{item.dayIndex}}"
+                    bindtap="selectVisitDay"
+                >
+                    <view class="visit-day-top tabular">
+                        <text class="bold">{{item.dayLabel}}</text>
+                        <text wx:if="{{item.isCompleted}}" class="visit-day-check">✓</text>
+                    </view>
+                    <view class="tiny visit-day-date tabular">{{item.shortDateText || item.timeWindow}}</view>
+                    <view class="tiny visit-day-state">{{item.statusText}}</view>
+                </view>
+            </view>
+        </view>
+
+        <view wx:if="{{activeProof && activeProof.hasAnyProof}}" class="section">
             <view class="section-head">
-                <text class="section-title">可信履约报告</text>
-                <text class="trust-pill">{{task.status === 'IN_SERVICE' ? '现场服务进行中' : '相机现拍 · GPS 核验'}}</text>
+                <text class="section-title">{{task.isMultiDay ? '第 ' + activeDayIndex + ' 天 · 可信履约报告' : '可信履约报告'}}</text>
+                <text class="trust-pill">{{activeProof.isLive ? '现场服务进行中' : '相机现拍 · GPS 核验'}}</text>
             </view>
             <view class="card proof-card">
                 <view class="trust-metrics">
                     <view class="trust-metric">
                         <text class="tiny tertiary">现场停留</text>
-                        <text class="trust-metric-val tabular">{{task.fulfillment.durationText}}</text>
-                        <text class="tiny muted">标准 ≥{{task.fulfillment.minDurationMinutes}}分钟</text>
+                        <text class="trust-metric-val tabular">{{activeProof.durationText}}</text>
+                        <text class="tiny muted">标准 ≥{{activeProof.minDurationMinutes}}分钟</text>
                     </view>
                     <view class="trust-metric">
                         <text class="tiny tertiary">到门定位</text>
-                        <text class="trust-metric-val tabular">{{task.fulfillment.arriveDistanceText}}</text>
-                        <text class="tiny muted tabular">{{task.fulfillment.arrivedTimeText || '已签到'}}</text>
+                        <text class="trust-metric-val tabular">{{activeProof.arriveDistanceText}}</text>
+                        <text class="tiny muted tabular">{{activeProof.arrivedTimeText || '已签到'}}</text>
                     </view>
                     <view class="trust-metric">
                         <text class="tiny tertiary">离场定位</text>
-                        <text class="trust-metric-val tabular">{{task.fulfillment.leftAt ? task.fulfillment.leaveDistanceText : '服务中'}}</text>
-                        <text class="tiny muted tabular">{{task.fulfillment.leftTimeText || '待离场'}}</text>
+                        <text class="trust-metric-val tabular">{{activeProof.leftAt ? activeProof.leaveDistanceText : '服务中'}}</text>
+                        <text class="tiny muted tabular">{{activeProof.leftTimeText || '待离场'}}</text>
                     </view>
                 </view>
 
@@ -120,14 +144,14 @@
                         <view class="stage-body">
                             <view class="between stage-head">
                                 <text class="bold stage-title">到门签到</text>
-                                <text class="tiny muted tabular">{{task.fulfillment.arrivedTimeText || '已完成'}} · 距家 {{task.fulfillment.arriveDistanceText}}</text>
+                                <text class="tiny muted tabular">{{activeProof.arrivedTimeText || '已完成'}} · 距家 {{activeProof.arriveDistanceText}}</text>
                             </view>
                             <image
-                                wx:if="{{task.fulfillment.arrivePhotoUrl}}"
+                                wx:if="{{activeProof.arrivePhotoUrl}}"
                                 class="stage-single-photo"
-                                src="{{task.fulfillment.arrivePhotoUrl}}"
+                                src="{{activeProof.arrivePhotoUrl}}"
                                 mode="aspectFill"
-                                data-src="{{task.fulfillment.arrivePhotoUrl}}"
+                                data-src="{{activeProof.arrivePhotoUrl}}"
                                 bindtap="previewPhoto"
                             />
                             <view wx:else class="tiny muted stage-empty">已完成现场 GPS 签到</view>
@@ -137,24 +161,24 @@
                     <!-- 阶段 2：照护清单与过程实拍 -->
                     <view class="proof-stage">
                         <view class="stage-rail">
-                            <view class="stage-dot {{task.fulfillment.processPhotoUrls.length ? 'stage-dot-done' : 'stage-dot-live'}}">2</view>
+                            <view class="stage-dot {{activeProof.processPhotoUrls.length ? 'stage-dot-done' : 'stage-dot-live'}}">2</view>
                             <view class="stage-line"></view>
                         </view>
                         <view class="stage-body">
                             <view class="between stage-head">
                                 <text class="bold stage-title">照护清单与过程实拍</text>
-                                <text class="tiny muted tabular">清单 {{task.fulfillment.checklistDoneCount}}/{{task.fulfillment.checklistTotalCount}}</text>
+                                <text class="tiny muted tabular">清单 {{activeProof.checklistDoneCount}}/{{activeProof.checklistTotalCount}}</text>
                             </view>
-                            <view class="proof-check-tags" wx:if="{{task.fulfillment.checklistStatus.length}}">
+                            <view class="proof-check-tags" wx:if="{{activeProof.checklistStatus.length}}">
                                 <view
-                                    wx:for="{{task.fulfillment.checklistStatus}}"
+                                    wx:for="{{activeProof.checklistStatus}}"
                                     wx:key="label"
                                     class="proof-check-tag {{item.done ? 'proof-check-tag-done' : ''}}"
                                 >{{item.done ? '✓ ' : '○ '}}{{item.label}}</view>
                             </view>
-                            <view wx:if="{{task.fulfillment.processPhotoUrls.length}}" class="photo-grid stage-grid">
+                            <view wx:if="{{activeProof.processPhotoUrls.length}}" class="photo-grid stage-grid">
                                 <image
-                                    wx:for="{{task.fulfillment.processPhotoUrls}}"
+                                    wx:for="{{activeProof.processPhotoUrls}}"
                                     wx:key="*this"
                                     class="evidence-photo"
                                     src="{{item}}"
@@ -170,27 +194,38 @@
                     <!-- 阶段 3：离场关门确认 -->
                     <view class="proof-stage proof-stage-last">
                         <view class="stage-rail">
-                            <view class="stage-dot {{task.fulfillment.leftAt ? 'stage-dot-done' : ''}}">3</view>
+                            <view class="stage-dot {{activeProof.leftAt ? 'stage-dot-done' : ''}}">3</view>
                         </view>
                         <view class="stage-body">
                             <view class="between stage-head">
                                 <text class="bold stage-title">离场关门反锁确认</text>
-                                <text class="tiny muted tabular">{{task.fulfillment.leftAt ? (task.fulfillment.leftTimeText + ' · 距家 ' + task.fulfillment.leaveDistanceText) : '等待离场'}}</text>
+                                <text class="tiny muted tabular">{{activeProof.leftAt ? (activeProof.leftTimeText + ' · 距家 ' + activeProof.leaveDistanceText) : '等待离场'}}</text>
                             </view>
                             <image
-                                wx:if="{{task.fulfillment.leavePhotoUrl}}"
+                                wx:if="{{activeProof.leavePhotoUrl}}"
                                 class="stage-single-photo"
-                                src="{{task.fulfillment.leavePhotoUrl}}"
+                                src="{{activeProof.leavePhotoUrl}}"
                                 mode="aspectFill"
-                                data-src="{{task.fulfillment.leavePhotoUrl}}"
+                                data-src="{{activeProof.leavePhotoUrl}}"
                                 bindtap="previewPhoto"
                             />
                             <view wx:else class="tiny muted stage-empty">
-                                {{task.fulfillment.leftAt ? '已完成离场定位核验' : '满最低停留时长后，宠护师将现拍关门确认照并提交'}}
+                                {{activeProof.leftAt ? '已完成离场定位核验' : '满最低停留时长后，宠护师将现拍关门确认照并提交'}}
                             </view>
                         </view>
                     </view>
                 </view>
+            </view>
+        </view>
+
+        <view wx:elif="{{task.isMultiDay && activeVisit && activeVisit.isPending}}" class="section">
+            <view class="section-head">
+                <text class="section-title">{{activeVisit.dayLabel}} · 履约报告</text>
+                <text class="tiny muted tabular">{{activeVisit.visitDate}} {{activeVisit.timeWindow}}</text>
+            </view>
+            <view class="card proof-pending-card">
+                <view class="bold proof-pending-title">{{activeVisit.dayLabel}}尚未上门打卡</view>
+                <view class="tiny muted proof-pending-desc">宠护师完成当日到门签到后，将在此实时同步 GPS 位置、照护清单与过程实拍。</view>
             </view>
         </view>
 

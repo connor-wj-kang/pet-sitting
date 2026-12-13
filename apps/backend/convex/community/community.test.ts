@@ -1130,6 +1130,9 @@ describe("community moments ops, feed pagination, hugs, rate limits, and summary
     );
 
     expect(adminPublicPost?.hugCount).toBe(1);
+    expect(
+      adminPostsAfterHug.page.some((item) => item._id === privatePost.post.id),
+    ).toBe(false);
 
     const hugOff = await t.mutation(internal.community.ops.toggleHug, {
       id: publicPost.post.id,
@@ -1278,6 +1281,36 @@ describe("community moments ops, feed pagination, hugs, rate limits, and summary
     expect(machineCreated.post.moderationStatus).toBe("PENDING");
     expect(machineCreated.post.moderationReason).toBe("等待机器审核");
     expect(machineCreated.post.riskLevel).toBe("MEDIUM");
+
+    const privateCreated = await t.mutation(internal.community.ops.createPost, {
+      authorId: user.userId,
+      content: "私密珍藏带电话13800138000仅自己可见",
+      images: [],
+      now: now + 500,
+      visibility: "PRIVATE",
+    });
+
+    expect(privateCreated.needsMachineReview).toBe(false);
+    expect(privateCreated.post.moderationStatus).toBe("APPROVED");
+    expect(
+      await t.query(internal.community.ops.getPostForMachineReview, {
+        postId: privateCreated.post.id,
+      }),
+    ).toBeNull();
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.createPost, {
+        authorId: user.userId,
+        content: "私密日记也不能发赌博内容",
+        images: [],
+        now: now + 600,
+        visibility: "PRIVATE",
+      }),
+      {
+        code: "VALIDATION_ERROR",
+        message: "内容包含平台禁止的信息，请修改后重试",
+      },
+    );
 
     vi.stubEnv("UGC_MACHINE_REVIEW_ENABLED", "false");
     vi.stubEnv("ZHIPU_API_KEY", "z-key");
@@ -1432,9 +1465,18 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
     );
 
     expect(secondPass).toEqual({
-      postStatus: "APPROVED",
+      postStatus: "PENDING",
       reviewStatus: "PASS",
     });
+
+    const postAfterMediaPass = await t.run(async (ctx) => {
+      return await ctx.db.get("communityPosts", createdMulti.post.id);
+    });
+
+    expect(postAfterMediaPass?.moderationReason).toBe(
+      "图片机审通过，等待人工复核",
+    );
+    expect(postAfterMediaPass?.moderationRisk).toBe("LOW");
 
     const duplicateRisky = await t.mutation(
       internal.community.ops.handleMachineMediaResult,
@@ -1449,9 +1491,147 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
     );
 
     expect(duplicateRisky).toEqual({
-      postStatus: "APPROVED",
+      postStatus: "PENDING",
       reviewStatus: "PASS",
     });
+
+    vi.stubEnv("UGC_REQUIRE_IMAGE_REVIEW", "false");
+    const prevDay = now - 24 * 60 * 60 * 1000;
+    const autoApproveImgPost = await t.mutation(
+      internal.community.ops.createPost,
+      {
+        authorId: owner.userId,
+        content: "关闭图审后自动通过",
+        images: [`storage:${img1}`],
+        now: prevDay,
+      },
+    );
+
+    await t.mutation(internal.community.ops.markMachineReviewing, {
+      expiresAt: now + 60_000,
+      now: now + 2100,
+      postId: autoApproveImgPost.post.id,
+      submissions: [
+        {
+          imagePath: `storage:${img1}`,
+          storageId: img1,
+          traceId: "tr-auto-pass",
+        },
+      ],
+    });
+    expect(
+      await t.mutation(internal.community.ops.handleMachineMediaResult, {
+        errcode: 0,
+        errmsg: "ok",
+        label: 100,
+        now: now + 2200,
+        traceId: "tr-auto-pass",
+        verdict: "PASS",
+      }),
+    ).toEqual({ postStatus: "APPROVED", reviewStatus: "PASS" });
+    vi.stubEnv("UGC_REQUIRE_IMAGE_REVIEW", "true");
+
+    const contactWithImgPost = await t.mutation(
+      internal.community.ops.createPost,
+      {
+        authorId: owner.userId,
+        content: "联系 13800138000 看猫猫",
+        images: [`storage:${img1}`],
+        now: prevDay + 1000,
+      },
+    );
+    const contactImgTextApplied = await t.mutation(
+      internal.community.ops.applyMachineTextReview,
+      {
+        now: now + 2300,
+        postId: contactWithImgPost.post.id,
+        verdict: "PASS",
+      },
+    );
+
+    expect(contactImgTextApplied.needsImages).toBe(true);
+    expect(contactImgTextApplied.post.moderationReason).toContain("联系方式");
+
+    await t.mutation(internal.community.ops.markMachineReviewing, {
+      expiresAt: now + 60_000,
+      now: now + 2350,
+      postId: contactWithImgPost.post.id,
+      submissions: [
+        {
+          imagePath: `storage:${img1}`,
+          storageId: img1,
+          traceId: "tr-contact-img",
+        },
+      ],
+    });
+    expect(
+      await t.mutation(internal.community.ops.handleMachineMediaResult, {
+        errcode: 0,
+        errmsg: "ok",
+        label: 100,
+        now: now + 2400,
+        traceId: "tr-contact-img",
+        verdict: "PASS",
+      }),
+    ).toEqual({ postStatus: "PENDING", reviewStatus: "PASS" });
+    const contactImgStored = await t.run(async (ctx) => {
+      return await ctx.db.get("communityPosts", contactWithImgPost.post.id);
+    });
+
+    expect(contactImgStored?.moderationReason).toContain("联系方式");
+    expect(contactImgStored?.moderationReason).toContain(
+      "图片机审通过，等待人工复核",
+    );
+
+    const blockedTextMediaPostId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("communityPosts", {
+        authorId: owner.userId,
+        content: "隐藏违禁词色情",
+        hugCount: 0,
+        imageStorageIds: [img1],
+        imageUrls: [],
+        milestoneText: "",
+        moderationReason: "图片机器审核中",
+        moderationRisk: "MEDIUM",
+        moderationStatus: "MACHINE_REVIEWING",
+        mood: "DAILY",
+        petBreed: "",
+        petName: "",
+        reviewedAt: null,
+        reviewedBy: "",
+        reviewNote: "",
+        riskPriority: 1,
+        visibility: "PUBLIC",
+      });
+
+      await ctx.db.insert("communityMediaReviews", {
+        errcode: 0,
+        errmsg: "",
+        expiresAt: now + 60_000,
+        imagePath: `storage:${img1}`,
+        label: 100,
+        postId: id,
+        status: "PENDING",
+        storageId: img1,
+        suggest: "",
+        traceId: "tr-local-blocked-img",
+        updatedAt: now + 2450,
+      });
+
+      return id;
+    });
+
+    expect(
+      await t.mutation(internal.community.ops.handleMachineMediaResult, {
+        errcode: 0,
+        errmsg: "ok",
+        label: 100,
+        now: now + 2500,
+        traceId: "tr-local-blocked-img",
+        verdict: "PASS",
+      }),
+    ).toEqual({ postStatus: "REJECTED", reviewStatus: "PASS" });
+    expect(blockedTextMediaPostId).toBeTruthy();
 
     await expectConvexError(
       t.mutation(internal.community.ops.handleMachineMediaResult, {
@@ -1813,6 +1993,9 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
     const {
       legacyAiReviewedId,
       legacyPendingId,
+      legacyPrivatePendingId,
+      machineReviewingId,
+      postApproveEmptyReasonId,
       postApproveId,
       postManualId,
       postRejectId,
@@ -1850,6 +2033,23 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
         aiReviewStatus: "PENDING",
         content: "违规动态3",
       });
+      const id4 = await ctx.db.insert("communityPosts", {
+        ...basePost,
+        aiReviewStatus: "PENDING",
+        content: "无理由AI通过动态4",
+      });
+      const reviewingId = await ctx.db.insert("communityPosts", {
+        ...basePost,
+        aiReviewStatus: "PENDING",
+        content: "微信图审进行中动态",
+        moderationStatus: "MACHINE_REVIEWING",
+      });
+      const privateLegacyId = await ctx.db.insert("communityPosts", {
+        ...basePost,
+        aiReviewStatus: "PENDING",
+        content: "历史私密待审动态",
+        visibility: "PRIVATE",
+      });
       const legacyAlreadyAi = await ctx.db.insert("communityPosts", {
         ...basePost,
         content: "历史AI已复核动态",
@@ -1863,11 +2063,47 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
       return {
         legacyAiReviewedId: legacyAlreadyAi,
         legacyPendingId: legacyUnreviewed,
+        legacyPrivatePendingId: privateLegacyId,
+        machineReviewingId: reviewingId,
+        postApproveEmptyReasonId: id4,
         postApproveId: id1,
         postManualId: id2,
         postRejectId: id3,
       };
     });
+
+    expect(
+      await t.query(internal.community.ops.getPostForAiModeration, {
+        postId: machineReviewingId,
+      }),
+    ).toBeNull();
+    expect(
+      await t.query(internal.community.ops.getPostForAiModeration, {
+        postId: legacyPrivatePendingId,
+      }),
+    ).toBeNull();
+    expect(
+      await t.mutation(internal.community.ops.applyAiModerationResult, {
+        decision: "APPROVE",
+        model: "glm-4-flash",
+        now,
+        postId: machineReviewingId,
+        reason: "图审中不应抢跑",
+        riskLevel: "LOW",
+        userFacingNote: "",
+      }),
+    ).toEqual({ applied: false });
+    expect(
+      await t.mutation(internal.community.ops.applyAiModerationResult, {
+        decision: "APPROVE",
+        model: "glm-4-flash",
+        now,
+        postId: legacyPrivatePendingId,
+        reason: "私密帖不进入AI队列",
+        riskLevel: "LOW",
+        userFacingNote: "",
+      }),
+    ).toEqual({ applied: false });
 
     vi.stubEnv("ZHIPU_API_KEY", "");
     expect(
@@ -1960,7 +2196,7 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
     );
 
     expect(sweepAll).toEqual({
-      enqueuedCount: 2,
+      enqueuedCount: 3,
       skippedUnconfigured: false,
     });
 
@@ -1968,12 +2204,17 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
       return {
         alreadyAi: await ctx.db.get("communityPosts", legacyAiReviewedId),
         manual: await ctx.db.get("communityPosts", postManualId),
+        privateSkipped: await ctx.db.get(
+          "communityPosts",
+          legacyPrivatePendingId,
+        ),
         unreviewed: await ctx.db.get("communityPosts", legacyPendingId),
       };
     });
 
     expect(backfilledLegacy.alreadyAi?.aiReviewStatus).toBe("REVIEWED");
     expect(backfilledLegacy.manual?.aiReviewStatus).toBe("REVIEWED");
+    expect(backfilledLegacy.privateSkipped?.aiReviewStatus).toBe("SKIPPED");
     expect(backfilledLegacy.unreviewed?.aiReviewStatus).toBeUndefined();
 
     expect(
@@ -1987,6 +2228,38 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
         userFacingNote: "",
       }),
     ).toEqual({ applied: true });
+
+    expect(
+      await t.mutation(internal.community.ops.applyAiModerationResult, {
+        decision: "APPROVE",
+        model: "glm-4-flash",
+        now,
+        postId: postApproveEmptyReasonId,
+        reason: "   ",
+        riskLevel: "LOW",
+        userFacingNote: "",
+      }),
+    ).toEqual({ applied: true });
+
+    const aiApprovedPosts = await t.run(async (ctx) => {
+      return {
+        emptyReason: await ctx.db.get(
+          "communityPosts",
+          postApproveEmptyReasonId,
+        ),
+        withReason: await ctx.db.get("communityPosts", postApproveId),
+      };
+    });
+
+    expect(aiApprovedPosts.withReason?.moderationStatus).toBe("PENDING");
+    expect(aiApprovedPosts.withReason?.aiReviewStatus).toBe("REVIEWED");
+    expect(aiApprovedPosts.withReason?.moderationReason).toBe(
+      "AI初审建议通过（待人工复核）：合规内容",
+    );
+    expect(aiApprovedPosts.emptyReason?.moderationStatus).toBe("PENDING");
+    expect(aiApprovedPosts.emptyReason?.moderationReason).toBe(
+      "AI初审建议通过，等待人工复核",
+    );
 
     await t.run(async (ctx) => {
       await cancelAllWorkpools(ctx);

@@ -181,6 +181,101 @@
   font-weight: 500;
 }
 
+.visit-progress-card {
+  margin-top: 20rpx;
+}
+
+.visit-progress-head {
+  align-items: center;
+  margin-bottom: 16rpx;
+}
+
+.visit-progress-title {
+  font-size: 28rpx;
+  color: var(--ink-primary);
+}
+
+.visit-day-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.visit-day-pill {
+  min-width: 146rpx;
+  padding: 14rpx 18rpx;
+  border: 2rpx solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  transition:
+    transform 0.12s var(--ease-out),
+    border-color 0.12s var(--ease-out);
+}
+
+.visit-day-pill-done {
+  background: var(--brand-sage-soft);
+  border-color: rgba(67, 125, 98, 0.22);
+}
+
+.visit-day-pill-live {
+  background: var(--brand-warm-soft);
+  border-color: rgba(212, 105, 57, 0.28);
+}
+
+.visit-day-pill-active {
+  border-color: var(--brand-warm);
+  box-shadow: 0 0 0 4rpx rgba(212, 105, 57, 0.14);
+}
+
+.visit-day-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8rpx;
+  font-size: 24rpx;
+  color: var(--ink-primary);
+}
+
+.visit-day-check {
+  color: var(--brand-sage-dark);
+  font-weight: 700;
+}
+
+.visit-day-date {
+  margin-top: 4rpx;
+  color: var(--ink-secondary);
+}
+
+.visit-day-state {
+  margin-top: 4rpx;
+  color: var(--ink-tertiary);
+}
+
+.visit-day-pill-done .visit-day-state {
+  color: var(--brand-sage-dark);
+  font-weight: 600;
+}
+
+.visit-day-pill-live .visit-day-state {
+  color: var(--brand-warm-dark);
+  font-weight: 600;
+}
+
+.proof-pending-card {
+  padding: 28rpx;
+  background: var(--bg-canvas);
+}
+
+.proof-pending-title {
+  font-size: 28rpx;
+  color: var(--ink-primary);
+}
+
+.proof-pending-desc {
+  margin-top: 8rpx;
+  line-height: 1.55;
+}
+
 .evidence-card {
   padding: 24rpx;
 }

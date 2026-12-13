@@ -2,6 +2,7 @@ import {
   constants,
   createCipheriv,
   generateKeyPairSync,
+  privateDecrypt,
   sign,
   verify,
 } from "node:crypto";
@@ -10,8 +11,12 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../_generated/dataModel";
 import type { TestConvexInstance } from "../test.setup";
 
-import { internal } from "../_generated/api";
-import { createTestConvex, createTestUserSession } from "../test.setup";
+import { api, internal } from "../_generated/api";
+import {
+  createTestConvex,
+  createTestUserSession,
+  signUpTestAdmin,
+} from "../test.setup";
 import {
   createWeChatPayClient,
   decryptWeChatResource,
@@ -19,6 +24,7 @@ import {
   isWeChatOrderNotExistError,
   isWeChatOrderPaidError,
   isWeChatRefundNotExistError,
+  isWeChatTransferNotExistError,
   parseWeChatPayPrivateKey,
   parseWeChatPayPublicKey,
   parseWeChatTime,
@@ -1461,6 +1467,7 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
       expiredCount: 1,
       latePaymentsApplied: 0,
       reconciledRefunds: 1,
+      reconciledTransfers: 0,
     });
 
     const postState = await t.run(async (ctx) => ({
@@ -1475,5 +1482,519 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
     expect(postState.healthyOrder?.status).toBe("CANCELLED");
     expect(postState.badRefund?.status).toBe("PROCESSING");
     expect(postState.goodRefund?.status).toBe("SUCCESS");
+  });
+
+  test("executes WeChat merchant transfer 1005 end-to-end, >=2000 yuan RSA-OAEP user_name, cancel, sync, maintenance, and admin real refund", async () => {
+    vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+    const { merchant, platform } = makeKeyMaterial();
+    const now = Date.now();
+    const nowSec = Math.floor(now / 1000);
+    const t = createTestConvex();
+    const { asAdmin } = await signUpTestAdmin(t);
+
+    stubWeChatPayActionEnv(merchant.privateKey, platform.publicKey);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    expect(
+      isWeChatTransferNotExistError(
+        new WeChatPayApiError(404, "NOT_EXIST", "missing"),
+      ),
+    ).toBe(true);
+    expect(
+      isWeChatTransferNotExistError(
+        new WeChatPayApiError(400, "INVALID_REQUEST", "bad"),
+      ),
+    ).toBe(false);
+
+    const directFetch = vi.fn<typeof fetch>();
+    const transferClient = createWeChatPayClient(
+      {
+        apiBaseUrl: "https://wechat.test",
+        apiV3Key: API_V3_KEY,
+        appId: APP_ID,
+        mchId: MCH_ID,
+        merchantPrivateKeyPem: merchant.privateKey,
+        merchantSerialNo: MERCHANT_SERIAL,
+        paymentNotifyUrl: "https://example.com/notify",
+        platformPublicKeyPem: platform.publicKey,
+        platformSerialNo: PLATFORM_SERIAL,
+        refundNotifyUrl: "https://example.com/refund",
+        transferNotifyUrl: "https://example.com/transfer",
+      },
+      {
+        fetchFn: directFetch,
+        nonceFn: () => "transfernonce001",
+        nowFn: () => nowSec * 1000,
+      },
+    );
+
+    await expect(
+      transferClient.createTransfer({
+        amountFen: 0,
+        openId: "wx_open_1",
+        outBillNo: "wd_bad_amt",
+        remark: "test",
+      }),
+    ).rejects.toThrow("invalid transfer amount");
+
+    await expect(
+      transferClient.createTransfer({
+        amountFen: 5000,
+        openId: "",
+        outBillNo: "wd_no_open",
+        remark: "test",
+      }),
+    ).rejects.toThrow("transfer outBillNo and openId are required");
+
+    await expect(
+      transferClient.createTransfer({
+        amountFen: 200_000,
+        openId: "wx_open_1",
+        outBillNo: "wd_no_name",
+        remark: "test",
+      }),
+    ).rejects.toThrow();
+
+    directFetch.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        platform.privateKey,
+        {
+          out_bill_no: "wd_high_amt",
+          package_info: "pkg_high_1",
+          state: "WAIT_USER_CONFIRM",
+          transfer_amount: 200_000,
+          transfer_bill_no: "wx_tb_high_1",
+        },
+        nowSec,
+      ),
+    );
+    const highNotice = await transferClient.createTransfer({
+      amountFen: 200_000,
+      openId: "wx_open_high",
+      outBillNo: "wd_high_amt",
+      remark: "大额提现",
+      userName: "张三",
+    });
+    expect(highNotice.state).toBe("WAIT_USER_CONFIRM");
+    expect(highNotice.packageInfo).toBe("pkg_high_1");
+
+    const highCall = directFetch.mock.calls[0];
+    const highInit = highCall?.[1];
+    const highHeaders = new Headers(highInit?.headers);
+    expect(highHeaders.get("Wechatpay-Serial")).toBe(PLATFORM_SERIAL);
+    const parseFetchBody = <T>(body: BodyInit | null | undefined): T =>
+      JSON.parse(typeof body === "string" ? body : "") as T;
+
+    const highBody = parseFetchBody<{
+      notify_url: string;
+      transfer_scene_id: string;
+      transfer_scene_report_infos: Array<{
+        info_content: string;
+        info_type: string;
+      }>;
+      user_name: string;
+    }>(highInit?.body);
+    expect(highBody.transfer_scene_id).toBe("1005");
+    expect(highBody.notify_url).toBe("https://example.com/transfer");
+    expect(highBody.transfer_scene_report_infos).toHaveLength(2);
+    const decryptedName = privateDecrypt(
+      {
+        key: platform.privateKey,
+        oaepHash: "sha1",
+        padding: constants.RSA_PKCS1_OAEP_PADDING,
+      },
+      Buffer.from(highBody.user_name, "base64"),
+    ).toString("utf8");
+    expect(decryptedName).toBe("张三");
+
+    const badMchHook = buildSignedWebhook(
+      platform.privateKey,
+      "MCHTRANSFER.BILL.FINISHED",
+      {
+        mch_id: "9999999999",
+        out_bill_no: "wd_high_amt",
+        state: "SUCCESS",
+        transfer_amount: 200_000,
+        transfer_bill_no: "wx_tb_bad_mch",
+      },
+      nowSec,
+      "mch_payment",
+    );
+    expect(() =>
+      transferClient.parseTransferNotification(
+        badMchHook.headers,
+        badMchHook.rawBody,
+      ),
+    ).toThrow("transfer notification is for another merchant");
+
+    const seedWithdrawalScenario = async (amountFen = 8500) => {
+      const orderSeed = await seedNodePaymentOrder(t, now);
+      return await t.run(async (ctx) => {
+        await ctx.db.patch("orders", orderSeed.orderId, {
+          status: "COMPLETED",
+        });
+        await ctx.db.patch("tasks", orderSeed.taskId, {
+          status: "COMPLETED",
+        });
+        const settlementId = await ctx.db.insert("settlementRecords", {
+          baseAmountFen: amountFen,
+          channel: "WECHAT_CHANGE",
+          channelOrderId: "",
+          earlyBirdApplied: false,
+          eligibleAt: now - 30 * 3_600_000,
+          holdReason: "",
+          lastError: "",
+          orderId: orderSeed.orderId,
+          outOrderNo: `settle_${orderSeed.orderId}`,
+          ownerFeeFen: 500,
+          ownerPayFen: amountFen + 500,
+          platformRevenueFen: 500,
+          settledAt: null,
+          sitterFeeFen: 0,
+          sitterId: orderSeed.sitter.userId,
+          sitterPayoutFen: amountFen,
+          status: "PROCESSING",
+          taskId: orderSeed.taskId,
+          updatedAt: now,
+          withdrawalId: null,
+        });
+        const withdrawalId = await ctx.db.insert("withdrawalRequests", {
+          amountFen,
+          channel: "WECHAT_CHANGE",
+          channelOrderId: "",
+          feeFen: 0,
+          netAmountFen: amountFen,
+          note: "",
+          processedAt: null,
+          settlementIds: [settlementId],
+          sitterId: orderSeed.sitter.userId,
+          status: "PENDING",
+          updatedAt: now,
+        });
+        await ctx.db.patch("settlementRecords", settlementId, {
+          withdrawalId,
+        });
+
+        return {
+          ...orderSeed,
+          settlementId,
+          withdrawalId,
+        };
+      });
+    };
+
+    const wdSuccess = await seedWithdrawalScenario(200_000);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("identityVerifications", {
+        bizToken: "",
+        consentVersion: "2026-01",
+        faceVerifyUrl: "",
+        idNumber: "11010519491231002X",
+        idNumberMask: "1101**********002X",
+        provider: "MANUAL_REVIEW",
+        realName: "李实名",
+        reviewedAt: now,
+        reviewedBy: "admin",
+        reviewNote: "已核验",
+        status: "VERIFIED",
+        submittedAt: now,
+        updatedAt: now,
+        userId: wdSuccess.sitter.userId,
+        verifiedAt: now,
+      });
+    });
+    fetchSpy.mockImplementationOnce((_url, init) => {
+      const reqBody = parseFetchBody<{
+        out_bill_no: string;
+        user_name?: string;
+      }>(init?.body);
+      expect(reqBody.user_name).toBeTruthy();
+      return Promise.resolve(
+        buildSignedWeChatResponse(
+          platform.privateKey,
+          {
+            out_bill_no: reqBody.out_bill_no,
+            package_info: "pkg_live_001",
+            state: "WAIT_USER_CONFIRM",
+            transfer_amount: 200_000,
+            transfer_bill_no: "wx_tb_live_001",
+          },
+          nowSec,
+        ),
+      );
+    });
+
+    const approvedWd = await asAdmin.action(
+      api.marketplace.admin.approveWithdrawal,
+      {
+        id: wdSuccess.withdrawalId,
+        note: "审核通过发薪",
+      },
+    );
+    expect(approvedWd.status).toBe("WAIT_USER_CONFIRM");
+    expect(approvedWd.wechatTransferBillNo).toBe("wx_tb_live_001");
+    expect(approvedWd.outBillNo).toBeTruthy();
+
+    const sitterEarnings = await t.query(
+      internal.marketplace.ops.getStudentEarnings,
+      {
+        now,
+        studentId: wdSuccess.sitter.userId,
+      },
+    );
+    expect(sitterEarnings.withdrawals[0]?.claimParams).toEqual({
+      appId: APP_ID,
+      mchId: MCH_ID,
+      packageInfo: "pkg_live_001",
+    });
+
+    const transferHook = buildSignedWebhook(
+      platform.privateKey,
+      "MCHTRANSFER.BILL.FINISHED",
+      {
+        mch_id: MCH_ID,
+        out_bill_no: approvedWd.outBillNo,
+        state: "SUCCESS",
+        transfer_amount: 200_000,
+        transfer_bill_no: "wx_tb_live_001",
+        update_time: new Date(now + 5000).toISOString(),
+      },
+      nowSec,
+      "mch_payment",
+    );
+    expect(
+      await t.action(
+        internal.payments.node.handleTransferNotification,
+        transferHook,
+      ),
+    ).toEqual({ handled: true });
+
+    const paidView = await t.action(
+      internal.payments.node.syncWithdrawalForSitter,
+      {
+        sitterId: wdSuccess.sitter.userId,
+        withdrawalId: wdSuccess.withdrawalId,
+      },
+    );
+    expect(paidView.status).toBe("PAID");
+    expect(paidView.claimParams).toBeUndefined();
+
+    await expect(
+      t.action(internal.payments.node.syncWithdrawalForSitter, {
+        sitterId: wdSuccess.owner.userId,
+        withdrawalId: wdSuccess.withdrawalId,
+      }),
+    ).rejects.toThrow();
+
+    const wdCancel = await seedWithdrawalScenario(6500);
+    fetchSpy.mockImplementationOnce((_url, init) => {
+      const reqBody = parseFetchBody<{ out_bill_no: string }>(init?.body);
+      return Promise.resolve(
+        buildSignedWeChatResponse(
+          platform.privateKey,
+          {
+            out_bill_no: reqBody.out_bill_no,
+            package_info: "pkg_cancel_001",
+            state: "WAIT_USER_CONFIRM",
+            transfer_amount: 6500,
+            transfer_bill_no: "wx_tb_cancel_001",
+          },
+          nowSec,
+        ),
+      );
+    });
+    const waitCancelWd = await asAdmin.action(
+      api.marketplace.admin.approveWithdrawal,
+      { id: wdCancel.withdrawalId },
+    );
+    fetchSpy.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        platform.privateKey,
+        {
+          out_bill_no: waitCancelWd.outBillNo,
+          state: "CANCELING",
+          transfer_bill_no: "wx_tb_cancel_001",
+        },
+        nowSec,
+      ),
+    );
+    const cancelingWd = await asAdmin.action(
+      api.marketplace.admin.cancelWithdrawal,
+      {
+        id: wdCancel.withdrawalId,
+        reason: "信息有误撤销",
+      },
+    );
+    expect(cancelingWd.transferState).toBe("CANCELING");
+
+    fetchSpy.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        platform.privateKey,
+        {
+          fail_reason: "商户主动撤销",
+          out_bill_no: waitCancelWd.outBillNo,
+          state: "CANCELLED",
+          transfer_amount: 6500,
+          transfer_bill_no: "wx_tb_cancel_001",
+        },
+        nowSec,
+      ),
+    );
+    const cancelledWd = await asAdmin.action(
+      api.marketplace.admin.syncWithdrawal,
+      { id: wdCancel.withdrawalId },
+    );
+    expect(cancelledWd.status).toBe("CANCELLED");
+
+    const releasedAfterCancel = await t.run(
+      async (ctx) =>
+        await ctx.db.get("settlementRecords", wdCancel.settlementId),
+    );
+    expect(releasedAfterCancel).toMatchObject({
+      status: "ELIGIBLE",
+      withdrawalId: null,
+    });
+
+    const wd4xx = await seedWithdrawalScenario(5500);
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ code: "NOT_ENOUGH", message: "运营账户余额不足" }),
+        { status: 403 },
+      ),
+    );
+    await expect(
+      asAdmin.action(api.marketplace.admin.approveWithdrawal, {
+        id: wd4xx.withdrawalId,
+      }),
+    ).rejects.toThrow();
+
+    const wd4xxDoc = await t.run(async (ctx) => ({
+      settlement: await ctx.db.get("settlementRecords", wd4xx.settlementId),
+      withdrawal: await ctx.db.get("withdrawalRequests", wd4xx.withdrawalId),
+    }));
+    expect(wd4xxDoc.withdrawal?.status).toBe("FAILED");
+    expect(wd4xxDoc.withdrawal?.transferFailReason).toContain(
+      "运营账户余额不足",
+    );
+    expect(wd4xxDoc.settlement).toMatchObject({
+      status: "ELIGIBLE",
+      withdrawalId: null,
+    });
+
+    const wd5xx = await seedWithdrawalScenario(5600);
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ code: "SYSTEM_ERROR", message: "upstream timeout" }),
+        { status: 500 },
+      ),
+    );
+    await expect(
+      asAdmin.action(api.marketplace.admin.approveWithdrawal, {
+        id: wd5xx.withdrawalId,
+      }),
+    ).rejects.toThrow();
+
+    const wd5xxDoc = await t.run(
+      async (ctx) => await ctx.db.get("withdrawalRequests", wd5xx.withdrawalId),
+    );
+    expect(wd5xxDoc?.status).toBe("PROCESSING");
+
+    const wdMaintWait = await seedWithdrawalScenario(5700);
+    fetchSpy.mockImplementationOnce((_url, init) => {
+      const reqBody = parseFetchBody<{ out_bill_no: string }>(init?.body);
+      return Promise.resolve(
+        buildSignedWeChatResponse(
+          platform.privateKey,
+          {
+            out_bill_no: reqBody.out_bill_no,
+            package_info: "pkg_maint_001",
+            state: "WAIT_USER_CONFIRM",
+            transfer_amount: 5700,
+            transfer_bill_no: "wx_tb_maint_001",
+          },
+          nowSec,
+        ),
+      );
+    });
+    const wdMaintWaitRes = await asAdmin.action(
+      api.marketplace.admin.approveWithdrawal,
+      { id: wdMaintWait.withdrawalId },
+    );
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ code: "NOT_EXIST", message: "transfer missing" }),
+        { status: 404 },
+      ),
+    );
+    fetchSpy.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        platform.privateKey,
+        {
+          out_bill_no: wdMaintWaitRes.outBillNo,
+          state: "SUCCESS",
+          transfer_amount: 5700,
+          transfer_bill_no: "wx_tb_maint_001",
+        },
+        nowSec,
+      ),
+    );
+
+    const maintTransferRes = await t.action(
+      internal.payments.node.runMaintenance,
+      { batchSize: 10 },
+    );
+    expect(maintTransferRes.reconciledTransfers).toBe(2);
+
+    const wdAfterMaint = await t.run(async (ctx) => ({
+      failedWd: await ctx.db.get("withdrawalRequests", wd5xx.withdrawalId),
+      paidWd: await ctx.db.get("withdrawalRequests", wdMaintWait.withdrawalId),
+    }));
+    expect(wdAfterMaint.failedWd?.status).toBe("FAILED");
+    expect(wdAfterMaint.paidWd?.status).toBe("PAID");
+
+    const refundSeed = await seedNodePaymentOrder(t, now);
+    const refundAttempt = await t.mutation(
+      internal.payments.ops.preparePayment,
+      {
+        now,
+        orderId: refundSeed.orderId,
+        ownerId: refundSeed.owner.userId,
+      },
+    );
+    await t.mutation(internal.payments.ops.applyPaymentNotice, {
+      amountFen: refundSeed.amountFen,
+      now: now + 1000,
+      outTradeNo: refundAttempt.outTradeNo,
+      successAt: now + 1000,
+      tradeState: "SUCCESS",
+      transactionId: "wx_tx_admin_refund_real",
+    });
+    const refundReq = await t.mutation(internal.payments.ops.requestRefund, {
+      now: now + 2000,
+      orderId: refundSeed.orderId,
+      ownerId: refundSeed.owner.userId,
+      reason: "真实微信退款闭环测试",
+    });
+    fetchSpy.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        platform.privateKey,
+        {
+          amount: { refund: refundSeed.amountFen, total: refundSeed.amountFen },
+          out_refund_no: refundReq.outRefundNo,
+          refund_id: "wx_ref_admin_real_1",
+          status: "PROCESSING",
+        },
+        nowSec,
+      ),
+    );
+    const realApprovedRefund = await asAdmin.action(
+      api.orders.admin.approveRefund,
+      { id: refundReq.id },
+    );
+    expect(realApprovedRefund).toMatchObject({
+      _id: refundReq.id,
+      status: "PROCESSING",
+    });
   });
 });

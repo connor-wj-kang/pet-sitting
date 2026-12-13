@@ -276,6 +276,7 @@ const seedOrderGraph = async (
 
 describe("marketplace", () => {
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 
@@ -366,8 +367,25 @@ describe("marketplace", () => {
       expected,
     );
     await expectConvexError(
-      t.mutation(api.marketplace.admin.processWithdrawal, {
-        action: "APPROVE",
+      t.action(api.marketplace.admin.approveWithdrawal, {
+        id: ids.withdrawalId,
+      }),
+      expected,
+    );
+    await expectConvexError(
+      t.mutation(api.marketplace.admin.rejectWithdrawal, {
+        id: ids.withdrawalId,
+      }),
+      expected,
+    );
+    await expectConvexError(
+      t.action(api.marketplace.admin.cancelWithdrawal, {
+        id: ids.withdrawalId,
+      }),
+      expected,
+    );
+    await expectConvexError(
+      t.action(api.marketplace.admin.syncWithdrawal, {
         id: ids.withdrawalId,
       }),
       expected,
@@ -1661,8 +1679,19 @@ describe("marketplace", () => {
     expect(pendingOnly.page).toHaveLength(3);
 
     await expectConvexError(
-      asAdmin.mutation(api.marketplace.admin.processWithdrawal, {
-        action: "APPROVE",
+      asAdmin.action(api.marketplace.admin.approveWithdrawal, {
+        id: approveId,
+      }),
+      {
+        code: "PAYMENT_NOT_CONFIGURED",
+        message: "微信支付尚未配置，无法发起商家转账",
+      },
+    );
+
+    vi.stubEnv("IS_TEST", "true");
+
+    await expectConvexError(
+      asAdmin.action(api.marketplace.admin.approveWithdrawal, {
         id: approveId,
         note: "注".repeat(201),
       }),
@@ -1672,11 +1701,9 @@ describe("marketplace", () => {
       },
     );
 
-    const approved = await asAdmin.mutation(
-      api.marketplace.admin.processWithdrawal,
+    const approved = await asAdmin.action(
+      api.marketplace.admin.approveWithdrawal,
       {
-        action: "APPROVE",
-        channelOrderId: "  wx_pay_999  ",
         id: approveId,
         note: "  已打款至微信零钱  ",
       },
@@ -1684,12 +1711,16 @@ describe("marketplace", () => {
 
     expect(approved).toMatchObject({
       _id: approveId,
-      channelOrderId: "wx_pay_999",
       note: "已打款至微信零钱",
       settlementCount: 2,
       sitterName: "周同学",
       status: "PAID",
+      transferState: "SUCCESS",
     });
+    expect(approved.outBillNo).toMatch(/^W[A-Za-z0-9]+$/);
+    expect(approved.channelOrderId).toBe(
+      `wx_transfer_test_${approved.outBillNo}`,
+    );
     expect(approved.processedAt).not.toBeNull();
 
     await t.run(async (ctx) => {
@@ -1705,7 +1736,7 @@ describe("marketplace", () => {
       const task = await ctx.db.get("tasks", approveGraph.taskId);
 
       expect(settledRec).toMatchObject({
-        channelOrderId: "wx_pay_999",
+        channelOrderId: approved.channelOrderId,
         status: "SETTLED",
       });
       expect(settledRec?.settledAt).not.toBeNull();
@@ -1714,23 +1745,23 @@ describe("marketplace", () => {
       expect(task?.status).toBe("SETTLED");
     });
 
-    const approvedDefault = await asAdmin.mutation(
-      api.marketplace.admin.processWithdrawal,
+    const approvedDefault = await asAdmin.action(
+      api.marketplace.admin.approveWithdrawal,
       {
-        action: "APPROVE",
         id: approveDefaultId,
       },
     );
 
     expect(approvedDefault).toMatchObject({
-      channelOrderId: `wx_change_${approveDefaultId}`,
       note: "默认保留备注",
       status: "PAID",
     });
+    expect(approvedDefault.channelOrderId).toBe(
+      `wx_transfer_test_${approvedDefault.outBillNo}`,
+    );
 
     await expectConvexError(
-      asAdmin.mutation(api.marketplace.admin.processWithdrawal, {
-        action: "REJECT",
+      asAdmin.mutation(api.marketplace.admin.rejectWithdrawal, {
         id: approveId,
       }),
       {
@@ -1740,9 +1771,8 @@ describe("marketplace", () => {
     );
 
     const rejected = await asAdmin.mutation(
-      api.marketplace.admin.processWithdrawal,
+      api.marketplace.admin.rejectWithdrawal,
       {
-        action: "REJECT",
         id: rejectId,
       },
     );
@@ -1784,9 +1814,8 @@ describe("marketplace", () => {
     });
 
     const customRejected = await asAdmin.mutation(
-      api.marketplace.admin.processWithdrawal,
+      api.marketplace.admin.rejectWithdrawal,
       {
-        action: "REJECT",
         id: customRejectId,
         note: "实名信息待复核",
       },
@@ -1801,8 +1830,7 @@ describe("marketplace", () => {
     });
 
     await expectConvexError(
-      asAdmin.mutation(api.marketplace.admin.processWithdrawal, {
-        action: "APPROVE",
+      asAdmin.action(api.marketplace.admin.approveWithdrawal, {
         id: missingWithdrawalId,
       }),
       {
@@ -1836,6 +1864,7 @@ describe("marketplace", () => {
   });
 
   test("blocks withdrawal APPROVE when linked settlement is non-PROCESSING, wrong sitter, or has an open dispute", async () => {
+    vi.stubEnv("IS_TEST", "true");
     const t = createTestConvex();
     const { asAdmin } = await signUpTestAdmin(t);
 
@@ -1934,8 +1963,7 @@ describe("marketplace", () => {
     });
 
     await expectConvexError(
-      asAdmin.mutation(api.marketplace.admin.processWithdrawal, {
-        action: "APPROVE",
+      asAdmin.action(api.marketplace.admin.approveWithdrawal, {
         id: notProcessingWithdrawalId,
       }),
       {
@@ -1945,8 +1973,7 @@ describe("marketplace", () => {
     );
 
     await expectConvexError(
-      asAdmin.mutation(api.marketplace.admin.processWithdrawal, {
-        action: "APPROVE",
+      asAdmin.action(api.marketplace.admin.approveWithdrawal, {
         id: wrongSitterWithdrawalId,
       }),
       {
@@ -1956,8 +1983,7 @@ describe("marketplace", () => {
     );
 
     await expectConvexError(
-      asAdmin.mutation(api.marketplace.admin.processWithdrawal, {
-        action: "APPROVE",
+      asAdmin.action(api.marketplace.admin.approveWithdrawal, {
         id: disputeWithdrawalId,
       }),
       {

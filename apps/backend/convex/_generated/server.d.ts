@@ -66,6 +66,7 @@ type Env = {
   readonly WECHAT_SUBSCRIBE_TMPL_AUDIT_RESULT: string | undefined;
   readonly WECHAT_SUBSCRIBE_TMPL_ORDER_STATUS: string | undefined;
   readonly WECHAT_SUBSCRIBE_TMPL_UNREAD_MESSAGE: string | undefined;
+  readonly WECHAT_TRANSFER_NOTIFY_URL: string | undefined;
   readonly WITHDRAWAL_COOLING_HOURS: string | undefined;
   readonly WITHDRAWAL_MAX_DAILY_FEN: string | undefined;
   readonly WITHDRAWAL_MIN_FEN: string | undefined;

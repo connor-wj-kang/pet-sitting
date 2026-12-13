@@ -3,6 +3,9 @@ import {
   getNavBarMetrics,
   getPlatform,
   getStatusBarHeight,
+  openPrivacyContract,
+  openPrivacyManagement,
+  requestMerchantTransfer,
 } from "@miniprogram/utils/wx-compat.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -271,5 +274,144 @@ describe("miniprogram utils/wx-compat.ts", () => {
       sourceType: ["album"],
     });
     expect(onUnsupported).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens privacy contract or system settings cleanly across supported and unsupported runtimes", () => {
+    const showToast = vi.fn();
+    const openPrivacyContractMock = vi.fn((options?: { fail?: () => void }) => {
+      options?.fail?.();
+    });
+    const openSetting = vi.fn();
+    let tapIndex = 0;
+    const showActionSheet = vi.fn(
+      (options: { success?: (res: { tapIndex: number }) => void }) => {
+        options.success?.({ tapIndex });
+      },
+    );
+    setWx({
+      openPrivacyContract: openPrivacyContractMock,
+      openSetting,
+      showActionSheet,
+      showToast,
+    });
+
+    openPrivacyManagement();
+    expect(openPrivacyContractMock).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "当前环境暂无法打开隐私保护指引" }),
+    );
+
+    tapIndex = 1;
+    openPrivacyManagement();
+    expect(openSetting).toHaveBeenCalledTimes(1);
+
+    setWx({ showToast });
+    openPrivacyContract();
+    expect(showToast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "请升级微信版本后查看隐私保护指引" }),
+    );
+  });
+
+  it("handles wx.requestMerchantTransfer success, cancel, failure, and unsupported runtimes", async () => {
+    const requestMerchantTransferMock = vi.fn(
+      (options: {
+        appId?: string;
+        fail?: (res: { errMsg: string }) => void;
+        mchId: string;
+        package: string;
+        success?: (res: { errMsg: string }) => void;
+      }) => {
+        options.success?.({ errMsg: "requestMerchantTransfer:ok" });
+      },
+    );
+    setWx({ requestMerchantTransfer: requestMerchantTransferMock });
+
+    await expect(
+      requestMerchantTransfer({
+        appId: "wx_app_01",
+        mchId: "1600000001",
+        packageInfo: "pkg_token_01",
+      }),
+    ).resolves.toEqual({ ok: true });
+    expect(requestMerchantTransferMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        appId: "wx_app_01",
+        mchId: "1600000001",
+        package: "pkg_token_01",
+      }),
+    );
+
+    setWx({
+      requestMerchantTransfer: (options: {
+        fail?: (res: { errMsg: string }) => void;
+      }) => {
+        options.fail?.({ errMsg: "requestMerchantTransfer:fail cancel" });
+      },
+    });
+    await expect(
+      requestMerchantTransfer({
+        appId: "wx_app_01",
+        mchId: "1600000001",
+        packageInfo: "pkg_token_01",
+      }),
+    ).resolves.toEqual({
+      cancelled: true,
+      message: "已取消确认收款，可稍后再次点击确认",
+      ok: false,
+    });
+
+    setWx({
+      requestMerchantTransfer: (options: {
+        fail?: (res: { errMsg: string }) => void;
+      }) => {
+        options.fail?.({
+          errMsg: "requestMerchantTransfer:fail invalid package",
+        });
+      },
+    });
+    await expect(
+      requestMerchantTransfer({
+        appId: "wx_app_01",
+        mchId: "1600000001",
+        packageInfo: "pkg_token_01",
+      }),
+    ).resolves.toEqual({
+      cancelled: false,
+      message: "requestMerchantTransfer:fail invalid package",
+      ok: false,
+    });
+
+    setWx({
+      requestMerchantTransfer: (options: {
+        fail?: (res: { errMsg: string }) => void;
+      }) => {
+        options.fail?.({ errMsg: "   " });
+      },
+    });
+    await expect(
+      requestMerchantTransfer({
+        appId: "wx_app_01",
+        mchId: "1600000001",
+        packageInfo: "pkg_token_01",
+      }),
+    ).resolves.toEqual({
+      cancelled: false,
+      message: "拉起微信收款确认失败，请稍后重试",
+      ok: false,
+    });
+
+    setWx({});
+    await expect(
+      requestMerchantTransfer({
+        appId: "wx_app_01",
+        mchId: "1600000001",
+        packageInfo: "pkg_token_01",
+      }),
+    ).resolves.toEqual({
+      cancelled: false,
+      message: "当前微信版本暂不支持收款确认，请升级至最新版微信后重试",
+      ok: false,
+      unsupported: true,
+    });
   });
 });

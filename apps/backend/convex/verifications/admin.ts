@@ -16,11 +16,13 @@ import {
   buildStudentVerificationsStream,
   getIdentityVerificationOrThrow,
   getStudentVerificationOrThrow,
+  getStudentVerificationPiiOrThrow,
   hydrateIdentityVerification,
   hydrateStudentVerification,
   identityPiiValidator,
   identityVerificationItemValidator,
   parseValidUntilMs,
+  studentPiiValidator,
   studentVerificationItemValidator,
   validateRejectReason,
 } from "./model";
@@ -49,6 +51,26 @@ export const listStudentVerifications = adminQuery({
     };
   },
   returns: paginationResultValidator(studentVerificationItemValidator),
+});
+
+export const revealStudentPii = adminMutation({
+  args: {
+    id: v.id("studentVerifications"),
+  },
+  handler: async (ctx, args) => {
+    const pii = await getStudentVerificationPiiOrThrow(ctx, args.id);
+
+    await recordAuditLog(ctx, {
+      action: "STUDENT_PII_VIEWED",
+      actor: ctx.admin.actor,
+      detail: "管理员查看学籍认证敏感信息",
+      resourceId: pii.id,
+      resourceType: "student_verification",
+    });
+
+    return pii;
+  },
+  returns: studentPiiValidator,
 });
 
 export const approveStudentVerification = adminMutation({

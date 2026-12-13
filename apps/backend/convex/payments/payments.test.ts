@@ -1101,7 +1101,8 @@ describe("payments domain", () => {
 
         if (
           fnName === "payments/node:handlePaymentNotification" ||
-          fnName === "payments/node:handleRefundNotification"
+          fnName === "payments/node:handleRefundNotification" ||
+          fnName === "payments/node:handleTransferNotification"
         ) {
           return { args, handled: true, late: false };
         }
@@ -1233,6 +1234,15 @@ describe("payments domain", () => {
       actionCtx,
     );
     expect(oversizedRefundNotify.status).toBe(400);
+
+    const oversizedTransferNotify = await app.fetch(
+      new Request("https://example.test/v1/transfers/wechat/notify", {
+        body: oversizedBody,
+        method: "POST",
+      }),
+      actionCtx,
+    );
+    expect(oversizedTransferNotify.status).toBe(400);
     expect(await oversizedRefundNotify.json()).toEqual({
       error: {
         code: "INVALID_NOTIFICATION",
@@ -1300,6 +1310,25 @@ describe("payments domain", () => {
     );
     expect(refundNotify.status).toBe(200);
     expect(await refundNotify.json()).toEqual({
+      code: "SUCCESS",
+      message: "成功",
+    });
+
+    const transferNotify = await app.fetch(
+      new Request("https://example.test/v1/transfers/wechat/notify", {
+        body: JSON.stringify({ event_type: "MCHTRANSFER.BILL.FINISHED" }),
+        headers: {
+          "Wechatpay-Nonce": "n3",
+          "Wechatpay-Serial": "s3",
+          "Wechatpay-Signature": "sig3",
+          "Wechatpay-Timestamp": "1800000000",
+        },
+        method: "POST",
+      }),
+      actionCtx,
+    );
+    expect(transferNotify.status).toBe(200);
+    expect(await transferNotify.json()).toEqual({
       code: "SUCCESS",
       message: "成功",
     });

@@ -1,4 +1,7 @@
-import type { DecoratedTask } from "../../../utils/format.js";
+import type {
+  DecoratedTask,
+  DecoratedTaskVisit,
+} from "../../../utils/format.js";
 
 import {
   createApiError,
@@ -19,6 +22,19 @@ import {
 } from "../../../utils/format.js";
 import { requestSubscribe } from "../../../utils/subscribe.js";
 import { chooseCompressedImages } from "../../../utils/wx-compat.js";
+
+type ActiveProofSummary = {
+  allProofPhotos: string[];
+  arriveDistanceText: string;
+  arrivedTimeText: string;
+  arrivePhotoUrl: string;
+  durationText: string;
+  leaveDistanceText: string;
+  leavePhotoUrl: string;
+  leftTimeText: string;
+  minDurationMinutes: number;
+  processPhotoUrls: string[];
+};
 
 type ChatMessage = {
   content?: string;
@@ -45,6 +61,11 @@ type EvidenceItem = {
 
 type FulfillPageCustom = {
   _serviceTimer?: null | ReturnType<typeof setInterval>;
+  applySelectedVisit: (
+    task: DecoratedTask,
+    dayIndex: number,
+    preserveLocalChecklist: boolean,
+  ) => void;
   captureCameraOnly: (
     count: number,
     onPaths: (paths: string[]) => void,
@@ -60,8 +81,18 @@ type FulfillPageCustom = {
   executeCheckIn: () => Promise<void>;
   executeComplete: () => Promise<void>;
   getLocationRequired: () => Promise<LocationCoords>;
+  jumpToActionDay: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { day?: number | string }
+    >,
+  ) => void;
   loadMessages: () => Promise<void>;
-  loadOrder: (showLoading?: boolean) => Promise<void>;
+  loadOrder: (
+    showLoading?: boolean,
+    preserveDaySelection?: boolean,
+  ) => Promise<void>;
   noop: () => void;
   onChatInput: (event: WechatMiniprogram.Input) => void;
   onDisputeInput: (event: WechatMiniprogram.Input) => void;
@@ -101,8 +132,18 @@ type FulfillPageCustom = {
       { value?: string }
     >,
   ) => void;
+  selectVisitDay: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { day?: number | string }
+    >,
+  ) => void;
   sendChat: () => Promise<void>;
-  startServiceTimer: (task: DecoratedTask) => void;
+  startServiceTimer: (
+    task: DecoratedTask,
+    activeVisit: DecoratedTaskVisit | null,
+  ) => void;
   stopServiceTimer: () => void;
   submitDispute: () => Promise<void>;
   toggleCheckItem: (
@@ -116,7 +157,12 @@ type FulfillPageCustom = {
 
 type FulfillPageData = {
   actionLoading: boolean;
+  activeDayIndex: number;
+  activeProof: ActiveProofSummary | null;
+  activeVisit: DecoratedTaskVisit | null;
   arrivePhoto: LocalPhoto | null;
+  blockedByDayIndex: number;
+  canCheckInActiveDay: boolean;
   canSubmitLeave: boolean;
   chatDraft: string;
   chatSending: boolean;
@@ -131,14 +177,20 @@ type FulfillPageData = {
   error: string;
   evidence: EvidenceItem[];
   id: string;
+  isActiveDayBlockedByPrev: boolean;
+  isActiveDayCompleted: boolean;
+  isActiveDayInService: boolean;
+  isFinalDay: boolean;
   leavePhoto: LocalPhoto | null;
   loading: boolean;
   messages: ChatMessage[];
   minDurationClockText: string;
   minDurationMinutes: number;
   minDurationSec: number;
+  nextActionDayIndex: number;
   photos: LocalPhoto[];
   remainClockText: string;
+  remainingDaysAfterActive: number;
   remainSec: number;
   showChat: boolean;
   showDispute: boolean;
@@ -175,7 +227,174 @@ const parseChatMessages = (value: unknown): ChatMessage[] =>
     return item;
   });
 
+const resolveDefaultDayIndex = (task: DecoratedTask): number => {
+  if (!task.visits.length) {
+    return 1;
+  }
+
+  const inServiceVisit = task.visits.find((v) => v.isInService);
+
+  if (inServiceVisit) {
+    return inServiceVisit.dayIndex;
+  }
+
+  const nextPendingVisit = task.visits.find((v) => v.isPending);
+
+  if (nextPendingVisit) {
+    return nextPendingVisit.dayIndex;
+  }
+
+  const lastVisit = task.visits[task.visits.length - 1];
+
+  return lastVisit ? lastVisit.dayIndex : 1;
+};
+
+const buildActiveProof = (
+  task: DecoratedTask,
+  activeVisit: DecoratedTaskVisit | null,
+  minDurationMinutes: number,
+): ActiveProofSummary | null => {
+  if (activeVisit && activeVisit.hasAnyProof) {
+    return {
+      allProofPhotos: activeVisit.allProofPhotos,
+      arriveDistanceText: activeVisit.arriveDistanceText,
+      arrivedTimeText: activeVisit.arrivedTimeText,
+      arrivePhotoUrl: activeVisit.arrivePhotoUrl,
+      durationText: activeVisit.durationText,
+      leaveDistanceText: activeVisit.leaveDistanceText,
+      leavePhotoUrl: activeVisit.leavePhotoUrl,
+      leftTimeText: activeVisit.leftTimeText,
+      minDurationMinutes,
+      processPhotoUrls: activeVisit.photoUrls,
+    };
+  }
+
+  if (task.fulfillment) {
+    return {
+      allProofPhotos: task.fulfillment.allProofPhotos,
+      arriveDistanceText: task.fulfillment.arriveDistanceText,
+      arrivedTimeText: task.fulfillment.arrivedTimeText,
+      arrivePhotoUrl: task.fulfillment.arrivePhotoUrl,
+      durationText: task.fulfillment.durationText,
+      leaveDistanceText: task.fulfillment.leaveDistanceText,
+      leavePhotoUrl: task.fulfillment.leavePhotoUrl,
+      leftTimeText: task.fulfillment.leftTimeText,
+      minDurationMinutes: task.fulfillment.minDurationMinutes,
+      processPhotoUrls: task.fulfillment.processPhotoUrls,
+    };
+  }
+
+  return null;
+};
+
 Page<FulfillPageData, FulfillPageCustom>({
+  applySelectedVisit(task, dayIndex, preserveLocalChecklist) {
+    const activeVisit =
+      task.visits.find((visit) => visit.dayIndex === dayIndex) ?? null;
+    const totalDays = Math.max(task.visitDays, task.visits.length, 1);
+    const isFinalDay = dayIndex >= totalDays;
+    const remainingDaysAfterActive = Math.max(0, totalDays - dayIndex);
+    const isOrderTerminalOrDisputed = [
+      "COMPLETED",
+      "DISPUTED",
+      "PENDING_CONFIRM",
+      "SETTLED",
+    ].includes(task.status);
+    const isActiveDayInService =
+      task.status === "IN_SERVICE" &&
+      (activeVisit ? activeVisit.isInService : true);
+    const isActiveDayCompleted =
+      isOrderTerminalOrDisputed || Boolean(activeVisit?.isCompleted);
+    const unfinishedPrevVisit = activeVisit
+      ? (task.visits.find(
+          (visit) =>
+            visit.dayIndex < activeVisit.dayIndex && !visit.isCompleted,
+        ) ?? null)
+      : null;
+    const nextActionVisit =
+      task.visits.find((visit) => visit.isInService) ??
+      task.visits.find((visit) => visit.isPending) ??
+      null;
+    const canCheckInActiveDay =
+      (task.status === "BOOKED" || task.status === "IN_SERVICE") &&
+      !isActiveDayInService &&
+      !isActiveDayCompleted &&
+      unfinishedPrevVisit === null;
+    const isActiveDayBlockedByPrev =
+      (task.status === "BOOKED" || task.status === "IN_SERVICE") &&
+      !isActiveDayInService &&
+      !isActiveDayCompleted &&
+      unfinishedPrevVisit !== null;
+
+    const minDurationSec = task.fulfillment
+      ? task.fulfillment.minDurationSeconds
+      : 1200;
+    const minDurationMinutes = Math.max(1, Math.round(minDurationSec / 60));
+    const activeProof = buildActiveProof(task, activeVisit, minDurationMinutes);
+    const proofPhotoUrls = activeProof
+      ? activeProof.processPhotoUrls
+      : task.photos;
+    const evidence: EvidenceItem[] = proofPhotoUrls.map((url) => ({
+      path: String(url).split("?")[0] ?? "",
+      url,
+    }));
+
+    const serverDoneMap: Record<string, boolean> = {};
+    const serverDone = activeVisit
+      ? activeVisit.checklistDone
+      : task.fulfillment?.checklistDone || [];
+
+    for (const label of serverDone) {
+      serverDoneMap[label] = true;
+    }
+
+    const prevMap: Record<string, boolean> = {};
+
+    if (preserveLocalChecklist && this.data.activeDayIndex === dayIndex) {
+      for (const item of this.data.checklistItems) {
+        prevMap[item.label] = item.done;
+      }
+    }
+
+    const autoDone = isActiveDayCompleted && serverDone.length === 0;
+    const checklistItems: ChecklistItem[] = (task.checklist || []).map(
+      (label) => ({
+        done: autoDone || Boolean(serverDoneMap[label] || prevMap[label]),
+        label,
+      }),
+    );
+    const checkedCount = checklistItems.filter((i) => i.done).length;
+
+    this.setData({
+      activeDayIndex: dayIndex,
+      activeProof,
+      activeVisit,
+      blockedByDayIndex: unfinishedPrevVisit ? unfinishedPrevVisit.dayIndex : 0,
+      canCheckInActiveDay,
+      checkedCount,
+      checklistItems,
+      error: "",
+      evidence,
+      isActiveDayBlockedByPrev,
+      isActiveDayCompleted,
+      isActiveDayInService,
+      isFinalDay,
+      loading: false,
+      minDurationClockText: fmtTime(minDurationSec),
+      minDurationMinutes,
+      minDurationSec,
+      nextActionDayIndex: nextActionVisit ? nextActionVisit.dayIndex : 0,
+      remainingDaysAfterActive,
+      task,
+    });
+
+    if (isActiveDayInService) {
+      this.startServiceTimer(task, activeVisit);
+    } else {
+      this.stopServiceTimer();
+    }
+  },
+
   captureCameraOnly(count, onPaths) {
     chooseCompressedImages({
       count,
@@ -185,7 +404,7 @@ Page<FulfillPageData, FulfillPageCustom>({
   },
 
   checkIn() {
-    if (this.data.actionLoading) {
+    if (this.data.actionLoading || !this.data.canCheckInActiveDay) {
       return;
     }
 
@@ -194,6 +413,9 @@ Page<FulfillPageData, FulfillPageCustom>({
       return;
     }
 
+    const dayPrefix = this.data.task?.isMultiDay
+      ? `第 ${this.data.activeDayIndex} 天 · `
+      : "";
     tapFeedback();
     wx.showModal({
       confirmColor: "#437D62",
@@ -206,7 +428,7 @@ Page<FulfillPageData, FulfillPageCustom>({
 
         void this.executeCheckIn();
       },
-      title: "核验定位并到门签到",
+      title: `${dayPrefix}核验定位并到门签到`,
     });
   },
 
@@ -266,7 +488,7 @@ Page<FulfillPageData, FulfillPageCustom>({
   },
 
   complete() {
-    if (this.data.actionLoading) {
+    if (this.data.actionLoading || !this.data.isActiveDayInService) {
       return;
     }
 
@@ -294,13 +516,24 @@ Page<FulfillPageData, FulfillPageCustom>({
       return;
     }
 
+    const isMultiDay = Boolean(this.data.task?.isMultiDay);
+    const isFinalDay = this.data.isFinalDay;
+    const modalTitle =
+      isMultiDay && !isFinalDay
+        ? `确认提交第 ${this.data.activeDayIndex} 天离场打卡`
+        : "核验离场并提交完工";
+    const modalContent =
+      isMultiDay && !isFinalDay
+        ? `请确认宠物安全在室内、水粮清洁妥当且家门已反锁。提交后将记录第 ${this.data.activeDayIndex} 天履约报告，剩余 ${this.data.remainingDaysAfterActive} 天请按计划继续上门打卡。`
+        : "请确认宠物安全在室内、水粮清洁妥当且家门已反锁。系统将核验离场 GPS 并提交可信履约报告，随后进入主人验收。";
+
     tapFeedback();
     void requestSubscribe(["ORDER_STATUS"]).then(() => {
       wx.showModal({
         confirmColor: "#437D62",
-        confirmText: "确认离场提交",
-        content:
-          "请确认宠物安全在室内、水粮清洁妥当且家门已反锁。系统将核验离场 GPS 并提交可信履约报告。",
+        confirmText:
+          isMultiDay && !isFinalDay ? "提交今日打卡" : "确认离场提交",
+        content: modalContent,
         success: (result) => {
           if (!result.confirm) {
             return;
@@ -308,14 +541,19 @@ Page<FulfillPageData, FulfillPageCustom>({
 
           void this.executeComplete();
         },
-        title: "核验离场并提交完工",
+        title: modalTitle,
       });
     });
   },
 
   data: {
     actionLoading: false,
+    activeDayIndex: 1,
+    activeProof: null,
+    activeVisit: null,
     arrivePhoto: null,
+    blockedByDayIndex: 0,
+    canCheckInActiveDay: false,
     canSubmitLeave: false,
     chatDraft: "",
     chatSending: false,
@@ -330,14 +568,20 @@ Page<FulfillPageData, FulfillPageCustom>({
     error: "",
     evidence: [],
     id: "",
+    isActiveDayBlockedByPrev: false,
+    isActiveDayCompleted: false,
+    isActiveDayInService: false,
+    isFinalDay: true,
     leavePhoto: null,
     loading: true,
     messages: [],
     minDurationClockText: "20:00",
     minDurationMinutes: 20,
     minDurationSec: 1200,
+    nextActionDayIndex: 0,
     photos: [],
     remainClockText: "20:00",
+    remainingDaysAfterActive: 0,
     remainSec: 1200,
     showChat: false,
     showDispute: false,
@@ -366,16 +610,22 @@ Page<FulfillPageData, FulfillPageCustom>({
         this.setData({ arrivePhoto });
       }
 
+      const dayIndex = this.data.activeDayIndex;
       await request(`/v1/orders/${this.data.id}/checkin`, {
         data: {
           arrivePhoto: arrivePhoto.url,
-          dayIndex: 1,
+          dayIndex,
           latitude: loc.latitude,
           longitude: loc.longitude,
         },
         method: "POST",
       });
-      void wx.showToast({ icon: "success", title: "到门签到成功，已开始计时" });
+      void wx.showToast({
+        icon: "success",
+        title: this.data.task?.isMultiDay
+          ? `第 ${dayIndex} 天签到成功`
+          : "到门签到成功，已开始计时",
+      });
       this.setData({ arrivePhoto: null });
       await this.loadOrder(false);
     } catch (error) {
@@ -420,12 +670,16 @@ Page<FulfillPageData, FulfillPageCustom>({
         this.setData({ leavePhoto });
       }
 
+      const dayIndex = this.data.activeDayIndex;
+      const isMultiDay = Boolean(this.data.task?.isMultiDay);
+      const isFinalDay = this.data.isFinalDay;
       const checklistDone = this.data.checklistItems
         .filter((i) => i.done)
         .map((i) => i.label);
       await request(`/v1/orders/${this.data.id}/complete`, {
         data: {
           checklistDone,
+          dayIndex,
           leaveLatitude: loc.latitude,
           leaveLongitude: loc.longitude,
           leavePhoto: leavePhoto.url,
@@ -434,7 +688,13 @@ Page<FulfillPageData, FulfillPageCustom>({
         method: "POST",
       });
       this.stopServiceTimer();
-      void wx.showToast({ icon: "success", title: "可信履约报告已提交" });
+      void wx.showToast({
+        icon: "success",
+        title:
+          isMultiDay && !isFinalDay
+            ? `第 ${dayIndex} 天打卡已完成`
+            : "可信履约报告已提交",
+      });
       this.setData({ leavePhoto: null, photos: [] });
       await this.loadOrder(false);
     } catch (error) {
@@ -471,6 +731,19 @@ Page<FulfillPageData, FulfillPageCustom>({
     });
   },
 
+  jumpToActionDay(event) {
+    const task = this.data.task;
+    const day = Number(event.currentTarget.dataset.day);
+
+    if (!task || !day || day === this.data.activeDayIndex) {
+      return;
+    }
+
+    tapFeedback();
+    this.setData({ arrivePhoto: null, leavePhoto: null, photos: [] });
+    this.applySelectedVisit(task, day, false);
+  },
+
   async loadMessages() {
     try {
       const messages = await requestData(
@@ -483,7 +756,7 @@ Page<FulfillPageData, FulfillPageCustom>({
     }
   },
 
-  async loadOrder(showLoading = true) {
+  async loadOrder(showLoading = true, preserveDaySelection = false) {
     if (showLoading) {
       this.setData({ error: "", loading: true });
     }
@@ -494,54 +767,12 @@ Page<FulfillPageData, FulfillPageCustom>({
         parseTaskInput,
       );
       const decorated = decorateTask(task);
-      const evidence: EvidenceItem[] = decorated.photos.map((url) => ({
-        path: String(url).split("?")[0] ?? "",
-        url,
-      }));
-      const serverDoneMap: Record<string, boolean> = {};
-      const serverDone = decorated.fulfillment?.checklistDone || [];
-
-      for (const label of serverDone) {
-        serverDoneMap[label] = true;
-      }
-
-      const prevMap: Record<string, boolean> = {};
-
-      for (const item of this.data.checklistItems) {
-        prevMap[item.label] = item.done;
-      }
-
-      const autoDone =
-        ["COMPLETED", "PENDING_CONFIRM", "SETTLED"].includes(
-          decorated.status,
-        ) && serverDone.length === 0;
-      const checklistItems: ChecklistItem[] = (decorated.checklist || []).map(
-        (label) => ({
-          done: autoDone || Boolean(serverDoneMap[label] || prevMap[label]),
-          label,
-        }),
-      );
-      const checkedCount = checklistItems.filter((i) => i.done).length;
-      const minDurationSec = decorated.fulfillment
-        ? decorated.fulfillment.minDurationSeconds
-        : 1200;
-      this.setData({
-        checkedCount,
-        checklistItems,
-        error: "",
-        evidence,
-        loading: false,
-        minDurationClockText: fmtTime(minDurationSec),
-        minDurationMinutes: Math.max(1, Math.round(minDurationSec / 60)),
-        minDurationSec,
-        task: decorated,
-      });
-
-      if (decorated.status === "IN_SERVICE") {
-        this.startServiceTimer(decorated);
-      } else {
-        this.stopServiceTimer();
-      }
+      const dayIndex =
+        preserveDaySelection &&
+        decorated.visits.some((v) => v.dayIndex === this.data.activeDayIndex)
+          ? this.data.activeDayIndex
+          : resolveDefaultDayIndex(decorated);
+      this.applySelectedVisit(decorated, dayIndex, !showLoading);
     } catch (error) {
       const message = getErrorMessage(error);
       this.setData({ error: message, loading: false });
@@ -586,7 +817,7 @@ Page<FulfillPageData, FulfillPageCustom>({
 
   onShow() {
     if (this.data.task) {
-      void this.loadOrder(false);
+      void this.loadOrder(false, true);
     }
   },
 
@@ -634,10 +865,10 @@ Page<FulfillPageData, FulfillPageCustom>({
 
   previewProof(event) {
     const current = event.currentTarget.dataset.src || "";
-    const task = this.data.task;
+    const activeProof = this.data.activeProof;
     const urls =
-      task && task.fulfillment && task.fulfillment.allProofPhotos.length > 0
-        ? task.fulfillment.allProofPhotos
+      activeProof && activeProof.allProofPhotos.length > 0
+        ? activeProof.allProofPhotos
         : this.data.evidence.map((photo) => photo.url);
 
     if (!urls.length) {
@@ -672,6 +903,19 @@ Page<FulfillPageData, FulfillPageCustom>({
     });
   },
 
+  selectVisitDay(event) {
+    const task = this.data.task;
+    const day = Number(event.currentTarget.dataset.day);
+
+    if (!task || !day || day === this.data.activeDayIndex) {
+      return;
+    }
+
+    tapFeedback();
+    this.setData({ arrivePhoto: null, leavePhoto: null, photos: [] });
+    this.applySelectedVisit(task, day, false);
+  },
+
   async sendChat() {
     const content = this.data.chatDraft.trim();
 
@@ -698,7 +942,7 @@ Page<FulfillPageData, FulfillPageCustom>({
     }
   },
 
-  startServiceTimer(task) {
+  startServiceTimer(task, activeVisit) {
     this.stopServiceTimer();
 
     if (task.status !== "IN_SERVICE") {
@@ -709,10 +953,14 @@ Page<FulfillPageData, FulfillPageCustom>({
       const proof = task.fulfillment;
       const minSec = Math.max(60, Number(proof?.minDurationSeconds || 1200));
       const strict = proof?.strictVerified !== false;
-      let elapsed = Math.max(0, Number(proof?.durationSeconds || 0));
+      const arrivedAt = activeVisit?.checkInAt ?? proof?.arrivedAt;
+      let elapsed = Math.max(
+        0,
+        Number(activeVisit?.durationSeconds ?? proof?.durationSeconds ?? 0),
+      );
 
-      if (proof?.arrivedAt) {
-        const arrivedMs = new Date(proof.arrivedAt).getTime();
+      if (arrivedAt) {
+        const arrivedMs = new Date(arrivedAt).getTime();
 
         if (Number.isFinite(arrivedMs)) {
           elapsed = Math.max(0, Math.floor((Date.now() - arrivedMs) / 1000));
@@ -777,7 +1025,7 @@ Page<FulfillPageData, FulfillPageCustom>({
   },
 
   async toggleCheckItem(event) {
-    if (!this.data.task || this.data.task.status !== "IN_SERVICE") {
+    if (!this.data.task || !this.data.isActiveDayInService) {
       return;
     }
 
@@ -794,7 +1042,7 @@ Page<FulfillPageData, FulfillPageCustom>({
 
     try {
       await request(`/v1/orders/${this.data.id}/checklist`, {
-        data: { checklistDone, dayIndex: 1 },
+        data: { checklistDone, dayIndex: this.data.activeDayIndex },
         method: "POST",
       });
     } catch (error) {

@@ -49,12 +49,7 @@ export const COMPLETED_FILTER_STATUSES: readonly TaskStatus[] = [
   "SETTLED",
 ];
 export const DEFAULT_MIN_FEEDING_MINUTES = 20;
-export const DEFAULT_SERVICE_AREAS = [
-  "马连洼·朗润园附近",
-  "马连洼·农大南路附近",
-  "马连洼·圆明园西路附近",
-] as const;
-export const DEFAULT_SERVICE_AREA_SET = new Set<string>(DEFAULT_SERVICE_AREAS);
+export const DEFAULT_SERVICE_AREAS: readonly string[] = [];
 export const FEE_RATE_BASIS_POINTS = 1500;
 export const FEEDING_SERVICE_TYPES = [
   "喂食",

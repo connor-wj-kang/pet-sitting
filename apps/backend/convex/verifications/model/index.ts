@@ -3,6 +3,7 @@ export {
   completeFaceIdVerificationTx,
   getIdentityVerificationOrThrow,
   getLatestIdentityVerificationForUser,
+  getVerifiedIdentityRealNameForUser,
   hydrateIdentityVerification,
   isAdultChinaIdNumber,
   resolveOwnedFaceIdSessionForUser,
@@ -14,6 +15,7 @@ export {
   buildStudentVerificationsStream,
   expireOverdueStudentVerifications,
   getStudentVerificationOrThrow,
+  getStudentVerificationPiiOrThrow,
   hydrateStudentVerification,
   parseValidUntilMs,
   submitStudentVerificationTx,
@@ -24,6 +26,7 @@ export {
   identityVerificationItemValidator,
   identityVerificationViewValidator,
   ownedFaceIdSessionValidator,
+  studentPiiValidator,
   studentVerificationItemValidator,
   validateRejectReason,
 } from "./validators";

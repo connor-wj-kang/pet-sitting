@@ -105,3 +105,20 @@ marketplaceHttp.post(
     return okData(c, withdrawal, 200);
   },
 );
+
+marketplaceHttp.post(
+  "/student/withdrawals/:id/sync",
+  requireUserMiddleware,
+  async (c) => {
+    const user = getCurrentUser(c);
+    const withdrawal = await c.env.runAction(
+      internal.payments.node.syncWithdrawalForSitter,
+      {
+        sitterId: user._id,
+        withdrawalId: c.req.param("id"),
+      },
+    );
+
+    return okData(c, withdrawal, 200);
+  },
+);

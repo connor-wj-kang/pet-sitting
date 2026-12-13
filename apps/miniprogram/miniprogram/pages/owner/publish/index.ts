@@ -1,10 +1,12 @@
 import type { AuthProfile } from "../../../utils/api.js";
+import type { PricingBreakdownInput } from "../../../utils/format.js";
 
 import {
   createApiError,
   getErrorMessage,
   isRecord,
   mediaUrl,
+  request,
   requestData,
 } from "../../../utils/api.js";
 import { money, tapFeedback } from "../../../utils/format.js";
@@ -61,19 +63,10 @@ type OwnerPetInput = {
   species?: string;
 };
 
-type PricingPreview = PricingPreviewInput & {
+type PricingPreview = PricingBreakdownInput & {
   baseText: string;
   ownerFeeText: string;
   ownerPayText: string;
-};
-
-type PricingPreviewInput = {
-  baseAmountFen: number;
-  ownerFeeFen: number;
-  ownerFeeRate?: number;
-  ownerPayFen: number;
-  sitterFeeFen?: number;
-  sitterReceiveFen?: number;
 };
 
 type PublishPageCustom = {
@@ -106,6 +99,7 @@ type PublishPageCustom = {
   goIdentity: () => void;
   noop: () => void;
   onAddressInput: (event: WechatMiniprogram.Input) => void;
+  onCommunityInput: (event: WechatMiniprogram.Input) => void;
   onNoteInput: (event: WechatMiniprogram.Input) => void;
   openAddressSheet: () => void;
   openBudgetSheet: () => void;
@@ -113,6 +107,7 @@ type PublishPageCustom = {
   ready?: boolean;
   refreshPets: () => Promise<void>;
   refreshPricingPreview: () => Promise<void>;
+  saveAddressSheet: () => Promise<void>;
   selectCategory: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
@@ -216,6 +211,7 @@ type PublishPageData = {
   pets: SelectablePet[];
   pricingPreview: null | PricingPreview;
   safetyConfirmed: boolean;
+  savingAddress: boolean;
   serviceCategory: ServiceCategory;
   serviceDate: string;
   serviceDateText: string;
@@ -350,13 +346,15 @@ const parseAgreementInfo = (value: unknown): AgreementInfo => {
   return value;
 };
 
-const isPricingPreviewInput = (value: unknown): value is PricingPreviewInput =>
+const isPricingPreviewInput = (
+  value: unknown,
+): value is PricingBreakdownInput =>
   isRecord(value) &&
   typeof value.baseAmountFen === "number" &&
   typeof value.ownerFeeFen === "number" &&
   typeof value.ownerPayFen === "number";
 
-const parsePricingPreviewInput = (value: unknown): PricingPreviewInput => {
+const parsePricingPreviewInput = (value: unknown): PricingBreakdownInput => {
   if (!isPricingPreviewInput(value)) {
     throw createApiError("费用预览格式不正确");
   }
@@ -422,8 +420,19 @@ Page<PublishPageData, PublishPageCustom>({
           result.address ||
           "已选择位置"
         ).trim();
+        const prevLocation = this.data.locationName.trim();
+        const currentCommunity = this.data.community.trim();
+        const nextCommunity =
+          !currentCommunity || currentCommunity === prevLocation
+            ? locationName
+            : currentCommunity;
         this.setData({
           addressDetail: this.data.addressDetail || result.name || "",
+          community: nextCommunity,
+          communityOptions: this.data.communityOptions.map((item) => ({
+            ...item,
+            selected: item.value === nextCommunity,
+          })),
           latitude: result.latitude,
           locationName,
           longitude: result.longitude,
@@ -485,6 +494,7 @@ Page<PublishPageData, PublishPageCustom>({
     pets: [],
     pricingPreview: null,
     safetyConfirmed: false,
+    savingAddress: false,
     serviceCategory: "FEEDING",
     serviceDate: "",
     serviceDateText: "",
@@ -514,6 +524,17 @@ Page<PublishPageData, PublishPageCustom>({
 
   onAddressInput(event) {
     this.setData({ addressDetail: event.detail.value });
+  },
+
+  onCommunityInput(event) {
+    const value = event.detail.value;
+    this.setData({
+      community: value,
+      communityOptions: this.data.communityOptions.map((item) => ({
+        ...item,
+        selected: item.value === value.trim(),
+      })),
+    });
   },
 
   async onLoad(options) {
@@ -553,11 +574,12 @@ Page<PublishPageData, PublishPageCustom>({
         initCategory === "WALKING"
           ? WALKING_SERVICES
           : meta.serviceTypes || FEEDING_SERVICES;
-      const savedCommunity = savedAddress?.community || "";
-      const community =
-        savedCommunity && meta.communities.includes(savedCommunity)
-          ? savedCommunity
-          : (meta.communities[0] ?? "");
+      const savedCommunity = (
+        savedAddress?.community ||
+        savedAddress?.locationName ||
+        ""
+      ).trim();
+      const community = savedCommunity || meta.communities[0] || "";
       this.setData({
         addressDetail: savedAddress?.detail || "",
         agreement,
@@ -696,6 +718,60 @@ Page<PublishPageData, PublishPageCustom>({
     }
   },
 
+  async saveAddressSheet() {
+    if (this.data.savingAddress) {
+      return;
+    }
+
+    const community =
+      this.data.community.trim() || this.data.locationName.trim();
+    const detail = this.data.addressDetail.trim();
+
+    if (!this.data.latitude || !this.data.longitude) {
+      void wx.showToast({ icon: "none", title: "请先在地图上选择定位点" });
+      return;
+    }
+
+    if (!community) {
+      void wx.showToast({ icon: "none", title: "请填写所在小区或片区名称" });
+      return;
+    }
+
+    if (!detail) {
+      void wx.showToast({ icon: "none", title: "请填写详细门牌号" });
+      return;
+    }
+
+    this.setData({ savingAddress: true });
+
+    try {
+      await request("/v1/owner/address", {
+        data: {
+          community,
+          detail,
+          latitude: this.data.latitude,
+          locationName: this.data.locationName.trim() || community,
+          longitude: this.data.longitude,
+        },
+        method: "POST",
+      });
+      tapFeedback();
+      this.setData({
+        addressDetail: detail,
+        community,
+        showAddressSheet: false,
+      });
+      void wx.showToast({ icon: "success", title: "服务地址已保存" });
+    } catch (error) {
+      void wx.showToast({
+        icon: "none",
+        title: getErrorMessage(error, "保存地址失败"),
+      });
+    } finally {
+      this.setData({ savingAddress: false });
+    }
+  },
+
   selectCategory(event) {
     const value = event.currentTarget.dataset.value;
 
@@ -818,13 +894,17 @@ Page<PublishPageData, PublishPageCustom>({
       return;
     }
 
+    const community =
+      this.data.community.trim() || this.data.locationName.trim();
+
     if (
+      !community ||
       !this.data.addressDetail.trim() ||
       !this.data.latitude ||
       !this.data.longitude
     ) {
       this.openAddressSheet();
-      void wx.showToast({ icon: "none", title: "先选一下定位和门牌吧" });
+      void wx.showToast({ icon: "none", title: "先选一下定位、小区和门牌吧" });
       return;
     }
 
@@ -850,7 +930,7 @@ Page<PublishPageData, PublishPageCustom>({
         agreementVersion: this.data.agreementVersion,
         bidDurationMinutes: this.data.deadlineMinutes,
         budgetFen: this.data.budget * 100,
-        community: this.data.community,
+        community,
         latitude: this.data.latitude,
         locationName: this.data.locationName,
         longitude: this.data.longitude,

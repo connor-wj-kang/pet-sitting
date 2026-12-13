@@ -9,13 +9,18 @@ import type {
   WeChatRefundEvent,
   WeChatRefundNotice,
   WeChatRefundRequest,
+  WeChatTransferEvent,
+  WeChatTransferNotice,
+  WeChatTransferRequest,
   WeChatWebhookHeaders,
 } from "./types";
 
 import { env } from "../../_generated/server";
 import { createAppError, parseAppError } from "../../lib/errors";
+import { truncateChars } from "../../lib/text";
 import {
   decryptWeChatResource,
+  encryptWeChatSensitiveField,
   formatShanghaiRfc3339,
   parseWeChatPayPrivateKey,
   parseWeChatPayPublicKey,
@@ -26,10 +31,26 @@ import {
 import { WeChatPayApiError } from "./types";
 
 const API_V3_KEY_LENGTH = 32;
+const DEFAULT_TRANSFER_REMARK = "上门宠物照护劳务报酬结算";
 const DEFAULT_WECHAT_PAY_API_BASE_URL = "https://api.mch.weixin.qq.com";
 const MAX_NOTIFICATION_SKEW_SECONDS = 300;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_TRANSFER_REMARK_CHARS = 32;
+const MIN_TRANSFER_AMOUNT_FEN = 30;
 const NONCE_BYTES = 16;
+const TRANSFER_SCENE_ID_COMMISSION = "1005";
+const TRANSFER_SCENE_REPORT_INFOS = [
+  {
+    info_content: "上门宠物照护师",
+    info_type: "岗位类型",
+  },
+  {
+    info_content: "上门喂宠遛宠服务劳务报酬结算",
+    info_type: "报酬说明",
+  },
+] as const;
+const TRANSFER_USER_NAME_THRESHOLD_FEN = 200_000;
+const TRANSFER_USER_RECV_PERCEPTION = "劳务报酬";
 const WECHAT_PAY_HTTP_TIMEOUT_MS = 10_000;
 
 const isJsonObject = (value: unknown): value is Record<string, unknown> => {
@@ -61,6 +82,21 @@ const readTrimmedEnv = (value: string | undefined): string => {
   return (value ?? "").trim();
 };
 
+const deriveTransferNotifyUrl = (
+  siteUrl: string,
+  paymentNotifyUrl: string,
+): string => {
+  if (siteUrl.length > 0) {
+    return `${siteUrl}/v1/transfers/wechat/notify`;
+  }
+
+  try {
+    return `${new URL(paymentNotifyUrl).origin}/v1/transfers/wechat/notify`;
+  } catch {
+    return "";
+  }
+};
+
 export const resolveWeChatPayConfigFromEnv = (): null | WeChatPayConfig => {
   const appId = readTrimmedEnv(env.WECHAT_APP_ID);
   const mchId = readTrimmedEnv(env.WECHAT_MCH_ID);
@@ -78,6 +114,9 @@ export const resolveWeChatPayConfigFromEnv = (): null | WeChatPayConfig => {
   const refundNotifyUrl =
     readTrimmedEnv(env.WECHAT_REFUND_NOTIFY_URL) ||
     (siteUrl.length > 0 ? `${siteUrl}/v1/refunds/wechat/notify` : "");
+  const transferNotifyUrl =
+    readTrimmedEnv(env.WECHAT_TRANSFER_NOTIFY_URL) ||
+    deriveTransferNotifyUrl(siteUrl, paymentNotifyUrl);
 
   if (
     appId.length === 0 ||
@@ -104,6 +143,7 @@ export const resolveWeChatPayConfigFromEnv = (): null | WeChatPayConfig => {
     platformPublicKeyPem,
     platformSerialNo,
     refundNotifyUrl,
+    ...(transferNotifyUrl.length > 0 ? { transferNotifyUrl } : {}),
   };
 };
 
@@ -121,6 +161,9 @@ export const createWeChatPayClient = (
   const platformSerialNo = config.platformSerialNo.trim();
   const paymentNotifyUrl = config.paymentNotifyUrl.trim();
   const refundNotifyUrl = config.refundNotifyUrl.trim();
+  const transferNotifyUrl =
+    (config.transferNotifyUrl ?? "").trim() ||
+    deriveTransferNotifyUrl("", paymentNotifyUrl);
   const apiBaseUrl = (
     config.apiBaseUrl?.trim() || DEFAULT_WECHAT_PAY_API_BASE_URL
   ).replace(/\/+$/, "");
@@ -203,12 +246,14 @@ export const createWeChatPayClient = (
     canonicalPath: string,
     body?: Record<string, unknown>,
     expectJson = true,
+    extraHeaders?: Record<string, string>,
   ): Promise<Record<string, unknown>> => {
     const bodyText = body !== undefined ? JSON.stringify(body) : "";
     const headers: Record<string, string> = {
       Accept: "application/json",
       Authorization: buildAuthorizationHeader(method, canonicalPath, bodyText),
       "User-Agent": "pet-sitting-convex/1.0",
+      ...extraHeaders,
     };
 
     if (body !== undefined) {
@@ -325,7 +370,43 @@ export const createWeChatPayClient = (
     };
   };
 
+  const parseTransferObject = (
+    payload: Record<string, unknown>,
+  ): WeChatTransferNotice => {
+    return {
+      amountFen: Math.trunc(readNumberField(payload, "transfer_amount")),
+      failReason: readStringField(payload, "fail_reason"),
+      mchId: readStringField(payload, "mch_id"),
+      openId: readStringField(payload, "openid"),
+      outBillNo: readStringField(payload, "out_bill_no"),
+      packageInfo: readStringField(payload, "package_info"),
+      state: readStringField(payload, "state"),
+      transferBillNo: readStringField(payload, "transfer_bill_no"),
+      updateTime: parseWeChatTime(
+        readStringField(payload, "update_time") ||
+          readStringField(payload, "create_time"),
+      ),
+    };
+  };
+
   return {
+    cancelTransfer: async (
+      outBillNo: string,
+    ): Promise<WeChatTransferNotice> => {
+      const canonicalPath = `/v3/fund-app/mch-transfer/transfer-bills/out-bill-no/${encodeURIComponent(outBillNo)}/cancel`;
+      const payload = await requestJson("POST", canonicalPath);
+      const notice = parseTransferObject(payload);
+
+      if (notice.outBillNo.length > 0 && notice.outBillNo !== outBillNo) {
+        throw new Error("wechat transfer cancel returned another out_bill_no");
+      }
+
+      return {
+        ...notice,
+        outBillNo: notice.outBillNo || outBillNo,
+      };
+    },
+
     closePayment: async (outTradeNo: string): Promise<void> => {
       const canonicalPath = `/v3/pay/transactions/out-trade-no/${encodeURIComponent(outTradeNo)}/close`;
 
@@ -409,6 +490,82 @@ export const createWeChatPayClient = (
       };
     },
 
+    createTransfer: async (
+      request: WeChatTransferRequest,
+    ): Promise<WeChatTransferNotice> => {
+      if (
+        !Number.isInteger(request.amountFen) ||
+        request.amountFen < MIN_TRANSFER_AMOUNT_FEN
+      ) {
+        throw new Error("invalid transfer amount");
+      }
+
+      const outBillNo = request.outBillNo.trim();
+      const openId = request.openId.trim();
+
+      if (outBillNo.length === 0 || openId.length === 0) {
+        throw new Error("transfer outBillNo and openId are required");
+      }
+
+      const trimmedUserName = (request.userName ?? "").trim();
+
+      if (
+        request.amountFen >= TRANSFER_USER_NAME_THRESHOLD_FEN &&
+        trimmedUserName.length === 0
+      ) {
+        throw createAppError(
+          "CONFLICT",
+          "单笔提现满 2000 元须核验实名姓名，当前缺少实名认证姓名",
+        );
+      }
+
+      const encryptedUserName =
+        request.amountFen >= TRANSFER_USER_NAME_THRESHOLD_FEN
+          ? encryptWeChatSensitiveField(platformPublicKey, trimmedUserName)
+          : undefined;
+      const remark = truncateChars(
+        request.remark.trim() || DEFAULT_TRANSFER_REMARK,
+        MAX_TRANSFER_REMARK_CHARS,
+      );
+      const payload = await requestJson(
+        "POST",
+        "/v3/fund-app/mch-transfer/transfer-bills",
+        {
+          appid: appId,
+          ...(transferNotifyUrl.length > 0
+            ? { notify_url: transferNotifyUrl }
+            : {}),
+          openid: openId,
+          out_bill_no: outBillNo,
+          transfer_amount: request.amountFen,
+          transfer_remark: remark,
+          transfer_scene_id: TRANSFER_SCENE_ID_COMMISSION,
+          transfer_scene_report_infos: TRANSFER_SCENE_REPORT_INFOS,
+          ...(encryptedUserName !== undefined
+            ? { user_name: encryptedUserName }
+            : {}),
+          user_recv_perception: TRANSFER_USER_RECV_PERCEPTION,
+        },
+        true,
+        encryptedUserName !== undefined
+          ? { "Wechatpay-Serial": platformSerialNo }
+          : undefined,
+      );
+      const notice = parseTransferObject(payload);
+      const resolvedOutBillNo = notice.outBillNo || outBillNo;
+
+      if (resolvedOutBillNo !== outBillNo) {
+        throw new Error("wechat transfer returned another out_bill_no");
+      }
+
+      return {
+        ...notice,
+        amountFen: notice.amountFen > 0 ? notice.amountFen : request.amountFen,
+        openId: notice.openId || openId,
+        outBillNo: resolvedOutBillNo,
+      };
+    },
+
     parsePaymentNotification: (
       headers: WeChatWebhookHeaders,
       rawBody: string,
@@ -462,6 +619,23 @@ export const createWeChatPayClient = (
       };
     },
 
+    parseTransferNotification: (
+      headers: WeChatWebhookHeaders,
+      rawBody: string,
+    ): WeChatTransferEvent => {
+      const { eventType, payload } = decodeNotification(headers, rawBody);
+      const notice = parseTransferObject(payload);
+
+      if (notice.mchId.length > 0 && notice.mchId !== mchId) {
+        throw new Error("transfer notification is for another merchant");
+      }
+
+      return {
+        eventType,
+        notice,
+      };
+    },
+
     queryPayment: async (outTradeNo: string): Promise<WeChatPaymentNotice> => {
       const canonicalPath = `/v3/pay/transactions/out-trade-no/${encodeURIComponent(outTradeNo)}?mchid=${encodeURIComponent(mchId)}`;
       const payload = await requestJson("GET", canonicalPath);
@@ -500,6 +674,21 @@ export const createWeChatPayClient = (
       }
 
       return notice;
+    },
+
+    queryTransfer: async (outBillNo: string): Promise<WeChatTransferNotice> => {
+      const canonicalPath = `/v3/fund-app/mch-transfer/transfer-bills/out-bill-no/${encodeURIComponent(outBillNo)}`;
+      const payload = await requestJson("GET", canonicalPath);
+      const notice = parseTransferObject(payload);
+
+      if (notice.outBillNo.length > 0 && notice.outBillNo !== outBillNo) {
+        throw new Error("wechat transfer query returned another out_bill_no");
+      }
+
+      return {
+        ...notice,
+        outBillNo: notice.outBillNo || outBillNo,
+      };
     },
   };
 };
