@@ -121,28 +121,21 @@ jobs:
   preview:
     name: Generate Preview QR
     needs: [quality-gates]
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
       name: production
     steps:
-      - name: Check system Node.js and npm and prepare bundle directory
-        run: |
-          command -v node
-          command -v npm
-          node -v
-          npm -v
-          node_major="$(node -p 'process.versions.node.split(".")[0]')"
-          if [[ "$node_major" -lt 24 ]]; then
-            echo "need Node.js 24+ on the self-hosted runner (found $(node -v))" >&2
-            exit 1
-          fi
-          npm_major="$(npm -v | cut -d. -f1)"
-          if [[ "$npm_major" -lt 11 ]]; then
-            echo "need npm 11+ on the self-hosted runner (found $(npm -v))" >&2
-            exit 1
-          fi
-          rm -rf "${RUNNER_TEMP}/miniprogram-preview-bundle"
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Restore isolated miniprogram-ci installation
+        uses: actions/cache@v6
+        with:
+          path: node_modules/.cache/miniprogram-ci/${{ needs.quality-gates.outputs.ci_version }}
+          key: ${{ runner.os }}-node24-miniprogram-ci-${{ needs.quality-gates.outputs.ci_version }}
 
       - name: Download verified MiniProgram preview bundle
         uses: actions/download-artifact@v8
@@ -150,11 +143,17 @@ jobs:
           name: miniprogram-preview-bundle
           path: ${{ runner.temp }}/miniprogram-preview-bundle
 
-      - name: Generate preview QR via pinned miniprogram-ci
+      - name: Generate preview QR via SSH-tunneled egress proxy
         working-directory: ${{ runner.temp }}/miniprogram-preview-bundle
         env:
           WECHAT_APPID: ${{ secrets.WECHAT_APPID }}
           WECHAT_MINIPROGRAM_PRIVATE_KEY: ${{ secrets.WECHAT_MINIPROGRAM_PRIVATE_KEY }}
+          MINIPROGRAM_PROXY_HOST: ${{ secrets.MINIPROGRAM_PROXY_HOST }}
+          MINIPROGRAM_PROXY_KNOWN_HOSTS: ${{ secrets.MINIPROGRAM_PROXY_KNOWN_HOSTS }}
+          MINIPROGRAM_PROXY_SSH_KEY: ${{ secrets.MINIPROGRAM_PROXY_SSH_KEY }}
+          MINIPROGRAM_PROXY_USER: ${{ vars.MINIPROGRAM_PROXY_USER || 'mp-proxy' }}
+          MINIPROGRAM_PROXY_PORT: ${{ vars.MINIPROGRAM_PROXY_PORT || '22' }}
+          MINIPROGRAM_PROXY_REMOTE_PORT: ${{ vars.MINIPROGRAM_PROXY_REMOTE_PORT || '8888' }}
           MINIPROGRAM_VERSION: ${{ needs.quality-gates.outputs.version }}
           MINIPROGRAM_DESC: ${{ needs.quality-gates.outputs.desc }}
           MINIPROGRAM_PREVIEW_ROBOT: ${{ inputs.robot }}
@@ -162,10 +161,54 @@ jobs:
           MINIPROGRAM_SEARCH_QUERY: ${{ inputs.search_query }}
           MINIPROGRAM_QR_FORMAT: image
           MINIPROGRAM_QR_OUT: ${{ runner.temp }}/miniprogram-preview-qr-${{ needs.quality-gates.outputs.short_sha }}.jpg
-          MINIPROGRAM_CI_VERSION: ${{ needs.quality-gates.outputs.ci_version }}
-          MINIPROGRAM_CI_REGISTRY: https://registry.npmmirror.com
+          MINIPROGRAM_CI_DIR: ${{ github.workspace }}/node_modules/.cache/miniprogram-ci/${{ needs.quality-gates.outputs.ci_version }}
         run: |
-          MINIPROGRAM_CI_DIR="${HOME}/.cache/pet-sitting/miniprogram-ci-preview/${MINIPROGRAM_CI_VERSION}" \
+          proxy_host="$(printf '%s' "$MINIPROGRAM_PROXY_HOST" | tr -d '[:space:]')"
+          proxy_user="$(printf '%s' "$MINIPROGRAM_PROXY_USER" | tr -d '[:space:]')"
+          if [[ -z "$proxy_host" || -z "${MINIPROGRAM_PROXY_KNOWN_HOSTS}" || -z "${MINIPROGRAM_PROXY_SSH_KEY}" ]]; then
+            echo "::error::Missing required production secrets: MINIPROGRAM_PROXY_HOST, MINIPROGRAM_PROXY_KNOWN_HOSTS, and MINIPROGRAM_PROXY_SSH_KEY" >&2
+            exit 1
+          fi
+          if [[ ! "$proxy_user" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+            echo "::error::MINIPROGRAM_PROXY_USER contains invalid characters" >&2
+            exit 1
+          fi
+          if [[ ! "${MINIPROGRAM_PROXY_PORT}" =~ ^[0-9]+$ ]] || [[ ! "${MINIPROGRAM_PROXY_REMOTE_PORT}" =~ ^[0-9]+$ ]]; then
+            echo "::error::MINIPROGRAM_PROXY_PORT and MINIPROGRAM_PROXY_REMOTE_PORT must be numeric" >&2
+            exit 1
+          fi
+
+          local_proxy_port=18888
+          key_file="${RUNNER_TEMP}/mp-proxy-key"
+          known_hosts_file="${RUNNER_TEMP}/mp-proxy-known-hosts"
+          ctrl_socket="${RUNNER_TEMP}/mp-proxy.sock"
+
+          cleanup() {
+            ssh -S "$ctrl_socket" -O exit "${proxy_user}@${proxy_host}" 2>/dev/null || true
+            rm -f "$key_file" "$known_hosts_file" "$ctrl_socket"
+          }
+          trap cleanup EXIT
+
+          install -m 600 /dev/null "$key_file"
+          printf '%s\n' "$MINIPROGRAM_PROXY_SSH_KEY" | tr -d '\r' > "$key_file"
+          install -m 600 /dev/null "$known_hosts_file"
+          printf '%s\n' "$MINIPROGRAM_PROXY_KNOWN_HOSTS" | tr -d '\r' > "$known_hosts_file"
+
+          ssh -f -N -M -S "$ctrl_socket" \
+            -o BatchMode=yes \
+            -o ConnectTimeout=15 \
+            -o ExitOnForwardFailure=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$known_hosts_file" \
+            -o ServerAliveInterval=15 \
+            -o ServerAliveCountMax=3 \
+            -i "$key_file" \
+            -p "$MINIPROGRAM_PROXY_PORT" \
+            -L "127.0.0.1:${local_proxy_port}:127.0.0.1:${MINIPROGRAM_PROXY_REMOTE_PORT}" \
+            "${proxy_user}@${proxy_host}"
+
+          MINIPROGRAM_PROXY="http://127.0.0.1:${local_proxy_port}" \
             node scripts/preview-miniprogram.ts
 
       - name: Upload preview QR artifact

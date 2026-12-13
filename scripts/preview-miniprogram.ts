@@ -9,6 +9,7 @@ import type { MiniprogramSubPackageInfoItem } from "./miniprogram-ci-loader.ts";
 import {
   loadMiniprogramCi,
   MINIPROGRAM_CI_VERSION,
+  resolveMiniprogramProxy,
   withIsolatedMiniprogramCiWorkdir,
 } from "./miniprogram-ci-loader.ts";
 import { validateMiniprogram } from "./validate-miniprogram.ts";
@@ -187,6 +188,7 @@ const main = async (): Promise<void> => {
   const pagePath = rawPagePath ? rawPagePath.replace(/^\/+/, "") : undefined;
   const searchQuery = process.env.MINIPROGRAM_SEARCH_QUERY?.trim() || undefined;
   const scene = resolveScene();
+  const proxyUrl = resolveMiniprogramProxy();
   const threads = resolveThreads();
 
   if (!appid) {
@@ -210,6 +212,11 @@ const main = async (): Promise<void> => {
   fs.mkdirSync(path.dirname(qrcodeOutputDest), { recursive: true });
 
   const ci = loadMiniprogramCi();
+
+  if (proxyUrl) {
+    ci.proxy(proxyUrl);
+  }
+
   const keyDir = fs.mkdtempSync(path.join(os.tmpdir(), "miniprogram-key-"));
   const keyPath = path.join(keyDir, "private.key");
 

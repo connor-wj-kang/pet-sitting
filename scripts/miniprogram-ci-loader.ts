@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { URL } from "node:url";
 
 import { MONOREPO_ROOT } from "./eslint-workspaces.ts";
 
@@ -75,6 +76,7 @@ type MiniprogramCiModule = {
     options: MiniprogramPreviewOptions,
   ) => Promise<MiniprogramPreviewResult>;
   Project: new (options: MiniprogramProjectOptions) => MiniprogramProject;
+  proxy: (proxyUrl: string) => void;
   upload: (
     options: MiniprogramUploadOptions,
   ) => Promise<MiniprogramUploadResult>;
@@ -154,6 +156,7 @@ const isMiniprogramCiExports = (
   return (
     isRecord(value) &&
     typeof value.Project === "function" &&
+    typeof value.proxy === "function" &&
     typeof value.upload === "function" &&
     typeof value.preview === "function" &&
     typeof value.getDevSourceMap === "function" &&
@@ -274,7 +277,7 @@ export const loadMiniprogramCi = ({
 
   if (!isMiniprogramCiExports(loaded)) {
     throw new Error(
-      "Loaded miniprogram-ci module does not expose Project, upload, preview, getDevSourceMap, getCompiledResult, analyseCode, and checkCodeQuality.",
+      "Loaded miniprogram-ci module does not expose Project, proxy, upload, preview, getDevSourceMap, getCompiledResult, analyseCode, and checkCodeQuality.",
     );
   }
 
@@ -294,8 +297,38 @@ export const loadMiniprogramCi = ({
     getDevSourceMap: loaded.getDevSourceMap,
     preview: loaded.preview,
     Project: loaded.Project,
+    proxy: loaded.proxy,
     upload: loaded.upload,
   };
+};
+
+export const resolveMiniprogramProxy = (): string | undefined => {
+  const raw = process.env.MINIPROGRAM_PROXY?.trim();
+
+  if (!raw) {
+    return undefined;
+  }
+
+  let parsed: URL;
+
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(
+      "Invalid MINIPROGRAM_PROXY: expected a valid http:// or https:// URL",
+    );
+  }
+
+  if (
+    (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+    !parsed.hostname
+  ) {
+    throw new Error(
+      "Invalid MINIPROGRAM_PROXY: expected a valid http:// or https:// URL with hostname",
+    );
+  }
+
+  return raw;
 };
 
 export const withIsolatedMiniprogramCiWorkdir = async <T>(
