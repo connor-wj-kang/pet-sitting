@@ -1,4 +1,5 @@
-import type { DecoratedPost, PostInput } from "../../utils/format.js";
+import type { SelectablePost } from "../../utils/community-selection.js";
+import type { PostInput } from "../../utils/format.js";
 import type {
   CanvasLike,
   MilestoneStyle,
@@ -16,6 +17,13 @@ import {
   requestData,
   upload,
 } from "../../utils/api.js";
+import {
+  applyPostSelectionOrder,
+  buildCommunityFeedUrl,
+  filterMilestoneSelectablePosts,
+  resolveSelectedMilestoneMoments,
+  toggleMilestoneSelection,
+} from "../../utils/community-selection.js";
 import { decoratePost, isPostInput, tapFeedback } from "../../utils/format.js";
 import {
   buildShareTitle,
@@ -34,6 +42,7 @@ type CommunityPageCustom = {
   closeComposer: () => void;
   closeMilestoneSheet: () => void;
   closeShareSheet: () => void;
+  feedRequestSeq?: number;
   generateMilestoneCards: (
     selected: SelectablePost[],
     title: string,
@@ -109,6 +118,7 @@ type CommunityPageCustom = {
   retry: () => void;
   saveMilestoneToAlbum: () => void;
   savePosterToAlbum: () => void;
+  selectedMomentsById?: Record<string, SelectablePost>;
   selectMoodFilter: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
@@ -222,10 +232,6 @@ type OwnerPetItem = {
 };
 
 type PostVisibility = "PRIVATE" | "PUBLIC";
-
-type SelectablePost = DecoratedPost & {
-  selectOrder: number;
-};
 
 const MILESTONE_TITLE_PRESETS = [
   "这一年的成长",
@@ -450,17 +456,11 @@ Page<CommunityPageData, CommunityPageCustom>({
   },
 
   getSelectedMoments() {
-    const byId: Record<string, SelectablePost> = {};
-
-    for (const p of this.data.posts) {
-      if (p.id) {
-        byId[p.id] = p;
-      }
-    }
-
-    return this.data.selectedPostIds
-      .map((id) => byId[id])
-      .filter((item): item is SelectablePost => item !== undefined);
+    return resolveSelectedMilestoneMoments(
+      this.data.posts,
+      this.data.selectedPostIds,
+      this.selectedMomentsById ?? {},
+    );
   },
 
   async loadMore() {
@@ -469,8 +469,12 @@ Page<CommunityPageData, CommunityPageCustom>({
     }
 
     this.setData({ loadingMore: true });
-    await this.loadPosts(false, false);
-    this.setData({ loadingMore: false });
+
+    try {
+      await this.loadPosts(false, false);
+    } finally {
+      this.setData({ loadingMore: false });
+    }
   },
 
   async loadMyPets() {
@@ -483,34 +487,43 @@ Page<CommunityPageData, CommunityPageCustom>({
   },
 
   async loadPosts(reset = false, showLoading = true) {
+    const mineOnly = this.data.selectMode;
+    const requestSeq = (this.feedRequestSeq ?? 0) + 1;
+    this.feedRequestSeq = requestSeq;
+
     if (reset && showLoading) {
       this.setData({ error: "", loading: true });
     }
 
     try {
-      const cursor = reset ? "" : this.data.nextCursor;
-      const parts = ["limit=10"];
+      const url = buildCommunityFeedUrl({
+        activeMood: this.data.activeMood,
+        cursor: reset ? "" : this.data.nextCursor,
+        limit: 10,
+        mineOnly,
+      });
+      const feed = await requestData(url, parseFeedResponse);
 
-      if (cursor) {
-        parts.push(`cursor=${encodeURIComponent(cursor)}`);
+      if (this.feedRequestSeq !== requestSeq) {
+        return;
       }
 
-      if (this.data.activeMood && this.data.activeMood !== "ALL") {
-        parts.push(`mood=${encodeURIComponent(this.data.activeMood)}`);
+      const decorated = (feed.items || []).map(decoratePost);
+      const visible = filterMilestoneSelectablePosts(decorated, mineOnly);
+      const items = applyPostSelectionOrder(visible, this.data.selectedPostIds);
+
+      if (this.selectedMomentsById) {
+        const refreshed = { ...this.selectedMomentsById };
+
+        for (const item of items) {
+          if (item.id && item.selectOrder > 0 && item.mine) {
+            refreshed[item.id] = item;
+          }
+        }
+
+        this.selectedMomentsById = refreshed;
       }
 
-      const feed = await requestData(
-        `/v1/community/posts?${parts.join("&")}`,
-        parseFeedResponse,
-      );
-      const selectedIds = this.data.selectedPostIds;
-      const decorateWithSelection = (raw: PostInput): SelectablePost => {
-        const d = decoratePost(raw);
-        const idx = d.id ? selectedIds.indexOf(d.id) : -1;
-
-        return { ...d, selectOrder: idx >= 0 ? idx + 1 : 0 };
-      };
-      const items = (feed.items || []).map(decorateWithSelection);
       this.setData({
         error: "",
         hasMore: Boolean(feed.hasMore),
@@ -519,6 +532,10 @@ Page<CommunityPageData, CommunityPageCustom>({
         posts: reset ? items : this.data.posts.concat(items),
       });
     } catch (error) {
+      if (this.feedRequestSeq !== requestSeq) {
+        return;
+      }
+
       this.setData({ error: getErrorMessage(error), loading: false });
     }
   },
@@ -553,36 +570,44 @@ Page<CommunityPageData, CommunityPageCustom>({
       return;
     }
 
-    tapFeedback();
     const id = event.currentTarget.dataset.id;
 
     if (!id) {
       return;
     }
 
-    const ids = this.data.selectedPostIds.slice();
-    const pos = ids.indexOf(id);
+    const target = this.data.posts.find((p) => p.id === id);
 
-    if (pos >= 0) {
-      ids.splice(pos, 1);
-    } else {
-      if (ids.length >= 6) {
-        void wx.showToast({
-          icon: "none",
-          title: "一张里程卡最多收录 6 条时光哦",
-        });
-        return;
-      }
-
-      ids.push(id);
+    if (!target) {
+      return;
     }
 
-    const posts = this.data.posts.map((p) => {
-      const idx = p.id ? ids.indexOf(p.id) : -1;
-
-      return { ...p, selectOrder: idx >= 0 ? idx + 1 : 0 };
+    const result = toggleMilestoneSelection({
+      post: target,
+      selectedMomentsById: this.selectedMomentsById ?? {},
+      selectedPostIds: this.data.selectedPostIds,
     });
-    this.setData({ posts, selectedPostIds: ids });
+
+    if (result.status === "not_mine") {
+      return;
+    }
+
+    tapFeedback();
+
+    if (result.status === "limit_reached") {
+      void wx.showToast({
+        icon: "none",
+        title: "一张里程卡最多收录 6 条时光哦",
+      });
+      return;
+    }
+
+    this.selectedMomentsById = result.selectedMomentsById;
+    const posts = applyPostSelectionOrder(
+      this.data.posts,
+      result.selectedPostIds,
+    );
+    this.setData({ posts, selectedPostIds: result.selectedPostIds });
   },
 
   onPostImageError() {
@@ -728,6 +753,10 @@ Page<CommunityPageData, CommunityPageCustom>({
   },
 
   previewPostImage(event) {
+    if (this.data.selectMode) {
+      return;
+    }
+
     const post = this.data.posts[Number(event.currentTarget.dataset.postIndex)];
 
     if (!post) {
@@ -1047,11 +1076,17 @@ Page<CommunityPageData, CommunityPageCustom>({
   toggleSelectMode() {
     tapFeedback();
     const nextMode = !this.data.selectMode;
-    const posts = this.data.posts.map((p) => ({ ...p, selectOrder: 0 }));
+    this.selectedMomentsById = {};
     this.setData({
-      posts,
+      error: "",
+      hasMore: false,
+      loading: true,
+      loadingMore: false,
+      nextCursor: "",
+      posts: [],
       selectedPostIds: [],
       selectMode: nextMode,
     });
+    void this.loadPosts(true, true);
   },
 });

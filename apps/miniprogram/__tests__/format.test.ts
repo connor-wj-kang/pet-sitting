@@ -355,6 +355,7 @@ describe("miniprogram utils/format", () => {
       hugCount: 3,
       huggedByMe: true,
       images: ["https://api.homepet.cn/api/storage/i1?sig=1"],
+      mine: true,
       moderationStatus: "PENDING",
       mood: "BIRTHDAY",
       visibility: "PRIVATE",
@@ -363,6 +364,7 @@ describe("miniprogram utils/format", () => {
     expect(pending.statusText).toBe("审核中");
     expect(pending.statusClass).toBe("pending");
     expect(pending.isPrivate).toBe(true);
+    expect(pending.mine).toBe(true);
     expect(pending.author.verified).toBe(true);
     expect(pending.author.initial).toBe("糖");
     expect(pending.images[0]?.path).toBe(
@@ -372,6 +374,7 @@ describe("miniprogram utils/format", () => {
     const reviewing = decoratePost({ moderationStatus: "MACHINE_REVIEWING" });
     expect(reviewing.statusText).toBe("机审中");
     expect(reviewing.statusClass).toBe("machine-reviewing");
+    expect(reviewing.mine).toBe(false);
     expect(reviewing.author.initial).toBe("宠");
 
     const rejected = decoratePost({ moderationStatus: "REJECTED" });

@@ -32,6 +32,7 @@ export type DecoratedPost = Omit<PostInput, "author" | "images"> & {
   huggedByMe: boolean;
   images: Array<{ path: string; url: string }>;
   isPrivate: boolean;
+  mine: boolean;
   moderationStatus: string;
   mood: MoodCode;
   moodAccent: string;
@@ -157,11 +158,13 @@ export type PostInput = {
   id?: string;
   images?: string[];
   milestoneText?: string;
+  mine?: boolean;
   moderationStatus?: string;
   mood?: string;
   petBreed?: string;
   petId?: string;
   petName?: string;
+  reviewNote?: string;
   visibility?: string;
 };
 
@@ -848,6 +851,7 @@ const decoratePost = (post: PostInput): DecoratedPost => {
       url: mediaUrl(raw),
     })),
     isPrivate: (post.visibility || "PUBLIC") === "PRIVATE",
+    mine: Boolean(post.mine),
     moderationStatus,
     mood: moodTheme.code,
     moodAccent: moodTheme.accent,

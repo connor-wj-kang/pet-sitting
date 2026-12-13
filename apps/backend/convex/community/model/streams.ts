@@ -43,12 +43,30 @@ export const buildCommunityPostsStream = (
 export const buildViewerCommunityFeedStream = (
   ctx: QueryCtx,
   options: {
+    mineOnly?: boolean;
     mood?: CommunityMood;
     viewerId: Id<"users">;
   },
 ): QueryStream<Doc<"communityPosts">> => {
   const db = stream(ctx.db, schema);
-  const { mood, viewerId } = options;
+  const { mineOnly = false, mood, viewerId } = options;
+
+  const ownRawStream =
+    mood !== undefined
+      ? db
+          .query("communityPosts")
+          .withIndex("by_mood_and_author_id", (q) =>
+            q.eq("mood", mood).eq("authorId", viewerId),
+          )
+          .order("desc")
+      : db
+          .query("communityPosts")
+          .withIndex("by_author_id", (q) => q.eq("authorId", viewerId))
+          .order("desc");
+
+  if (mineOnly) {
+    return mergedStream([ownRawStream], ["_creationTime"]);
+  }
 
   const publicStream =
     mood !== undefined
@@ -66,19 +84,6 @@ export const buildViewerCommunityFeedStream = (
           .withIndex("by_visibility_and_moderation_status", (q) =>
             q.eq("visibility", "PUBLIC").eq("moderationStatus", "APPROVED"),
           )
-          .order("desc");
-
-  const ownRawStream =
-    mood !== undefined
-      ? db
-          .query("communityPosts")
-          .withIndex("by_mood_and_author_id", (q) =>
-            q.eq("mood", mood).eq("authorId", viewerId),
-          )
-          .order("desc")
-      : db
-          .query("communityPosts")
-          .withIndex("by_author_id", (q) => q.eq("authorId", viewerId))
           .order("desc");
 
   const ownDisjointStream = ownRawStream.filterWith(async (doc) => {

@@ -51,6 +51,7 @@ import { communityRiskLevelValidator } from "./schema";
 
 export const listPosts = internalQuery({
   args: {
+    mineOnly: v.optional(v.boolean()),
     mood: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
     viewerId: v.id("users"),
@@ -60,6 +61,7 @@ export const listPosts = internalQuery({
 
     const mood = normalizeOptionalMoodFilter(args.mood);
     const result = await buildViewerCommunityFeedStream(ctx, {
+      mineOnly: args.mineOnly ?? false,
       mood,
       viewerId: args.viewerId,
     }).paginate(args.paginationOpts);

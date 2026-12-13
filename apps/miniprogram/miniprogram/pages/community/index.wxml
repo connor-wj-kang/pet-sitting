@@ -24,7 +24,7 @@
 
     <!-- 多选模式温和引导条 -->
     <view wx:if="{{selectMode}}" class="select-guide">
-        <text class="small bold select-guide-title">挑 2–6 条时光，合成一张成长里程单卡</text>
+        <text class="small bold select-guide-title">仅展示你的时光 · 挑 2–6 条合成成长里程卡</text>
         <view class="tiny muted">按时间先后自动排版，生日、养病、小低落都能连成故事</view>
     </view>
 
@@ -176,15 +176,15 @@
             <view class="state-icon-box">
                 <image class="state-icon-svg" src="/assets/icons/paw.svg" mode="aspectFit" />
             </view>
-            <view class="state-title">这一页时光还空着</view>
-            <view class="state-desc">留下毛孩子的第一张时光纪念卡，支持私密珍藏或安静分享</view>
+            <view class="state-title">{{selectMode ? '还没有你的时光记录' : '这一页时光还空着'}}</view>
+            <view class="state-desc">{{selectMode ? (activeMood === 'ALL' ? '先记下至少 2 条毛孩子的时光，就能合成专属成长里程卡' : '当前心情下还没有你的时光，可切换「全部时光」或记下一刻') : '留下毛孩子的第一张时光纪念卡，支持私密珍藏或安静分享'}}</view>
             <view class="state-actions">
                 <button class="btn-primary" bindtap="openComposer">记下这一刻</button>
             </view>
         </view>
 
         <button wx:if="{{hasMore}}" class="btn-ghost load-more-btn" loading="{{loadingMore}}" bindtap="loadMore">翻看更早的时光</button>
-        <view wx:elif="{{posts.length}}" class="feed-end">—— 已经翻到时光册的最后一页 ——</view>
+        <view wx:elif="{{posts.length}}" class="feed-end">{{selectMode ? '—— 已展示你的全部时光 ——' : '—— 已经翻到时光册的最后一页 ——'}}</view>
     </block>
 </view>
 

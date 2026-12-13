@@ -28,6 +28,12 @@ const createPostBodySchema = z
   })
   .strict();
 
+const parseTruthyQuery = (raw: string | undefined): boolean => {
+  const normalized = (raw ?? "").trim().toLowerCase();
+
+  return normalized === "1" || normalized === "true";
+};
+
 export const communityHttp = createDomainRouter();
 
 communityHttp.get("/community/posts", requireUserMiddleware, async (c) => {
@@ -37,8 +43,10 @@ communityHttp.get("/community/posts", requireUserMiddleware, async (c) => {
   });
   const rawCursor = (c.req.query("cursor") ?? "").trim();
   const rawMood = (c.req.query("mood") ?? "").trim();
+  const mineOnly = parseTruthyQuery(c.req.query("mine"));
 
   const result = await c.env.runQuery(internal.community.ops.listPosts, {
+    mineOnly: mineOnly ? true : undefined,
     mood: rawMood.length > 0 ? rawMood : undefined,
     paginationOpts: {
       cursor: rawCursor.length > 0 ? rawCursor : null,
