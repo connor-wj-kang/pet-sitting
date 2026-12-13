@@ -1,35 +1,14 @@
-import { setupConvexAuthNextjs } from "@convex-dev/auth/ssr/nextjs";
-import { api } from "@pet-sitting/backend/api-spec";
+import { publicEnv } from "@/lib/env";
 
-import { isSecureCookieEnv, publicEnv } from "@/lib/env";
-
-type ConvexAuthNextjsHelpers = ReturnType<typeof setupConvexAuthNextjs>;
-
-let cachedHelpers: ConvexAuthNextjsHelpers | null = null;
-
-export const isLiveAuthEnabled = (): boolean => {
-  return !publicEnv.convexMockMode && Boolean(publicEnv.convexUrl);
+type LiveAuthEnv = {
+  convexMockMode: boolean;
+  convexUrl: string | undefined;
 };
 
-export const getConvexAuthNextjs = (): ConvexAuthNextjsHelpers => {
-  if (cachedHelpers) {
-    return cachedHelpers;
-  }
+export const resolveLiveAuthEnabled = (env: LiveAuthEnv): boolean => {
+  return !env.convexMockMode && Boolean(env.convexUrl);
+};
 
-  if (!publicEnv.convexUrl) {
-    throw new Error(
-      "NEXT_PUBLIC_CONVEX_URL must be configured to use ConvexAuthNextjs.",
-    );
-  }
-
-  cachedHelpers = setupConvexAuthNextjs({
-    convexUrl: publicEnv.convexUrl,
-    cookieOptions: {
-      secure: isSecureCookieEnv(publicEnv.convexUrl, process.env.NODE_ENV),
-    },
-    isAuthenticated: api.auth.isAuthenticated,
-    refreshSession: api.auth.refreshSession,
-  });
-
-  return cachedHelpers;
+export const isLiveAuthEnabled = (): boolean => {
+  return resolveLiveAuthEnabled(publicEnv);
 };

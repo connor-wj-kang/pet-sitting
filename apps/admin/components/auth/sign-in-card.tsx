@@ -7,7 +7,11 @@ import {
   useSignUpWithUsernamePassword,
 } from "@convex-dev/auth/methods/username-password/react";
 import { api } from "@pet-sitting/backend/api-spec";
-import { useConvexAuth, useQuery } from "convex/react";
+import {
+  useConvexAuth,
+  useConvexConnectionState,
+  useQuery,
+} from "convex/react";
 import { ArrowRight, PawPrint, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -28,6 +32,32 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { getAdminErrorMessage } from "@/lib/formatters";
+
+const SIGN_IN_TIMEOUT_MS = 20_000;
+const SESSION_HANDSHAKE_TIMEOUT_MS = 12_000;
+
+const raceWithTimeout = async <T,>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string,
+): Promise<T> => {
+  let timeoutId: number | undefined;
+
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timeoutId = window.setTimeout(() => {
+      reject(new Error(timeoutMessage));
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([promise, timeoutPromise]);
+  } finally {
+    if (timeoutId !== undefined) {
+      window.clearTimeout(timeoutId);
+    }
+  }
+};
 
 const formatSignInError = (
   userError:
@@ -44,7 +74,10 @@ const formatSignInError = (
       return "用户名或密码错误";
     }
     case "OTHER_ERROR": {
-      return "登录服务暂不可用，请稍后重试";
+      return getAdminErrorMessage(
+        userError.cause,
+        "登录服务暂不可用，请检查网络连接后重试",
+      );
     }
     case "PASSWORD_HAS_SURROUNDING_WHITESPACE": {
       return "密码首尾不能包含空格";
@@ -83,7 +116,10 @@ const formatSignUpError = (
 ): string => {
   switch (userError.error) {
     case "OTHER_ERROR": {
-      return "初始化失败，可能已存在管理员账号，请刷新页面后登录";
+      return getAdminErrorMessage(
+        userError.cause,
+        "初始化失败，可能已存在管理员账号，请刷新页面后登录",
+      );
     }
     case "PASSWORD_HAS_SURROUNDING_WHITESPACE": {
       return "密码首尾不能包含空格";
@@ -122,7 +158,9 @@ const formatSignUpError = (
 const LiveSignInForm = () => {
   const router = useRouter();
   const isHydrated = useHydrated();
+  const { signOut } = useAdminAuth();
   const { isAuthenticated, isLoading } = useConvexAuth();
+  const connectionState = useConvexConnectionState();
   const bootstrapStatus = useQuery(
     api.adminAuth.public.bootstrapStatus,
     isHydrated ? {} : "skip",
@@ -137,9 +175,14 @@ const LiveSignInForm = () => {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState<null | string>(null);
+  const [isCompletingSignIn, setCompletingSignIn] = useState(false);
 
   const needsSetup = bootstrapStatus?.needsSetup ?? false;
-  const isSubmitting = signInPending || signUpPending;
+  const isSubmitting = signInPending || signUpPending || isCompletingSignIn;
+  const isReconnecting =
+    isHydrated &&
+    !connectionState.isWebSocketConnected &&
+    connectionState.connectionRetries > 0;
 
   useEffect(() => {
     if (isAuthenticated && !isLoading) {
@@ -147,30 +190,75 @@ const LiveSignInForm = () => {
     }
   }, [isAuthenticated, isLoading, router]);
 
+  useEffect(() => {
+    if (!isCompletingSignIn || isAuthenticated) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setCompletingSignIn(false);
+      void signOut();
+      setErrorMessage(
+        "登录成功但会话校验超时，请检查后端 CONVEX_CLOUD_ORIGIN 与 JWKS 连通性后重试",
+      );
+    }, SESSION_HANDSHAKE_TIMEOUT_MS);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [isAuthenticated, isCompletingSignIn, signOut]);
+
+  if (isAuthenticated && !isLoading) {
+    return (
+      <div
+        className="flex items-center gap-2 text-sm text-muted-foreground"
+        role="status"
+      >
+        <Spinner aria-hidden="true" />
+        <span>正在进入管理后台...</span>
+      </div>
+    );
+  }
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setErrorMessage(null);
 
-    if (needsSetup) {
-      const result = await signUp({ password, username });
+    try {
+      if (needsSetup) {
+        const result = await raceWithTimeout(
+          signUp({ password, username }),
+          SIGN_IN_TIMEOUT_MS,
+          "初始化请求超时，请检查后端服务是否可正常访问",
+        );
 
-      if (result.status === "complete") {
-        router.replace("/");
+        if (result.status === "complete") {
+          setCompletingSignIn(true);
+          return;
+        }
+
+        setErrorMessage(formatSignUpError(result.userError));
         return;
       }
 
-      setErrorMessage(formatSignUpError(result.userError));
-      return;
+      const result = await raceWithTimeout(
+        signIn({ password, username }),
+        SIGN_IN_TIMEOUT_MS,
+        "登录请求超时，请检查后端服务是否可正常访问",
+      );
+
+      if (result.status === "complete") {
+        setCompletingSignIn(true);
+        return;
+      }
+
+      setErrorMessage(formatSignInError(result.userError));
+    } catch (error) {
+      setCompletingSignIn(false);
+      setErrorMessage(
+        getAdminErrorMessage(error, "登录请求失败，请检查网络连接后重试"),
+      );
     }
-
-    const result = await signIn({ password, username });
-
-    if (result.status === "complete") {
-      router.replace("/");
-      return;
-    }
-
-    setErrorMessage(formatSignInError(result.userError));
   };
 
   return (
@@ -216,6 +304,14 @@ const LiveSignInForm = () => {
             void handleSubmit(event);
           }}
         >
+          {isReconnecting ? (
+            <Alert>
+              <AlertDescription>
+                正在重连后端服务，请稍候或确认后端域名可正常访问。
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
           {errorMessage ? (
             <Alert variant="destructive">
               <AlertDescription>{errorMessage}</AlertDescription>
@@ -258,8 +354,14 @@ const LiveSignInForm = () => {
           </FieldGroup>
 
           <Button className="w-full" disabled={isSubmitting} type="submit">
-            {isSubmitting ? <Spinner data-icon="inline-start" /> : null}
-            {needsSetup ? "创建超级管理员并进入后台" : "登录管理后台"}
+            {isSubmitting ? (
+              <Spinner aria-hidden="true" data-icon="inline-start" />
+            ) : null}
+            {isCompletingSignIn
+              ? "正在进入管理后台..."
+              : needsSetup
+                ? "创建超级管理员并进入后台"
+                : "登录管理后台"}
           </Button>
         </form>
       </CardContent>
@@ -271,7 +373,7 @@ const SignInCard = () => {
   const { isMockMode } = useAdminAuth();
 
   return (
-    <div
+    <main
       className="
         flex min-h-screen w-full items-center justify-center bg-muted/40 p-4
       "
@@ -294,7 +396,7 @@ const SignInCard = () => {
       ) : (
         <LiveSignInForm />
       )}
-    </div>
+    </main>
   );
 };
 
