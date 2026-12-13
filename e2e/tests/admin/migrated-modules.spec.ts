@@ -2,6 +2,7 @@ import { expect, instant, test } from "./fixtures";
 
 const MIGRATED_ROUTES = [
   { heading: "5km 派单对比", path: "/dispatch" },
+  { heading: "北京选址热力排名", path: "/site-selection" },
   { heading: "实名认证审核", path: "/verifications/identities" },
   { heading: "学籍认证审核", path: "/verifications/students" },
   { heading: "社区动态审核", path: "/community" },
@@ -72,6 +73,17 @@ test("renders dispatch and fee-rules static shells immediately under instant()",
       await page.goto("/user-agreement");
       await expect(
         page.getByRole("heading", { level: 1, name: "用户协议配置" }),
+      ).toBeVisible();
+    },
+    { baseURL },
+  );
+
+  await instant(
+    page,
+    async () => {
+      await page.goto("/site-selection");
+      await expect(
+        page.getByRole("heading", { level: 1, name: "北京选址热力排名" }),
       ).toBeVisible();
     },
     { baseURL },

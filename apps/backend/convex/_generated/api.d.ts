@@ -45,6 +45,7 @@ import type * as legal_model_agreement from "../legal/model/agreement.js";
 import type * as legal_model_index from "../legal/model/index.js";
 import type * as legal_model_userAgreement from "../legal/model/userAgreement.js";
 import type * as legal_ops from "../legal/ops.js";
+import type * as lib_amap from "../lib/amap.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_counter from "../lib/counter.js";
@@ -112,6 +113,10 @@ import type * as payments_model_validators from "../payments/model/validators.js
 import type * as payments_node from "../payments/node.js";
 import type * as payments_node_types from "../payments/node/types.js";
 import type * as payments_ops from "../payments/ops.js";
+import type * as siteSelection_admin from "../siteSelection/admin.js";
+import type * as siteSelection_model_beijingCatalog from "../siteSelection/model/beijingCatalog.js";
+import type * as siteSelection_model_scoring from "../siteSelection/model/scoring.js";
+import type * as siteSelection_ops from "../siteSelection/ops.js";
 import type * as testingFunctions from "../testingFunctions.js";
 import type * as uploads_http from "../uploads/http.js";
 import type * as uploads_model from "../uploads/model.js";
@@ -180,6 +185,7 @@ declare const fullApi: ApiFromModules<{
   "legal/model/index": typeof legal_model_index;
   "legal/model/userAgreement": typeof legal_model_userAgreement;
   "legal/ops": typeof legal_ops;
+  "lib/amap": typeof lib_amap;
   "lib/audit": typeof lib_audit;
   "lib/auth": typeof lib_auth;
   "lib/counter": typeof lib_counter;
@@ -247,6 +253,10 @@ declare const fullApi: ApiFromModules<{
   "payments/node": typeof payments_node;
   "payments/node/types": typeof payments_node_types;
   "payments/ops": typeof payments_ops;
+  "siteSelection/admin": typeof siteSelection_admin;
+  "siteSelection/model/beijingCatalog": typeof siteSelection_model_beijingCatalog;
+  "siteSelection/model/scoring": typeof siteSelection_model_scoring;
+  "siteSelection/ops": typeof siteSelection_ops;
   testingFunctions: typeof testingFunctions;
   "uploads/http": typeof uploads_http;
   "uploads/model": typeof uploads_model;
