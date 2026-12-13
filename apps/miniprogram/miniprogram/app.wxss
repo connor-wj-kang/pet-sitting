@@ -69,6 +69,8 @@ button::after {
 }
 
 .page {
+  position: relative;
+  z-index: 1;
   min-height: 100vh;
   padding: 28rpx 32rpx 48rpx;
 }
@@ -78,7 +80,7 @@ button::after {
 }
 
 .card {
-  background: var(--bg-surface);
+  background: rgba(255, 253, 249, 0.95);
   border: 1rpx solid var(--border-subtle);
   border-radius: var(--radius-lg);
   padding: 28rpx;
@@ -391,6 +393,16 @@ button::after {
   flex-shrink: 0;
 }
 
+.avatar-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--brand-warm-soft);
+  color: var(--brand-warm-dark);
+  font-size: 32rpx;
+  font-weight: 700;
+}
+
 .pet-thumb {
   width: 124rpx;
   height: 124rpx;
@@ -647,6 +659,168 @@ button::after {
   height: calc(36rpx + env(safe-area-inset-bottom));
 }
 
+/* 「我的」明显使用教程横幅 Bar（猫爪 + 狗爪 + 白边贴纸背景） */
+.guide-bar {
+  position: relative;
+  overflow: hidden;
+  margin-top: 24rpx;
+  padding: 26rpx 24rpx;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
+  transition:
+    transform 0.12s var(--ease-out),
+    opacity 0.12s var(--ease-out);
+}
+
+.guide-bar-owner {
+  border: 1rpx solid rgba(212, 105, 57, 0.22);
+  background: linear-gradient(135deg, #fff5ea 0%, #fde9d6 55%, #fff9f2 100%);
+}
+
+.guide-bar-sitter {
+  border: 1rpx solid rgba(67, 125, 98, 0.22);
+  background: linear-gradient(135deg, #eef7f2 0%, #e1f1e8 55%, #faf6eb 100%);
+}
+
+.guide-bar-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.guide-bar-sticker {
+  position: absolute;
+}
+
+.guide-bar-cat-paw {
+  top: -18rpx;
+  left: 112rpx;
+  width: 96rpx;
+  height: 96rpx;
+  opacity: 0.44;
+  transform: rotate(-14deg);
+}
+
+.guide-bar-dog-paw {
+  right: 118rpx;
+  bottom: -24rpx;
+  width: 108rpx;
+  height: 108rpx;
+  opacity: 0.46;
+  transform: rotate(16deg);
+}
+
+.guide-bar-fur {
+  top: -10rpx;
+  right: 180rpx;
+  width: 180rpx;
+  height: 146rpx;
+  opacity: 0.28;
+  transform: rotate(12deg);
+}
+
+.guide-bar-pet {
+  top: -12rpx;
+  right: -8rpx;
+  width: 92rpx;
+  height: 92rpx;
+  opacity: 0.56;
+  transform: rotate(10deg);
+}
+
+.guide-bar-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+}
+
+.guide-bar-medallion {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 84rpx;
+  height: 84rpx;
+  border: 3rpx solid rgba(255, 253, 249, 0.96);
+  border-radius: 26rpx;
+  background: rgba(255, 253, 249, 0.92);
+  box-shadow: var(--shadow-xs);
+  flex-shrink: 0;
+}
+
+.guide-bar-medallion-img {
+  width: 66rpx;
+  height: 66rpx;
+}
+
+.guide-bar-kicker {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.guide-bar-tag {
+  padding: 2rpx 14rpx;
+  border-radius: var(--radius-pill);
+  font-size: 20rpx;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.guide-bar-tag-owner {
+  background: var(--brand-warm);
+  color: var(--bg-surface);
+}
+
+.guide-bar-tag-sitter {
+  background: var(--brand-sage);
+  color: var(--bg-surface);
+}
+
+.guide-bar-time {
+  color: var(--ink-tertiary);
+  font-size: 20rpx;
+  font-weight: 600;
+}
+
+.guide-bar-title {
+  margin-top: 6rpx;
+  color: var(--ink-primary);
+  font-size: 30rpx;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.guide-bar-desc {
+  margin-top: 4rpx;
+  color: var(--ink-secondary);
+  font-size: 22rpx;
+  line-height: 1.45;
+}
+
+.guide-bar-cta {
+  padding: 12rpx 22rpx;
+  border-radius: var(--radius-pill);
+  font-size: 24rpx;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.guide-bar-cta-owner {
+  background: var(--brand-warm);
+  color: var(--bg-surface);
+  box-shadow: 0 6rpx 14rpx rgba(212, 105, 57, 0.24);
+}
+
+.guide-bar-cta-sitter {
+  background: var(--brand-sage);
+  color: var(--bg-surface);
+  box-shadow: 0 6rpx 14rpx rgba(67, 125, 98, 0.24);
+}
+
 /* Loading & Skeleton States */
 @keyframes skeletonShimmer {
   0% {
@@ -763,6 +937,7 @@ button::after {
   .btn-danger,
   .chip,
   .drawer-trigger,
+  .guide-bar,
   .section-extra,
   .sheet-close {
     transition: none;

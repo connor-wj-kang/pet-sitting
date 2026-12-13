@@ -1,4 +1,5 @@
 <nav-bar title="我的订单" right-text="发布" bind:right="goPublish" />
+<pet-backdrop variant="soft" />
 
 <view class="page orders-page">
     <scroll-view class="filter-scroll" scroll-x enhanced show-scrollbar="{{false}}">

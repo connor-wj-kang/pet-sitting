@@ -20,9 +20,11 @@ import {
   ownerAddressViewValidator,
   petViewValidator,
   profileViewValidator,
+  registerSitterTx,
   reviewViewValidator,
   saveOwnerAddressTx,
   sitterMatchResultValidator,
+  sitterRegistrationViewValidator,
   studentLocationViewValidator,
   studentViewValidator,
   updateProfileTx,
@@ -206,6 +208,20 @@ export const getStudentProfile = internalQuery({
     return await buildStudentView(ctx, user, args.now);
   },
   returns: studentViewValidator,
+});
+
+export const registerSitter = internalMutation({
+  args: {
+    acceptedCategories: v.optional(v.array(v.string())),
+    intro: v.optional(v.string()),
+    maxDogWeightKg: v.optional(v.number()),
+    now: v.number(),
+    userId: v.id("users"),
+  },
+  handler: async (ctx, args) => {
+    return await registerSitterTx(ctx, args);
+  },
+  returns: sitterRegistrationViewValidator,
 });
 
 export const updateSitterProfile = internalMutation({

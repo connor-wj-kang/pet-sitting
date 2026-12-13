@@ -12,6 +12,7 @@ type DecoratedMatchedSitter = MatchedSitterInput & {
   avatarUrl: string;
   badgeLabels: string[];
   distanceText: string;
+  initial: string;
   introText: string;
   ratingText: string;
   reviews: SitterReview[];
@@ -219,11 +220,12 @@ Page<SittersPageData, SittersPageCustom>({
       const sitters: DecoratedMatchedSitter[] = (res.sitters || []).map(
         (item) => ({
           ...item,
-          avatarUrl: mediaUrl(item.avatar) || "/assets/avatars/student-1.jpg",
+          avatarUrl: mediaUrl(item.avatar),
           badgeLabels: (item.badges || ["IDENTITY_VERIFIED"])
             .slice(0, 3)
             .map((code) => BADGE_LABELS[code] || code),
           distanceText: Number(item.distanceKm || 0).toFixed(1),
+          initial: (item.name || "宠").slice(0, 1),
           introText:
             item.intro ||
             "已通过 18+ 实名核验，耐心细心，熟悉上门喂养与遛狗照护。",

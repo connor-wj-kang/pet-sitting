@@ -90,6 +90,7 @@ const ALL_AUDIT_ACTIONS: readonly AuditAction[] = [
   "STUDENT_VERIFICATION_REJECTED",
   "USER_DISABLED",
   "USER_ENABLED",
+  "USER_ROLE_UPDATED",
   "WITHDRAWAL_APPROVE",
   "WITHDRAWAL_CANCEL",
   "WITHDRAWAL_REJECT",
@@ -119,7 +120,8 @@ const getAuditBadgeVariant = (
     case "FEE_RULE_UPDATED":
     case "LEAD_UPDATED":
     case "LEGAL_DOCUMENT_UPDATED":
-    case "SITTER_EARLY_BIRD_UPDATED": {
+    case "SITTER_EARLY_BIRD_UPDATED":
+    case "USER_ROLE_UPDATED": {
       return "secondary";
     }
     case "COMMUNITY_POST_APPROVED":

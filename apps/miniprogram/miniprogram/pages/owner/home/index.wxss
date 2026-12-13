@@ -63,159 +63,11 @@
   letter-spacing: -0.4rpx;
 }
 
-/* 毛孩子每日天气照护贴士卡片 */
-.pet-daily-card {
-  margin-top: 24rpx;
-  padding: 24rpx;
-  border: 1rpx solid rgba(148, 89, 20, 0.12);
-  border-radius: var(--radius-lg);
-  background: linear-gradient(
-    145deg,
-    var(--bg-cream) 0%,
-    var(--bg-surface) 88%
-  );
-  box-shadow: var(--shadow-soft);
-}
-
-.daily-head {
-  gap: 12rpx;
-  align-items: flex-start;
-}
-
-.daily-pet-wrap {
-  gap: 16rpx;
-}
-
-.daily-pet-avatar {
-  width: 84rpx;
-  height: 84rpx;
-  border-radius: 50%;
-  border: 4rpx solid var(--bg-surface);
-  background: var(--bg-well);
-  box-shadow: var(--shadow-xs);
-  flex-shrink: 0;
-}
-
-.daily-pet-fallback {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.daily-species-svg {
-  width: 48rpx;
-  height: 48rpx;
-}
-
-.daily-title-row {
-  gap: 10rpx;
-}
-
-.species-chip {
-  padding: 2rpx 12rpx;
-  border-radius: var(--radius-pill);
-  background: var(--brand-warm-soft);
-  color: var(--brand-warm-dark);
-  font-size: 22rpx;
-  font-weight: 600;
-}
-
-.weather-pill {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  padding: 8rpx 16rpx;
-  border: 1rpx solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: rgba(255, 253, 249, 0.92);
-  flex-shrink: 0;
-}
-
-.weather-temp {
-  color: var(--brand-warm-dark);
-  font-size: 28rpx;
-  font-weight: 800;
-  line-height: 1.2;
-}
-
-.pet-switch-scroll {
-  margin-top: 16rpx;
-}
-
-.pet-switch-row {
-  display: flex;
-  width: max-content;
-  gap: 12rpx;
-}
-
-.pet-switch-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8rpx;
-  min-height: 56rpx;
-  padding: 6rpx 18rpx 6rpx 8rpx;
-  border: 1rpx solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: rgba(255, 253, 249, 0.85);
-  color: var(--ink-secondary);
-  font-size: 24rpx;
-  font-weight: 600;
-  flex-shrink: 0;
-  transition:
-    transform 0.12s var(--ease-out),
-    background 0.14s var(--ease-out);
-}
-
-.pet-switch-chip-on {
-  border-color: var(--brand-warm);
-  background: var(--brand-warm);
-  color: var(--bg-surface);
-}
-
-.pet-switch-img {
-  width: 40rpx;
-  height: 40rpx;
-  border-radius: 50%;
-  background: var(--bg-well);
-}
-
-.daily-tip-body {
-  margin-top: 16rpx;
-  padding: 20rpx 22rpx;
-  border: 1rpx solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: rgba(255, 253, 249, 0.92);
-}
-
-.daily-tip-title {
-  color: var(--ink-primary);
-  font-size: 28rpx;
-  font-weight: 700;
-}
-
-.daily-tip-text {
+.greeting-subtitle {
   margin-top: 8rpx;
   color: var(--ink-secondary);
-  line-height: 1.6;
-}
-
-.daily-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12rpx;
-  margin-top: 12rpx;
-}
-
-.daily-tag {
-  color: var(--amber);
-  font-size: 22rpx;
-  font-weight: 600;
-}
-
-.daily-empty-hint {
-  margin-top: 16rpx;
-  color: var(--brand-warm-dark);
-  font-weight: 600;
+  font-size: 24rpx;
+  line-height: 1.5;
 }
 
 /* 非对称错落 Bento 服务区 */
@@ -223,7 +75,7 @@
   display: grid;
   grid-template-columns: 1.18fr 1fr;
   gap: 20rpx;
-  margin-top: 24rpx;
+  margin-top: 28rpx;
 }
 
 .bento-main {
@@ -696,4 +548,53 @@
 
 .sheet-done-btn {
   margin-top: 28rpx;
+}
+
+/* 温馨手账风底部贴纸收尾 */
+.cozy-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 52rpx;
+  padding: 12rpx 0 8rpx;
+}
+
+.cozy-sticker-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18rpx;
+}
+
+.cozy-sticker {
+  width: 76rpx;
+  height: 76rpx;
+  opacity: 0.9;
+}
+
+.cozy-sticker-a {
+  transform: rotate(-8deg);
+}
+
+.cozy-sticker-b {
+  width: 66rpx;
+  height: 66rpx;
+  transform: translateY(-6rpx) rotate(6deg);
+}
+
+.cozy-sticker-c {
+  width: 82rpx;
+  height: 62rpx;
+  transform: rotate(-6deg);
+}
+
+.cozy-sticker-d {
+  width: 72rpx;
+  height: 72rpx;
+  transform: translateY(-4rpx) rotate(8deg);
+}
+
+.cozy-caption {
+  margin-top: 14rpx;
+  letter-spacing: 1rpx;
 }

@@ -1,0 +1,20 @@
+<view class="pet-backdrop {{variant === 'home' ? 'pet-backdrop-home' : 'pet-backdrop-soft'}}" aria-hidden="true">
+    <view class="sun-glow sun-glow-top"></view>
+    <view class="sun-glow sun-glow-bottom"></view>
+
+    <!-- 轻盈狗毛 / 绒毛丝纹理 -->
+    <image class="decor decor-fur-top" src="/assets/decor/fur-wisps.svg" mode="aspectFit" />
+    <image class="decor decor-fur-mid" src="/assets/decor/fur-wisps.svg" mode="aspectFit" />
+    <image class="decor decor-fur-low" src="/assets/decor/fur-wisps.svg" mode="aspectFit" />
+
+    <!-- 错落小爪印脚印路径 -->
+    <image class="decor decor-paw-top" src="/assets/decor/paw-trail.svg" mode="aspectFit" />
+    <image class="decor decor-paw-mid" src="/assets/decor/paw-trail.svg" mode="aspectFit" />
+    <image class="decor decor-paw-low" src="/assets/decor/paw-trail.svg" mode="aspectFit" />
+
+    <!-- 手绘白边小贴纸 -->
+    <image wx:if="{{variant === 'home'}}" class="decor decor-sticker-puppy" src="/assets/decor/sticker-puppy.svg" mode="aspectFit" />
+    <image class="decor decor-sticker-paw" src="/assets/decor/sticker-paw-heart.svg" mode="aspectFit" />
+    <image class="decor decor-sticker-bone" src="/assets/decor/sticker-bone.svg" mode="aspectFit" />
+    <image wx:if="{{variant === 'home'}}" class="decor decor-sticker-kitty" src="/assets/decor/sticker-kitty.svg" mode="aspectFit" />
+</view>

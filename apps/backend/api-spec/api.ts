@@ -108,6 +108,7 @@ export type PublicApiType = {
             | "STUDENT_VERIFICATION_REJECTED"
             | "USER_DISABLED"
             | "USER_ENABLED"
+            | "USER_ROLE_UPDATED"
             | "WITHDRAWAL_APPROVE"
             | "WITHDRAWAL_CANCEL"
             | "WITHDRAWAL_REJECT";
@@ -152,6 +153,7 @@ export type PublicApiType = {
               | "STUDENT_VERIFICATION_REJECTED"
               | "USER_DISABLED"
               | "USER_ENABLED"
+              | "USER_ROLE_UPDATED"
               | "WITHDRAWAL_APPROVE"
               | "WITHDRAWAL_CANCEL"
               | "WITHDRAWAL_REJECT";
@@ -1806,12 +1808,14 @@ export type PublicApiType = {
           earlyBirdQuota: number;
           earlyBirdUsed: number;
           intro: string;
+          isSitter?: boolean;
           locationUpdatedAt: number | null;
           maxDogWeightKg: number;
           name: string;
           openId: string;
           ownerVerified: boolean;
           phoneMask: string;
+          primaryRole?: "OWNER" | "SITTER";
           rating: number;
           resolvedAvatarUrl: string | null;
           school: string;
@@ -1821,6 +1825,7 @@ export type PublicApiType = {
           serviceLongitude: number | null;
           serviceRadiusKm: number;
           sitterLocationActive?: boolean;
+          sitterRegisteredAt?: number;
           studentStatus:
             "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
           studentVerified: boolean;
@@ -1861,12 +1866,14 @@ export type PublicApiType = {
             earlyBirdQuota: number;
             earlyBirdUsed: number;
             intro: string;
+            isSitter?: boolean;
             locationUpdatedAt: number | null;
             maxDogWeightKg: number;
             name: string;
             openId: string;
             ownerVerified: boolean;
             phoneMask: string;
+            primaryRole?: "OWNER" | "SITTER";
             rating: number;
             resolvedAvatarUrl: string | null;
             school: string;
@@ -1876,6 +1883,7 @@ export type PublicApiType = {
             serviceLongitude: number | null;
             serviceRadiusKm: number;
             sitterLocationActive?: boolean;
+            sitterRegisteredAt?: number;
             studentStatus:
               "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
             studentVerified: boolean;
@@ -1905,12 +1913,14 @@ export type PublicApiType = {
           earlyBirdQuota: number;
           earlyBirdUsed: number;
           intro: string;
+          isSitter?: boolean;
           locationUpdatedAt: number | null;
           maxDogWeightKg: number;
           name: string;
           openId: string;
           ownerVerified: boolean;
           phoneMask: string;
+          primaryRole?: "OWNER" | "SITTER";
           rating: number;
           resolvedAvatarUrl: string | null;
           school: string;
@@ -1920,6 +1930,51 @@ export type PublicApiType = {
           serviceLongitude: number | null;
           serviceRadiusKm: number;
           sitterLocationActive?: boolean;
+          sitterRegisteredAt?: number;
+          studentStatus:
+            "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
+          studentVerified: boolean;
+          updatedAt: number;
+          verificationExpiresAt: number | null;
+        }
+      >;
+      updateRole: FunctionReference<
+        "mutation",
+        "public",
+        { id: Id<"users">; isSitter: boolean; primaryRole: "OWNER" | "SITTER" },
+        {
+          _creationTime: number;
+          _id: Id<"users">;
+          acceptedCategories: Array<"FEEDING" | "WALKING">;
+          accountStatus: "ACTIVE" | "DISABLED";
+          activeOrders: number;
+          avatarStorageId: Id<"_storage"> | null;
+          avatarUrl: string;
+          disabledAt: number | null;
+          disabledReason: string;
+          doneCount: number;
+          earlyBird: boolean;
+          earlyBirdQuota: number;
+          earlyBirdUsed: number;
+          intro: string;
+          isSitter?: boolean;
+          locationUpdatedAt: number | null;
+          maxDogWeightKg: number;
+          name: string;
+          openId: string;
+          ownerVerified: boolean;
+          phoneMask: string;
+          primaryRole?: "OWNER" | "SITTER";
+          rating: number;
+          resolvedAvatarUrl: string | null;
+          school: string;
+          serviceGeohash4?: string;
+          serviceGeohash5?: string;
+          serviceLatitude: number | null;
+          serviceLongitude: number | null;
+          serviceRadiusKm: number;
+          sitterLocationActive?: boolean;
+          sitterRegisteredAt?: number;
           studentStatus:
             "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
           studentVerified: boolean;
@@ -1946,12 +2001,14 @@ export type PublicApiType = {
           earlyBirdQuota: number;
           earlyBirdUsed: number;
           intro: string;
+          isSitter?: boolean;
           locationUpdatedAt: number | null;
           maxDogWeightKg: number;
           name: string;
           openId: string;
           ownerVerified: boolean;
           phoneMask: string;
+          primaryRole?: "OWNER" | "SITTER";
           rating: number;
           resolvedAvatarUrl: string | null;
           school: string;
@@ -1961,6 +2018,7 @@ export type PublicApiType = {
           serviceLongitude: number | null;
           serviceRadiusKm: number;
           sitterLocationActive?: boolean;
+          sitterRegisteredAt?: number;
           studentStatus:
             "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
           studentVerified: boolean;

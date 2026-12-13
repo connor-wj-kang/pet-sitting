@@ -660,4 +660,69 @@ describe("users admin", () => {
       },
     );
   });
+
+  test("updates user primaryRole and isSitter with validation and audit trail", async () => {
+    const t = createTestConvex();
+    const { asAdmin, username } = await signUpTestAdmin(t);
+    const userId = await seedUser(t, { name: "角色测试用户" });
+
+    await expectConvexError(
+      t.mutation(api.users.admin.updateRole, {
+        id: userId,
+        isSitter: true,
+        primaryRole: "SITTER",
+      }),
+      {
+        code: "UNAUTHORIZED",
+        message: "请先登录管理后台",
+      },
+    );
+
+    await expectConvexError(
+      asAdmin.mutation(api.users.admin.updateRole, {
+        id: userId,
+        isSitter: false,
+        primaryRole: "SITTER",
+      }),
+      {
+        code: "VALIDATION_ERROR",
+        message: "需先开通宠护师身份，才能将默认端设为宠护师端",
+      },
+    );
+
+    const promoted = await asAdmin.mutation(api.users.admin.updateRole, {
+      id: userId,
+      isSitter: true,
+      primaryRole: "SITTER",
+    });
+    expect(promoted.isSitter).toBe(true);
+    expect(promoted.primaryRole).toBe("SITTER");
+    expect(promoted.sitterRegisteredAt).toBeTypeOf("number");
+
+    const switchedBack = await asAdmin.mutation(api.users.admin.updateRole, {
+      id: userId,
+      isSitter: false,
+      primaryRole: "OWNER",
+    });
+    expect(switchedBack.isSitter).toBe(false);
+    expect(switchedBack.primaryRole).toBe("OWNER");
+
+    const audits = await t.run(async (ctx) => {
+      const rows = [];
+      for await (const row of ctx.db
+        .query("adminAuditLogs")
+        .withIndex("by_action", (q) => q.eq("action", "USER_ROLE_UPDATED"))) {
+        rows.push(row);
+      }
+      return rows;
+    });
+
+    expect(audits).toHaveLength(2);
+    expect(audits[0]).toMatchObject({
+      action: "USER_ROLE_UPDATED",
+      actor: username,
+      resourceId: userId,
+      resourceType: "user",
+    });
+  });
 });

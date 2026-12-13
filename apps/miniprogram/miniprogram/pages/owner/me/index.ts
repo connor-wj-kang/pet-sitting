@@ -40,6 +40,7 @@ type OwnerMePageCustom = {
   closeAddressSheet: () => void;
   executeLogout: () => Promise<void>;
   goAddPet: () => void;
+  goGuide: () => void;
   goProfile: () => void;
   loadProfile: () => Promise<void>;
   logout: () => void;
@@ -62,7 +63,6 @@ type OwnerMePageCustom = {
   pendingOpenAddress?: boolean;
   retry: () => void;
   saveAddress: () => Promise<void>;
-  switchStudent: () => void;
   useCurrentGPS: () => void;
 };
 
@@ -188,6 +188,11 @@ Page<OwnerMePageData, OwnerMePageCustom>({
   goAddPet() {
     tapFeedback();
     void wx.navigateTo({ url: "/pages/owner/pet-edit/index" });
+  },
+
+  goGuide() {
+    tapFeedback();
+    void wx.navigateTo({ url: "/pages/guide/index?role=owner" });
   },
 
   goProfile() {
@@ -402,11 +407,6 @@ Page<OwnerMePageData, OwnerMePageCustom>({
     } finally {
       this.setData({ savingAddress: false });
     }
-  },
-
-  switchStudent() {
-    tapFeedback();
-    void wx.reLaunch({ url: "/pages/student/hall/index" });
   },
 
   useCurrentGPS() {

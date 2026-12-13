@@ -1,0 +1,147 @@
+.pet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sun-glow {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.sun-glow-top {
+  top: -120rpx;
+  right: -110rpx;
+  width: 520rpx;
+  height: 520rpx;
+  background: radial-gradient(
+    circle,
+    rgba(246, 212, 174, 0.38) 0%,
+    rgba(250, 246, 240, 0) 70%
+  );
+}
+
+.sun-glow-bottom {
+  bottom: 80rpx;
+  left: -150rpx;
+  width: 480rpx;
+  height: 480rpx;
+  background: radial-gradient(
+    circle,
+    rgba(204, 229, 216, 0.3) 0%,
+    rgba(250, 246, 240, 0) 72%
+  );
+}
+
+.decor {
+  position: absolute;
+}
+
+/* 轻盈狗毛 / 绒毛丝 */
+.decor-fur-top {
+  top: 148rpx;
+  left: -12rpx;
+  width: 240rpx;
+  height: 196rpx;
+  opacity: 0.3;
+  transform: rotate(-12deg);
+}
+
+.decor-fur-mid {
+  top: 500rpx;
+  right: -20rpx;
+  width: 256rpx;
+  height: 210rpx;
+  opacity: 0.26;
+  transform: rotate(154deg);
+}
+
+.decor-fur-low {
+  bottom: 220rpx;
+  left: 170rpx;
+  width: 228rpx;
+  height: 186rpx;
+  opacity: 0.28;
+  transform: rotate(22deg);
+}
+
+/* 轻巧小爪印脚印路径 */
+.decor-paw-top {
+  top: 172rpx;
+  right: 8rpx;
+  width: 170rpx;
+  height: 226rpx;
+  opacity: 0.2;
+  transform: rotate(-16deg);
+}
+
+.decor-paw-mid {
+  top: 560rpx;
+  left: -10rpx;
+  width: 180rpx;
+  height: 240rpx;
+  opacity: 0.22;
+  transform: rotate(24deg);
+}
+
+.decor-paw-low {
+  bottom: 140rpx;
+  right: 36rpx;
+  width: 168rpx;
+  height: 222rpx;
+  opacity: 0.24;
+  transform: rotate(-28deg);
+}
+
+/* 手绘白边小贴纸（落位在留白边角，避免遮挡文字） */
+.decor-sticker-puppy {
+  bottom: 290rpx;
+  right: 22rpx;
+  width: 112rpx;
+  height: 112rpx;
+  opacity: 0.78;
+}
+
+.decor-sticker-paw {
+  bottom: 460rpx;
+  left: 12rpx;
+  width: 94rpx;
+  height: 94rpx;
+  opacity: 0.66;
+}
+
+.decor-sticker-bone {
+  bottom: 430rpx;
+  right: 14rpx;
+  width: 110rpx;
+  height: 84rpx;
+  opacity: 0.7;
+}
+
+.decor-sticker-kitty {
+  bottom: 240rpx;
+  left: 20rpx;
+  width: 106rpx;
+  height: 106rpx;
+  opacity: 0.74;
+}
+
+/* 次级页面更克制的透明度，避免干扰表单与长列表阅读 */
+.pet-backdrop-soft .decor-fur-top,
+.pet-backdrop-soft .decor-fur-mid,
+.pet-backdrop-soft .decor-fur-low {
+  opacity: 0.2;
+}
+
+.pet-backdrop-soft .decor-paw-top,
+.pet-backdrop-soft .decor-paw-mid,
+.pet-backdrop-soft .decor-paw-low {
+  opacity: 0.16;
+}
+
+.pet-backdrop-soft .decor-sticker-paw,
+.pet-backdrop-soft .decor-sticker-bone {
+  opacity: 0.48;
+}

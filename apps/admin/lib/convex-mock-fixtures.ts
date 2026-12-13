@@ -938,6 +938,43 @@ export const createDefaultMockConvexClient = () => {
     return updated;
   });
 
+  client.setMutation(api.users.admin.updateRole, (args) => {
+    const existing = users.find((user) => user._id === args.id);
+
+    if (!existing) {
+      throw new ConvexError({ code: "NOT_FOUND", message: "用户不存在" });
+    }
+
+    if (args.primaryRole === "SITTER" && !args.isSitter) {
+      throw new ConvexError({
+        code: "VALIDATION_ERROR",
+        message: "需先开通宠护师身份，才能将默认端设为宠护师端",
+      });
+    }
+
+    const now = Date.now();
+    const updated: UserItem = {
+      ...existing,
+      isSitter: args.isSitter,
+      primaryRole: args.primaryRole,
+      ...(args.isSitter
+        ? { sitterRegisteredAt: existing.sitterRegisteredAt ?? now }
+        : {}),
+      updatedAt: now,
+    };
+
+    users = users.map((user) => (user._id === args.id ? updated : user));
+    appendAudit(
+      "USER_ROLE_UPDATED",
+      "user",
+      args.id,
+      `默认端：${args.primaryRole === "SITTER" ? "宠护师端" : "宠主端"}`,
+    );
+    client.invalidateQueries();
+
+    return updated;
+  });
+
   client.setQueryResolver(
     api.verifications.admin.listStudentVerifications,
     (args) => ({

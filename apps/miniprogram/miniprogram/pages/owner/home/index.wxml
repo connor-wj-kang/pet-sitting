@@ -1,4 +1,5 @@
-<nav-bar title="喂宠到家" right-text="宠护师端" bind:right="goStudent" />
+<nav-bar title="喂宠到家" />
+<pet-backdrop variant="home" />
 
 <view class="page home-page">
     <view wx:if="{{loading}}" class="skeleton-stack">
@@ -45,58 +46,7 @@
                 </view>
             </view>
             <view class="greeting-title">出门放心，按距离匹配靠谱宠护师</view>
-        </view>
-
-        <!-- 毛孩子状态 + 每日天气照护小贴士模块（首页只展示状态与贴士，不放添加宠物管理入口） -->
-        <view wx:if="{{activeDailyTip}}" class="pet-daily-card">
-            <view class="between daily-head">
-                <view class="row daily-pet-wrap">
-                    <image wx:if="{{activePet && activePet.image}}" class="daily-pet-avatar" src="{{activePet.image}}" mode="aspectFill" />
-                    <view wx:else class="daily-pet-avatar daily-pet-fallback">
-                        <image class="daily-species-svg" src="{{activeDailyTip.species === '狗' ? '/assets/icons/dog.svg' : '/assets/icons/cat.svg'}}" mode="aspectFit" />
-                    </view>
-                    <view>
-                        <view class="row daily-title-row">
-                            <text class="small bold">{{activePet ? activePet.name : '今日毛孩子贴士'}}</text>
-                            <text class="species-chip">{{activeDailyTip.species === '狗' ? '汪星人' : '喵星人'}}</text>
-                        </view>
-                        <view class="tiny muted tabular">{{activeDailyTip.date}} · 每日一条专属提醒</view>
-                    </view>
-                </view>
-                <view class="weather-pill tabular">
-                    <text class="weather-temp">{{activeDailyTip.temperatureC}}°C</text>
-                    <text class="tiny muted">{{activeDailyTip.weather}} · 湿度 {{activeDailyTip.humidityPct}}%</text>
-                </view>
-            </view>
-
-            <!-- 多宠切换胶囊（仅展示与切换每日贴士，不承载新增管理） -->
-            <scroll-view wx:if="{{pets.length > 1}}" scroll-x enhanced show-scrollbar="{{false}}" class="pet-switch-scroll">
-                <view class="pet-switch-row">
-                    <view
-                        wx:for="{{pets}}"
-                        wx:key="id"
-                        class="pet-switch-chip {{activePetId === item.id ? 'pet-switch-chip-on' : ''}}"
-                        hover-class="chip-hover"
-                        data-id="{{item.id}}"
-                        bindtap="switchDailyPet"
-                    >
-                        <image class="pet-switch-img" src="{{item.image}}" mode="aspectFill" />
-                        <text>{{item.name}}</text>
-                    </view>
-                </view>
-            </scroll-view>
-
-            <view class="daily-tip-body">
-                <view class="daily-tip-title">{{activeDailyTip.title}}</view>
-                <view class="small daily-tip-text">{{activeDailyTip.tip}}</view>
-                <view class="daily-tags">
-                    <text class="daily-tag" wx:for="{{activeDailyTip.tags}}" wx:key="*this"># {{item}}</text>
-                </view>
-            </view>
-
-            <view wx:if="{{!pets.length}}" class="tiny daily-empty-hint" hover-class="bar-btn-hover" bindtap="goMyPets">
-                想按自家猫猫/狗狗定制贴士？前往「我的」完善毛孩子名片 ›
-            </view>
+            <view class="greeting-subtitle">实名核验邻里上门 · 微信托管资金 · 现场打卡留痕</view>
         </view>
 
         <!-- 非对称大小错落 Bento 服务匹配入口（5km -> 10km 智能匹配 5 位宠护师） -->
@@ -206,7 +156,8 @@
                         >
                             <view wx:if="{{item.recommended}}" class="top-rec-pill tabular">系统推荐 · {{item.distanceText}}km</view>
                             <view class="row sitter-head">
-                                <image class="avatar sitter-avatar" src="{{item.avatarUrl}}" mode="aspectFill" />
+                                <image wx:if="{{item.avatarUrl}}" class="avatar sitter-avatar" src="{{item.avatarUrl}}" mode="aspectFill" />
+                                <view wx:else class="avatar avatar-initial sitter-avatar">{{item.initial}}</view>
                                 <view class="grow">
                                     <view class="sitter-name">{{item.name}}</view>
                                     <view class="tiny muted tabular"><text class="star-gold">★</text> {{item.ratingText}} · {{item.doneCount}} 单 · 约 {{item.distanceText}}km</view>
@@ -224,6 +175,17 @@
                     </view>
                 </scroll-view>
             </block>
+
+            <view wx:else class="card match-prompt-card" hover-class="tap-press" bindtap="goOpenPublish">
+                <view class="prompt-icon-box">
+                    <image class="prompt-pin" src="/assets/icons/paw.svg" mode="aspectFit" />
+                </view>
+                <view class="grow">
+                    <view class="small bold">附近暂未有在线宠护师</view>
+                    <view class="tiny muted prompt-desc">可先发布公开预约，周边邻里宠护师上线后第一时间响应</view>
+                </view>
+                <text class="prompt-go">去发布 ›</text>
+            </view>
         </view>
 
         <!-- 服务开始后在首页底部展示实时地图模块（宠护师实时距离 + 任务进度） -->
@@ -234,7 +196,8 @@
             </view>
             <view class="card live-map-card">
                 <view class="row live-nurse-row">
-                    <image class="avatar live-avatar" src="{{activeTrack.sitterAvatarUrl}}" mode="aspectFill" />
+                    <image wx:if="{{activeTrack.sitterAvatarUrl}}" class="avatar live-avatar" src="{{activeTrack.sitterAvatarUrl}}" mode="aspectFill" />
+                    <view wx:else class="avatar avatar-initial live-avatar">{{activeTrack.sitterInitial}}</view>
                     <view class="grow">
                         <view class="small bold">{{activeTrack.sitterName}} · 正在照顾 {{activeTrack.petName}}</view>
                         <view class="tiny muted tabular">实时距离：距你家约 {{activeTrack.distanceText}} km</view>
@@ -265,6 +228,17 @@
                     <text class="live-detail-link">查看现场凭证 ›</text>
                 </view>
             </view>
+        </view>
+
+        <!-- 温馨手账风底部贴纸收尾 -->
+        <view class="cozy-footer" aria-hidden="true">
+            <view class="cozy-sticker-row">
+                <image class="cozy-sticker cozy-sticker-a" src="/assets/decor/sticker-puppy.svg" mode="aspectFit" />
+                <image class="cozy-sticker cozy-sticker-b" src="/assets/decor/sticker-paw-heart.svg" mode="aspectFit" />
+                <image class="cozy-sticker cozy-sticker-c" src="/assets/decor/sticker-bone.svg" mode="aspectFit" />
+                <image class="cozy-sticker cozy-sticker-d" src="/assets/decor/sticker-kitty.svg" mode="aspectFit" />
+            </view>
+            <view class="tiny tertiary cozy-caption">毛孩子在家，也被邻里温柔照看</view>
         </view>
     </block>
 </view>

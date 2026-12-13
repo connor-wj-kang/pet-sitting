@@ -78,6 +78,7 @@ export const auditActionValidator = v.union(
   v.literal("STUDENT_VERIFICATION_REJECTED"),
   v.literal("USER_DISABLED"),
   v.literal("USER_ENABLED"),
+  v.literal("USER_ROLE_UPDATED"),
   v.literal("WITHDRAWAL_APPROVE"),
   v.literal("WITHDRAWAL_CANCEL"),
   v.literal("WITHDRAWAL_REJECT"),

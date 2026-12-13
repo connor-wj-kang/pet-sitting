@@ -1,4 +1,4 @@
-import type { AuthProfile } from "../../../utils/api.js";
+import type { AppInstance, AuthProfile } from "../../../utils/api.js";
 import type { DecoratedTask, TaskInput } from "../../../utils/format.js";
 
 import {
@@ -28,14 +28,6 @@ type ActiveTrackInput = {
   status?: string;
 };
 
-type DailyTip = {
-  body?: string;
-  petId?: string;
-  petName?: string;
-  tag?: string;
-  title?: string;
-};
-
 type DecoratedGuarantee = GuaranteeItem & {
   iconSrc: string;
 };
@@ -44,6 +36,7 @@ type DecoratedSitter = MatchedSitterInput & {
   avatarUrl: string;
   badgeLabels: string[];
   distanceText: string;
+  initial: string;
   introText: string;
   ratingText: string;
 };
@@ -53,6 +46,7 @@ type DecoratedTrack = ActiveTrackInput & {
   centerLng: number;
   distanceText: string;
   sitterAvatarUrl: string;
+  sitterInitial: string;
 };
 
 type GuaranteeItem = {
@@ -111,6 +105,7 @@ type OwnerAddress = {
 };
 
 type OwnerHomePageCustom = {
+  allowOwnerOverride?: boolean;
   closeGuaranteeSheet: () => void;
   goMatchAll: (
     event?: WechatMiniprogram.TouchEvent<
@@ -122,9 +117,8 @@ type OwnerHomePageCustom = {
   goMatchFeeding: () => void;
   goMatchWalking: () => void;
   goMyAddress: () => void;
-  goMyPets: () => void;
+  goOpenPublish: () => void;
   goOrders: () => void;
-  goStudent: () => void;
   goTask: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
@@ -137,22 +131,11 @@ type OwnerHomePageCustom = {
   openGuaranteeSheet: () => void;
   openTrackedOrder: () => void;
   retry: () => void;
-  switchDailyPet: (
-    event: WechatMiniprogram.TouchEvent<
-      Record<string, never>,
-      Record<string, never>,
-      { id?: string }
-    >,
-  ) => void;
 };
 
 type OwnerHomePageData = {
-  activeDailyTip: DailyTip | null;
-  activePet: null | OwnerPet;
-  activePetId: string;
   activeTrack: DecoratedTrack | null;
   addressLabel: string;
-  dailyTips: DailyTip[];
   error: string;
   greetingText: string;
   guarantees: DecoratedGuarantee[];
@@ -163,7 +146,6 @@ type OwnerHomePageData = {
   mapPolyline: HomeMapPolyline[];
   matchedSitters: DecoratedSitter[];
   matchSummary: string;
-  pets: OwnerPet[];
   profile: AuthProfile | null;
   showGuarantee: boolean;
   tasks: DecoratedTask[];
@@ -172,23 +154,9 @@ type OwnerHomePageData = {
 type OwnerHomeResponse = {
   activeTrack?: ActiveTrackInput | null;
   address?: null | OwnerAddress;
-  dailyTip?: DailyTip | null;
-  dailyTips?: DailyTip[];
   guarantees?: GuaranteeItem[];
-  pets?: OwnerPet[];
   profile?: AuthProfile | null;
   tasks?: TaskInput[];
-};
-
-type OwnerPet = {
-  age?: string;
-  breed?: string;
-  flags?: string[];
-  id: string;
-  image?: string;
-  name?: string;
-  note?: string;
-  species?: string;
 };
 
 type SitterMatchResponse = {
@@ -215,16 +183,11 @@ const isActiveTrackInput = (value: unknown): value is ActiveTrackInput =>
 const isMatchedSitterInput = (value: unknown): value is MatchedSitterInput =>
   isRecord(value) && typeof value.id === "string";
 
-const isOwnerPet = (value: unknown): value is OwnerPet =>
-  isRecord(value) && typeof value.id === "string";
-
 const isOwnerHomeResponse = (value: unknown): value is OwnerHomeResponse =>
   isRecord(value) &&
   (value.activeTrack === undefined ||
     value.activeTrack === null ||
     isActiveTrackInput(value.activeTrack)) &&
-  (value.pets === undefined ||
-    (Array.isArray(value.pets) && value.pets.every(isOwnerPet))) &&
   (value.tasks === undefined ||
     (Array.isArray(value.tasks) && value.tasks.every(isTaskInput)));
 
@@ -274,12 +237,8 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
   },
 
   data: {
-    activeDailyTip: null,
-    activePet: null,
-    activePetId: "",
     activeTrack: null,
     addressLabel: "",
-    dailyTips: [],
     error: "",
     greetingText: greetingForHour(),
     guarantees: [],
@@ -290,7 +249,6 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
     mapPolyline: [],
     matchedSitters: [],
     matchSummary: "",
-    pets: [],
     profile: null,
     showGuarantee: false,
     tasks: [],
@@ -320,17 +278,13 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
     void wx.reLaunch({ url: "/pages/owner/me/index?openAddress=1" });
   },
 
-  goMyPets() {
+  goOpenPublish() {
     tapFeedback();
-    void wx.reLaunch({ url: "/pages/owner/me/index" });
+    void wx.navigateTo({ url: "/pages/owner/publish/index" });
   },
 
   goOrders() {
     void wx.reLaunch({ url: "/pages/owner/orders/index" });
-  },
-
-  goStudent() {
-    void wx.reLaunch({ url: "/pages/student/hall/index" });
   },
 
   goTask(event) {
@@ -349,25 +303,21 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
 
     try {
       const home = await requestData("/v1/owner/home", parseOwnerHomeResponse);
+
+      if (home.profile) {
+        getApp<AppInstance>().setProfile(home.profile);
+
+        if (!this.allowOwnerOverride && home.profile.primaryRole === "SITTER") {
+          void wx.reLaunch({ url: "/pages/student/hall/index" });
+          return;
+        }
+      }
+
       const addr = home.address || null;
       const hasAddress = Boolean(addr && addr.latitude && addr.longitude);
       const addressLabel = hasAddress
         ? addr?.locationName || addr?.community || "我的服务地址"
         : "";
-
-      const pets = (home.pets || []).map((pet) => ({
-        ...pet,
-        image: mediaUrl(pet.image),
-      }));
-      const dailyTips =
-        home.dailyTips || (home.dailyTip ? [home.dailyTip] : []);
-      const activePet =
-        pets.find((p) => p.id === this.data.activePetId) || pets[0] || null;
-      const activeDailyTip =
-        (activePet && dailyTips.find((t) => t.petId === activePet.id)) ||
-        dailyTips[0] ||
-        home.dailyTip ||
-        null;
 
       let matchedSitters: DecoratedSitter[] = [];
       let matchSummary = "";
@@ -381,11 +331,12 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
           matchSummary = match.matchSummary || "";
           matchedSitters = (match.sitters || []).map((item) => ({
             ...item,
-            avatarUrl: mediaUrl(item.avatar) || "/assets/avatars/student-1.jpg",
+            avatarUrl: mediaUrl(item.avatar),
             badgeLabels: (item.badges || ["IDENTITY_VERIFIED"])
               .slice(0, 2)
               .map((code) => BADGE_LABELS[code] || code),
             distanceText: Number(item.distanceKm || 0).toFixed(1),
+            initial: (item.name || "宠").slice(0, 1),
             introText:
               item.intro ||
               "已通过 18+ 实名核验，耐心温柔，熟悉喂养换水与日常陪伴。",
@@ -411,8 +362,8 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
           centerLat: (t.homeLatitude + t.sitterLatitude) / 2,
           centerLng: (t.homeLongitude + t.sitterLongitude) / 2,
           distanceText: Number(t.distanceKm || 0).toFixed(2),
-          sitterAvatarUrl:
-            mediaUrl(t.sitterAvatar) || "/assets/avatars/student-1.jpg",
+          sitterAvatarUrl: mediaUrl(t.sitterAvatar),
+          sitterInitial: (t.sitterName || "宠").slice(0, 1),
         };
         mapPoints = [
           { latitude: t.homeLatitude, longitude: t.homeLongitude },
@@ -463,12 +414,8 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
       }
 
       this.setData({
-        activeDailyTip,
-        activePet,
-        activePetId: activePet ? activePet.id : "",
         activeTrack,
         addressLabel,
-        dailyTips,
         error: "",
         guarantees: (home.guarantees || []).map((item) => ({
           ...item,
@@ -483,7 +430,6 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
         mapPolyline,
         matchedSitters,
         matchSummary,
-        pets,
         profile: home.profile || null,
         tasks: (home.tasks || []).map(decorateTask),
       });
@@ -494,7 +440,18 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
 
   noop() {},
 
-  onLoad() {
+  onLoad(options: Record<string, string | undefined>) {
+    const forceOwner = options.role === "owner";
+    this.allowOwnerOverride = forceOwner;
+
+    if (
+      !forceOwner &&
+      getApp<AppInstance>().globalData.profile?.primaryRole === "SITTER"
+    ) {
+      void wx.reLaunch({ url: "/pages/student/hall/index" });
+      return;
+    }
+
     void this.loadHome();
   },
 
@@ -530,15 +487,5 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
 
   retry() {
     void this.loadHome();
-  },
-
-  switchDailyPet(event) {
-    tapFeedback();
-    const id = event.currentTarget.dataset.id || "";
-    const activePet = this.data.pets.find((p) => p.id === id) || null;
-    const activeDailyTip =
-      this.data.dailyTips.find((t) => t.petId === id) ||
-      this.data.activeDailyTip;
-    this.setData({ activeDailyTip, activePet, activePetId: id });
   },
 });

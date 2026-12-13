@@ -9,6 +9,7 @@ import {
   serviceCategoryValidator,
 } from "../../lib/validators";
 import schema from "../../schema";
+import { userPrimaryRoleValidator } from "../schema";
 
 export type LoginSessionView = Infer<typeof loginSessionValidator>;
 export type MatchedSitterView = Infer<typeof matchedSitterValidator>;
@@ -18,10 +19,14 @@ export type ProfileView = Infer<typeof profileViewValidator>;
 export type ReviewView = Infer<typeof reviewViewValidator>;
 export type ServiceCategory = Doc<"users">["acceptedCategories"][number];
 export type SitterMatchResultView = Infer<typeof sitterMatchResultValidator>;
+export type SitterRegistrationView = Infer<
+  typeof sitterRegistrationViewValidator
+>;
 export type SitterReviewSnippet = Infer<typeof sitterReviewSnippetValidator>;
 export type StudentLocationView = Infer<typeof studentLocationViewValidator>;
 export type StudentView = Infer<typeof studentViewValidator>;
 export type UserAccountStatus = Doc<"users">["accountStatus"];
+export type UserPrimaryRole = Infer<typeof userPrimaryRoleValidator>;
 
 export const ACTIVE_ORDER_STATUSES = [
   "UNPAID",
@@ -53,8 +58,10 @@ export const profileViewValidator = v.object({
   identityMasked: v.string(),
   identityStatus: v.string(),
   intro: v.string(),
+  isSitter: v.boolean(),
   name: v.string(),
   phoneMask: v.string(),
+  primaryRole: userPrimaryRoleValidator,
   rating: v.number(),
   school: v.string(),
   serviceRadiusKm: v.number(),
@@ -100,9 +107,11 @@ export const studentViewValidator = v.object({
   earlyBirdRemaining: v.number(),
   id: v.id("users"),
   intro: v.string(),
+  isSitter: v.boolean(),
   locationEnabled: v.boolean(),
   maxDogWeightKg: v.number(),
   name: v.string(),
+  primaryRole: userPrimaryRoleValidator,
   rating: v.number(),
   school: v.string(),
   serviceRadiusKm: v.number(),
@@ -111,6 +120,11 @@ export const studentViewValidator = v.object({
   verificationNote: v.string(),
   verificationStatus: v.string(),
   verified: v.boolean(),
+});
+
+export const sitterRegistrationViewValidator = v.object({
+  profile: profileViewValidator,
+  student: studentViewValidator,
 });
 
 export const studentLocationViewValidator = v.object({
