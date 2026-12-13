@@ -30,6 +30,8 @@ import type { DataModel } from "./dataModel.js";
 type Env = {
   readonly CONVEX_CLOUD_URL: string;
   readonly CONVEX_SITE_URL: string;
+  readonly AMAP_API_BASE_URL: string | undefined;
+  readonly AMAP_WEB_SERVICE_KEY: string | undefined;
   readonly DEV_AUTH: string | undefined;
   readonly IS_TEST: string | undefined;
   readonly MIN_FEEDING_SERVICE_MINUTES: string | undefined;

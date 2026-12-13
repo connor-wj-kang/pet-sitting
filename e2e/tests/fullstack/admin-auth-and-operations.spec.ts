@@ -64,6 +64,23 @@ test("executes real Convex admin workflows across dispatch, verifications, commu
   ).toBeVisible();
   await expect(adminPage.getByText("朗润园")).toBeVisible();
 
+  await adminPage.goto("/site-selection");
+  await expect(
+    adminPage.getByRole("heading", { level: 1, name: "北京选址热力排名" }),
+  ).toBeVisible();
+  await expect(
+    adminPage.getByText("北京 56 核心推广板块热力榜单（当前显示 56 个）"),
+  ).toBeVisible();
+  await adminPage.getByRole("button", { name: "上门遛狗优先" }).click();
+  const wangjingRow = adminPage.locator("tbody tr", { hasText: "望京核心" });
+  await expect(wangjingRow).toBeVisible();
+  await wangjingRow.getByRole("button", { name: "详情" }).click();
+  const siteDetailDialog = adminPage.getByRole("dialog");
+  await expect(siteDetailDialog).toBeVisible();
+  await siteDetailDialog.getByLabel("社媒热度 (0–100)").fill("91");
+  await siteDetailDialog.getByRole("button", { name: "保存调研数据" }).click();
+  await expect(adminPage.getByText("调研数据已更新")).toBeVisible();
+
   await adminPage.goto("/verifications/identities");
   await expect(adminPage.getByText("110***********002X")).toBeVisible();
   await adminPage.getByRole("button", { name: "查看明文" }).click();

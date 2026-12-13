@@ -32,6 +32,7 @@ import {
   taskVisitsTable,
 } from "./orders/schema";
 import { paymentsTable, refundsTable } from "./payments/schema";
+import { siteSelectionSnapshotsTable } from "./siteSelection/schema";
 import { uploadsTable } from "./uploads/schema";
 import {
   ownerAddressesTable,
@@ -70,6 +71,7 @@ export default defineSchema({
   refunds: refundsTable,
   reviews: reviewsTable,
   settlementRecords: settlementRecordsTable,
+  siteSelectionSnapshots: siteSelectionSnapshotsTable,
   studentSlots: studentSlotsTable,
   studentVerifications: studentVerificationsTable,
   tasks: tasksTable,

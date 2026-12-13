@@ -2,6 +2,8 @@ import { ConvexError } from "convex/values";
 
 export type AppErrorCode =
   | "ADDRESS_REQUIRED"
+  | "AMAP_NOT_CONFIGURED"
+  | "AMAP_REQUEST_FAILED"
   | "AUTH_NOT_CONFIGURED"
   | "CONFLICT"
   | "DEVICE_ID_REQUIRED"
@@ -35,6 +37,8 @@ export type AppHttpStatus =
 
 const APP_ERROR_CODES = new Set<string>([
   "ADDRESS_REQUIRED",
+  "AMAP_NOT_CONFIGURED",
+  "AMAP_REQUEST_FAILED",
   "AUTH_NOT_CONFIGURED",
   "CONFLICT",
   "DEVICE_ID_REQUIRED",
@@ -110,20 +114,22 @@ export const getAppErrorHttpStatus = (code: AppErrorCode): AppHttpStatus => {
     case "WECHAT_CODE_REQUIRED": {
       return 400;
     }
+    case "AMAP_NOT_CONFIGURED":
     case "AUTH_NOT_CONFIGURED":
     case "FACEID_NOT_CONFIGURED":
     case "PAYMENT_NOT_CONFIGURED": {
       return 503;
     }
-    case "CONFLICT":
-    case "STATE_CONFLICT": {
-      return 409;
-    }
+    case "AMAP_REQUEST_FAILED":
     case "FACEID_QUERY_FAILED":
     case "FACEID_START_FAILED":
     case "WECHAT_LOGIN_FAILED":
     case "WECHAT_PAY_FAILED": {
       return 502;
+    }
+    case "CONFLICT":
+    case "STATE_CONFLICT": {
+      return 409;
     }
     case "FORBIDDEN": {
       return 403;

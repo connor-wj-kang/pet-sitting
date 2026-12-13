@@ -61,6 +61,7 @@ const ALL_TABLES_BY_NAME: { [K in TableNames]: K } = {
   refunds: "refunds",
   reviews: "reviews",
   settlementRecords: "settlementRecords",
+  siteSelectionSnapshots: "siteSelectionSnapshots",
   studentSlots: "studentSlots",
   studentVerifications: "studentVerifications",
   tasks: "tasks",

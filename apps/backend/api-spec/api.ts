@@ -102,6 +102,9 @@ export type PublicApiType = {
             | "REFUND_FAILED"
             | "REFUND_REJECTED"
             | "SETTLEMENT_COMPLETED"
+            | "SITE_SELECTION_CSV_IMPORTED"
+            | "SITE_SELECTION_OVERRIDE_UPDATED"
+            | "SITE_SELECTION_SYNCED"
             | "SITTER_EARLY_BIRD_UPDATED"
             | "STUDENT_PII_VIEWED"
             | "STUDENT_VERIFICATION_APPROVED"
@@ -147,6 +150,9 @@ export type PublicApiType = {
               | "REFUND_FAILED"
               | "REFUND_REJECTED"
               | "SETTLEMENT_COMPLETED"
+              | "SITE_SELECTION_CSV_IMPORTED"
+              | "SITE_SELECTION_OVERRIDE_UPDATED"
+              | "SITE_SELECTION_SYNCED"
               | "SITTER_EARLY_BIRD_UPDATED"
               | "STUDENT_PII_VIEWED"
               | "STUDENT_VERIFICATION_APPROVED"
@@ -1757,6 +1763,148 @@ export type PublicApiType = {
           users: number;
           verifiedStudents: number;
         }
+      >;
+    };
+  };
+  siteSelection: {
+    admin: {
+      getDashboard: FunctionReference<
+        "query",
+        "public",
+        Record<string, never>,
+        {
+          amapConfigured: boolean;
+          districtStats: Array<{
+            avgScore: number;
+            district: string;
+            priorityLaunchCount: number;
+            syncedCount: number;
+            topZoneName: string;
+            zoneCount: number;
+          }>;
+          medians: { demandAxis: number; supplyAxis: number };
+          summary: {
+            amapSyncedZones: number;
+            campusRecruitmentCount: number;
+            lastAmapSyncedAt: number | null;
+            opsEnrichedZones: number;
+            priorityLaunchCount: number;
+            topZoneCode: string;
+            topZoneName: string;
+            topZoneScore: number;
+            totalCampuses: number;
+            totalZones: number;
+          };
+          zones: Array<{
+            amapSyncedAt: number | null;
+            campusesWithin3kmCount: number;
+            campusesWithin5kmCount: number;
+            competitorAvgPriceYuan: number | null;
+            consumerPowerScore: number;
+            demandAxisScore: number;
+            district: string;
+            estimatedStudentsWithin5km: number;
+            fulfillmentScore: number;
+            geohash: string;
+            groundPromoEaseScore: number | null;
+            landmarkSummary: string;
+            lat: number;
+            lng: number;
+            name: string;
+            nearbyCampuses: Array<{
+              campus: string;
+              distanceKm: number;
+              distanceTier: "SUBWAY_5KM" | "WALK_BIKE";
+              estimatedStudents: number;
+              id: string;
+              name: string;
+            }>;
+            officeCount: number;
+            opsNote: string;
+            opsUpdatedAt: number | null;
+            opsUpdatedBy: string;
+            parkCount: number;
+            petDemandScore: number;
+            petHospitalCount: number;
+            petShopCount: number;
+            poiSource: "AMAP" | "BASELINE";
+            promoEfficiencyScore: number;
+            quadrant:
+              | "CAMPUS_RECRUITMENT"
+              | "HOLD"
+              | "PRIORITY_LAUNCH"
+              | "SUBWAY_EXPANSION";
+            rank: number;
+            rawStudentSupply3km: number;
+            rawStudentSupply5km: number;
+            recommendedAction: string;
+            rentAffordabilityIndex: number;
+            residentialCount: number;
+            sampleCommunities: Array<{
+              address: string;
+              distanceM: number;
+              name: string;
+            }>;
+            sampleParks: Array<{
+              address: string;
+              distanceM: number;
+              name: string;
+            }>;
+            samplePetHospitals: Array<{
+              address: string;
+              distanceM: number;
+              name: string;
+            }>;
+            samplePetShops: Array<{
+              address: string;
+              distanceM: number;
+              name: string;
+            }>;
+            socialHeatScore: number | null;
+            studentSupplyScore: number;
+            subwayStationCount: number;
+            supplyAxisScore: number;
+            totalScore: number;
+            youngPopulationIndex: number;
+            zoneCode: string;
+          }>;
+        }
+      >;
+      importZoneOpsCsv: FunctionReference<
+        "mutation",
+        "public",
+        {
+          rows: Array<{
+            competitorAvgPriceYuan: number | null;
+            groundPromoEaseScore: number | null;
+            opsNote: string;
+            socialHeatScore: number | null;
+            zoneKey: string;
+          }>;
+        },
+        { skippedKeys: Array<string>; updatedCount: number }
+      >;
+      syncZonesFromAmap: FunctionReference<
+        "action",
+        "public",
+        { zoneCodes: Array<string> },
+        {
+          failedZones: Array<{ reason: string; zoneCode: string }>;
+          syncedAt: number;
+          syncedCount: number;
+        }
+      >;
+      updateZoneOpsOverride: FunctionReference<
+        "mutation",
+        "public",
+        {
+          competitorAvgPriceYuan: number | null;
+          groundPromoEaseScore: number | null;
+          opsNote: string;
+          socialHeatScore: number | null;
+          zoneCode: string;
+        },
+        { updatedAt: number; zoneCode: string }
       >;
     };
   };

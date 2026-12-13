@@ -4,8 +4,13 @@ import { api } from "@pet-sitting/backend/api-spec";
 import { ConvexError } from "convex/values";
 
 import type { LeadDocument, LeadId, LeadStats } from "@/lib/leads";
+import type { SiteSelectionZoneItem } from "@/lib/site-selection";
 
 import { createMockConvexClient } from "@/lib/convex-mock";
+import {
+  recalculateSiteSelectionRanking,
+  SITE_SELECTION_PRESETS,
+} from "@/lib/site-selection";
 
 type AdminAccountItem = FunctionReturnType<
   typeof api.adminAuth.admin.listAccounts
@@ -38,6 +43,9 @@ type RefundItem = FunctionReturnType<
 type SettlementItem = FunctionReturnType<
   typeof api.marketplace.admin.listSettlements
 >["page"][number];
+type SiteSelectionDashboard = FunctionReturnType<
+  typeof api.siteSelection.admin.getDashboard
+>;
 type StudentVerificationItem = FunctionReturnType<
   typeof api.verifications.admin.listStudentVerifications
 >["page"][number];
@@ -1793,6 +1801,578 @@ export const createDefaultMockConvexClient = () => {
     });
 
     return { continueCursor: "", isDone: true, page };
+  });
+
+  let siteZones: SiteSelectionZoneItem[] = [
+    {
+      amapSyncedAt: BASE_TIMESTAMP - 2 * HOUR_MS,
+      campusesWithin3kmCount: 1,
+      campusesWithin5kmCount: 6,
+      competitorAvgPriceYuan: 68,
+      consumerPowerScore: 91,
+      demandAxisScore: 92,
+      district: "朝阳区",
+      estimatedStudentsWithin5km: 75_500,
+      fulfillmentScore: 90,
+      geohash: "wx4g8x",
+      groundPromoEaseScore: 86,
+      landmarkSummary: "望京SOHO / 麒麟新天地 / 融科橄榄城",
+      lat: 39.9968,
+      lng: 116.4706,
+      name: "望京核心",
+      nearbyCampuses: [
+        {
+          campus: "望京校区",
+          distanceKm: 1.5,
+          distanceTier: "WALK_BIKE",
+          estimatedStudents: 6_500,
+          id: "cafa-wj",
+          name: "中央美术学院",
+        },
+        {
+          campus: "主校区",
+          distanceKm: 4.1,
+          distanceTier: "SUBWAY_5KM",
+          estimatedStudents: 17_000,
+          id: "uibe-main",
+          name: "对外经济贸易大学",
+        },
+      ],
+      officeCount: 54,
+      opsNote: "首批合作 3 家宠物医院，小红书喂猫热度高",
+      opsUpdatedAt: BASE_TIMESTAMP - HOUR_MS,
+      opsUpdatedBy: mockAdminProfile.username,
+      parkCount: 11,
+      petDemandScore: 94,
+      petHospitalCount: 28,
+      petShopCount: 58,
+      poiSource: "AMAP",
+      promoEfficiencyScore: 88,
+      quadrant: "PRIORITY_LAUNCH",
+      rank: 1,
+      rawStudentSupply3km: 66,
+      rawStudentSupply5km: 265,
+      recommendedAction:
+        "首批冷启动主攻：周边 5km 覆盖中央美术学院、对外经济贸易大学等 6 处校区，同步开展校园宠托师招募与宠物医院/社区地推。",
+      rentAffordabilityIndex: 88,
+      residentialCount: 118,
+      sampleCommunities: [
+        { address: "望京北路", distanceM: 380, name: "融科橄榄城" },
+      ],
+      sampleParks: [{ address: "望京西路", distanceM: 920, name: "望和公园" }],
+      samplePetHospitals: [
+        {
+          address: "阜通东大街12号",
+          distanceM: 320,
+          name: "瑞鹏宠物医院(望京店)",
+        },
+      ],
+      samplePetShops: [
+        { address: "望京SOHO塔1", distanceM: 410, name: "萌爪宠物洗护" },
+      ],
+      socialHeatScore: 92,
+      studentSupplyScore: 76,
+      subwayStationCount: 8,
+      supplyAxisScore: 80,
+      totalScore: 88.2,
+      youngPopulationIndex: 96,
+      zoneCode: "bj-cy-wangjing",
+    },
+    {
+      amapSyncedAt: BASE_TIMESTAMP - 2 * HOUR_MS,
+      campusesWithin3kmCount: 9,
+      campusesWithin5kmCount: 16,
+      competitorAvgPriceYuan: 62,
+      consumerPowerScore: 87,
+      demandAxisScore: 84,
+      district: "海淀区",
+      estimatedStudentsWithin5km: 345_000,
+      fulfillmentScore: 84,
+      geohash: "wx4erx",
+      groundPromoEaseScore: 90,
+      landmarkSummary: "五道口购物中心 / 华清嘉园 / 东升园",
+      lat: 39.9928,
+      lng: 116.3382,
+      name: "五道口·清华园",
+      nearbyCampuses: [
+        {
+          campus: "主校区",
+          distanceKm: 0.9,
+          distanceTier: "WALK_BIKE",
+          estimatedStudents: 11_000,
+          id: "blcu-main",
+          name: "北京语言大学",
+        },
+        {
+          campus: "清华园主校区",
+          distanceKm: 1.5,
+          distanceTier: "WALK_BIKE",
+          estimatedStudents: 53_000,
+          id: "thu-main",
+          name: "清华大学",
+        },
+        {
+          campus: "燕园主校区",
+          distanceKm: 2.3,
+          distanceTier: "WALK_BIKE",
+          estimatedStudents: 42_000,
+          id: "pku-main",
+          name: "北京大学",
+        },
+      ],
+      officeCount: 44,
+      opsNote: "高校宠托师供给最密集",
+      opsUpdatedAt: BASE_TIMESTAMP - HOUR_MS,
+      opsUpdatedBy: mockAdminProfile.username,
+      parkCount: 7,
+      petDemandScore: 82,
+      petHospitalCount: 22,
+      petShopCount: 48,
+      poiSource: "AMAP",
+      promoEfficiencyScore: 86,
+      quadrant: "PRIORITY_LAUNCH",
+      rank: 2,
+      rawStudentSupply3km: 860,
+      rawStudentSupply5km: 1380,
+      recommendedAction:
+        "首批冷启动主攻：周边 5km 覆盖北京语言大学、清华大学等 16 处校区，同步开展校园宠托师招募与宠物医院/社区地推。",
+      rentAffordabilityIndex: 90,
+      residentialCount: 102,
+      sampleCommunities: [
+        { address: "成府路", distanceM: 260, name: "华清嘉园" },
+      ],
+      sampleParks: [
+        { address: "清华南路", distanceM: 1100, name: "东升八家郊野公园" },
+      ],
+      samplePetHospitals: [
+        {
+          address: "成府路28号",
+          distanceM: 450,
+          name: "芭比堂动物医院(五道口)",
+        },
+      ],
+      samplePetShops: [
+        { address: "五道口东源大厦", distanceM: 390, name: "猫屋宠物生活馆" },
+      ],
+      socialHeatScore: 88,
+      studentSupplyScore: 100,
+      subwayStationCount: 7,
+      supplyAxisScore: 96,
+      totalScore: 89.6,
+      youngPopulationIndex: 95,
+      zoneCode: "bj-hd-wudaokou",
+    },
+    {
+      amapSyncedAt: null,
+      campusesWithin3kmCount: 1,
+      campusesWithin5kmCount: 1,
+      competitorAvgPriceYuan: null,
+      consumerPowerScore: 85,
+      demandAxisScore: 86,
+      district: "朝阳区",
+      estimatedStudentsWithin5km: 25_000,
+      fulfillmentScore: 82,
+      geohash: "wx4g45",
+      groundPromoEaseScore: null,
+      landmarkSummary: "富力城 / 合生汇 / 苹果社区",
+      lat: 39.8936,
+      lng: 116.4622,
+      name: "双井·九龙山",
+      nearbyCampuses: [
+        {
+          campus: "平乐园主校区",
+          distanceKm: 2.6,
+          distanceTier: "WALK_BIKE",
+          estimatedStudents: 25_000,
+          id: "bjut-main",
+          name: "北京工业大学",
+        },
+      ],
+      officeCount: 48,
+      opsNote: "",
+      opsUpdatedAt: null,
+      opsUpdatedBy: "",
+      parkCount: 6,
+      petDemandScore: 86,
+      petHospitalCount: 24,
+      petShopCount: 52,
+      poiSource: "BASELINE",
+      promoEfficiencyScore: 76,
+      quadrant: "SUBWAY_EXPANSION",
+      rank: 3,
+      rawStudentSupply3km: 109,
+      rawStudentSupply5km: 109,
+      recommendedAction:
+        "第二梯队扩张：养宠与消费需求旺盛，但 5km 高校供给偏少，建议依托 7 座地铁站由邻近高校招募池跨区履约。",
+      rentAffordabilityIndex: 91,
+      residentialCount: 112,
+      sampleCommunities: [],
+      sampleParks: [],
+      samplePetHospitals: [],
+      samplePetShops: [],
+      socialHeatScore: null,
+      studentSupplyScore: 42,
+      subwayStationCount: 7,
+      supplyAxisScore: 52,
+      totalScore: 73.1,
+      youngPopulationIndex: 93,
+      zoneCode: "bj-cy-shuangjing",
+    },
+    {
+      amapSyncedAt: null,
+      campusesWithin3kmCount: 4,
+      campusesWithin5kmCount: 4,
+      competitorAvgPriceYuan: null,
+      consumerPowerScore: 48,
+      demandAxisScore: 38,
+      district: "昌平区",
+      estimatedStudentsWithin5km: 47_000,
+      fulfillmentScore: 38,
+      geohash: "wx4u65",
+      groundPromoEaseScore: null,
+      landmarkSummary: "沙河高教园 / 生命科学园 / 朱辛庄",
+      lat: 40.1486,
+      lng: 116.2862,
+      name: "沙河高教园·朱辛庄",
+      nearbyCampuses: [
+        {
+          campus: "沙河校区",
+          distanceKm: 1.0,
+          distanceTier: "WALK_BIKE",
+          estimatedStudents: 10_000,
+          id: "cufe-sh",
+          name: "中央财经大学",
+        },
+        {
+          campus: "沙河校区",
+          distanceKm: 1.5,
+          distanceTier: "WALK_BIKE",
+          estimatedStudents: 14_000,
+          id: "buaa-sh",
+          name: "北京航空航天大学",
+        },
+      ],
+      officeCount: 14,
+      opsNote: "",
+      opsUpdatedAt: null,
+      opsUpdatedBy: "",
+      parkCount: 8,
+      petDemandScore: 30,
+      petHospitalCount: 12,
+      petShopCount: 26,
+      poiSource: "BASELINE",
+      promoEfficiencyScore: 55,
+      quadrant: "CAMPUS_RECRUITMENT",
+      rank: 4,
+      rawStudentSupply3km: 380,
+      rawStudentSupply5km: 380,
+      recommendedAction:
+        "宠托师招募基地：聚焦中央财经大学、北京航空航天大学等高校社团/表白墙招新，引导认证学生服务周边 5km 热门养宠板块。",
+      rentAffordabilityIndex: 67,
+      residentialCount: 76,
+      sampleCommunities: [],
+      sampleParks: [],
+      samplePetHospitals: [],
+      samplePetShops: [],
+      socialHeatScore: null,
+      studentSupplyScore: 74,
+      subwayStationCount: 3,
+      supplyAxisScore: 65,
+      totalScore: 51.8,
+      youngPopulationIndex: 92,
+      zoneCode: "bj-cp-shahe",
+    },
+    {
+      amapSyncedAt: null,
+      campusesWithin3kmCount: 0,
+      campusesWithin5kmCount: 0,
+      competitorAvgPriceYuan: null,
+      consumerPowerScore: 62,
+      demandAxisScore: 58,
+      district: "顺义区",
+      estimatedStudentsWithin5km: 0,
+      fulfillmentScore: 34,
+      geohash: "wx4uud",
+      groundPromoEaseScore: null,
+      landmarkSummary: "中粮祥云小镇 / 后沙峪 / 中央别墅区",
+      lat: 40.1046,
+      lng: 116.5508,
+      name: "后沙峪·祥云小镇",
+      nearbyCampuses: [],
+      officeCount: 18,
+      opsNote: "",
+      opsUpdatedAt: null,
+      opsUpdatedBy: "",
+      parkCount: 10,
+      petDemandScore: 55,
+      petHospitalCount: 16,
+      petShopCount: 34,
+      poiSource: "BASELINE",
+      promoEfficiencyScore: 52,
+      quadrant: "HOLD",
+      rank: 5,
+      rawStudentSupply3km: 0,
+      rawStudentSupply5km: 0,
+      recommendedAction:
+        "暂缓投入观察：MVP 阶段需求密度与 5km 高校供给均偏弱，待核心板块跑通后再评估。",
+      rentAffordabilityIndex: 88,
+      residentialCount: 82,
+      sampleCommunities: [],
+      sampleParks: [],
+      samplePetHospitals: [],
+      samplePetShops: [],
+      socialHeatScore: null,
+      studentSupplyScore: 0,
+      subwayStationCount: 3,
+      supplyAxisScore: 8.5,
+      totalScore: 40.6,
+      youngPopulationIndex: 78,
+      zoneCode: "bj-sy-houshayu",
+    },
+    {
+      amapSyncedAt: null,
+      campusesWithin3kmCount: 1,
+      campusesWithin5kmCount: 2,
+      competitorAvgPriceYuan: null,
+      consumerPowerScore: 72,
+      demandAxisScore: 74,
+      district: "通州区",
+      estimatedStudentsWithin5km: 16_500,
+      fulfillmentScore: 64,
+      geohash: "wx4gk8",
+      groundPromoEaseScore: null,
+      landmarkSummary: "通州万达 / 通州北苑 / 果园",
+      lat: 39.9034,
+      lng: 116.6376,
+      name: "通州北苑·果园",
+      nearbyCampuses: [
+        {
+          campus: "主校区",
+          distanceKm: 2.4,
+          distanceTier: "WALK_BIKE",
+          estimatedStudents: 10_500,
+          id: "bwu-main",
+          name: "北京物资学院",
+        },
+      ],
+      officeCount: 20,
+      opsNote: "",
+      opsUpdatedAt: null,
+      opsUpdatedBy: "",
+      parkCount: 8,
+      petDemandScore: 75,
+      petHospitalCount: 18,
+      petShopCount: 40,
+      poiSource: "BASELINE",
+      promoEfficiencyScore: 69,
+      quadrant: "SUBWAY_EXPANSION",
+      rank: 6,
+      rawStudentSupply3km: 73,
+      rawStudentSupply5km: 98,
+      recommendedAction:
+        "第二梯队扩张：养宠与消费需求旺盛，但 5km 高校供给偏少，建议依托 5 座地铁站由邻近高校招募池跨区履约。",
+      rentAffordabilityIndex: 71,
+      residentialCount: 112,
+      sampleCommunities: [],
+      sampleParks: [],
+      samplePetHospitals: [],
+      samplePetShops: [],
+      socialHeatScore: null,
+      studentSupplyScore: 36,
+      subwayStationCount: 5,
+      supplyAxisScore: 43,
+      totalScore: 63.1,
+      youngPopulationIndex: 86,
+      zoneCode: "bj-tz-beiyuan",
+    },
+  ];
+
+  const buildSiteSelectionDashboard = (): SiteSelectionDashboard => {
+    const scored = recalculateSiteSelectionRanking(
+      siteZones,
+      "BALANCED",
+      SITE_SELECTION_PRESETS.BALANCED.weights,
+    );
+    const amapSyncedZones = scored.zones.filter(
+      (z) => z.poiSource === "AMAP",
+    ).length;
+    const syncedTimestamps = scored.zones
+      .map((z) => z.amapSyncedAt)
+      .filter((ts): ts is number => ts !== null);
+    const lastAmapSyncedAt =
+      syncedTimestamps.length > 0 ? Math.max(...syncedTimestamps) : null;
+    const opsEnrichedZones = scored.zones.filter(
+      (z) =>
+        z.socialHeatScore !== null ||
+        z.groundPromoEaseScore !== null ||
+        z.competitorAvgPriceYuan !== null ||
+        z.opsNote.length > 0,
+    ).length;
+    const priorityLaunchCount = scored.zones.filter(
+      (z) => z.quadrant === "PRIORITY_LAUNCH",
+    ).length;
+    const campusRecruitmentCount = scored.zones.filter(
+      (z) => z.quadrant === "CAMPUS_RECRUITMENT",
+    ).length;
+    const topZone = scored.zones[0];
+
+    return {
+      amapConfigured: true,
+      districtStats: scored.districtStats,
+      medians: scored.medians,
+      summary: {
+        amapSyncedZones,
+        campusRecruitmentCount,
+        lastAmapSyncedAt,
+        opsEnrichedZones,
+        priorityLaunchCount,
+        topZoneCode: topZone?.zoneCode ?? "",
+        topZoneName: topZone?.name ?? "",
+        topZoneScore: topZone?.totalScore ?? 0,
+        totalCampuses: 60,
+        totalZones: scored.zones.length,
+      },
+      zones: scored.zones,
+    };
+  };
+
+  client.setQueryResolver(api.siteSelection.admin.getDashboard, () =>
+    buildSiteSelectionDashboard(),
+  );
+
+  client.setMutation(api.siteSelection.admin.updateZoneOpsOverride, (args) => {
+    const now = Date.now();
+    const matched = siteZones.find((z) => z.zoneCode === args.zoneCode);
+
+    if (!matched) {
+      throw new ConvexError({ code: "NOT_FOUND", message: "未找到推广板块" });
+    }
+
+    siteZones = siteZones.map((zone) =>
+      zone.zoneCode === args.zoneCode
+        ? {
+            ...zone,
+            competitorAvgPriceYuan: args.competitorAvgPriceYuan,
+            groundPromoEaseScore: args.groundPromoEaseScore,
+            opsNote: args.opsNote.trim(),
+            opsUpdatedAt: now,
+            opsUpdatedBy: mockAdminProfile.username,
+            socialHeatScore: args.socialHeatScore,
+          }
+        : zone,
+    );
+    appendAudit(
+      "SITE_SELECTION_OVERRIDE_UPDATED",
+      "siteSelectionSnapshots",
+      args.zoneCode,
+      `更新板块「${matched.name}」运营调研数据`,
+    );
+    client.invalidateQueries();
+
+    return { updatedAt: now, zoneCode: args.zoneCode };
+  });
+
+  client.setMutation(api.siteSelection.admin.importZoneOpsCsv, (args) => {
+    const now = Date.now();
+    let updatedCount = 0;
+    const skippedKeys: string[] = [];
+
+    for (const row of args.rows) {
+      const key = row.zoneKey.trim();
+      const target = siteZones.find(
+        (z) => z.zoneCode === key || z.name === key,
+      );
+
+      if (!target) {
+        skippedKeys.push(key || "(空板块)");
+        continue;
+      }
+
+      siteZones = siteZones.map((zone) =>
+        zone.zoneCode === target.zoneCode
+          ? {
+              ...zone,
+              competitorAvgPriceYuan: row.competitorAvgPriceYuan,
+              groundPromoEaseScore: row.groundPromoEaseScore,
+              opsNote: row.opsNote.trim(),
+              opsUpdatedAt: now,
+              opsUpdatedBy: mockAdminProfile.username,
+              socialHeatScore: row.socialHeatScore,
+            }
+          : zone,
+      );
+      updatedCount += 1;
+    }
+
+    if (updatedCount > 0) {
+      appendAudit(
+        "SITE_SELECTION_CSV_IMPORTED",
+        "siteSelectionSnapshots",
+        "csv-import",
+        `批量导入北京选址调研 CSV：更新 ${String(updatedCount)} 个板块`,
+      );
+      client.invalidateQueries();
+    }
+
+    return { skippedKeys, updatedCount };
+  });
+
+  client.setAction(api.siteSelection.admin.syncZonesFromAmap, (args) => {
+    const now = Date.now();
+    let syncedCount = 0;
+    const failedZones: { reason: string; zoneCode: string }[] = [];
+
+    for (const code of args.zoneCodes) {
+      const exists = siteZones.some((z) => z.zoneCode === code);
+
+      if (!exists) {
+        failedZones.push({ reason: "未知板块编码", zoneCode: code });
+        continue;
+      }
+
+      siteZones = siteZones.map((zone) =>
+        zone.zoneCode === code
+          ? {
+              ...zone,
+              amapSyncedAt: now,
+              poiSource: "AMAP",
+              samplePetHospitals:
+                zone.samplePetHospitals.length > 0
+                  ? zone.samplePetHospitals
+                  : [
+                      {
+                        address: `${zone.district}${zone.name}主街8号`,
+                        distanceM: 460,
+                        name: `${zone.name}伴侣动物医院`,
+                      },
+                    ],
+              samplePetShops:
+                zone.samplePetShops.length > 0
+                  ? zone.samplePetShops
+                  : [
+                      {
+                        address: `${zone.district}${zone.name}商业街`,
+                        distanceM: 520,
+                        name: `${zone.name}宠乐洗护馆`,
+                      },
+                    ],
+            }
+          : zone,
+      );
+      syncedCount += 1;
+    }
+
+    if (syncedCount > 0) {
+      appendAudit(
+        "SITE_SELECTION_SYNCED",
+        "siteSelectionSnapshots",
+        args.zoneCodes[0] ?? "batch",
+        `同步高德 POI 快照：成功 ${String(syncedCount)} 个板块`,
+      );
+      client.invalidateQueries();
+    }
+
+    return { failedZones, syncedAt: now, syncedCount };
   });
 
   return client;

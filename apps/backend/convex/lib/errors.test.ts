@@ -36,6 +36,8 @@ describe("lib/errors", () => {
   test("maps every AppErrorCode to its expected HTTP status", () => {
     const cases: readonly [AppErrorCode, AppHttpStatus][] = [
       ["ADDRESS_REQUIRED", 400],
+      ["AMAP_NOT_CONFIGURED", 503],
+      ["AMAP_REQUEST_FAILED", 502],
       ["AUTH_NOT_CONFIGURED", 503],
       ["CONFLICT", 409],
       ["DEVICE_ID_REQUIRED", 400],

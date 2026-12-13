@@ -10,6 +10,8 @@ import { v } from "convex/values";
 
 const app = defineApp({
   env: {
+    AMAP_API_BASE_URL: v.optional(v.string()),
+    AMAP_WEB_SERVICE_KEY: v.optional(v.string()),
     DEV_AUTH: v.optional(v.string()),
     IS_TEST: v.optional(v.string()),
     MIN_FEEDING_SERVICE_MINUTES: v.optional(v.string()),
