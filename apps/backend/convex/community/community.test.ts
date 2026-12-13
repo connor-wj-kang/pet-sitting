@@ -1021,6 +1021,46 @@ describe("community moments ops, feed pagination, hugs, rate limits, and summary
     expect(feedForB.page.map((item) => item.id)).toEqual([publicPost.post.id]);
     expect(feedForB.page[0]?.mine).toBe(false);
 
+    const mineOnlyForB = await t.query(internal.community.ops.listPosts, {
+      mineOnly: true,
+      paginationOpts: { cursor: null, numItems: 10 },
+      viewerId: ownerB.userId,
+    });
+
+    expect(mineOnlyForB.page).toEqual([]);
+    expect(mineOnlyForB.isDone).toBe(true);
+
+    const mineOnlyForAPage1 = await t.query(internal.community.ops.listPosts, {
+      mineOnly: true,
+      paginationOpts: { cursor: null, numItems: 2 },
+      viewerId: ownerA.userId,
+    });
+    const mineOnlyForAPage2 = await t.query(internal.community.ops.listPosts, {
+      mineOnly: true,
+      paginationOpts: { cursor: mineOnlyForAPage1.continueCursor, numItems: 2 },
+      viewerId: ownerA.userId,
+    });
+
+    expect(mineOnlyForAPage1.page.map((item) => item.id)).toEqual([
+      pendingImgPost.post.id,
+      privatePost.post.id,
+    ]);
+    expect(mineOnlyForAPage2.page.map((item) => item.id)).toEqual([
+      publicPost.post.id,
+    ]);
+    expect(mineOnlyForAPage2.isDone).toBe(true);
+
+    const mineOnlyMoodFeed = await t.query(internal.community.ops.listPosts, {
+      mineOnly: true,
+      mood: "BIRTHDAY",
+      paginationOpts: { cursor: null, numItems: 10 },
+      viewerId: ownerA.userId,
+    });
+
+    expect(mineOnlyMoodFeed.page.map((item) => item.id)).toEqual([
+      publicPost.post.id,
+    ]);
+
     const moodFeed = await t.query(internal.community.ops.listPosts, {
       mood: "BIRTHDAY",
       paginationOpts: { cursor: null, numItems: 10 },
@@ -2533,5 +2573,155 @@ describe("community HTTP router (communityHttp)", () => {
     await t.run(async (ctx) => {
       await cancelAllWorkpools(ctx);
     });
+  });
+
+  test("filters GET /v1/community/posts to only the caller's own moments when mine=true", async () => {
+    vi.useFakeTimers();
+
+    try {
+      const baseMs = Date.now();
+
+      vi.setSystemTime(baseMs);
+      vi.stubEnv("UGC_AUTO_APPROVE_TEXT", "true");
+
+      const t = createTestConvex();
+      const ownerA = await createTestUserSession(t, {
+        now: baseMs,
+        user: { name: "主人甲" },
+      });
+      const ownerB = await createTestUserSession(t, {
+        now: baseMs,
+        user: { name: "主人乙" },
+      });
+      const app = createApiRouter();
+
+      app.route("/v1", communityHttp);
+      const ctx = createRouterActionCtx(t);
+
+      vi.setSystemTime(baseMs + 1000);
+      const ownerAPublic = await t.mutation(internal.community.ops.createPost, {
+        authorId: ownerA.userId,
+        content: "主人甲的公开时光",
+        images: [],
+        mood: "HAPPY",
+        now: baseMs + 1000,
+        visibility: "PUBLIC",
+      });
+
+      vi.setSystemTime(baseMs + 2000);
+      const ownerAPrivate = await t.mutation(
+        internal.community.ops.createPost,
+        {
+          authorId: ownerA.userId,
+          content: "主人甲的私密珍藏",
+          images: [],
+          mood: "BIRTHDAY",
+          now: baseMs + 2000,
+          visibility: "PRIVATE",
+        },
+      );
+
+      vi.setSystemTime(baseMs + 3000);
+      const ownerBPublic = await t.mutation(internal.community.ops.createPost, {
+        authorId: ownerB.userId,
+        content: "主人乙的公开时光",
+        images: [],
+        mood: "HAPPY",
+        now: baseMs + 3000,
+        visibility: "PUBLIC",
+      });
+
+      const allFeedResp = await app.fetch(
+        new Request("https://site.test/v1/community/posts?limit=10", {
+          headers: { Authorization: `Bearer ${ownerA.token}` },
+        }),
+        ctx,
+      );
+
+      expect(allFeedResp.status).toBe(200);
+      const allFeedBody = (await allFeedResp.json()) as {
+        data: { items: { id: string; mine: boolean }[] };
+      };
+
+      expect(allFeedBody.data.items.map((item) => item.id)).toEqual([
+        ownerBPublic.post.id,
+        ownerAPrivate.post.id,
+        ownerAPublic.post.id,
+      ]);
+
+      const minePage1Resp = await app.fetch(
+        new Request("https://site.test/v1/community/posts?limit=1&mine=true", {
+          headers: { Authorization: `Bearer ${ownerA.token}` },
+        }),
+        ctx,
+      );
+
+      expect(minePage1Resp.status).toBe(200);
+      const minePage1Body = (await minePage1Resp.json()) as {
+        data: {
+          hasMore: boolean;
+          items: { id: string; mine: boolean }[];
+          nextCursor?: string;
+        };
+      };
+
+      expect(minePage1Body.data.items.map((item) => item.id)).toEqual([
+        ownerAPrivate.post.id,
+      ]);
+      expect(minePage1Body.data.items.every((item) => item.mine)).toBe(true);
+      expect(minePage1Body.data.hasMore).toBe(true);
+      expect(minePage1Body.data.nextCursor).toBeTruthy();
+
+      const minePage2Resp = await app.fetch(
+        new Request(
+          `https://site.test/v1/community/posts?limit=5&mine=1&cursor=${encodeURIComponent(minePage1Body.data.nextCursor ?? "")}`,
+          {
+            headers: { Authorization: `Bearer ${ownerA.token}` },
+          },
+        ),
+        ctx,
+      );
+
+      expect(minePage2Resp.status).toBe(200);
+      const minePage2Body = (await minePage2Resp.json()) as {
+        data: {
+          hasMore: boolean;
+          items: { id: string; mine: boolean }[];
+          nextCursor?: string;
+        };
+      };
+
+      expect(minePage2Body.data.items.map((item) => item.id)).toEqual([
+        ownerAPublic.post.id,
+      ]);
+      expect(minePage2Body.data.items.every((item) => item.mine)).toBe(true);
+      expect(minePage2Body.data.hasMore).toBe(false);
+
+      const mineMoodResp = await app.fetch(
+        new Request(
+          "https://site.test/v1/community/posts?limit=10&mine=true&mood=HAPPY",
+          {
+            headers: { Authorization: `Bearer ${ownerA.token}` },
+          },
+        ),
+        ctx,
+      );
+
+      expect(mineMoodResp.status).toBe(200);
+      const mineMoodBody = (await mineMoodResp.json()) as {
+        data: { items: { id: string; mine: boolean }[] };
+      };
+
+      expect(mineMoodBody.data.items.map((item) => item.id)).toEqual([
+        ownerAPublic.post.id,
+      ]);
+      expect(mineMoodBody.data.items.every((item) => item.mine)).toBe(true);
+
+      await t.run(async (runCtx) => {
+        await cancelAllWorkpools(runCtx);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
