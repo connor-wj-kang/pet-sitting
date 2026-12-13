@@ -415,17 +415,10 @@ Page<PublishPageData, PublishPageCustom>({
         });
       },
       success: (result) => {
-        const locationName = (
-          result.name ||
-          result.address ||
-          "已选择位置"
-        ).trim();
-        const prevLocation = this.data.locationName.trim();
-        const currentCommunity = this.data.community.trim();
+        const pickedName = (result.name || result.address || "").trim();
+        const locationName = pickedName || "已选择位置";
         const nextCommunity =
-          !currentCommunity || currentCommunity === prevLocation
-            ? locationName
-            : currentCommunity;
+          pickedName || this.data.community.trim() || locationName;
         this.setData({
           addressDetail: this.data.addressDetail || result.name || "",
           community: nextCommunity,
@@ -681,7 +674,11 @@ Page<PublishPageData, PublishPageCustom>({
       const petIds = pets.filter((p) => p.selected).map((p) => p.id);
       const address = home.address;
       this.setData({
-        addressDetail: this.data.addressDetail || address?.detail || "",
+        ...(this.data.showAddressSheet
+          ? {}
+          : {
+              addressDetail: this.data.addressDetail || address?.detail || "",
+            }),
         identityVerified: Boolean(home.profile?.verified),
         petIds,
         pets,
@@ -759,6 +756,7 @@ Page<PublishPageData, PublishPageCustom>({
       this.setData({
         addressDetail: detail,
         community,
+        locationName: this.data.locationName.trim() || community,
         showAddressSheet: false,
       });
       void wx.showToast({ icon: "success", title: "服务地址已保存" });

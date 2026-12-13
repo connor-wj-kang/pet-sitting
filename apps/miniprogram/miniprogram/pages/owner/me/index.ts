@@ -102,6 +102,14 @@ const MENU: MenuItem[] = [
   { desc: "查看三方安心照护确认书", label: "服务协议与退款规则" },
 ];
 
+const buildAddressDraft = (address: null | OwnerAddress) => ({
+  addrCommunity: address?.community || "",
+  addrDetail: address?.detail || "",
+  addrLatitude: address?.latitude || 0,
+  addrLocationName: address?.locationName || address?.community || "",
+  addrLongitude: address?.longitude || 0,
+});
+
 const isAddrField = (value: unknown): value is AddrField =>
   value === "addrCommunity" || value === "addrDetail";
 
@@ -141,11 +149,12 @@ Page<OwnerMePageData, OwnerMePageCustom>({
         });
       },
       success: (result) => {
-        const name = (result.name || result.address || "已选位置").trim();
+        const pickedName = (result.name || result.address || "").trim();
+        const locationName = pickedName || "已选位置";
         this.setData({
-          addrCommunity: this.data.addrCommunity || name,
+          addrCommunity: pickedName || this.data.addrCommunity || locationName,
           addrLatitude: result.latitude,
-          addrLocationName: name,
+          addrLocationName: locationName,
           addrLongitude: result.longitude,
         });
       },
@@ -217,13 +226,10 @@ Page<OwnerMePageData, OwnerMePageCustom>({
       const address = home.address || null;
       const openSheet = Boolean(this.pendingOpenAddress);
       this.pendingOpenAddress = false;
+      const preserveDraft = this.data.showAddressSheet && !openSheet;
       this.setData({
-        addrCommunity: address?.community || "",
-        addrDetail: address?.detail || "",
+        ...(preserveDraft ? {} : buildAddressDraft(address)),
         address,
-        addrLatitude: address?.latitude || 0,
-        addrLocationName: address?.locationName || address?.community || "",
-        addrLongitude: address?.longitude || 0,
         error: "",
         loading: false,
         menu: MENU.map((item) => {
@@ -345,7 +351,10 @@ Page<OwnerMePageData, OwnerMePageCustom>({
 
   openAddressSheet() {
     tapFeedback();
-    this.setData({ showAddressSheet: true });
+    this.setData({
+      ...buildAddressDraft(this.data.address),
+      showAddressSheet: true,
+    });
   },
 
   retry() {
@@ -395,6 +404,7 @@ Page<OwnerMePageData, OwnerMePageCustom>({
       });
       tapFeedback();
       this.setData({
+        ...buildAddressDraft(saved),
         address: saved,
         showAddressSheet: false,
       });
