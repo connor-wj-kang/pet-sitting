@@ -40,6 +40,13 @@ type OwnerMePageCustom = {
   closeAddressSheet: () => void;
   executeLogout: () => Promise<void>;
   goAddPet: () => void;
+  goEditPet: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { id?: string }
+    >,
+  ) => void;
   goGuide: () => void;
   goProfile: () => void;
   loadProfile: () => Promise<void>;
@@ -197,6 +204,19 @@ Page<OwnerMePageData, OwnerMePageCustom>({
   goAddPet() {
     tapFeedback();
     void wx.navigateTo({ url: "/pages/owner/pet-edit/index" });
+  },
+
+  goEditPet(event) {
+    const petId = event.currentTarget.dataset.id;
+
+    if (!petId) {
+      return;
+    }
+
+    tapFeedback();
+    void wx.navigateTo({
+      url: `/pages/owner/pet-edit/index?id=${encodeURIComponent(petId)}`,
+    });
   },
 
   goGuide() {

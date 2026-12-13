@@ -121,9 +121,12 @@
   display: flex;
   align-items: center;
   gap: 16rpx;
-  padding: 18rpx 20rpx;
+  min-height: 128rpx;
+  padding: 20rpx 22rpx;
+  border: 1rpx solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
+  transition: background 0.12s var(--ease-out);
 }
 
 .pet-item-img {
@@ -134,9 +137,40 @@
   flex-shrink: 0;
 }
 
+.pet-item-body {
+  min-width: 0;
+}
+
 .pet-item-top {
   gap: 10rpx;
   margin-bottom: 4rpx;
+}
+
+.pet-item-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pet-item-meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pet-item-note {
+  margin-top: 6rpx;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pet-item-arrow {
+  color: var(--brand-warm-dark);
+  font-size: 24rpx;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pet-species-tag {
@@ -146,6 +180,7 @@
   color: var(--ink-secondary);
   font-size: 22rpx;
   font-weight: 600;
+  flex-shrink: 0;
 }
 
 .pet-flags {
@@ -333,4 +368,10 @@
 
 .save-addr-btn {
   margin-top: 28rpx;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-item {
+    transition: none;
+  }
 }

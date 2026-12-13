@@ -418,8 +418,276 @@ describe("users HTTP router & ops", () => {
       headers: { Authorization: `Bearer ${owner.token}` },
     });
     expect(petsList.status).toBe(200);
-    const petsJson = (await petsList.json()) as { data: { name: string }[] };
+    const petsJson = (await petsList.json()) as {
+      data: { id: string; name: string }[];
+    };
     expect(petsJson.data.map((pet) => pet.name)).toEqual(["糯米", "豆豆"]);
+
+    const catId = petsJson.data[0]?.id ?? "";
+    const otherUser = await createTestUserSession(t, {
+      user: { name: "其他宠主" },
+    });
+
+    const missingPetRes = await fetchUsers("/v1/pets/not_a_valid_id", {
+      headers: { Authorization: `Bearer ${owner.token}` },
+    });
+    expect(missingPetRes.status).toBe(404);
+
+    const otherGetPetRes = await fetchUsers(`/v1/pets/${catId}`, {
+      headers: { Authorization: `Bearer ${otherUser.token}` },
+    });
+    expect(otherGetPetRes.status).toBe(403);
+
+    const otherUpdatePetRes = await fetchUsers(
+      `/v1/pets/${catId}`,
+      jsonInit({ name: "越权改名", species: "猫" }, otherUser.token),
+    );
+    expect(otherUpdatePetRes.status).toBe(403);
+
+    const ownerGetPetRes = await fetchUsers(`/v1/pets/${catId}`, {
+      headers: { Authorization: `Bearer ${owner.token}` },
+    });
+    expect(ownerGetPetRes.status).toBe(200);
+    expect(await ownerGetPetRes.json()).toMatchObject({
+      data: {
+        age: "2岁",
+        breed: "英短",
+        flags: ["怕生"],
+        id: catId,
+        image: "/assets/pets/cat.jpg",
+        name: "糯米",
+        note: "只吃冻干",
+        species: "猫",
+      },
+    });
+
+    const switchSpeciesDefaultImg = await fetchUsers(
+      `/v1/pets/${catId}`,
+      jsonInit(
+        {
+          age: "3岁",
+          breed: "柯基",
+          flags: [" 温顺粘人 ", "温顺粘人", ""],
+          name: "糯米团子",
+          note: "每天散步两次",
+          species: "狗",
+        },
+        owner.token,
+      ),
+    );
+    expect(switchSpeciesDefaultImg.status).toBe(200);
+    expect(await switchSpeciesDefaultImg.json()).toMatchObject({
+      data: {
+        age: "3岁",
+        breed: "柯基",
+        flags: ["温顺粘人"],
+        id: catId,
+        image: "/assets/pets/dog.jpg",
+        name: "糯米团子",
+        note: "每天散步两次",
+        species: "狗",
+      },
+    });
+
+    const updatedAtBeforeNoOp = await t.run(async (ctx) => {
+      const pid = ctx.db.normalizeId("pets", catId);
+
+      return pid !== null ? (await ctx.db.get("pets", pid))?.updatedAt : null;
+    });
+
+    const noOpUpdate = await fetchUsers(
+      `/v1/pets/${catId}`,
+      jsonInit(
+        {
+          age: "3岁",
+          breed: "柯基",
+          flags: ["温顺粘人"],
+          name: "糯米团子",
+          note: "每天散步两次",
+          species: "狗",
+        },
+        owner.token,
+      ),
+    );
+    expect(noOpUpdate.status).toBe(200);
+    const updatedAtAfterNoOp = await t.run(async (ctx) => {
+      const pid = ctx.db.normalizeId("pets", catId);
+
+      return pid !== null ? (await ctx.db.get("pets", pid))?.updatedAt : null;
+    });
+    expect(updatedAtAfterNoOp).toBe(updatedAtBeforeNoOp);
+
+    const { foreignStorageId, ownedStorageId } = await t.run(async (ctx) => {
+      const ownId = await ctx.storage.store(new Blob([new Uint8Array([1, 2])]));
+      const otherId = await ctx.storage.store(
+        new Blob([new Uint8Array([3, 4])]),
+      );
+      await ctx.db.insert("uploads", {
+        mimeType: "image/png",
+        originalName: "own-pet.png",
+        ownerId: owner.userId,
+        sizeBytes: 2,
+        storageId: ownId,
+      });
+      await ctx.db.insert("uploads", {
+        mimeType: "image/png",
+        originalName: "other-pet.png",
+        ownerId: otherUser.userId,
+        sizeBytes: 2,
+        storageId: otherId,
+      });
+
+      return { foreignStorageId: otherId, ownedStorageId: ownId };
+    });
+
+    const foreignPhotoUpdate = await fetchUsers(
+      `/v1/pets/${catId}`,
+      jsonInit(
+        {
+          image: `storage:${foreignStorageId}`,
+          name: "糯米团子",
+          species: "狗",
+        },
+        owner.token,
+      ),
+    );
+    expect(foreignPhotoUpdate.status).toBe(403);
+
+    const uploadPhotoUpdate = await fetchUsers(
+      `/v1/pets/${catId}`,
+      jsonInit(
+        {
+          age: "3岁",
+          breed: "英短",
+          flags: ["温顺粘人"],
+          image: `storage:${ownedStorageId}`,
+          name: "糯米",
+          note: "爱喝流动水",
+          species: "猫",
+        },
+        owner.token,
+      ),
+    );
+    expect(uploadPhotoUpdate.status).toBe(200);
+    const uploadPhotoJson = (await uploadPhotoUpdate.json()) as {
+      data: { image: string };
+    };
+    expect(uploadPhotoJson.data.image).toMatch(/^https?:\/\//);
+
+    const omitImagePreservePhoto = await fetchUsers(
+      `/v1/pets/${catId}`,
+      jsonInit(
+        {
+          age: "3岁半",
+          breed: "英短",
+          flags: ["温顺粘人", "爱玩互动"],
+          name: "糯米",
+          note: "爱喝流动水",
+          species: "狗",
+        },
+        owner.token,
+      ),
+    );
+    expect(omitImagePreservePhoto.status).toBe(200);
+    expect(await omitImagePreservePhoto.json()).toMatchObject({
+      data: { image: uploadPhotoJson.data.image, species: "狗" },
+    });
+
+    const echoResolvedPhoto = await fetchUsers(
+      `/v1/pets/${catId}`,
+      jsonInit(
+        {
+          age: "3岁半",
+          breed: "英短",
+          flags: ["温顺粘人"],
+          image: uploadPhotoJson.data.image,
+          name: "糯米",
+          note: "保留已解析头像",
+          species: "猫",
+        },
+        owner.token,
+      ),
+    );
+    expect(echoResolvedPhoto.status).toBe(200);
+
+    const clearPhotoResetDefault = await fetchUsers(
+      `/v1/pets/${catId}`,
+      jsonInit(
+        {
+          age: "3岁半",
+          breed: "英短",
+          flags: ["温顺粘人"],
+          image: "",
+          name: "糯米",
+          note: "恢复默认图",
+          species: "猫",
+        },
+        owner.token,
+      ),
+    );
+    expect(clearPhotoResetDefault.status).toBe(200);
+    expect(await clearPhotoResetDefault.json()).toMatchObject({
+      data: { image: "/assets/pets/cat.jpg" },
+    });
+
+    const badBreed = await fetchUsers(
+      `/v1/pets/${catId}`,
+      jsonInit(
+        { breed: "猫".repeat(31), name: "糯米", species: "猫" },
+        owner.token,
+      ),
+    );
+    expect(badBreed.status).toBe(400);
+
+    const badAge = await fetchUsers(
+      `/v1/pets/${catId}`,
+      jsonInit(
+        { age: "岁".repeat(21), name: "糯米", species: "猫" },
+        owner.token,
+      ),
+    );
+    expect(badAge.status).toBe(400);
+
+    const badFlagLen = await fetchUsers(
+      `/v1/pets/${catId}`,
+      jsonInit(
+        { flags: ["标".repeat(21)], name: "糯米", species: "猫" },
+        owner.token,
+      ),
+    );
+    expect(badFlagLen.status).toBe(400);
+
+    const tooManyFlags = await fetchUsers(
+      `/v1/pets/${catId}`,
+      jsonInit(
+        {
+          flags: Array.from({ length: 13 }, (_, idx) => `标签${String(idx)}`),
+          name: "糯米",
+          species: "猫",
+        },
+        owner.token,
+      ),
+    );
+    expect(tooManyFlags.status).toBe(400);
+
+    const externalImageUpdate = await fetchUsers(
+      `/v1/pets/${catId}`,
+      jsonInit(
+        {
+          image: "https://evil.example.com/other.jpg",
+          name: "糯米",
+          species: "猫",
+        },
+        owner.token,
+      ),
+    );
+    expect(externalImageUpdate.status).toBe(400);
+
+    const updateNonexistentPet = await fetchUsers(
+      "/v1/pets/invalid_pet_id",
+      jsonInit({ name: "糯米", species: "猫" }, owner.token),
+    );
+    expect(updateNonexistentPet.status).toBe(404);
   });
 
   test("handles sitter profile, location, nearby/match discovery, and blind rating privacy", async () => {

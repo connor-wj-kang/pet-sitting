@@ -47,6 +47,16 @@ const createPetRequestSchema = z.object({
   species: z.string().optional().default(""),
 });
 
+const updatePetRequestSchema = z.object({
+  age: z.string().optional().default(""),
+  breed: z.string().optional().default(""),
+  flags: z.array(z.string()).optional().default([]),
+  image: z.string().optional(),
+  name: z.string().optional().default(""),
+  note: z.string().optional().default(""),
+  species: z.string().optional().default(""),
+});
+
 const registerSitterRequestSchema = z
   .object({
     acceptedCategories: z.array(z.string()).optional(),
@@ -180,6 +190,35 @@ usersHttp.post("/pets", requireUserMiddleware, async (c) => {
   });
 
   return okData(c, pet, 201);
+});
+
+usersHttp.get("/pets/:id", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  const pet = await c.env.runQuery(internal.users.ops.getPet, {
+    ownerId: user._id,
+    petId: c.req.param("id"),
+  });
+
+  return okData(c, pet, 200);
+});
+
+usersHttp.post("/pets/:id", requireUserMiddleware, async (c) => {
+  const user = getCurrentUser(c);
+  const body = await parseJsonBody(c, updatePetRequestSchema);
+  const pet = await c.env.runMutation(internal.users.ops.updatePet, {
+    age: body.age,
+    breed: body.breed,
+    flags: body.flags,
+    ...(body.image !== undefined ? { image: body.image } : {}),
+    name: body.name,
+    note: body.note,
+    now: Date.now(),
+    ownerId: user._id,
+    petId: c.req.param("id"),
+    species: body.species,
+  });
+
+  return okData(c, pet, 200);
 });
 
 usersHttp.get("/sitters/nearby", requireUserMiddleware, async (c) => {

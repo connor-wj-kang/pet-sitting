@@ -79,7 +79,20 @@
                 </view>
             </scroll-view>
 
-            <view wx:else class="empty-pet" hover-class="tap-press" bindtap="goAddPet">
+            <view
+                wx:if="{{editablePet}}"
+                class="pet-edit-strip"
+                hover-class="row-hover"
+                data-id="{{editablePet.id}}"
+                bindtap="goEditPet"
+                aria-role="button"
+                aria-label="编辑 {{editablePet.name}} 的名片"
+            >
+                <text class="tiny muted pet-edit-strip-text">{{editablePet.summary}}</text>
+                <text class="pet-edit-strip-action">编辑名片 ›</text>
+            </view>
+
+            <view wx:if="{{!pets.length}}" class="empty-pet" hover-class="tap-press" bindtap="goAddPet">
                 <view class="empty-pet-icon">＋</view>
                 <view class="grow">
                     <view class="small bold">先给毛孩子建一张名片</view>

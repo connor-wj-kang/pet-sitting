@@ -17,6 +17,11 @@ Component({
   },
   methods: {
     onBack() {
+      if (this.data.customBack) {
+        this.triggerEvent("back");
+        return;
+      }
+
       const pages = getCurrentPages();
 
       if (pages.length > 1) {
@@ -33,6 +38,7 @@ Component({
   },
   properties: {
     back: { type: Boolean, value: false },
+    customBack: { type: Boolean, value: false },
     fallbackUrl: { type: String, value: "/pages/owner/home/index" },
     rightIcon: { type: String, value: "" },
     rightText: { type: String, value: "" },
