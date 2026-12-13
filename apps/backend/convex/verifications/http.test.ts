@@ -135,9 +135,28 @@ describe("verifications HTTP router & ops", () => {
       api.verifications.admin.listStudentVerifications,
       { paginationOpts: { cursor: null, numItems: 10 }, status: "PENDING" },
     );
-    expect(adminList.page[0]?.realName).toBe("陈小雅");
-    expect(adminList.page[0]?.chsiCode).toBe("AB12CD34EF56");
-    expect(adminList.page[0]?.studentNoMasked).toBe("*******0899");
+    const pendingItem = adminList.page[0];
+    expect(pendingItem?.realNameMasked).toBe("陈*雅");
+    expect(pendingItem?.chsiCodeMasked).toBe("AB******EF56");
+    expect(pendingItem?.studentNoMasked).toBe("*******0899");
+    expect("realName" in (pendingItem ?? {})).toBe(false);
+    expect("chsiCode" in (pendingItem ?? {})).toBe(false);
+    expect("studentNo" in (pendingItem ?? {})).toBe(false);
+
+    if (!pendingItem) {
+      expect.unreachable("Expected pending student verification item");
+    }
+
+    const revealed = await asAdmin.mutation(
+      api.verifications.admin.revealStudentPii,
+      { id: pendingItem._id },
+    );
+    expect(revealed).toEqual({
+      chsiCode: "AB12CD34EF56",
+      id: pendingItem._id,
+      realName: "陈小雅",
+      studentNo: "2024-010899",
+    });
 
     const duplicatePending = await fetchVerif(
       "/v1/student/verification",

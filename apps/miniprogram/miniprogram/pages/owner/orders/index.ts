@@ -60,7 +60,7 @@ Page<OwnerOrdersPageData, OwnerOrdersPageCustom>({
   goTask(event) {
     const { id = "", orderId = "", status = "" } = event.currentTarget.dataset;
 
-    if (["BIDDING", "PENDING_PAYMENT"].includes(status)) {
+    if (["BIDDING", "PENDING_PAYMENT"].includes(status) || !orderId) {
       void wx.navigateTo({ url: `/pages/owner/task/index?id=${id}` });
       return;
     }

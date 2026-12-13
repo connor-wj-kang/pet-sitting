@@ -148,31 +148,36 @@ describe("WithdrawalsPageClient", () => {
 
     const dialog = await screen.findByRole("dialog");
     await user.type(
-      within(dialog).getByLabelText("渠道打款单号（可选）"),
-      "wx_pay_9001",
-    );
-    await user.type(
       within(dialog).getByLabelText("打款备注（可选）"),
       "财务批次已打款",
     );
     await user.click(
-      within(dialog).getByRole("button", { name: "确认通过打款" }),
+      within(dialog).getByRole("button", { name: "确认发起转账" }),
     );
 
     expect(
-      convexClient.getMutationCalls(api.marketplace.admin.processWithdrawal),
+      convexClient.getActionCalls(api.marketplace.admin.approveWithdrawal),
     ).toEqual([
       {
-        action: "APPROVE",
-        channelOrderId: "wx_pay_9001",
         id: "withdrawal_mock_01",
         note: "财务批次已打款",
       },
     ]);
 
+    await user.click(screen.getByRole("tab", { name: "待确认收款" }));
+    expect(await screen.findByText("周同学")).toBeVisible();
+
+    const waitConfirmRow = getRowOrThrow("周同学");
+    await user.click(
+      within(waitConfirmRow).getByRole("button", { name: "同步状态" }),
+    );
+
+    expect(
+      convexClient.getActionCalls(api.marketplace.admin.syncWithdrawal),
+    ).toEqual([{ id: "withdrawal_mock_01" }]);
+
     await user.click(screen.getByRole("tab", { name: "已打款" }));
     expect(await screen.findByText("周同学")).toBeVisible();
-    expect(screen.getByText("渠道单号：wx_pay_9001")).toBeVisible();
   });
 
   test("rejects a pending withdrawal through ReasonDialog", async () => {
@@ -192,10 +197,9 @@ describe("WithdrawalsPageClient", () => {
     await user.click(within(dialog).getByRole("button", { name: "确认驳回" }));
 
     expect(
-      convexClient.getMutationCalls(api.marketplace.admin.processWithdrawal),
+      convexClient.getMutationCalls(api.marketplace.admin.rejectWithdrawal),
     ).toEqual([
       {
-        action: "REJECT",
         id: "withdrawal_mock_01",
         note: "收款账户风控复核未通过",
       },
@@ -203,6 +207,49 @@ describe("WithdrawalsPageClient", () => {
 
     await user.click(screen.getByRole("tab", { name: "已驳回" }));
     expect(await screen.findByText("收款账户风控复核未通过")).toBeVisible();
+  });
+
+  test("cancels a wait-user-confirm withdrawal through ReasonDialog", async () => {
+    const convexClient = createDefaultMockConvexClient();
+    const { user } = renderWithProviders(<WithdrawalsPageClient />, {
+      convexClient,
+    });
+
+    const row = getRowOrThrow("周同学");
+    await user.click(within(row).getByRole("button", { name: "通过打款" }));
+    const approveDialog = await screen.findByRole("dialog");
+    await user.click(
+      within(approveDialog).getByRole("button", { name: "确认发起转账" }),
+    );
+
+    await user.click(screen.getByRole("tab", { name: "待确认收款" }));
+    const waitConfirmRow = getRowOrThrow("周同学");
+    await user.click(
+      within(waitConfirmRow).getByRole("button", { name: "撤销转账" }),
+    );
+
+    const cancelDialog = await screen.findByRole("dialog", {
+      name: "撤销微信商家转账",
+    });
+    await user.type(
+      within(cancelDialog).getByLabelText("撤销说明（可选）"),
+      "核对金额有误需撤销重发",
+    );
+    await user.click(
+      within(cancelDialog).getByRole("button", { name: "确认撤销转账" }),
+    );
+
+    expect(
+      convexClient.getActionCalls(api.marketplace.admin.cancelWithdrawal),
+    ).toEqual([
+      {
+        id: "withdrawal_mock_01",
+        reason: "核对金额有误需撤销重发",
+      },
+    ]);
+
+    await user.click(screen.getByRole("tab", { name: "已撤销" }));
+    expect(await screen.findByText("核对金额有误需撤销重发")).toBeVisible();
   });
 });
 

@@ -579,6 +579,31 @@ export const completeFaceIdVerificationTx = async (
   return await buildIdentityVerificationView(ctx, { ...matched, ...patch });
 };
 
+export const getVerifiedIdentityRealNameForUser = async (
+  ctx: MutationCtx | QueryCtx,
+  userId: Id<"users">,
+): Promise<null | string> => {
+  for await (const verification of ctx.db
+    .query("identityVerifications")
+    .withIndex("by_user_id", (q) => q.eq("userId", userId))
+    .order("desc")) {
+    if (verification.status === "VERIFIED") {
+      const piiKeys = await getConfiguredPiiKeySet();
+      const decrypted = (
+        await decryptPii(
+          PII_SCOPE_IDENTITY_NAME,
+          verification.realName,
+          piiKeys,
+        )
+      ).trim();
+
+      return decrypted.length > 0 ? decrypted : null;
+    }
+  }
+
+  return null;
+};
+
 export const buildIdentityVerificationsStream = (
   ctx: QueryCtx,
   filters: IdentityVerificationFilters,

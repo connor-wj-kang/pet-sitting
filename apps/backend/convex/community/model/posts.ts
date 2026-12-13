@@ -356,7 +356,7 @@ export const getPostForMachineReviewQuery = async (
 }> => {
   const post = await ctx.db.get("communityPosts", postId);
 
-  if (!post) {
+  if (!post || post.visibility !== "PUBLIC") {
     return null;
   }
 
@@ -383,8 +383,8 @@ export const getPostForAiModerationQuery = async (
 
   if (
     !post ||
-    (post.moderationStatus !== "PENDING" &&
-      post.moderationStatus !== "MACHINE_REVIEWING") ||
+    post.visibility !== "PUBLIC" ||
+    post.moderationStatus !== "PENDING" ||
     isAiReviewedPost(post)
   ) {
     return null;
@@ -495,11 +495,15 @@ export const createPostTx = async (
   const totalImageCount =
     resolvedMedia.imageStorageIds.length + resolvedMedia.imageUrls.length;
 
+  const mood = normalizeMood(args.mood);
+  const visibility = normalizeVisibility(args.visibility);
   const policy = getModerationPolicyFromEnv();
-  const machineReviewEnabled = isWeChatMachineReviewEnabled();
-  const review = machineReviewEnabled
-    ? reviewLocalContent(policy, content, totalImageCount)
-    : reviewContent(policy, content, totalImageCount);
+  const machineReviewEnabled =
+    visibility === "PUBLIC" && isWeChatMachineReviewEnabled();
+  const review =
+    visibility === "PRIVATE" || machineReviewEnabled
+      ? reviewLocalContent(policy, content, totalImageCount)
+      : reviewContent(policy, content, totalImageCount);
 
   if (review.action === "REJECT") {
     throw createAppError(
@@ -530,7 +534,11 @@ export const createPostTx = async (
   let moderationReason = review.reasons.join("；");
   let moderationRisk = review.level;
 
-  if (!machineReviewEnabled && review.action === "APPROVE") {
+  if (visibility === "PRIVATE") {
+    moderationStatus = "APPROVED";
+    moderationReason = "";
+    moderationRisk = "LOW";
+  } else if (!machineReviewEnabled && review.action === "APPROVE") {
     moderationStatus = "APPROVED";
     moderationReason = "";
   }
@@ -545,8 +553,6 @@ export const createPostTx = async (
     }
   }
 
-  const mood = normalizeMood(args.mood);
-  const visibility = normalizeVisibility(args.visibility);
   const milestoneText = truncateChars(
     (args.milestoneText ?? "").trim(),
     MAX_COMMUNITY_MILESTONE_CHARS,
@@ -645,15 +651,21 @@ export const applyMachineTextReviewTx = async (
         nextStatus = "REJECTED";
         nextRisk = "HIGH";
         nextReason = local.reasons.join("；");
+      } else if (submissionImages.length > 0) {
+        nextStatus = "PENDING";
+        nextRisk =
+          local.action === "REVIEW"
+            ? higherRisk(nextRisk, local.level)
+            : higherRisk(nextRisk, "MEDIUM");
+        nextReason =
+          local.action === "REVIEW"
+            ? `${local.reasons.join("；")}；图片机器审核提交中`
+            : "图片机器审核提交中";
+        needsImages = true;
       } else if (local.action === "REVIEW") {
         nextStatus = "PENDING";
         nextRisk = higherRisk(nextRisk, local.level);
         nextReason = local.reasons.join("；");
-      } else if (submissionImages.length > 0) {
-        nextStatus = "PENDING";
-        nextRisk = higherRisk(nextRisk, "MEDIUM");
-        nextReason = "图片机器审核提交中";
-        needsImages = true;
       } else if (policy.autoApproveText) {
         nextStatus = "APPROVED";
         nextRisk = "LOW";

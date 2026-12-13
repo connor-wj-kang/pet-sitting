@@ -6,8 +6,14 @@ import { formatDateStamp, getMoodTheme } from "./moment-card.js";
 export type DecoratedBid = BidInput & {
   avatar: string;
   distanceText: string;
+  ownerFeeFen: number;
+  ownerFeeRateText: string;
+  ownerFeeText: string;
+  ownerPayFen: number;
+  ownerPayText: string;
   priceText: string;
   ratingText: string;
+  tierLabel: string;
 };
 
 export type DecoratedPost = Omit<PostInput, "author" | "images"> & {
@@ -43,7 +49,7 @@ export type DecoratedPost = Omit<PostInput, "author" | "images"> & {
 
 export type DecoratedTask = Omit<
   TaskInput,
-  "fulfillment" | "pet" | "photos"
+  "fulfillment" | "pet" | "photos" | "visits"
 > & {
   amountText: string;
   baseAmountText: string;
@@ -52,14 +58,20 @@ export type DecoratedTask = Omit<
   canPay: boolean;
   canRefund: boolean;
   categoryLabel: string;
+  completedVisitsCount: number;
+  disputeStatusText: string;
   distanceText: string;
+  earlyBirdApplied: boolean;
   feeText: string;
   fulfillment: DecoratedFulfillment | null;
   hasOrder: boolean;
   isDone: boolean;
   isFulfilling: boolean;
+  isMultiDay: boolean;
   isWalking: boolean;
   orderStatusText: string;
+  ownerFeeFen: number;
+  ownerFeeRateText: string;
   ownerFeeText: string;
   paymentStatusText: string;
   payRemainingText: string;
@@ -75,14 +87,50 @@ export type DecoratedTask = Omit<
   serviceTitle: string;
   settlementStatusClass: string;
   settlementStatusText: string;
+  sitterFeeBps: number;
+  sitterFeeRateText: string;
   sitterFeeText: string;
   statusClass: string;
   statusText: string;
   studentReceiveText: string;
+  tierLabel: string;
   visitDays: number;
   visitDaysText: string;
+  visitProgressText: string;
+  visits: DecoratedTaskVisit[];
   winnerAvatar: string;
   winnerName: string;
+};
+
+export type DecoratedTaskVisit = {
+  allProofPhotos: string[];
+  arriveDistanceText: string;
+  arrivedTimeText: string;
+  arrivePhotoUrl: string;
+  checkInAt?: number | string;
+  checklistDone: string[];
+  checklistDoneCount: number;
+  checklistStatus: Array<{ done: boolean; label: string }>;
+  checklistTotalCount: number;
+  completedAt?: number | string;
+  dayIndex: number;
+  dayLabel: string;
+  durationSeconds: number;
+  durationText: string;
+  hasAnyProof: boolean;
+  id?: string;
+  isCompleted: boolean;
+  isInService: boolean;
+  isPending: boolean;
+  leaveDistanceText: string;
+  leavePhotoUrl: string;
+  leftTimeText: string;
+  photoUrls: string[];
+  shortDateText: string;
+  status: string;
+  statusText: string;
+  timeWindow: string;
+  visitDate: string;
 };
 
 export type PostInput = {
@@ -106,6 +154,22 @@ export type PostInput = {
   petId?: string;
   petName?: string;
   visibility?: string;
+};
+
+export type PricingBreakdownInput = {
+  baseAmountFen: number;
+  earlyBirdApplied?: boolean;
+  ownerFeeBps?: number;
+  ownerFeeCapFen?: number;
+  ownerFeeFen: number;
+  ownerPayFen: number;
+  platformRevenueFen?: number;
+  repeatOrderCount?: number;
+  serviceCategory?: string;
+  sitterFeeBps?: number;
+  sitterFeeFen?: number;
+  sitterPayoutFen?: number;
+  tierLabel?: string;
 };
 
 export type TaskInput = {
@@ -136,6 +200,7 @@ export type TaskInput = {
   pet?: null | TaskPetInput;
   photos?: string[];
   priceFen?: number;
+  pricing?: null | PricingBreakdownInput;
   rated?: boolean;
   refund?: null | { amountFen?: number; reason?: string; status: string };
   remainingSec?: number;
@@ -147,6 +212,7 @@ export type TaskInput = {
   status: string;
   timeWindow?: string;
   visitDays?: number;
+  visits?: TaskVisitInput[];
   walkDurationMinutes?: number;
   winner?: null | {
     avatar?: string;
@@ -160,6 +226,7 @@ type BidInput = {
   id?: string;
   message?: string;
   priceFen: number;
+  pricing?: null | PricingBreakdownInput;
   student: {
     avatar?: string;
     distanceKm?: number;
@@ -227,6 +294,28 @@ type TaskPetInput = {
   name?: string;
   note?: string;
   species?: string;
+};
+
+type TaskVisitInput = {
+  arriveDistanceM?: number;
+  arrivePhoto?: string;
+  checkInAt?: number | string;
+  checkInLat?: number;
+  checkInLng?: number;
+  checklistDone?: string[];
+  completedAt?: number | string;
+  dayIndex: number;
+  durationSeconds?: number;
+  id?: string;
+  leaveDistanceM?: number;
+  leavePhoto?: string;
+  notes?: string;
+  orderId?: string;
+  photos?: string[];
+  status: string;
+  taskId?: string;
+  timeWindow?: string;
+  visitDate?: string;
 };
 
 const STATUS_META: Record<string, StatusMetaEntry> = {
@@ -307,6 +396,21 @@ const formatDurationText = (seconds?: null | number): string => {
   return `${mins} 分 ${secs} 秒`;
 };
 
+const DISPUTE_STATUS_TEXT: Record<string, string> = {
+  OPEN: "待平台介入",
+  RESOLVED_REFUND: "已裁决退款",
+  RESOLVED_RELEASE: "已裁决放款",
+  UNDER_REVIEW: "平台核查中",
+};
+
+const formatRatePercent = (bps?: null | number): string => {
+  const value = Math.max(0, Number(bps || 0)) / 100;
+
+  return Number.isInteger(value)
+    ? `${String(value)}%`
+    : `${String(Number(value.toFixed(2)))}%`;
+};
+
 const BADGE_LABELS: Record<string, string> = {
   COLLEGE_VERIFIED: "高校学籍徽章",
   EARLY_BIRD: "早鸟宠护师",
@@ -385,6 +489,80 @@ const decorateFulfillment = (task: TaskInput): DecoratedFulfillment | null => {
   };
 };
 
+const formatShortDate = (dateText?: string): string => {
+  const trimmed = (dateText ?? "").trim();
+  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(trimmed);
+
+  return match ? `${match[1]}-${match[2]}` : trimmed;
+};
+
+const decorateTaskVisit = (
+  visit: TaskVisitInput,
+  task: TaskInput,
+): DecoratedTaskVisit => {
+  const arrivePhotoUrl = visit.arrivePhoto ? mediaUrl(visit.arrivePhoto) : "";
+  const leavePhotoUrl = visit.leavePhoto ? mediaUrl(visit.leavePhoto) : "";
+  const photoUrls = (visit.photos || []).map(mediaUrl);
+  const allProofPhotos = [arrivePhotoUrl, ...photoUrls, leavePhotoUrl].filter(
+    Boolean,
+  );
+  const isCompleted = visit.status === "COMPLETED";
+  const isInService = visit.status === "IN_SERVICE";
+  const isPending = !isCompleted && !isInService;
+  const checklistDone = Array.isArray(visit.checklistDone)
+    ? visit.checklistDone
+    : [];
+  const checklistDoneMap: Record<string, boolean> = {};
+
+  for (const label of checklistDone) {
+    checklistDoneMap[label] = true;
+  }
+
+  const checklistStatus = (task.checklist || []).map((label) => ({
+    done:
+      Boolean(checklistDoneMap[label]) ||
+      (isCompleted && checklistDone.length === 0),
+    label,
+  }));
+  const arriveDistanceM = visit.arriveDistanceM ?? 0;
+  const leaveDistanceM = visit.leaveDistanceM ?? 0;
+  const durationSeconds = Math.max(0, Number(visit.durationSeconds || 0));
+
+  return {
+    allProofPhotos,
+    arriveDistanceText:
+      arriveDistanceM > 0 ? `${arriveDistanceM}m` : "≤500m 现场",
+    arrivedTimeText: formatClock(visit.checkInAt),
+    arrivePhotoUrl,
+    checkInAt: visit.checkInAt,
+    checklistDone,
+    checklistDoneCount: checklistStatus.filter((i) => i.done).length,
+    checklistStatus,
+    checklistTotalCount: checklistStatus.length,
+    completedAt: visit.completedAt,
+    dayIndex: visit.dayIndex,
+    dayLabel: `第 ${visit.dayIndex} 天`,
+    durationSeconds,
+    durationText: formatDurationText(durationSeconds),
+    hasAnyProof: Boolean(
+      visit.checkInAt || arrivePhotoUrl || photoUrls.length || leavePhotoUrl,
+    ),
+    id: visit.id,
+    isCompleted,
+    isInService,
+    isPending,
+    leaveDistanceText: leaveDistanceM > 0 ? `${leaveDistanceM}m` : "≤500m 现场",
+    leavePhotoUrl,
+    leftTimeText: formatClock(visit.completedAt),
+    photoUrls,
+    shortDateText: formatShortDate(visit.visitDate),
+    status: visit.status,
+    statusText: isCompleted ? "已完成" : isInService ? "服务中" : "待上门",
+    timeWindow: visit.timeWindow || task.timeWindow || "",
+    visitDate: visit.visitDate || "",
+  };
+};
+
 const decorateTask = (task: TaskInput): DecoratedTask => {
   const meta = STATUS_META[task.status] ?? {
     text: task.status,
@@ -405,7 +583,19 @@ const decorateTask = (task: TaskInput): DecoratedTask => {
   const services = task.services || [];
   const isWalking = task.serviceCategory === "WALKING";
   const visitDays = Number(task.visitDays || 1);
+  const visits = (task.visits || [])
+    .slice()
+    .sort((a, b) => a.dayIndex - b.dayIndex)
+    .map((visit) => decorateTaskVisit(visit, task));
+  const completedVisitsCount = visits.filter((v) => v.isCompleted).length;
+  const totalDays = Math.max(visitDays, visits.length);
+  const isMultiDay = totalDays > 1;
   const fulfillment = decorateFulfillment(task);
+  const disputeStatus = task.dispute?.status || "";
+  const ownerFeeFen = task.order
+    ? (task.order.ownerFeeFen ?? 0)
+    : (task.pricing?.ownerFeeFen ?? 0);
+  const sitterFeeBps = task.pricing?.sitterFeeBps ?? 0;
   const winner = task.winner
     ? {
         ...task.winner,
@@ -432,10 +622,15 @@ const decorateTask = (task: TaskInput): DecoratedTask => {
       !task.refund,
     ),
     categoryLabel: isWalking ? "上门遛狗" : "上门喂养",
+    completedVisitsCount,
+    disputeStatusText: disputeStatus
+      ? (DISPUTE_STATUS_TEXT[disputeStatus] ?? disputeStatus)
+      : "",
     distanceText:
       task.distanceKm !== undefined && task.distanceKm !== null
         ? Number(task.distanceKm).toFixed(1)
         : "",
+    earlyBirdApplied: Boolean(task.pricing?.earlyBirdApplied),
     feeText: task.order ? money(task.order.feeFen) : "",
     fulfillment,
     hasOrder: Boolean(task.order),
@@ -446,11 +641,14 @@ const decorateTask = (task: TaskInput): DecoratedTask => {
       "IN_SERVICE",
       "PENDING_CONFIRM",
     ].includes(task.status),
+    isMultiDay,
     isWalking,
     orderStatusText: task.order
       ? (STATUS_META[task.order.status] ?? { text: task.order.status }).text
       : "",
-    ownerFeeText: task.order ? money(task.order.ownerFeeFen || 0) : "0",
+    ownerFeeFen,
+    ownerFeeRateText: formatRatePercent(task.pricing?.ownerFeeBps ?? 0),
+    ownerFeeText: money(ownerFeeFen),
     paymentStatusText:
       task.order && task.order.paymentStatus
         ? (
@@ -479,29 +677,48 @@ const decorateTask = (task: TaskInput): DecoratedTask => {
         : "上门照护",
     settlementStatusClass: settleMeta ? `status-${settleMeta.tone}` : "",
     settlementStatusText: settleMeta ? settleMeta.text : "",
+    sitterFeeBps,
+    sitterFeeRateText: formatRatePercent(sitterFeeBps),
     sitterFeeText: task.order ? money(task.order.sitterFeeFen || 0) : "0",
     statusClass: `status-${meta.tone}`,
     statusText: meta.text,
     studentReceiveText: task.order ? money(task.order.studentFen) : "",
+    tierLabel: task.pricing?.tierLabel || "",
     visitDays,
     visitDaysText: visitDays > 1 ? `连约 ${visitDays} 天` : "单日服务",
+    visitProgressText: isMultiDay
+      ? `已完成 ${completedVisitsCount}/${totalDays} 天`
+      : "",
+    visits,
     winner,
     winnerAvatar: winner ? winner.avatar : "",
     winnerName: winner?.name || "",
   };
 };
 
-const decorateBid = (bid: BidInput): DecoratedBid => ({
-  ...bid,
-  avatar: mediaUrl(bid.student.avatar),
-  distanceText: Number(bid.student.distanceKm || 0).toFixed(1),
-  priceText: money(bid.priceFen),
-  ratingText: Number(bid.student.rating || 0).toFixed(1),
-  student: {
-    ...bid.student,
+const decorateBid = (bid: BidInput): DecoratedBid => {
+  const ownerFeeFen = bid.pricing ? bid.pricing.ownerFeeFen : 0;
+  const ownerPayFen = bid.pricing ? bid.pricing.ownerPayFen : bid.priceFen;
+  const rating = Number(bid.student.rating || 0);
+
+  return {
+    ...bid,
     avatar: mediaUrl(bid.student.avatar),
-  },
-});
+    distanceText: Number(bid.student.distanceKm || 0).toFixed(1),
+    ownerFeeFen,
+    ownerFeeRateText: formatRatePercent(bid.pricing?.ownerFeeBps ?? 0),
+    ownerFeeText: money(ownerFeeFen),
+    ownerPayFen,
+    ownerPayText: money(ownerPayFen),
+    priceText: money(bid.priceFen),
+    ratingText: rating > 0 ? rating.toFixed(1) : "新入驻",
+    student: {
+      ...bid.student,
+      avatar: mediaUrl(bid.student.avatar),
+    },
+    tierLabel: bid.pricing?.tierLabel || "",
+  };
+};
 
 const tapFeedback = (): void => {
   if (typeof wx.vibrateShort === "function") {
@@ -628,7 +845,9 @@ export {
   decorateBid,
   decoratePost,
   decorateTask,
+  DISPUTE_STATUS_TEXT,
   fmtTime,
+  formatRatePercent,
   isPostInput,
   isTaskInput,
   money,

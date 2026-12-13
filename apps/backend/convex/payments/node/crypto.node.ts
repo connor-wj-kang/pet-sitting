@@ -5,6 +5,7 @@ import {
   createDecipheriv,
   createPrivateKey,
   createPublicKey,
+  publicEncrypt,
   sign,
   verify,
   X509Certificate,
@@ -108,6 +109,20 @@ export const verifyRsaSha256 = (
     },
     signatureBytes,
   );
+};
+
+export const encryptWeChatSensitiveField = (
+  publicKey: KeyObject,
+  plaintext: string,
+): string => {
+  return publicEncrypt(
+    {
+      key: publicKey,
+      oaepHash: "sha1",
+      padding: constants.RSA_PKCS1_OAEP_PADDING,
+    },
+    Buffer.from(plaintext, "utf8"),
+  ).toString("base64");
 };
 
 export const decryptWeChatResource = (

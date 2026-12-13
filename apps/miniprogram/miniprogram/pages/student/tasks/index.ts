@@ -59,6 +59,7 @@ const MY_BID_STATUS_TEXT: Record<string, string> = {
 
 const DEAL_STATUSES = [
   "BOOKED",
+  "DISPUTED",
   "IN_SERVICE",
   "PENDING_CONFIRM",
   "COMPLETED",

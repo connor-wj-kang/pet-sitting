@@ -1,9 +1,9 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "../_generated/server";
+import type { ActionCtx, MutationCtx, QueryCtx } from "../_generated/server";
 
-import { components } from "../_generated/api";
+import { components, internal } from "../_generated/api";
 import { createAppError } from "./errors";
 
 export type AdminActor = {
@@ -42,8 +42,12 @@ export const getOptionalAdmin = async (
 };
 
 export const requireAdmin = async (
-  ctx: MutationCtx | QueryCtx,
+  ctx: ActionCtx | MutationCtx | QueryCtx,
 ): Promise<AdminActor> => {
+  if (!("db" in ctx)) {
+    return await ctx.runQuery(internal.adminAuth.ops.getRequiredAdmin, {});
+  }
+
   const admin = await getOptionalAdmin(ctx);
 
   if (!admin) {
@@ -58,7 +62,7 @@ export const requireAdmin = async (
 };
 
 export const requireSuperAdmin = async (
-  ctx: MutationCtx | QueryCtx,
+  ctx: ActionCtx | MutationCtx | QueryCtx,
 ): Promise<AdminActor> => {
   const admin = await requireAdmin(ctx);
 

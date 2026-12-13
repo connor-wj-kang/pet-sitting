@@ -161,6 +161,14 @@
   font-weight: 600;
 }
 
+.bid-fee-note {
+  margin-top: 16rpx;
+  padding: 12rpx 18rpx;
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
 .bid-message {
   display: flex;
   align-items: flex-start;
@@ -189,6 +197,27 @@
 
 .no-bid {
   padding: 56rpx 28rpx;
+}
+
+.fee-breakdown {
+  margin-top: 20rpx;
+  padding: 18rpx 22rpx;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+}
+
+.fee-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 6rpx 0;
+}
+
+.fee-line-total {
+  margin-top: 8rpx;
+  padding-top: 12rpx;
+  border-top: 1rpx solid var(--border-subtle);
 }
 
 .cancel-link {

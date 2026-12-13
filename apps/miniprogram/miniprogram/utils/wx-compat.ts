@@ -5,6 +5,23 @@ type ChooseCompressedImagesOptions = {
   sourceType: Array<"album" | "camera">;
 };
 
+type MerchantTransferClaimOptions = {
+  appId: string;
+  mchId: string;
+  packageInfo: string;
+};
+
+type MerchantTransferClaimResult =
+  | {
+      cancelled: boolean;
+      message: string;
+      ok: false;
+      unsupported?: boolean;
+    }
+  | {
+      ok: true;
+    };
+
 type NavBarMetrics = {
   capsuleHeight: number;
   capsuleRightInset: number;
@@ -154,9 +171,85 @@ const getNavBarMetrics = (fallbackStatusBarHeight = 20): NavBarMetrics => {
   };
 };
 
+const openPrivacyContract = (): void => {
+  if (typeof wx.openPrivacyContract === "function") {
+    wx.openPrivacyContract({
+      fail: () => {
+        void wx.showToast({
+          icon: "none",
+          title: "当前环境暂无法打开隐私保护指引",
+        });
+      },
+    });
+    return;
+  }
+
+  void wx.showToast({
+    icon: "none",
+    title: "请升级微信版本后查看隐私保护指引",
+  });
+};
+
+const openPrivacyManagement = (): void => {
+  wx.showActionSheet({
+    itemList: ["查看《小程序隐私保护指引》", "管理定位、相册等系统授权"],
+    success: (result) => {
+      if (result.tapIndex === 0) {
+        openPrivacyContract();
+        return;
+      }
+
+      if (result.tapIndex === 1) {
+        void wx.openSetting({});
+      }
+    },
+  });
+};
+
+const requestMerchantTransfer = ({
+  appId,
+  mchId,
+  packageInfo,
+}: MerchantTransferClaimOptions): Promise<MerchantTransferClaimResult> =>
+  new Promise((resolve) => {
+    if (typeof wx.requestMerchantTransfer !== "function") {
+      resolve({
+        cancelled: false,
+        message: "当前微信版本暂不支持收款确认，请升级至最新版微信后重试",
+        ok: false,
+        unsupported: true,
+      });
+      return;
+    }
+
+    wx.requestMerchantTransfer({
+      appId,
+      fail: (error) => {
+        const errMsg = error.errMsg.trim();
+        const cancelled = errMsg.toLowerCase().includes("cancel");
+
+        resolve({
+          cancelled,
+          message: cancelled
+            ? "已取消确认收款，可稍后再次点击确认"
+            : errMsg || "拉起微信收款确认失败，请稍后重试",
+          ok: false,
+        });
+      },
+      mchId,
+      package: packageInfo,
+      success: () => {
+        resolve({ ok: true });
+      },
+    });
+  });
+
 export {
   chooseCompressedImages,
   getNavBarMetrics,
   getPlatform,
   getStatusBarHeight,
+  openPrivacyContract,
+  openPrivacyManagement,
+  requestMerchantTransfer,
 };

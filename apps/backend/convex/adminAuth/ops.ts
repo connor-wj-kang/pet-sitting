@@ -1,12 +1,29 @@
 import { v } from "convex/values";
 
 import { components } from "../_generated/api";
+import { internalQuery } from "../_generated/server";
+import { requireAdmin } from "../lib/auth";
 import { createAppError } from "../lib/errors";
 import { internalMutation } from "../lib/functions";
+import schema from "../schema";
+
+const adminActorValidator = v.object({
+  account: schema.doc("adminAccounts"),
+  actor: v.string(),
+  userId: v.id("adminAccounts"),
+});
 
 const usernamePasswordMethodValidator = v.object({
   name: v.literal("usernamePassword"),
   profile: v.object({}),
+});
+
+export const getRequiredAdmin = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    return await requireAdmin(ctx);
+  },
+  returns: adminActorValidator,
 });
 
 export const createAccount = internalMutation({

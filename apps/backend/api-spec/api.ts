@@ -96,17 +96,20 @@ export type PublicApiType = {
             | "LEAD_REMOVED"
             | "LEAD_UPDATED"
             | "LEGAL_DOCUMENT_UPDATED"
+            | "ORDER_CANCELLED_BY_ADMIN"
             | "REFUND_APPROVED"
             | "REFUND_COMPLETED"
             | "REFUND_FAILED"
             | "REFUND_REJECTED"
             | "SETTLEMENT_COMPLETED"
             | "SITTER_EARLY_BIRD_UPDATED"
+            | "STUDENT_PII_VIEWED"
             | "STUDENT_VERIFICATION_APPROVED"
             | "STUDENT_VERIFICATION_REJECTED"
             | "USER_DISABLED"
             | "USER_ENABLED"
             | "WITHDRAWAL_APPROVE"
+            | "WITHDRAWAL_CANCEL"
             | "WITHDRAWAL_REJECT";
           paginationOpts: {
             cursor: string | null;
@@ -137,17 +140,20 @@ export type PublicApiType = {
               | "LEAD_REMOVED"
               | "LEAD_UPDATED"
               | "LEGAL_DOCUMENT_UPDATED"
+              | "ORDER_CANCELLED_BY_ADMIN"
               | "REFUND_APPROVED"
               | "REFUND_COMPLETED"
               | "REFUND_FAILED"
               | "REFUND_REJECTED"
               | "SETTLEMENT_COMPLETED"
               | "SITTER_EARLY_BIRD_UPDATED"
+              | "STUDENT_PII_VIEWED"
               | "STUDENT_VERIFICATION_APPROVED"
               | "STUDENT_VERIFICATION_REJECTED"
               | "USER_DISABLED"
               | "USER_ENABLED"
               | "WITHDRAWAL_APPROVE"
+              | "WITHDRAWAL_CANCEL"
               | "WITHDRAWAL_REJECT";
             actor: string;
             detail: string;
@@ -606,6 +612,76 @@ export type PublicApiType = {
   };
   marketplace: {
     admin: {
+      approveWithdrawal: FunctionReference<
+        "action",
+        "public",
+        { id: Id<"withdrawalRequests">; note?: string },
+        {
+          _creationTime: number;
+          _id: Id<"withdrawalRequests">;
+          amountFen: number;
+          channel: "WECHAT_CHANGE";
+          channelOrderId: string;
+          feeFen: number;
+          netAmountFen: number;
+          note: string;
+          outBillNo?: string;
+          packageInfo?: string;
+          processedAt: number | null;
+          reviewedBy?: string;
+          settlementCount: number;
+          settlementIds: Array<Id<"settlementRecords">>;
+          sitterId: Id<"users">;
+          sitterName: string;
+          status:
+            | "CANCELLED"
+            | "FAILED"
+            | "PAID"
+            | "PENDING"
+            | "PROCESSING"
+            | "REJECTED"
+            | "WAIT_USER_CONFIRM";
+          transferFailReason?: string;
+          transferState?: string;
+          updatedAt: number;
+          wechatTransferBillNo?: string;
+        }
+      >;
+      cancelWithdrawal: FunctionReference<
+        "action",
+        "public",
+        { id: Id<"withdrawalRequests">; reason?: string },
+        {
+          _creationTime: number;
+          _id: Id<"withdrawalRequests">;
+          amountFen: number;
+          channel: "WECHAT_CHANGE";
+          channelOrderId: string;
+          feeFen: number;
+          netAmountFen: number;
+          note: string;
+          outBillNo?: string;
+          packageInfo?: string;
+          processedAt: number | null;
+          reviewedBy?: string;
+          settlementCount: number;
+          settlementIds: Array<Id<"settlementRecords">>;
+          sitterId: Id<"users">;
+          sitterName: string;
+          status:
+            | "CANCELLED"
+            | "FAILED"
+            | "PAID"
+            | "PENDING"
+            | "PROCESSING"
+            | "REJECTED"
+            | "WAIT_USER_CONFIRM";
+          transferFailReason?: string;
+          transferState?: string;
+          updatedAt: number;
+          wechatTransferBillNo?: string;
+        }
+      >;
       ensureDefaultFeeRules: FunctionReference<
         "mutation",
         "public",
@@ -800,7 +876,14 @@ export type PublicApiType = {
             maximumRowsRead?: number;
             numItems: number;
           };
-          status?: "PAID" | "PENDING" | "REJECTED";
+          status?:
+            | "CANCELLED"
+            | "FAILED"
+            | "PAID"
+            | "PENDING"
+            | "PROCESSING"
+            | "REJECTED"
+            | "WAIT_USER_CONFIRM";
         },
         {
           continueCursor: string;
@@ -814,27 +897,35 @@ export type PublicApiType = {
             feeFen: number;
             netAmountFen: number;
             note: string;
+            outBillNo?: string;
+            packageInfo?: string;
             processedAt: number | null;
+            reviewedBy?: string;
             settlementCount: number;
             settlementIds: Array<Id<"settlementRecords">>;
             sitterId: Id<"users">;
             sitterName: string;
-            status: "PAID" | "PENDING" | "REJECTED";
+            status:
+              | "CANCELLED"
+              | "FAILED"
+              | "PAID"
+              | "PENDING"
+              | "PROCESSING"
+              | "REJECTED"
+              | "WAIT_USER_CONFIRM";
+            transferFailReason?: string;
+            transferState?: string;
             updatedAt: number;
+            wechatTransferBillNo?: string;
           }>;
           pageStatus?: "SplitRecommended" | "SplitRequired" | null;
           splitCursor?: string | null;
         }
       >;
-      processWithdrawal: FunctionReference<
+      rejectWithdrawal: FunctionReference<
         "mutation",
         "public",
-        {
-          action: "APPROVE" | "REJECT";
-          channelOrderId?: string;
-          id: Id<"withdrawalRequests">;
-          note?: string;
-        },
+        { id: Id<"withdrawalRequests">; note?: string },
         {
           _creationTime: number;
           _id: Id<"withdrawalRequests">;
@@ -844,13 +935,26 @@ export type PublicApiType = {
           feeFen: number;
           netAmountFen: number;
           note: string;
+          outBillNo?: string;
+          packageInfo?: string;
           processedAt: number | null;
+          reviewedBy?: string;
           settlementCount: number;
           settlementIds: Array<Id<"settlementRecords">>;
           sitterId: Id<"users">;
           sitterName: string;
-          status: "PAID" | "PENDING" | "REJECTED";
+          status:
+            | "CANCELLED"
+            | "FAILED"
+            | "PAID"
+            | "PENDING"
+            | "PROCESSING"
+            | "REJECTED"
+            | "WAIT_USER_CONFIRM";
+          transferFailReason?: string;
+          transferState?: string;
           updatedAt: number;
+          wechatTransferBillNo?: string;
         }
       >;
       resolveDispute: FunctionReference<
@@ -947,6 +1051,41 @@ export type PublicApiType = {
           withdrawalId: Id<"withdrawalRequests"> | null;
         }
       >;
+      syncWithdrawal: FunctionReference<
+        "action",
+        "public",
+        { id: Id<"withdrawalRequests"> },
+        {
+          _creationTime: number;
+          _id: Id<"withdrawalRequests">;
+          amountFen: number;
+          channel: "WECHAT_CHANGE";
+          channelOrderId: string;
+          feeFen: number;
+          netAmountFen: number;
+          note: string;
+          outBillNo?: string;
+          packageInfo?: string;
+          processedAt: number | null;
+          reviewedBy?: string;
+          settlementCount: number;
+          settlementIds: Array<Id<"settlementRecords">>;
+          sitterId: Id<"users">;
+          sitterName: string;
+          status:
+            | "CANCELLED"
+            | "FAILED"
+            | "PAID"
+            | "PENDING"
+            | "PROCESSING"
+            | "REJECTED"
+            | "WAIT_USER_CONFIRM";
+          transferFailReason?: string;
+          transferState?: string;
+          updatedAt: number;
+          wechatTransferBillNo?: string;
+        }
+      >;
       upsertFeeRule: FunctionReference<
         "mutation",
         "public",
@@ -991,7 +1130,7 @@ export type PublicApiType = {
   orders: {
     admin: {
       approveRefund: FunctionReference<
-        "mutation",
+        "action",
         "public",
         { completeImmediately?: boolean; id: Id<"refunds"> },
         {
@@ -1031,6 +1170,142 @@ export type PublicApiType = {
           succeededAt: number | null;
           totalFen: number;
           updatedAt: number;
+        }
+      >;
+      cancelOrder: FunctionReference<
+        "mutation",
+        "public",
+        { id: Id<"orders">; reason: string },
+        {
+          _creationTime: number;
+          _id: Id<"orders">;
+          addressMasked: string;
+          amountFen: number;
+          baseAmountFen: number;
+          community: string;
+          completedAt: number | null;
+          confirmedAt: number | null;
+          dispute: {
+            category: string;
+            createdAt: string;
+            description: string;
+            evidencePhotos: Array<string>;
+            id: Id<"disputes">;
+            openedBy: Id<"users">;
+            openedRole: "OWNER" | "SITTER";
+            orderId: Id<"orders">;
+            resolution?: string;
+            resolvedAt?: string;
+            resolvedBy?: string;
+            status:
+              | "CLOSED"
+              | "OPEN"
+              | "RESOLVED_REFUND"
+              | "RESOLVED_RELEASE"
+              | "UNDER_REVIEW";
+            taskId: Id<"tasks">;
+          } | null;
+          feeFen: number;
+          messages: Array<{
+            content: string;
+            createdAt: number;
+            id: Id<"orderMessages">;
+            imageUrl: string;
+            senderId: Id<"users">;
+            senderName: string;
+            senderRole: "OWNER" | "SITTER";
+          }>;
+          note: string;
+          ownerFeeFen: number;
+          ownerId: Id<"users">;
+          ownerName: string;
+          paidAt: number | null;
+          paymentStatus:
+            | "CLOSED"
+            | "FAILED"
+            | "PAID"
+            | "PAID_LATE"
+            | "PREPARED"
+            | "PREPARING"
+            | null;
+          petName: string;
+          refund: {
+            amountFen: number;
+            createdAt: string;
+            id: Id<"refunds">;
+            orderId: Id<"orders">;
+            outRefundNo: string;
+            paymentId: Id<"payments">;
+            reason: string;
+            status:
+              "FAILED" | "PROCESSING" | "REJECTED" | "REQUESTED" | "SUCCESS";
+            succeededAt?: string;
+            totalFen: number;
+            wechatRefundId?: string;
+          } | null;
+          serviceCategory: "FEEDING" | "WALKING";
+          serviceDate: string;
+          settlement: {
+            channel: string;
+            channelOrderId: string;
+            holdReason: string;
+            id: Id<"settlementRecords">;
+            status:
+              | "CANCELLED"
+              | "ELIGIBLE"
+              | "FAILED"
+              | "NOT_READY"
+              | "ON_HOLD"
+              | "PROCESSING"
+              | "SETTLED";
+          } | null;
+          sitterFeeFen: number;
+          status:
+            | "CANCELLED"
+            | "COMPLETED"
+            | "DISPUTED"
+            | "IN_SERVICE"
+            | "PAID"
+            | "PENDING_CONFIRM"
+            | "REFUNDED"
+            | "REFUNDING"
+            | "SETTLED"
+            | "UNPAID";
+          studentFen: number;
+          studentId: Id<"users">;
+          studentName: string;
+          taskId: Id<"tasks">;
+          taskStatus:
+            | "BIDDING"
+            | "BOOKED"
+            | "CANCELLED"
+            | "COMPLETED"
+            | "DISPUTED"
+            | "EXPIRED"
+            | "IN_SERVICE"
+            | "PENDING_CONFIRM"
+            | "PENDING_PAYMENT"
+            | "REFUNDING"
+            | "SETTLED"
+            | null;
+          timeWindow: string;
+          visitDays: number;
+          visits: Array<{
+            arriveDistanceM: number;
+            arrivePhotoUrl: string;
+            checkInAt: number | null;
+            checklistDone: Array<string>;
+            completedAt: number | null;
+            dayIndex: number;
+            durationSeconds: number;
+            id: Id<"taskVisits">;
+            leaveDistanceM: number;
+            leavePhotoUrl: string;
+            photoUrls: Array<string>;
+            status: "COMPLETED" | "IN_SERVICE" | "PENDING";
+            timeWindow: string;
+            visitDate: string;
+          }>;
         }
       >;
       completeRefund: FunctionReference<
@@ -1126,12 +1401,43 @@ export type PublicApiType = {
         {
           _creationTime: number;
           _id: Id<"orders">;
+          addressMasked: string;
           amountFen: number;
           baseAmountFen: number;
           community: string;
           completedAt: number | null;
           confirmedAt: number | null;
+          dispute: {
+            category: string;
+            createdAt: string;
+            description: string;
+            evidencePhotos: Array<string>;
+            id: Id<"disputes">;
+            openedBy: Id<"users">;
+            openedRole: "OWNER" | "SITTER";
+            orderId: Id<"orders">;
+            resolution?: string;
+            resolvedAt?: string;
+            resolvedBy?: string;
+            status:
+              | "CLOSED"
+              | "OPEN"
+              | "RESOLVED_REFUND"
+              | "RESOLVED_RELEASE"
+              | "UNDER_REVIEW";
+            taskId: Id<"tasks">;
+          } | null;
           feeFen: number;
+          messages: Array<{
+            content: string;
+            createdAt: number;
+            id: Id<"orderMessages">;
+            imageUrl: string;
+            senderId: Id<"users">;
+            senderName: string;
+            senderRole: "OWNER" | "SITTER";
+          }>;
+          note: string;
           ownerFeeFen: number;
           ownerId: Id<"users">;
           ownerName: string;
@@ -1145,8 +1451,36 @@ export type PublicApiType = {
             | "PREPARING"
             | null;
           petName: string;
+          refund: {
+            amountFen: number;
+            createdAt: string;
+            id: Id<"refunds">;
+            orderId: Id<"orders">;
+            outRefundNo: string;
+            paymentId: Id<"payments">;
+            reason: string;
+            status:
+              "FAILED" | "PROCESSING" | "REJECTED" | "REQUESTED" | "SUCCESS";
+            succeededAt?: string;
+            totalFen: number;
+            wechatRefundId?: string;
+          } | null;
           serviceCategory: "FEEDING" | "WALKING";
           serviceDate: string;
+          settlement: {
+            channel: string;
+            channelOrderId: string;
+            holdReason: string;
+            id: Id<"settlementRecords">;
+            status:
+              | "CANCELLED"
+              | "ELIGIBLE"
+              | "FAILED"
+              | "NOT_READY"
+              | "ON_HOLD"
+              | "PROCESSING"
+              | "SETTLED";
+          } | null;
           sitterFeeFen: number;
           status:
             | "CANCELLED"
@@ -1177,6 +1511,23 @@ export type PublicApiType = {
             | "SETTLED"
             | null;
           timeWindow: string;
+          visitDays: number;
+          visits: Array<{
+            arriveDistanceM: number;
+            arrivePhotoUrl: string;
+            checkInAt: number | null;
+            checklistDone: Array<string>;
+            completedAt: number | null;
+            dayIndex: number;
+            durationSeconds: number;
+            id: Id<"taskVisits">;
+            leaveDistanceM: number;
+            leavePhotoUrl: string;
+            photoUrls: Array<string>;
+            status: "COMPLETED" | "IN_SERVICE" | "PENDING";
+            timeWindow: string;
+            visitDate: string;
+          }>;
         } | null
       >;
       listOrders: FunctionReference<
@@ -1191,6 +1542,7 @@ export type PublicApiType = {
             maximumRowsRead?: number;
             numItems: number;
           };
+          search?: string;
           status?:
             | "CANCELLED"
             | "COMPLETED"
@@ -1649,17 +2001,15 @@ export type PublicApiType = {
         {
           _creationTime: number;
           _id: Id<"studentVerifications">;
-          chsiCode: string;
-          chsiCodeHash?: string;
+          chsiCodeMasked: string;
           enrollmentYear: number;
           major: string;
-          realName: string;
+          realNameMasked: string;
           reviewNote: string;
           reviewedAt: number | null;
           reviewedBy: string;
           school: string;
           status: "EXPIRED" | "PENDING" | "REJECTED" | "VERIFIED";
-          studentNo: string;
           studentNoMasked: string;
           submittedAt: number;
           updatedAt: number;
@@ -1726,17 +2076,15 @@ export type PublicApiType = {
           page: Array<{
             _creationTime: number;
             _id: Id<"studentVerifications">;
-            chsiCode: string;
-            chsiCodeHash?: string;
+            chsiCodeMasked: string;
             enrollmentYear: number;
             major: string;
-            realName: string;
+            realNameMasked: string;
             reviewNote: string;
             reviewedAt: number | null;
             reviewedBy: string;
             school: string;
             status: "EXPIRED" | "PENDING" | "REJECTED" | "VERIFIED";
-            studentNo: string;
             studentNoMasked: string;
             submittedAt: number;
             updatedAt: number;
@@ -1777,17 +2125,15 @@ export type PublicApiType = {
         {
           _creationTime: number;
           _id: Id<"studentVerifications">;
-          chsiCode: string;
-          chsiCodeHash?: string;
+          chsiCodeMasked: string;
           enrollmentYear: number;
           major: string;
-          realName: string;
+          realNameMasked: string;
           reviewNote: string;
           reviewedAt: number | null;
           reviewedBy: string;
           school: string;
           status: "EXPIRED" | "PENDING" | "REJECTED" | "VERIFIED";
-          studentNo: string;
           studentNoMasked: string;
           submittedAt: number;
           updatedAt: number;
@@ -1801,6 +2147,17 @@ export type PublicApiType = {
         "public",
         { id: Id<"identityVerifications"> },
         { id: Id<"identityVerifications">; idNumber: string; realName: string }
+      >;
+      revealStudentPii: FunctionReference<
+        "mutation",
+        "public",
+        { id: Id<"studentVerifications"> },
+        {
+          chsiCode: string;
+          id: Id<"studentVerifications">;
+          realName: string;
+          studentNo: string;
+        }
       >;
     };
   };

@@ -219,6 +219,7 @@ const seedRefundScenario = async (
 
 describe("orders and refunds admin", () => {
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 
@@ -243,7 +244,7 @@ describe("orders and refunds admin", () => {
       { code: "UNAUTHORIZED", message: "请先登录管理后台" },
     );
     await expectConvexError(
-      t.mutation(api.orders.admin.approveRefund, { id: seeded.refundId }),
+      t.action(api.orders.admin.approveRefund, { id: seeded.refundId }),
       { code: "UNAUTHORIZED", message: "请先登录管理后台" },
     );
     await expectConvexError(
@@ -428,6 +429,18 @@ describe("orders and refunds admin", () => {
     const target = await seedRefundScenario(t);
     const untouched = await seedRefundScenario(t);
 
+    await expectConvexError(
+      asAdmin.action(api.orders.admin.approveRefund, {
+        id: target.refundId,
+      }),
+      {
+        code: "PAYMENT_NOT_CONFIGURED",
+        message: "微信支付尚未配置，无法发起原路退款",
+      },
+    );
+
+    vi.stubEnv("IS_TEST", "true");
+
     const settlements = await t.run(async (ctx) => {
       const now = Date.now();
       const createSettlement = async (
@@ -473,7 +486,7 @@ describe("orders and refunds admin", () => {
       };
     });
 
-    const approved = await asAdmin.mutation(api.orders.admin.approveRefund, {
+    const approved = await asAdmin.action(api.orders.admin.approveRefund, {
       id: target.refundId,
     });
 
@@ -534,13 +547,14 @@ describe("orders and refunds admin", () => {
     expect(postState.audits[0]).toMatchObject({
       action: "REFUND_APPROVED",
       actor: username,
-      detail: "人工台账审核通过并完成退款",
+      detail: "测试模式审核通过并完成退款",
       resourceId: target.refundId,
       resourceType: "refund",
     });
   });
 
   test("supports two-step start, complete, idempotent complete, fail rollback, and retry", async () => {
+    vi.stubEnv("IS_TEST", "true");
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
     const t = createTestConvex();
@@ -562,7 +576,7 @@ describe("orders and refunds admin", () => {
       { code: "CONFLICT", message: "退款申请尚未进入处理阶段" },
     );
 
-    const started = await asAdmin.mutation(api.orders.admin.approveRefund, {
+    const started = await asAdmin.action(api.orders.admin.approveRefund, {
       completeImmediately: false,
       id: scenarioA.refundId,
     });
@@ -574,7 +588,7 @@ describe("orders and refunds admin", () => {
     });
 
     await expectConvexError(
-      asAdmin.mutation(api.orders.admin.approveRefund, {
+      asAdmin.action(api.orders.admin.approveRefund, {
         id: scenarioA.refundId,
       }),
       { code: "CONFLICT", message: "退款申请当前状态不能审核" },
@@ -657,6 +671,7 @@ describe("orders and refunds admin", () => {
   });
 
   test("enforces service-started, order/task mismatch, and missing record guards", async () => {
+    vi.stubEnv("IS_TEST", "true");
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
     const t = createTestConvex();
@@ -682,7 +697,7 @@ describe("orders and refunds admin", () => {
       });
     });
     await expectConvexError(
-      asAdmin.mutation(api.orders.admin.approveRefund, {
+      asAdmin.action(api.orders.admin.approveRefund, {
         id: startedService.refundId,
       }),
       { code: "CONFLICT", message: "服务已开始，无法直接退款" },
@@ -704,7 +719,7 @@ describe("orders and refunds admin", () => {
         taskId: startedService.taskId,
       });
     });
-    const approvedAfterDispute = await asAdmin.mutation(
+    const approvedAfterDispute = await asAdmin.action(
       api.orders.admin.approveRefund,
       {
         id: startedService.refundId,
@@ -719,7 +734,7 @@ describe("orders and refunds admin", () => {
       orderStatus: "IN_SERVICE",
     });
     await expectConvexError(
-      asAdmin.mutation(api.orders.admin.approveRefund, {
+      asAdmin.action(api.orders.admin.approveRefund, {
         id: wrongOrderStatus.refundId,
       }),
       { code: "CONFLICT", message: "订单状态不允许发起退款" },
@@ -733,7 +748,7 @@ describe("orders and refunds admin", () => {
       });
     });
     await expectConvexError(
-      asAdmin.mutation(api.orders.admin.approveRefund, {
+      asAdmin.action(api.orders.admin.approveRefund, {
         id: reboundTask.refundId,
       }),
       { code: "CONFLICT", message: "订单状态不允许发起退款" },
@@ -743,7 +758,7 @@ describe("orders and refunds admin", () => {
       await ctx.db.delete("payments", otherOrder.paymentId);
     });
     await expectConvexError(
-      asAdmin.mutation(api.orders.admin.approveRefund, {
+      asAdmin.action(api.orders.admin.approveRefund, {
         id: otherOrder.refundId,
       }),
       { code: "NOT_FOUND", message: "退款关联订单或支付记录不存在" },
@@ -753,7 +768,7 @@ describe("orders and refunds admin", () => {
       await ctx.db.delete("refunds", otherOrder.refundId);
     });
     await expectConvexError(
-      asAdmin.mutation(api.orders.admin.approveRefund, {
+      asAdmin.action(api.orders.admin.approveRefund, {
         id: otherOrder.refundId,
       }),
       { code: "NOT_FOUND", message: "退款申请不存在" },
@@ -761,6 +776,7 @@ describe("orders and refunds admin", () => {
   });
 
   test("handles PAID_LATE refunds without hijacking superseded live bookings and blocks reject", async () => {
+    vi.stubEnv("IS_TEST", "true");
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
     const t = createTestConvex();
@@ -817,7 +833,7 @@ describe("orders and refunds admin", () => {
       { code: "CONFLICT", message: "超时支付必须原路退款，不能驳回" },
     );
 
-    const startedLate = await asAdmin.mutation(api.orders.admin.approveRefund, {
+    const startedLate = await asAdmin.action(api.orders.admin.approveRefund, {
       completeImmediately: false,
       id: lateScenario.refundId,
     });
@@ -830,12 +846,9 @@ describe("orders and refunds admin", () => {
     expect(failedLate.status).toBe("FAILED");
     expect(failedLate.orderStatus).toBe("REFUNDING");
 
-    const completedLate = await asAdmin.mutation(
-      api.orders.admin.approveRefund,
-      {
-        id: lateScenario.refundId,
-      },
-    );
+    const completedLate = await asAdmin.action(api.orders.admin.approveRefund, {
+      id: lateScenario.refundId,
+    });
     expect(completedLate).toMatchObject({
       orderStatus: "REFUNDED",
       paymentStatus: "PAID_LATE",
@@ -871,7 +884,7 @@ describe("orders and refunds admin", () => {
       startAtOffsetMs: -3_600_000,
       taskStatus: "REFUNDING",
     });
-    const completedCurrentLate = await asAdmin.mutation(
+    const completedCurrentLate = await asAdmin.action(
       api.orders.admin.approveRefund,
       {
         id: currentOrderLate.refundId,
@@ -890,7 +903,7 @@ describe("orders and refunds admin", () => {
       startAtOffsetMs: 3_600_000,
       taskStatus: "BOOKED",
     });
-    const completedDuplicateLate = await asAdmin.mutation(
+    const completedDuplicateLate = await asAdmin.action(
       api.orders.admin.approveRefund,
       {
         id: liveOrderDuplicateLate.refundId,
@@ -1023,5 +1036,112 @@ describe("orders and refunds admin", () => {
       orderStatus: "REFUNDED",
       status: "SUCCESS",
     });
+  });
+
+  test("searches admin orders, hydrates visits/messages detail, and supports admin cancel into refund or cancelled", async () => {
+    const t = createTestConvex();
+    const { asAdmin } = await signUpTestAdmin(t);
+    const paidScenario = await seedRefundScenario(t, {
+      orderStatus: "PAID",
+      refundStatus: "REJECTED",
+      taskStatus: "BOOKED",
+    });
+    const unpaidScenario = await seedRefundScenario(t, {
+      orderStatus: "UNPAID",
+      paymentStatus: "PREPARED",
+      refundStatus: "REJECTED",
+      taskStatus: "PENDING_PAYMENT",
+    });
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("orders", paidScenario.orderId, {
+        community: "静安阳光花园",
+      });
+      await ctx.db.insert("taskVisits", {
+        arriveDistanceM: 45,
+        arrivePhotoStorageId: null,
+        arrivePhotoUrl: "https://example.com/arrive.jpg",
+        checkInAt: Date.now(),
+        checkInLat: 39.99,
+        checkInLng: 116.31,
+        checklistDone: ["喂食"],
+        completedAt: null,
+        dayIndex: 1,
+        durationSeconds: 1200,
+        leaveDistanceM: 0,
+        leaveLat: 0,
+        leaveLng: 0,
+        leavePhotoStorageId: null,
+        leavePhotoUrl: "",
+        notes: "",
+        orderId: paidScenario.orderId,
+        photoStorageIds: [],
+        photoUrls: ["https://example.com/proc.jpg"],
+        status: "IN_SERVICE",
+        taskId: paidScenario.taskId,
+        timeWindow: "09:00-11:00",
+        visitDate: "2026-12-20",
+      });
+      await ctx.db.insert("orderMessages", {
+        content: "钥匙已放门口密码盒",
+        imageStorageId: null,
+        imageUrl: "",
+        orderId: paidScenario.orderId,
+        senderId: paidScenario.ownerId,
+        senderRole: "OWNER",
+        taskId: paidScenario.taskId,
+      });
+    });
+
+    const searched = await asAdmin.query(api.orders.admin.listOrders, {
+      paginationOpts: { cursor: null, numItems: 10 },
+      search: "阳光花园",
+    });
+    expect(searched.page).toHaveLength(1);
+    expect(searched.page[0]?._id).toBe(paidScenario.orderId);
+
+    const detail = await asAdmin.query(api.orders.admin.getOrder, {
+      id: paidScenario.orderId,
+    });
+    expect(detail?.visits).toHaveLength(1);
+    expect(detail?.visits[0]?.arrivePhotoUrl).toBe(
+      "https://example.com/arrive.jpg",
+    );
+    expect(detail?.messages).toHaveLength(1);
+    expect(detail?.messages[0]?.content).toBe("钥匙已放门口密码盒");
+
+    const cancelledPaid = await asAdmin.mutation(api.orders.admin.cancelOrder, {
+      id: paidScenario.orderId,
+      reason: "双方协商取消并退款",
+    });
+    expect(cancelledPaid.status).toBe("REFUNDING");
+    expect(cancelledPaid.refund?.status).toBe("REQUESTED");
+
+    const cancelledUnpaid = await asAdmin.mutation(
+      api.orders.admin.cancelOrder,
+      {
+        id: unpaidScenario.orderId,
+        reason: "超时未支付客服代取消",
+      },
+    );
+    expect(cancelledUnpaid.status).toBe("CANCELLED");
+
+    await expectConvexError(
+      asAdmin.mutation(api.orders.admin.cancelOrder, {
+        id: unpaidScenario.orderId,
+        reason: "重复取消",
+      }),
+      { code: "CONFLICT", message: "当前订单状态不支持运营取消" },
+    );
+
+    const audits = await t.run(async (ctx) => {
+      return await ctx.db
+        .query("adminAuditLogs")
+        .withIndex("by_action", (q) =>
+          q.eq("action", "ORDER_CANCELLED_BY_ADMIN"),
+        )
+        .take(10);
+    });
+    expect(audits).toHaveLength(2);
   });
 });

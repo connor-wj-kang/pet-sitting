@@ -35,8 +35,6 @@ import {
   BUDGET_MIN_FEN,
   COMPLETED_FILTER_STATUSES,
   DAY_MS,
-  DEFAULT_SERVICE_AREA_SET,
-  DEFAULT_SERVICE_AREAS,
   effectiveAcceptedCategories,
   effectiveMaxDogWeight,
   effectiveServiceRadiusKm,
@@ -803,10 +801,14 @@ export const publishTaskTx = async (
   );
 
   const community =
-    normalizeTrimmed(params.community) || DEFAULT_SERVICE_AREAS[0];
+    normalizeTrimmed(params.community) || normalizeTrimmed(params.locationName);
 
-  if (!DEFAULT_SERVICE_AREA_SET.has(community)) {
-    throw createAppError("VALIDATION_ERROR", "当前地址不在开放服务区");
+  if (community.length === 0) {
+    throw createAppError("VALIDATION_ERROR", "请先选择所在小区或地图位置");
+  }
+
+  if (charLength(community) > MAX_ADDRESS_CHARS) {
+    throw createAppError("VALIDATION_ERROR", "小区名称不能超过 120 字");
   }
 
   if (!isValidCoord(params.latitude, params.longitude)) {

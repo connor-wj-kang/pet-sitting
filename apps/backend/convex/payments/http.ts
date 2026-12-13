@@ -133,3 +133,26 @@ paymentsHttp.post("/refunds/wechat/notify", async (c) => {
 
   return c.json({ code: "SUCCESS", message: "成功" }, 200);
 });
+
+paymentsHttp.post("/transfers/wechat/notify", async (c) => {
+  const rawBody = await readWebhookBody(c.req.text());
+
+  if (rawBody === null) {
+    return c.json(
+      {
+        error: {
+          code: "INVALID_NOTIFICATION",
+          message: "回调内容无效",
+        },
+      },
+      400,
+    );
+  }
+
+  await c.env.runAction(internal.payments.node.handleTransferNotification, {
+    headers: extractWeChatHeaders((name) => c.req.header(name)),
+    rawBody,
+  });
+
+  return c.json({ code: "SUCCESS", message: "成功" }, 200);
+});

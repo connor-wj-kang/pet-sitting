@@ -17,7 +17,10 @@ import { haversineDistanceKm, isValidCoord, roundKm } from "../../lib/geo";
 import { decryptPii } from "../../lib/piiCrypto";
 import { formatShanghaiDateOption, toIsoString } from "../../lib/time";
 import { bidsByTaskAggregate } from "../../lib/triggers";
-import { formatDisputeView } from "../../marketplace/model";
+import {
+  computeOrderPricing,
+  formatDisputeView,
+} from "../../marketplace/model";
 import { formatRefundView } from "../../payments/model";
 import { resolveMediaUrl, resolveMediaUrls } from "../../uploads/model";
 import {
@@ -192,16 +195,27 @@ const buildBidView = async (
     return null;
   }
 
-  const student = await buildStudentView(ctx, studentDoc, now, {
-    latitude: task.latitude,
-    longitude: task.longitude,
-  });
+  const [student, pricing] = await Promise.all([
+    buildStudentView(ctx, studentDoc, now, {
+      latitude: task.latitude,
+      longitude: task.longitude,
+    }),
+    bid.priceFen > 0
+      ? computeOrderPricing(ctx, {
+          baseAmountFen: bid.priceFen,
+          ownerId: task.ownerId,
+          serviceCategory: task.serviceCategory,
+          sitterId: bid.studentId,
+        })
+      : Promise.resolve(undefined),
+  ]);
 
   return {
     createdAt: toIsoString(bid._creationTime),
     id: bid._id,
     message: bid.message,
     priceFen: bid.priceFen,
+    ...(pricing !== undefined ? { pricing } : {}),
     revision: bid.revision,
     status: bid.status,
     student,
@@ -302,12 +316,25 @@ const buildSettlementView = (
 const buildTaskVisitView = async (
   ctx: MutationCtx | QueryCtx,
   visit: Doc<"taskVisits">,
+  now: number,
 ): Promise<TaskVisitView> => {
-  const photos = await resolveMediaUrls(
-    ctx,
-    visit.photoStorageIds,
-    visit.photoUrls,
-  );
+  const [arrivePhoto, leavePhoto, photos] = await Promise.all([
+    resolveMediaUrl(ctx, visit.arrivePhotoStorageId, visit.arrivePhotoUrl),
+    resolveMediaUrl(ctx, visit.leavePhotoStorageId, visit.leavePhotoUrl),
+    resolveMediaUrls(ctx, visit.photoStorageIds, visit.photoUrls),
+  ]);
+  let durationSeconds = visit.durationSeconds;
+
+  if (durationSeconds <= 0 && visit.checkInAt !== null) {
+    if (visit.completedAt !== null && visit.completedAt > visit.checkInAt) {
+      durationSeconds = Math.floor(
+        (visit.completedAt - visit.checkInAt) / 1000,
+      );
+    } else if (visit.status === "IN_SERVICE" && now > visit.checkInAt) {
+      durationSeconds = Math.floor((now - visit.checkInAt) / 1000);
+    }
+  }
+
   const view: TaskVisitView = {
     dayIndex: visit.dayIndex,
     id: visit._id,
@@ -317,11 +344,16 @@ const buildTaskVisitView = async (
     visitDate: visit.visitDate,
   };
 
+  setIfPositive(view, "arriveDistanceM", visit.arriveDistanceM);
+  setIfNonEmpty(view, "arrivePhoto", arrivePhoto);
   setIfNonEmpty(view, "orderId", visit.orderId ?? undefined);
   setIfIso(view, "checkInAt", visit.checkInAt);
   setIfNonZero(view, "checkInLat", visit.checkInLat);
   setIfNonZero(view, "checkInLng", visit.checkInLng);
   setIfIso(view, "completedAt", visit.completedAt);
+  setIfPositive(view, "durationSeconds", durationSeconds);
+  setIfPositive(view, "leaveDistanceM", visit.leaveDistanceM);
+  setIfNonEmpty(view, "leavePhoto", leavePhoto);
   setIfNonEmptyList(view, "photos", photos);
   setIfNonEmptyList(view, "checklistDone", visit.checklistDone);
   setIfNonEmpty(view, "notes", visit.notes);
@@ -563,16 +595,24 @@ export const buildTaskView = async (
         .take(MAX_VISIT_DAYS);
 
       view.visits = await Promise.all(
-        visitDocs.map(async (visit) => await buildTaskVisitView(ctx, visit)),
+        visitDocs.map(
+          async (visit) => await buildTaskVisitView(ctx, visit, now),
+        ),
       );
 
-      const day1Visit = visitDocs.find((visit) => visit.dayIndex === 1) ?? null;
+      const focusVisit =
+        visitDocs.find((visit) => visit.status === "IN_SERVICE") ??
+        [...visitDocs]
+          .reverse()
+          .find((visit) => visit.status === "COMPLETED") ??
+        visitDocs.find((visit) => visit.status === "PENDING") ??
+        null;
 
       view.fulfillment = await buildFulfillmentProofView(
         ctx,
         task,
         order,
-        day1Visit,
+        focusVisit,
         view.photos,
         now,
       );
@@ -655,6 +695,21 @@ export const buildTaskView = async (
 
       if (myBid !== null) {
         view.myBid = myBid;
+      }
+    }
+
+    if (view.pricing === undefined) {
+      const baseAmountFen = view.myBid?.priceFen ?? task.budgetFen;
+
+      if (baseAmountFen > 0) {
+        view.pricing =
+          view.myBid?.pricing ??
+          (await computeOrderPricing(ctx, {
+            baseAmountFen,
+            ownerId: task.ownerId,
+            serviceCategory: task.serviceCategory,
+            sitterId: viewerId,
+          }));
       }
     }
   }

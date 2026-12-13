@@ -80,6 +80,7 @@ const updateChecklistBodySchema = z
 const completeOrderBodySchema = z
   .object({
     checklistDone: z.array(z.string()).optional(),
+    dayIndex: z.number().optional(),
     leaveLatitude: z.number().optional(),
     leaveLongitude: z.number().optional(),
     leavePhoto: z.string().optional(),
@@ -298,6 +299,7 @@ ordersHttp.post("/orders/:id/complete", requireUserMiddleware, async (c) => {
   const body = await parseJsonBody(c, completeOrderBodySchema);
   const view = await c.env.runMutation(internal.orders.ops.completeOrder, {
     checklistDone: body.checklistDone,
+    dayIndex: body.dayIndex,
     leaveLatitude: body.leaveLatitude,
     leaveLongitude: body.leaveLongitude,
     leavePhoto: body.leavePhoto,

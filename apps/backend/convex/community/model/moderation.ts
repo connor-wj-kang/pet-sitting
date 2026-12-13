@@ -18,6 +18,7 @@ import {
   clampBatchSize,
   DEFAULT_EXPIRE_BATCH_SIZE,
   getRiskPriority,
+  higherRisk,
   MAX_EXPIRE_BATCH_SIZE,
 } from "./validators";
 
@@ -403,11 +404,34 @@ export const reconcileMachinePost = async (
     nextStatus = "PENDING";
     nextReason = "图片机器审核结果不确定，转人工复核";
   } else if (counts.PASS > 0) {
-    nextStatus = "APPROVED";
-    nextRisk = "LOW";
-    nextReason = "";
-    nextReviewedBy = "machine";
-    nextReviewedAt = now;
+    const policy = getModerationPolicyFromEnv();
+    const local = reviewLocalContent(policy, post.content, 0);
+
+    if (local.action === "REJECT") {
+      nextStatus = "REJECTED";
+      nextRisk = "HIGH";
+      nextReason = local.reasons.join("；");
+      nextReviewedBy = "machine";
+      nextReviewedAt = now;
+    } else if (local.action === "REVIEW") {
+      nextStatus = "PENDING";
+      nextRisk = higherRisk("MEDIUM", local.level);
+      nextReason = `${local.reasons.join("；")}；图片机审通过，等待人工复核`;
+      nextReviewedBy = "";
+      nextReviewedAt = null;
+    } else if (policy.requireImageReview) {
+      nextStatus = "PENDING";
+      nextRisk = "LOW";
+      nextReason = "图片机审通过，等待人工复核";
+      nextReviewedBy = "";
+      nextReviewedAt = null;
+    } else {
+      nextStatus = "APPROVED";
+      nextRisk = "LOW";
+      nextReason = "";
+      nextReviewedBy = "machine";
+      nextReviewedAt = now;
+    }
   }
 
   const nextRiskPriority = getRiskPriority(nextRisk);
@@ -580,8 +604,8 @@ export const applyAiModerationResultTx = async (
 
   if (
     !post ||
-    post.moderationStatus === "APPROVED" ||
-    post.moderationStatus === "REJECTED" ||
+    post.visibility !== "PUBLIC" ||
+    post.moderationStatus !== "PENDING" ||
     isAiReviewedPost(post)
   ) {
     return { applied: false };
@@ -596,9 +620,12 @@ export const applyAiModerationResultTx = async (
     case "APPROVE": {
       await ctx.db.patch("communityPosts", post._id, {
         aiReviewStatus: "REVIEWED",
-        moderationReason: trimmedReason,
+        moderationReason:
+          trimmedReason.length > 0
+            ? `AI初审建议通过（待人工复核）：${trimmedReason}`
+            : "AI初审建议通过，等待人工复核",
         moderationRisk: args.riskLevel,
-        moderationStatus: "APPROVED",
+        moderationStatus: "PENDING",
         reviewedAt: args.now,
         reviewedBy: reviewer,
         reviewNote: "",
@@ -646,34 +673,38 @@ export const collectPendingMomentsForAiTx = async (
   limit: number,
 ): Promise<Id<"communityPosts">[]> => {
   const postIds: Id<"communityPosts">[] = [];
-  const statuses = ["PENDING", "MACHINE_REVIEWING"] as const;
   const aiBuckets: readonly ("PENDING" | undefined)[] = ["PENDING", undefined];
 
   for (const aiStatus of aiBuckets) {
-    for (const status of statuses) {
-      const remaining = limit - postIds.length;
+    const remaining = limit - postIds.length;
 
-      if (remaining <= 0) {
-        return postIds;
+    if (remaining <= 0) {
+      return postIds;
+    }
+
+    const candidates = await ctx.db
+      .query("communityPosts")
+      .withIndex("by_moderation_status_and_ai_review_status", (q) =>
+        q.eq("moderationStatus", "PENDING").eq("aiReviewStatus", aiStatus),
+      )
+      .take(remaining);
+
+    for (const post of candidates) {
+      if (post.visibility !== "PUBLIC") {
+        await ctx.db.patch("communityPosts", post._id, {
+          aiReviewStatus: "SKIPPED",
+        });
+        continue;
       }
 
-      const candidates = await ctx.db
-        .query("communityPosts")
-        .withIndex("by_moderation_status_and_ai_review_status", (q) =>
-          q.eq("moderationStatus", status).eq("aiReviewStatus", aiStatus),
-        )
-        .take(remaining);
-
-      for (const post of candidates) {
-        if (post.reviewedBy.startsWith("ai:")) {
-          await ctx.db.patch("communityPosts", post._id, {
-            aiReviewStatus: "REVIEWED",
-          });
-          continue;
-        }
-
-        postIds.push(post._id);
+      if (post.reviewedBy.startsWith("ai:")) {
+        await ctx.db.patch("communityPosts", post._id, {
+          aiReviewStatus: "REVIEWED",
+        });
+        continue;
       }
+
+      postIds.push(post._id);
     }
   }
 

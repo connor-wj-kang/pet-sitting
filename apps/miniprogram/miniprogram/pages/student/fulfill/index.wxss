@@ -84,6 +84,149 @@
   background: var(--danger-soft);
 }
 
+.hero-action-disputed {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.dispute-banner {
+  margin-top: 22rpx;
+  padding: 24rpx 26rpx;
+  border: 1rpx solid rgba(184, 66, 59, 0.2);
+  background: var(--danger-soft);
+}
+
+.dispute-title {
+  color: var(--danger);
+  font-size: 28rpx;
+}
+
+.dispute-desc {
+  margin-top: 12rpx;
+  color: var(--ink-primary);
+  line-height: 1.55;
+}
+
+.dispute-note {
+  margin-top: 10rpx;
+  line-height: 1.5;
+}
+
+.visit-switcher-card {
+  margin-top: 20rpx;
+}
+
+.visit-switcher-head {
+  align-items: center;
+  margin-bottom: 16rpx;
+}
+
+.visit-switcher-title {
+  font-size: 28rpx;
+  color: var(--ink-primary);
+}
+
+.visit-progress-pill {
+  padding: 6rpx 16rpx;
+  border-radius: var(--radius-pill);
+  font-size: 22rpx;
+  font-weight: 600;
+  color: var(--brand-sage-dark);
+  background: var(--brand-sage-soft);
+}
+
+.visit-day-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.visit-day-pill {
+  min-width: 146rpx;
+  padding: 14rpx 18rpx;
+  border: 2rpx solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  transition:
+    transform 0.12s var(--ease-out),
+    border-color 0.12s var(--ease-out);
+}
+
+.visit-day-pill-done {
+  background: var(--brand-sage-soft);
+  border-color: rgba(67, 125, 98, 0.22);
+}
+
+.visit-day-pill-live {
+  background: var(--brand-warm-soft);
+  border-color: rgba(212, 105, 57, 0.28);
+}
+
+.visit-day-pill-active {
+  border-color: var(--brand-sage);
+  box-shadow: 0 0 0 4rpx rgba(67, 125, 98, 0.14);
+}
+
+.visit-day-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8rpx;
+  font-size: 24rpx;
+  color: var(--ink-primary);
+}
+
+.visit-day-check {
+  color: var(--brand-sage-dark);
+  font-weight: 700;
+}
+
+.visit-day-date {
+  margin-top: 4rpx;
+  color: var(--ink-secondary);
+}
+
+.visit-day-state {
+  margin-top: 4rpx;
+  color: var(--ink-tertiary);
+}
+
+.visit-day-pill-done .visit-day-state {
+  color: var(--brand-sage-dark);
+  font-weight: 600;
+}
+
+.visit-day-pill-live .visit-day-state {
+  color: var(--brand-warm-dark);
+  font-weight: 600;
+}
+
+.visit-switcher-meta {
+  margin-top: 14rpx;
+  line-height: 1.5;
+}
+
+.blocked-day-card {
+  margin-top: 20rpx;
+  padding: 28rpx;
+  background: var(--bg-cream);
+}
+
+.blocked-day-title {
+  font-size: 28rpx;
+  color: var(--ink-primary);
+}
+
+.blocked-day-desc {
+  margin-top: 10rpx;
+  line-height: 1.55;
+}
+
+.blocked-day-btn,
+.next-day-btn {
+  margin-top: 20rpx;
+}
+
 .action-icon {
   width: 30rpx;
   height: 30rpx;
@@ -451,6 +594,10 @@
 
 .waiting-box-done {
   background: var(--brand-sage-soft);
+}
+
+.waiting-box-disputed {
+  background: #fceeeb;
 }
 
 .waiting-title {

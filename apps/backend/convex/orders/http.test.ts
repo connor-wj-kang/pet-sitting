@@ -251,7 +251,7 @@ describe("orders HTTP router", () => {
     };
     expect(metaData.days).toHaveLength(5);
     expect(metaData.days[0]?.value).toBe("2026-12-11");
-    expect(metaData.communities).toContain("马连洼·朗润园附近");
+    expect(metaData.communities).toEqual([]);
 
     const ownerAgree = await callOrdersHttp(t, {
       path: "/v1/agreements/current",
@@ -649,7 +649,7 @@ describe("orders HTTP router", () => {
       strictVerified: true,
     });
 
-    const day2CheckIn = await callOrdersHttp(t, {
+    const day2TooEarlyCheckIn = await callOrdersHttp(t, {
       body: {
         arrivePhoto: arriveUpload.path,
         dayIndex: 2,
@@ -660,11 +660,10 @@ describe("orders HTTP router", () => {
       path: `/v1/orders/${awarded.orderId}/checkin`,
       token: winner.token,
     });
-    expect(day2CheckIn.status).toBe(200);
+    expect(day2TooEarlyCheckIn.status).toBe(409);
     expect(
-      (day2CheckIn.body.data as { visits: { status: string }[] }).visits[1]
-        ?.status,
-    ).toBe("IN_SERVICE");
+      (day2TooEarlyCheckIn.body.error as { message: string }).message,
+    ).toContain("第 1 天离场完工");
 
     const checklistResp = await callOrdersHttp(t, {
       body: { checklistDone: ["喂食", "换水"], dayIndex: 1 },
@@ -806,9 +805,103 @@ describe("orders HTTP router", () => {
     });
     expect(dupPhotos.status).toBe(400);
 
+    const completeDay1 = await callOrdersHttp(t, {
+      body: {
+        checklistDone: ["喂食", "换水", "拍照反馈"],
+        dayIndex: 1,
+        leaveLatitude: 39.9999,
+        leaveLongitude: 116.327,
+        leavePhoto: leaveUpload.path,
+        photos: [proc1Upload.path, proc2Upload.path],
+      },
+      method: "POST",
+      path: `/v1/orders/${awarded.orderId}/complete`,
+      token: winner.token,
+    });
+    expect(completeDay1.status).toBe(200);
+    expect(
+      completeDay1.body.data as {
+        status: string;
+        visits: {
+          arrivePhoto?: string;
+          durationSeconds?: number;
+          leavePhoto?: string;
+          status: string;
+        }[];
+      },
+    ).toMatchObject({
+      status: "IN_SERVICE",
+      visits: [{ status: "COMPLETED" }, { status: "PENDING" }],
+    });
+    const day1Visit = (
+      completeDay1.body.data as {
+        visits: {
+          arrivePhoto?: string;
+          durationSeconds?: number;
+          leavePhoto?: string;
+        }[];
+      }
+    ).visits[0];
+    expect(typeof day1Visit?.arrivePhoto).toBe("string");
+    expect((day1Visit?.arrivePhoto ?? "").length).toBeGreaterThan(0);
+    expect(typeof day1Visit?.leavePhoto).toBe("string");
+    expect((day1Visit?.leavePhoto ?? "").length).toBeGreaterThan(0);
+    expect(day1Visit?.durationSeconds).toBeGreaterThanOrEqual(1200);
+
+    const day2CompleteBeforeCheckIn = await callOrdersHttp(t, {
+      body: {
+        dayIndex: 2,
+        leaveLatitude: 39.9999,
+        leaveLongitude: 116.327,
+        leavePhoto: leaveUpload.path,
+        photos: [proc1Upload.path, proc2Upload.path],
+      },
+      method: "POST",
+      path: `/v1/orders/${awarded.orderId}/complete`,
+      token: winner.token,
+    });
+    expect(day2CompleteBeforeCheckIn.status).toBe(409);
+
+    const day2CheckIn = await callOrdersHttp(t, {
+      body: {
+        arrivePhoto: arriveUpload.path,
+        dayIndex: 2,
+        latitude: 39.9999,
+        longitude: 116.327,
+      },
+      method: "POST",
+      path: `/v1/orders/${awarded.orderId}/checkin`,
+      token: winner.token,
+    });
+    expect(day2CheckIn.status).toBe(200);
+    expect(
+      (day2CheckIn.body.data as { visits: { status: string }[] }).visits[1]
+        ?.status,
+    ).toBe("IN_SERVICE");
+
+    const day2TooEarlyComplete = await callOrdersHttp(t, {
+      body: {
+        dayIndex: 2,
+        leaveLatitude: 39.9999,
+        leaveLongitude: 116.327,
+        leavePhoto: leaveUpload.path,
+        photos: [proc1Upload.path, proc2Upload.path],
+      },
+      method: "POST",
+      path: `/v1/orders/${awarded.orderId}/complete`,
+      token: winner.token,
+    });
+    expect(day2TooEarlyComplete.status).toBe(400);
+    expect(
+      (day2TooEarlyComplete.body.error as { message: string }).message,
+    ).toContain("20 分钟");
+
+    vi.advanceTimersByTime(20 * 60 * 1000 + 2000);
+
     const completeOk = await callOrdersHttp(t, {
       body: {
         checklistDone: ["喂食", "换水", "拍照反馈"],
+        dayIndex: 2,
         leaveLatitude: 39.9999,
         leaveLongitude: 116.327,
         leavePhoto: leaveUpload.path,

@@ -519,9 +519,7 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
         id: seeded.identityVerificationId,
       },
     );
-    await asAdmin.mutation(api.marketplace.admin.processWithdrawal, {
-      action: "APPROVE",
-      channelOrderId: "wx_change_001",
+    await asAdmin.action(api.marketplace.admin.approveWithdrawal, {
       id: seeded.withdrawalId,
       note: "已打款",
     });
@@ -530,7 +528,7 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
       id: seeded.disputeId,
       resolution: "核实记录完整，正常结算",
     });
-    await asAdmin.mutation(api.orders.admin.approveRefund, {
+    await asAdmin.action(api.orders.admin.approveRefund, {
       completeImmediately: true,
       id: seeded.refundId,
     });

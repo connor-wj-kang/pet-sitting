@@ -88,6 +88,14 @@
                     </view>
                     <text class="menu-arrow">›</text>
                 </view>
+                <button class="menu-item menu-contact-btn" open-type="contact" hover-class="tap-press">
+                    <view class="menu-dot"></view>
+                    <view class="grow">
+                        <view class="menu-label">违规申诉与在线客服</view>
+                        <view class="tiny muted menu-desc">订单异常与争议处理实时协助</view>
+                    </view>
+                    <text class="menu-arrow">›</text>
+                </button>
             </view>
         </view>
 
@@ -170,6 +178,61 @@
 
             <button class="btn-sage verify-submit" loading="{{submitting}}" disabled="{{submitting || !canSubmit}}" bindtap="submitVerification">提交审核</button>
         </block>
+    </view>
+</view>
+
+<!-- 接单偏好与服务范围抽屉 -->
+<view wx:if="{{showPrefsSheet}}" class="sheet-mask" bindtap="closePrefsSheet">
+    <view class="sheet" catchtap="noop">
+        <view class="sheet-grabber"></view>
+        <view class="sheet-head">
+            <text class="sheet-title">接单偏好与服务范围</text>
+            <view class="sheet-close" bindtap="closePrefsSheet">×</view>
+        </view>
+
+        <view class="field-prompt no-top">可接服务品类（可多选）</view>
+        <view class="chips">
+            <view class="chip {{acceptFeeding ? 'chip-sitter-active' : ''}}" hover-class="chip-hover" data-value="FEEDING" bindtap="toggleCategory">上门喂养</view>
+            <view class="chip {{acceptWalking ? 'chip-sitter-active' : ''}}" hover-class="chip-hover" data-value="WALKING" bindtap="toggleCategory">上门遛狗</view>
+        </view>
+
+        <block wx:if="{{acceptWalking}}">
+            <view class="field-prompt">可承接最大犬重</view>
+            <view class="chips">
+                <view
+                    wx:for="{{dogWeightOptions}}"
+                    wx:key="*this"
+                    class="chip {{maxDogWeightInput === item ? 'chip-sitter-active' : ''}}"
+                    hover-class="chip-hover"
+                    data-value="{{item}}"
+                    bindtap="selectMaxDogWeight"
+                >≤ {{item}}kg</view>
+            </view>
+        </block>
+
+        <view class="field-prompt">服务接单半径（基于当前定位）</view>
+        <view class="chips">
+            <view
+                wx:for="{{radiusOptions}}"
+                wx:key="*this"
+                class="chip {{radiusInput === item ? 'chip-sitter-active' : ''}}"
+                hover-class="chip-hover"
+                data-value="{{item}}"
+                bindtap="selectRadius"
+            >{{item}} km</view>
+        </view>
+
+        <view class="field-prompt">个人简介与养宠经验（展示给主人）</view>
+        <textarea
+            class="textarea prefs-intro"
+            disable-default-padding
+            maxlength="200"
+            value="{{introInput}}"
+            bindinput="onIntroInput"
+            placeholder="介绍一下你的养宠经历、耐心特点或擅长照护的宠物类型…"
+        />
+
+        <button class="btn-sage verify-submit" loading="{{savingPrefs}}" disabled="{{savingPrefs}}" bindtap="savePreferences">保存接单偏好</button>
     </view>
 </view>
 

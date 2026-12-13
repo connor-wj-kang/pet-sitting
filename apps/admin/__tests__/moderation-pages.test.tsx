@@ -154,7 +154,7 @@ describe("IdentitiesPageClient", () => {
 });
 
 describe("StudentsPageClient", () => {
-  test("approves a pending student verification with custom validity date", async () => {
+  test("masks student PII by default, reveals on audited action, and approves with custom validity date", async () => {
     const convexClient = createDefaultMockConvexClient();
     const { user } = renderWithProviders(<StudentsPage />, { convexClient });
 
@@ -162,8 +162,23 @@ describe("StudentsPageClient", () => {
       screen.getByRole("heading", { level: 1, name: "学籍认证审核" }),
     ).toBeVisible();
     expect(screen.getByText("中国农业大学")).toBeVisible();
-    expect(screen.getByText("陈小雅")).toBeVisible();
+    expect(screen.getByText("陈*雅")).toBeVisible();
+    expect(screen.getByText("******0899")).toBeVisible();
+    expect(screen.getByText("学信网：AB******EF56")).toBeVisible();
+    expect(screen.queryByText("陈小雅")).not.toBeInTheDocument();
+    expect(screen.queryByText("2024010899")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "查看明文" }));
+    expect(
+      convexClient.getMutationCalls(api.verifications.admin.revealStudentPii),
+    ).toEqual([{ id: "sver_mock_01" }]);
+    expect(await screen.findByText("陈小雅")).toBeVisible();
     expect(screen.getByText("2024010899")).toBeVisible();
+    expect(screen.getByText("学信网：AB12CD34EF56")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "隐藏" }));
+    expect(screen.queryByText("陈小雅")).not.toBeInTheDocument();
+    expect(screen.getByText("陈*雅")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "通过" }));
 

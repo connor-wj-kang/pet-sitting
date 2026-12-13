@@ -3,7 +3,9 @@ import {
   decorateBid,
   decoratePost,
   decorateTask,
+  DISPUTE_STATUS_TEXT,
   fmtTime,
+  formatRatePercent,
   isPostInput,
   isTaskInput,
   money,
@@ -87,6 +89,10 @@ describe("miniprogram utils/format", () => {
     ).toBe("2 分 5 秒");
     expect(STATUS_META.BOOKED?.text).toBe("已预约");
     expect(BADGE_LABELS.IDENTITY_VERIFIED).toBe("实名核验");
+    expect(DISPUTE_STATUS_TEXT.OPEN).toBe("待平台介入");
+    expect(formatRatePercent(0)).toBe("0%");
+    expect(formatRatePercent(600)).toBe("6%");
+    expect(formatRatePercent(550)).toBe("5.5%");
   });
 
   it("triggers light vibration when available and handles missing api safely", () => {
@@ -176,6 +182,73 @@ describe("miniprogram utils/format", () => {
       "https://api.homepet.cn/api/storage/proc",
       "https://api.homepet.cn/api/storage/leave",
     ]);
+
+    const multiDay = decorateTask({
+      checklist: ["喂食", "换水"],
+      status: "IN_SERVICE",
+      visitDays: 3,
+      visits: [
+        {
+          dayIndex: 2,
+          status: "IN_SERVICE",
+          timeWindow: "09:00-10:00",
+          visitDate: "2026-12-11",
+        },
+        {
+          arriveDistanceM: 88,
+          arrivePhoto: "/uploads/d1-arrive.jpg",
+          checkInAt: new Date(2026, 11, 10, 9, 5).toISOString(),
+          checklistDone: [],
+          completedAt: new Date(2026, 11, 10, 9, 30).toISOString(),
+          dayIndex: 1,
+          durationSeconds: 1500,
+          leaveDistanceM: 0,
+          leavePhoto: "/uploads/d1-leave.jpg",
+          photos: ["/uploads/d1-p1.jpg"],
+          status: "COMPLETED",
+          timeWindow: "09:00-10:00",
+          visitDate: "2026-12-10",
+        },
+        {
+          dayIndex: 3,
+          status: "PENDING",
+          visitDate: "custom-date",
+        },
+      ],
+    });
+
+    expect(multiDay.isMultiDay).toBe(true);
+    expect(multiDay.completedVisitsCount).toBe(1);
+    expect(multiDay.visitProgressText).toBe("已完成 1/3 天");
+    expect(multiDay.visits.map((v) => v.dayIndex)).toEqual([1, 2, 3]);
+    expect(multiDay.visits[0]).toMatchObject({
+      arriveDistanceText: "88m",
+      arrivedTimeText: "09:05",
+      checklistDoneCount: 2,
+      dayLabel: "第 1 天",
+      durationText: "25 分钟",
+      hasAnyProof: true,
+      isCompleted: true,
+      leaveDistanceText: "≤500m 现场",
+      leftTimeText: "09:30",
+      shortDateText: "12-10",
+      statusText: "已完成",
+    });
+    expect(multiDay.visits[0]?.allProofPhotos).toEqual([
+      "https://site.homepet.cn/uploads/d1-arrive.jpg",
+      "https://site.homepet.cn/uploads/d1-p1.jpg",
+      "https://site.homepet.cn/uploads/d1-leave.jpg",
+    ]);
+    expect(multiDay.visits[1]).toMatchObject({
+      isInService: true,
+      shortDateText: "12-11",
+      statusText: "服务中",
+    });
+    expect(multiDay.visits[2]).toMatchObject({
+      isPending: true,
+      shortDateText: "custom-date",
+      statusText: "待上门",
+    });
   });
 
   it("decorates feeding tasks, auto-done checklists, unknown statuses, and bids", () => {
@@ -219,6 +292,13 @@ describe("miniprogram utils/format", () => {
     const bid = decorateBid({
       id: "b1",
       priceFen: 5500,
+      pricing: {
+        baseAmountFen: 5500,
+        ownerFeeBps: 600,
+        ownerFeeFen: 330,
+        ownerPayFen: 5830,
+        tierLabel: "首单标准费率",
+      },
       student: {
         avatar: "/uploads/s1.jpg",
         distanceKm: 2.34,
@@ -229,7 +309,39 @@ describe("miniprogram utils/format", () => {
     expect(bid.priceText).toBe("55");
     expect(bid.distanceText).toBe("2.3");
     expect(bid.ratingText).toBe("4.9");
+    expect(bid.ownerFeeText).toBe("3.30");
+    expect(bid.ownerPayText).toBe("58.30");
+    expect(bid.ownerFeeRateText).toBe("6%");
+    expect(bid.tierLabel).toBe("首单标准费率");
     expect(bid.avatar).toBe("https://site.homepet.cn/uploads/s1.jpg");
+
+    const newSitterBid = decorateBid({
+      id: "b2",
+      priceFen: 5000,
+      student: { name: "新人", rating: 0 },
+    });
+    expect(newSitterBid.ratingText).toBe("新入驻");
+    expect(newSitterBid.ownerPayText).toBe("50");
+
+    const disputedTask = decorateTask({
+      dispute: { description: "未按清单喂食", status: "UNDER_REVIEW" },
+      pricing: {
+        baseAmountFen: 6000,
+        earlyBirdApplied: true,
+        ownerFeeBps: 600,
+        ownerFeeFen: 360,
+        ownerPayFen: 6360,
+        sitterFeeBps: 0,
+        sitterPayoutFen: 6000,
+        tierLabel: "早鸟 0 佣金",
+      },
+      status: "DISPUTED",
+    });
+    expect(disputedTask.disputeStatusText).toBe("平台核查中");
+    expect(disputedTask.earlyBirdApplied).toBe(true);
+    expect(disputedTask.ownerFeeText).toBe("3.60");
+    expect(disputedTask.sitterFeeRateText).toBe("0%");
+    expect(disputedTask.tierLabel).toBe("早鸟 0 佣金");
   });
 
   it("decorates community posts across moderation statuses and visibility modes", () => {

@@ -26,6 +26,9 @@ type FeeRuleItem = FunctionReturnType<
 type IdentityVerificationItem = FunctionReturnType<
   typeof api.verifications.admin.listIdentityVerifications
 >["page"][number];
+type OrderDetail = NonNullable<
+  FunctionReturnType<typeof api.orders.admin.getOrder>
+>;
 type OrderItem = FunctionReturnType<
   typeof api.orders.admin.listOrders
 >["page"][number];
@@ -181,16 +184,15 @@ const createInitialStudentVerifications = (): StudentVerificationItem[] => [
   {
     _creationTime: BASE_TIMESTAMP - 2 * HOUR_MS,
     _id: "sver_mock_01" as StudentVerificationItem["_id"],
-    chsiCode: "AB12CD34EF56",
+    chsiCodeMasked: "AB******EF56",
     enrollmentYear: 2024,
     major: "动物医学",
-    realName: "陈小雅",
+    realNameMasked: "陈*雅",
     reviewedAt: null,
     reviewedBy: "",
     reviewNote: "",
     school: "中国农业大学",
     status: "PENDING",
-    studentNo: "2024010899",
     studentNoMasked: "******0899",
     submittedAt: BASE_TIMESTAMP - 2 * HOUR_MS,
     updatedAt: BASE_TIMESTAMP - 2 * HOUR_MS,
@@ -604,7 +606,7 @@ export const createDefaultMockConvexClient = () => {
   let users = createInitialMockUsers();
   let studentVerifications = createInitialStudentVerifications();
   let identityVerifications = createInitialIdentityVerifications();
-  const orders = createInitialOrders();
+  let orders = createInitialOrders();
   let refunds = createInitialRefunds();
   let posts = createInitialPosts();
   let feeRules = createInitialFeeRules();
@@ -947,6 +949,23 @@ export const createDefaultMockConvexClient = () => {
     }),
   );
 
+  client.setMutation(api.verifications.admin.revealStudentPii, (args) => {
+    appendAudit(
+      "STUDENT_PII_VIEWED",
+      "student_verification",
+      args.id,
+      "管理员查看学籍认证敏感信息",
+    );
+    client.invalidateQueries();
+
+    return {
+      chsiCode: "AB12CD34EF56",
+      id: args.id,
+      realName: "陈小雅",
+      studentNo: "2024010899",
+    };
+  });
+
   client.setMutation(
     api.verifications.admin.approveStudentVerification,
     (args) => {
@@ -1122,16 +1141,143 @@ export const createDefaultMockConvexClient = () => {
     },
   );
 
-  client.setQueryResolver(api.orders.admin.listOrders, (args) => ({
-    continueCursor: "",
-    isDone: true,
-    page: orders.filter(
-      (order) => args.status === undefined || order.status === args.status,
-    ),
-  }));
+  const buildOrderDetail = (order: OrderItem): OrderDetail => {
+    const matchedRefund = refunds.find((item) => item.orderId === order._id);
+    const matchedDispute = disputes.find((item) => item.orderId === order._id);
+    const matchedSettlement = settlements.find(
+      (item) => item.orderId === order._id,
+    );
+
+    return {
+      ...order,
+      addressMasked: `${order.community} · 门牌成交后可见`,
+      dispute: matchedDispute
+        ? {
+            category: matchedDispute.category,
+            createdAt: new Date(matchedDispute._creationTime).toISOString(),
+            description: matchedDispute.description,
+            evidencePhotos: matchedDispute.resolvedEvidenceUrls,
+            id: matchedDispute._id,
+            openedBy: matchedDispute.openedBy,
+            openedRole: matchedDispute.openedRole,
+            orderId: matchedDispute.orderId,
+            status: matchedDispute.status,
+            taskId: matchedDispute.taskId,
+          }
+        : null,
+      messages: [
+        {
+          content: "钥匙已放在门口密码盒，麻烦进门后拍一下猫粮盆。",
+          createdAt: BASE_TIMESTAMP - 2 * HOUR_MS,
+          id: `msg_${order._id}` as OrderDetail["messages"][number]["id"],
+          imageUrl: "",
+          senderId: order.ownerId,
+          senderName: order.ownerName,
+          senderRole: "OWNER",
+        },
+      ],
+      note: "请换干净饮水并清理猫砂盆。",
+      refund: matchedRefund
+        ? {
+            amountFen: matchedRefund.amountFen,
+            createdAt: new Date(matchedRefund._creationTime).toISOString(),
+            id: matchedRefund._id,
+            orderId: matchedRefund.orderId,
+            outRefundNo: matchedRefund.outRefundNo,
+            paymentId: matchedRefund.paymentId,
+            reason: matchedRefund.reason,
+            status: matchedRefund.status,
+            totalFen: matchedRefund.totalFen,
+          }
+        : null,
+      settlement: matchedSettlement
+        ? {
+            channel: matchedSettlement.channel,
+            channelOrderId: matchedSettlement.channelOrderId,
+            holdReason: matchedSettlement.holdReason,
+            id: matchedSettlement._id,
+            status: matchedSettlement.status,
+          }
+        : null,
+      visitDays: 1,
+      visits: [
+        {
+          arriveDistanceM: 38,
+          arrivePhotoUrl: "",
+          checkInAt: order.paidAt,
+          checklistDone: ["喂食", "换水"],
+          completedAt: order.completedAt,
+          dayIndex: 1,
+          durationSeconds: 1320,
+          id: `visit_${order._id}` as OrderDetail["visits"][number]["id"],
+          leaveDistanceM: 42,
+          leavePhotoUrl: "",
+          photoUrls: [],
+          status: order.completedAt ? "COMPLETED" : "PENDING",
+          timeWindow: order.timeWindow,
+          visitDate: order.serviceDate,
+        },
+      ],
+    };
+  };
+
+  client.setQueryResolver(api.orders.admin.listOrders, (args) => {
+    const needle = (args.search ?? "").trim().toLowerCase();
+
+    return {
+      continueCursor: "",
+      isDone: true,
+      page: orders.filter((order) => {
+        if (args.status !== undefined && order.status !== args.status) {
+          return false;
+        }
+
+        if (needle.length > 0) {
+          return [
+            order._id,
+            order.taskId,
+            order.community,
+            order.ownerName,
+            order.studentName,
+            order.petName,
+          ].some((field) => field.toLowerCase().includes(needle));
+        }
+
+        return true;
+      }),
+    };
+  });
 
   client.setQueryResolver(api.orders.admin.getOrder, ({ id }) => {
-    return orders.find((order) => order._id === id) ?? null;
+    const order = orders.find((item) => item._id === id);
+
+    return order ? buildOrderDetail(order) : null;
+  });
+
+  client.setMutation(api.orders.admin.cancelOrder, (args) => {
+    const existing = orders.find((item) => item._id === args.id);
+
+    if (!existing) {
+      throw new ConvexError({ code: "NOT_FOUND", message: "订单不存在" });
+    }
+
+    const nextStatus = existing.status === "UNPAID" ? "CANCELLED" : "REFUNDING";
+    const updated: OrderItem = {
+      ...existing,
+      status: nextStatus,
+      taskStatus: nextStatus,
+    };
+
+    orders = orders.map((item) => (item._id === args.id ? updated : item));
+    appendAudit(
+      "ORDER_CANCELLED_BY_ADMIN",
+      "order",
+      args.id,
+      `运营取消订单：${args.reason.trim()}`,
+    );
+    client.invalidateQueries();
+
+    return buildOrderDetail(updated);
   });
 
   client.setQueryResolver(api.orders.admin.listRefunds, (args) => ({
@@ -1142,7 +1288,7 @@ export const createDefaultMockConvexClient = () => {
     ),
   }));
 
-  client.setMutation(api.orders.admin.approveRefund, (args) => {
+  client.setAction(api.orders.admin.approveRefund, (args) => {
     const existing = refunds.find((item) => item._id === args.id);
 
     if (!existing) {
@@ -1421,7 +1567,41 @@ export const createDefaultMockConvexClient = () => {
     ),
   }));
 
-  client.setMutation(api.marketplace.admin.processWithdrawal, (args) => {
+  client.setAction(api.marketplace.admin.approveWithdrawal, (args) => {
+    const existing = withdrawals.find((item) => item._id === args.id);
+
+    if (!existing) {
+      throw new ConvexError({ code: "NOT_FOUND", message: "提现申请不存在" });
+    }
+
+    const now = Date.now();
+    const outBillNo = `WD${String(now).slice(-10)}`;
+    const billNo = `133000000000${String(now).slice(-6)}`;
+    const updated: WithdrawalItem = {
+      ...existing,
+      channelOrderId: billNo,
+      note: args.note?.trim() || existing.note,
+      outBillNo,
+      packageInfo: "mock_package_info_token",
+      processedAt: null,
+      reviewedBy: mockAdminProfile.username,
+      status: "WAIT_USER_CONFIRM",
+      transferFailReason: "",
+      transferState: "WAIT_USER_CONFIRM",
+      updatedAt: now,
+      wechatTransferBillNo: billNo,
+    };
+
+    withdrawals = withdrawals.map((item) =>
+      item._id === args.id ? updated : item,
+    );
+    appendAudit("WITHDRAWAL_APPROVE", "withdrawal", args.id, updated.note);
+    client.invalidateQueries();
+
+    return updated;
+  });
+
+  client.setMutation(api.marketplace.admin.rejectWithdrawal, (args) => {
     const existing = withdrawals.find((item) => item._id === args.id);
 
     if (!existing) {
@@ -1431,28 +1611,70 @@ export const createDefaultMockConvexClient = () => {
     const now = Date.now();
     const updated: WithdrawalItem = {
       ...existing,
-      channelOrderId:
-        args.action === "APPROVE"
-          ? args.channelOrderId?.trim() || `wx_change_${args.id}`
-          : existing.channelOrderId,
-      note:
-        args.note?.trim() ||
-        (args.action === "REJECT"
-          ? "审核未通过，金额已退回可提现余额"
-          : existing.note),
+      note: args.note?.trim() || "审核未通过，金额已退回可提现余额",
       processedAt: now,
-      status: args.action === "APPROVE" ? "PAID" : "REJECTED",
+      reviewedBy: mockAdminProfile.username,
+      status: "REJECTED",
       updatedAt: now,
     };
 
     withdrawals = withdrawals.map((item) =>
       item._id === args.id ? updated : item,
     );
-    appendAudit(
-      args.action === "APPROVE" ? "WITHDRAWAL_APPROVE" : "WITHDRAWAL_REJECT",
-      "withdrawal",
-      args.id,
-      updated.note,
+    appendAudit("WITHDRAWAL_REJECT", "withdrawal", args.id, updated.note);
+    client.invalidateQueries();
+
+    return updated;
+  });
+
+  client.setAction(api.marketplace.admin.cancelWithdrawal, (args) => {
+    const existing = withdrawals.find((item) => item._id === args.id);
+
+    if (!existing) {
+      throw new ConvexError({ code: "NOT_FOUND", message: "提现申请不存在" });
+    }
+
+    const now = Date.now();
+    const reason = args.reason?.trim() || "运营手动撤销微信商家转账";
+    const updated: WithdrawalItem = {
+      ...existing,
+      note: reason,
+      packageInfo: "",
+      processedAt: now,
+      status: "CANCELLED",
+      transferFailReason: reason,
+      transferState: "CANCELLED",
+      updatedAt: now,
+    };
+
+    withdrawals = withdrawals.map((item) =>
+      item._id === args.id ? updated : item,
+    );
+    appendAudit("WITHDRAWAL_CANCEL", "withdrawal", args.id, reason);
+    client.invalidateQueries();
+
+    return updated;
+  });
+
+  client.setAction(api.marketplace.admin.syncWithdrawal, (args) => {
+    const existing = withdrawals.find((item) => item._id === args.id);
+
+    if (!existing) {
+      throw new ConvexError({ code: "NOT_FOUND", message: "提现申请不存在" });
+    }
+
+    const now = Date.now();
+    const updated: WithdrawalItem = {
+      ...existing,
+      packageInfo: "",
+      processedAt: now,
+      status: "PAID",
+      transferState: "SUCCESS",
+      updatedAt: now,
+    };
+
+    withdrawals = withdrawals.map((item) =>
+      item._id === args.id ? updated : item,
     );
     client.invalidateQueries();
 

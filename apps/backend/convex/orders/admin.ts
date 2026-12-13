@@ -4,7 +4,13 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 
+import type { AdminRefundItem } from "../payments/model";
+
+import { internal } from "../_generated/api";
+import { action, env } from "../_generated/server";
 import { recordAuditLog } from "../lib/audit";
+import { requireAdmin } from "../lib/auth";
+import { createAppError } from "../lib/errors";
 import { adminMutation, adminQuery } from "../lib/functions";
 import { orderStatusValidator } from "../lib/validators";
 import { dispatchSubscribeNotification } from "../notifications/dispatch";
@@ -18,24 +24,29 @@ import {
   completeRefundTx,
   failRefundTx,
   hydrateAdminRefund,
+  isWeChatPayEnvConfigured,
   rejectRefundTx,
-  startRefundTx,
   validateRefundFailError,
 } from "../payments/model";
 import { refundStatusValidator } from "../payments/schema";
 import {
+  adminOrderDetailValidator,
   adminOrderItemValidator,
   buildOrdersStream,
+  cancelOrderByAdminTx,
   hydrateAdminOrder,
+  hydrateAdminOrderDetail,
 } from "./model";
 
 export const listOrders = adminQuery({
   args: {
     paginationOpts: paginationOptsValidator,
+    search: v.optional(v.string()),
     status: v.optional(orderStatusValidator),
   },
   handler: async (ctx, args) => {
     const result = await buildOrdersStream(ctx, {
+      search: args.search,
       status: args.status,
     }).paginate(args.paginationOpts);
 
@@ -62,9 +73,76 @@ export const getOrder = adminQuery({
       return null;
     }
 
-    return await hydrateAdminOrder(ctx, order);
+    return await hydrateAdminOrderDetail(ctx, order);
   },
-  returns: v.union(adminOrderItemValidator, v.null()),
+  returns: v.union(adminOrderDetailValidator, v.null()),
+});
+
+export const cancelOrder = adminMutation({
+  args: {
+    id: v.id("orders"),
+    reason: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const result = await cancelOrderByAdminTx(ctx, {
+      now,
+      orderId: args.id,
+      reason: args.reason,
+    });
+
+    await recordAuditLog(ctx, {
+      action: "ORDER_CANCELLED_BY_ADMIN",
+      actor: ctx.admin.actor,
+      detail: result.createdRefund
+        ? `运营取消订单并生成退款单：${result.reason}`
+        : `运营取消订单：${result.reason}`,
+      resourceId: result.order._id,
+      resourceType: "order",
+    });
+
+    const serviceName = formatServiceLabel(
+      result.order.serviceCategory,
+      result.order.community,
+    );
+    const statusLabel =
+      result.order.status === "REFUNDING" ? "订单已取消并转退款" : "订单已取消";
+
+    await Promise.all([
+      dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_CANCELLED",
+        now,
+        page: `pages/owner/order/index?id=${result.order._id}`,
+        payload: buildOrderStatusPayload({
+          hint:
+            result.order.status === "REFUNDING"
+              ? "平台已取消订单并为您发起退款审核"
+              : "平台已协助取消该订单，点击查看详情",
+          now,
+          serviceName,
+          status: statusLabel,
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: result.order.ownerId,
+      }),
+      dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_CANCELLED",
+        now,
+        page: `pages/student/task/index?id=${result.order.taskId}`,
+        payload: buildOrderStatusPayload({
+          hint: "该订单已被平台取消，接单时段已释放",
+          now,
+          serviceName,
+          status: statusLabel,
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: result.order.studentId,
+      }),
+    ]);
+
+    return await hydrateAdminOrderDetail(ctx, result.order);
+  },
+  returns: adminOrderDetailValidator,
 });
 
 export const listRefunds = adminQuery({
@@ -89,60 +167,40 @@ export const listRefunds = adminQuery({
   returns: paginationResultValidator(adminRefundItemValidator),
 });
 
-export const approveRefund = adminMutation({
+export const approveRefund = action({
   args: {
     completeImmediately: v.optional(v.boolean()),
     id: v.id("refunds"),
   },
-  handler: async (ctx, args) => {
-    const now = Date.now();
-    const shouldComplete = args.completeImmediately !== false;
-    const started = await startRefundTx(ctx, {
-      actor: ctx.admin.actor,
-      now,
-      refundId: args.id,
-    });
+  handler: async (ctx, args): Promise<AdminRefundItem> => {
+    const admin = await requireAdmin(ctx);
 
-    const finalResult = shouldComplete
-      ? await completeRefundTx(ctx, {
-          now,
-          refundId: args.id,
-        })
-      : started;
+    if (isWeChatPayEnvConfigured()) {
+      await ctx.runAction(internal.payments.node.approveRefund, {
+        refundId: args.id,
+        reviewer: admin.actor,
+      });
 
-    await recordAuditLog(ctx, {
-      action: "REFUND_APPROVED",
-      actor: ctx.admin.actor,
-      detail: shouldComplete
-        ? "人工台账审核通过并完成退款"
-        : "退款已进入处理中",
-      resourceId: args.id,
-      resourceType: "refund",
-    });
-
-    if (shouldComplete) {
-      await dispatchSubscribeNotification(ctx, {
-        eventType: "REFUND_COMPLETED",
-        now,
-        page: `pages/owner/order/index?id=${finalResult.order._id}`,
-        payload: buildOrderStatusPayload({
-          hint: "退款已原路退回，请注意查收",
-          now,
-          serviceName: formatServiceLabel(
-            finalResult.order.serviceCategory,
-            finalResult.order.community,
-          ),
-          status: "退款已完成",
-        }),
-        templateKey: "ORDER_STATUS",
-        userId: finalResult.order.ownerId,
+      return await ctx.runQuery(internal.payments.ops.getAdminRefund, {
+        id: args.id,
       });
     }
 
-    return await hydrateAdminRefund(ctx, finalResult.refund, {
-      order: finalResult.order,
-      payment: finalResult.payment,
-    });
+    if (env.IS_TEST === "true") {
+      return await ctx.runMutation(
+        internal.payments.ops.approveRefundInTestMode,
+        {
+          actor: admin.actor,
+          completeImmediately: args.completeImmediately,
+          id: args.id,
+        },
+      );
+    }
+
+    throw createAppError(
+      "PAYMENT_NOT_CONFIGURED",
+      "微信支付尚未配置，无法发起原路退款",
+    );
   },
   returns: adminRefundItemValidator,
 });

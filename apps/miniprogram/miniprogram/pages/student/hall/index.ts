@@ -11,6 +11,7 @@ import {
 } from "../../../utils/api.js";
 import {
   decorateTask,
+  formatRatePercent,
   money,
   parseTaskList,
   tapFeedback,
@@ -163,7 +164,6 @@ Page<HallPageData, HallPageCustom>({
         data: {
           latitude: location.latitude,
           longitude: location.longitude,
-          radiusKm: 5,
         },
         method: "POST",
       });
@@ -177,8 +177,17 @@ Page<HallPageData, HallPageCustom>({
       );
       const decorated: HallTaskView[] = tasks.map((task) => {
         const view = decorateTask(task);
-        const rate = earlyBirdActive ? 1.0 : 0.85;
-        const netEstimate = money(Math.round((task.budgetFen ?? 0) * rate));
+        const pricing = task.pricing;
+        const earlyBird = pricing
+          ? Boolean(pricing.earlyBirdApplied)
+          : earlyBirdActive;
+        const sitterFeeBps = pricing?.sitterFeeBps ?? 0;
+        const budgetFen = task.budgetFen ?? 0;
+        const netFen =
+          pricing?.sitterPayoutFen ??
+          budgetFen - Math.floor((budgetFen * sitterFeeBps) / 10000);
+        const netEstimate = money(netFen);
+        const tierHint = pricing?.tierLabel || formatRatePercent(sitterFeeBps);
         const modeLabel =
           task.mode === "direct"
             ? "熟人直约"
@@ -190,9 +199,9 @@ Page<HallPageData, HallPageCustom>({
           ...view,
           modeLabel,
           myBidText: task.myBid ? money(task.myBid.priceFen) : "",
-          netHint: earlyBirdActive
+          netHint: earlyBird
             ? `早鸟 0 佣金 · 预计全额 ¥${netEstimate}`
-            : `预计到手约 ¥${netEstimate}（熟人复购更低）`,
+            : `预计到手约 ¥${netEstimate}（${tierHint}）`,
         };
       });
       const categoryFilter = this.data.categoryFilter;
@@ -218,7 +227,7 @@ Page<HallPageData, HallPageCustom>({
         );
       this.setData({
         error: locationDenied
-          ? "需要获取你的当前位置，才能匹配 5 公里内的照护任务。"
+          ? "需要获取你的当前位置，才能匹配服务范围内的照护任务。"
           : getErrorMessage(error),
         loading: false,
         locating: false,

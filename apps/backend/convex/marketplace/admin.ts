@@ -4,10 +4,17 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 
+import type { AdminWithdrawalItem } from "./model";
+
+import { internal } from "../_generated/api";
+import { action, env } from "../_generated/server";
+import { requireAdmin } from "../lib/auth";
+import { createAppError } from "../lib/errors";
 import { adminMutation, adminQuery } from "../lib/functions";
 import { serviceCategoryValidator } from "../lib/validators";
 import { dispatchSubscribeNotification } from "../notifications/dispatch";
 import { buildAuditResultPayload } from "../notifications/model";
+import { isWeChatPayEnvConfigured } from "../payments/model";
 import {
   adminDisputeItemValidator,
   adminSettlementItemValidator,
@@ -22,11 +29,10 @@ import {
   hydrateSettlement,
   hydrateWithdrawal,
   listFeeRulesSorted,
-  processWithdrawalTx,
+  rejectWithdrawalTx,
   resolveDisputeTx,
   settleRecordTx,
   upsertFeeRuleTx,
-  withdrawalActionValidator,
 } from "./model";
 import {
   disputeStatusValidator,
@@ -207,44 +213,113 @@ export const listWithdrawals = adminQuery({
   returns: paginationResultValidator(adminWithdrawalItemValidator),
 });
 
-export const processWithdrawal = adminMutation({
+export const approveWithdrawal = action({
   args: {
-    action: withdrawalActionValidator,
-    channelOrderId: v.optional(v.string()),
+    id: v.id("withdrawalRequests"),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<AdminWithdrawalItem> => {
+    const admin = await requireAdmin(ctx);
+
+    if (isWeChatPayEnvConfigured()) {
+      await ctx.runAction(internal.payments.node.approveWithdrawal, {
+        actor: admin.actor,
+        note: args.note,
+        withdrawalId: args.id,
+      });
+
+      return await ctx.runQuery(internal.marketplace.ops.getAdminWithdrawal, {
+        id: args.id,
+      });
+    }
+
+    if (env.IS_TEST === "true") {
+      return await ctx.runMutation(
+        internal.marketplace.ops.approveWithdrawalInTestMode,
+        {
+          actor: admin.actor,
+          note: args.note,
+          now: Date.now(),
+          withdrawalId: args.id,
+        },
+      );
+    }
+
+    throw createAppError(
+      "PAYMENT_NOT_CONFIGURED",
+      "微信支付尚未配置，无法发起商家转账",
+    );
+  },
+  returns: adminWithdrawalItemValidator,
+});
+
+export const rejectWithdrawal = adminMutation({
+  args: {
     id: v.id("withdrawalRequests"),
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const now = Date.now();
-    const updated = await processWithdrawalTx(ctx, {
-      action: args.action,
+    const updated = await rejectWithdrawalTx(ctx, {
       actor: ctx.admin.actor,
-      channelOrderId: args.channelOrderId,
       note: args.note,
       now,
       withdrawalId: args.id,
     });
 
-    const isPaid = updated.status === "PAID";
-    const yuanText = (updated.netAmountFen / 100).toFixed(2);
-
     await dispatchSubscribeNotification(ctx, {
-      eventType: isPaid ? "WITHDRAWAL_PAID" : "WITHDRAWAL_REJECTED",
+      eventType: "WITHDRAWAL_REJECTED",
       now,
       page: "pages/student/earnings/index",
       payload: buildAuditResultPayload({
         auditItem: "余额提现申请",
-        note: isPaid
-          ? `提现¥${yuanText}已打款，请注意查收`
-          : updated.note || "提现申请未通过，点击查看详情",
+        note: updated.note || "提现申请未通过，点击查看详情",
         now,
-        result: isPaid ? "打款成功" : "审核驳回",
+        result: "审核驳回",
       }),
       templateKey: "AUDIT_RESULT",
       userId: updated.sitterId,
     });
 
     return await hydrateWithdrawal(ctx, updated);
+  },
+  returns: adminWithdrawalItemValidator,
+});
+
+export const cancelWithdrawal = action({
+  args: {
+    id: v.id("withdrawalRequests"),
+    reason: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<AdminWithdrawalItem> => {
+    const admin = await requireAdmin(ctx);
+
+    await ctx.runAction(internal.payments.node.cancelWithdrawal, {
+      actor: admin.actor,
+      reason: args.reason,
+      withdrawalId: args.id,
+    });
+
+    return await ctx.runQuery(internal.marketplace.ops.getAdminWithdrawal, {
+      id: args.id,
+    });
+  },
+  returns: adminWithdrawalItemValidator,
+});
+
+export const syncWithdrawal = action({
+  args: {
+    id: v.id("withdrawalRequests"),
+  },
+  handler: async (ctx, args): Promise<AdminWithdrawalItem> => {
+    await requireAdmin(ctx);
+    await ctx.runAction(internal.payments.node.syncWithdrawal, {
+      withdrawalId: args.id,
+    });
+
+    return await ctx.runQuery(internal.marketplace.ops.getAdminWithdrawal, {
+      id: args.id,
+    });
   },
   returns: adminWithdrawalItemValidator,
 });

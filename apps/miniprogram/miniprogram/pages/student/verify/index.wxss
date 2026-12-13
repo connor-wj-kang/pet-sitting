@@ -138,6 +138,20 @@
   font-size: 34rpx;
 }
 
+.menu-contact-btn {
+  width: 100%;
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  line-height: inherit;
+  font-weight: normal;
+}
+
+.menu-contact-btn::after {
+  border: 0;
+}
+
 .switch-owner-card {
   display: flex;
   align-items: center;
@@ -265,6 +279,15 @@
   color: var(--ink-primary);
   font-size: 26rpx;
   font-weight: 700;
+}
+
+.no-top {
+  margin-top: 0;
+}
+
+.prefs-intro {
+  height: 160rpx;
+  min-height: 160rpx;
 }
 
 .code-input {

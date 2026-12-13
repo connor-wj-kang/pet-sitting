@@ -46,6 +46,7 @@ const app = defineApp({
     WECHAT_SUBSCRIBE_TMPL_AUDIT_RESULT: v.optional(v.string()),
     WECHAT_SUBSCRIBE_TMPL_ORDER_STATUS: v.optional(v.string()),
     WECHAT_SUBSCRIBE_TMPL_UNREAD_MESSAGE: v.optional(v.string()),
+    WECHAT_TRANSFER_NOTIFY_URL: v.optional(v.string()),
     WITHDRAWAL_COOLING_HOURS: v.optional(v.string()),
     WITHDRAWAL_MAX_DAILY_FEN: v.optional(v.string()),
     WITHDRAWAL_MIN_FEN: v.optional(v.string()),

@@ -55,8 +55,34 @@ describe("OrdersPageClient", () => {
     expect(within(sheet).getByText("¥21.00")).toBeVisible();
     expect(within(sheet).getByText("¥85.00")).toBeVisible();
     expect(within(sheet).getByText("task_mock_01")).toBeVisible();
+    expect(within(sheet).getByText("履约凭证记录")).toBeVisible();
+    expect(within(sheet).getByText("站内沟通记录")).toBeVisible();
+    expect(
+      within(sheet).getByText("钥匙已放在门口密码盒，麻烦进门后拍一下猫粮盆。"),
+    ).toBeVisible();
 
-    await user.keyboard("{Escape}");
+    await user.click(
+      within(sheet).getByRole("button", { name: "取消并转退款" }),
+    );
+    const cancelDialog = await screen.findByRole("dialog", {
+      name: "运营取消订单并转退款",
+    });
+    await user.type(
+      within(cancelDialog).getByLabelText("取消原因"),
+      "双方协商改期取消",
+    );
+    await user.click(
+      within(cancelDialog).getByRole("button", { name: "确认取消并转退款" }),
+    );
+    expect(convexClient.getMutationCalls(api.orders.admin.cancelOrder)).toEqual(
+      [{ id: "order_mock_01", reason: "双方协商改期取消" }],
+    );
+
+    await user.type(screen.getByLabelText("搜索订单"), "万柳书院");
+    expect(screen.queryByText("order_mock_01")).not.toBeInTheDocument();
+    expect(screen.getByText("order_mock_02")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "清空搜索" }));
+    expect(screen.getByText("order_mock_01")).toBeVisible();
 
     await user.click(screen.getByRole("combobox", { name: "按订单状态筛选" }));
     await user.click(await screen.findByRole("option", { name: "已完成" }));
@@ -93,9 +119,9 @@ describe("RefundsPageClient", () => {
       within(alertDialog).getByRole("button", { name: "确认通过退款" }),
     );
 
-    expect(
-      convexClient.getMutationCalls(api.orders.admin.approveRefund),
-    ).toEqual([{ id: "refund_mock_01" }]);
+    expect(convexClient.getActionCalls(api.orders.admin.approveRefund)).toEqual(
+      [{ id: "refund_mock_01" }],
+    );
     expect(screen.queryByText("zooR_order_mock_01")).not.toBeInTheDocument();
   });
 

@@ -77,7 +77,7 @@ describe("migrated admin domains (local backend)", () => {
     await admin.mutation(externalApi.community.admin.approvePost, {
       id: seeded.communityPostId,
     });
-    await admin.mutation(externalApi.orders.admin.approveRefund, {
+    await admin.action(externalApi.orders.admin.approveRefund, {
       id: seeded.refundId,
     });
     await admin.mutation(externalApi.marketplace.admin.resolveDispute, {
@@ -89,8 +89,7 @@ describe("migrated admin domains (local backend)", () => {
       id: seeded.eligibleSettlementId,
       note: "人工台账结算完成",
     });
-    await admin.mutation(externalApi.marketplace.admin.processWithdrawal, {
-      action: "APPROVE",
+    await admin.action(externalApi.marketplace.admin.approveWithdrawal, {
       id: seeded.withdrawalId,
       note: "已通过微信零钱打款",
     });

@@ -194,7 +194,7 @@
                         <image class="drawer-trigger-svg" src="/assets/icons/pin.svg" mode="aspectFit" />
                     </view>
                     <view class="grow">
-                        <view class="small bold">{{community}} · {{addressDetail || '去填写门牌和定位'}}</view>
+                        <view class="small bold">{{community || locationName || '未设置小区'}} · {{addressDetail || '去填写门牌和定位'}}</view>
                         <view class="tiny muted">{{locationName ? ('定位：' + locationName + ' · 付款后才对宠护师可见') : '接单前隐藏门牌，仅展示大概距离'}}</view>
                     </view>
                     <text class="drawer-trigger-arrow">{{addressDetail && latitude ? '修改 ›' : '去填写 ›'}}</text>
@@ -257,19 +257,7 @@
             <view class="sheet-close" hover-class="tap-press" bindtap="closeSheets" aria-role="button" aria-label="关闭">×</view>
         </view>
 
-        <view class="sub-prompt no-top">所在片区 / 小区</view>
-        <view class="chips">
-            <view
-                wx:for="{{communityOptions}}"
-                wx:key="value"
-                class="chip {{item.selected ? 'chip-active' : ''}}"
-                hover-class="chip-hover"
-                data-value="{{item.value}}"
-                bindtap="selectCommunity"
-            >{{item.value}}</view>
-        </view>
-
-        <view class="sub-prompt">地图定位点（用于计算附近距离）</view>
+        <view class="sub-prompt no-top">地图定位点（用于计算附近距离）</view>
         <view class="drawer-trigger location-row {{locationName ? 'location-row-active' : ''}}" hover-class="drawer-trigger-hover" bindtap="chooseServiceLocation">
             <view class="drawer-trigger-icon">
                 <image class="drawer-trigger-svg" src="/assets/icons/pin.svg" mode="aspectFit" />
@@ -279,6 +267,25 @@
                 <view class="tiny muted">接单前隐藏门牌，仅展示约几公里</view>
             </view>
             <text class="drawer-trigger-arrow">{{locationName ? '重选 ›' : '去选择 ›'}}</text>
+        </view>
+
+        <view class="sub-prompt">所在小区 / 片区</view>
+        <input
+            class="soft-field"
+            maxlength="60"
+            value="{{community}}"
+            bindinput="onCommunityInput"
+            placeholder="例如：万柳书院 / 融泽嘉园"
+        />
+        <view wx:if="{{communityOptions.length}}" class="chips community-chips">
+            <view
+                wx:for="{{communityOptions}}"
+                wx:key="value"
+                class="chip {{item.selected ? 'chip-active' : ''}}"
+                hover-class="chip-hover"
+                data-value="{{item.value}}"
+                bindtap="selectCommunity"
+            >{{item.value}}</view>
         </view>
 
         <view class="sub-prompt">详细门牌（仅向确认后的宠护师展示）</view>
@@ -293,7 +300,7 @@
             placeholder="比如：3 号楼 2 单元 401"
         />
 
-        <button class="btn-primary sheet-confirm-btn" bindtap="closeSheets">保存地址</button>
+        <button class="btn-primary sheet-confirm-btn" loading="{{savingAddress}}" disabled="{{savingAddress}}" bindtap="saveAddressSheet">保存地址</button>
     </view>
 </view>
 

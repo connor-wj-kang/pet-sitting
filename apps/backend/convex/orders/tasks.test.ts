@@ -405,10 +405,20 @@ describe("orders domain ops, crons, and edge cases", () => {
     await expectAppError(
       t.mutation(internal.orders.ops.publishTask, {
         ...basePublishArgs(owner.userId, dog1, now),
-        community: "未知小区",
+        community: "   ",
+        locationName: "   ",
       }),
       "VALIDATION_ERROR",
-      "不在开放服务区",
+      "所在小区或地图位置",
+    );
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.publishTask, {
+        ...basePublishArgs(owner.userId, dog1, now),
+        community: "区".repeat(121),
+      }),
+      "VALIDATION_ERROR",
+      "120 字",
     );
 
     await expectAppError(
@@ -489,7 +499,7 @@ describe("orders domain ops, crons, and edge cases", () => {
 
     const walkingTask = await t.mutation(internal.orders.ops.publishTask, {
       ...basePublishArgs(owner.userId, dog1, now),
-      community: "",
+      community: "上海静安·静安嘉里中心",
       dogWeightKg: 8,
       locationName: "",
       mode: "direct",
@@ -499,6 +509,7 @@ describe("orders domain ops, crons, and edge cases", () => {
       targetSitterId: walkingSitter.userId,
       walkDurationMinutes: 0,
     });
+    expect(walkingTask.community).toBe("上海静安·静安嘉里中心");
     expect(walkingTask.serviceCategory).toBe("WALKING");
     expect(walkingTask.walkDurationMinutes).toBe(30);
     expect(walkingTask.dogWeightKg).toBe(8);
@@ -3208,5 +3219,232 @@ describe("orders domain ops, crons, and edge cases", () => {
     });
     expect(wideCandidates.map((item) => item._id)).toContain(localTask.id);
     expect(wideCandidates).toHaveLength(2);
+  });
+
+  test("enforces sequential multi-day visit check-in, checklist, and per-day completion lifecycle", async () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    vi.setSystemTime(now);
+    vi.stubEnv("STRICT_FULFILLMENT", "false");
+
+    const t = createTestConvex();
+    const owner = await createTestUserSession(t, {
+      now,
+      user: { name: "多日宠主", ownerVerified: true },
+    });
+    const sitter = await createTestUserSession(t, {
+      now,
+      user: {
+        acceptedCategories: ["FEEDING"],
+        name: "多日宠护师",
+        ownerVerified: true,
+        serviceLatitude: 39.9999,
+        serviceLongitude: 116.327,
+        serviceRadiusKm: 5,
+        studentStatus: "VERIFIED",
+        studentVerified: true,
+      },
+    });
+    const petId = await createPetDoc(t, owner.userId, "猫", "年糕");
+    const task = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, petId, now),
+      mode: "fixed",
+      visitDays: 3,
+    });
+    const bidded = await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "127.0.0.1",
+      now: now + 1000,
+      priceFen: task.budgetFen,
+      studentId: sitter.userId,
+      taskId: task.id,
+      userAgent: "test-agent",
+    });
+    const awarded = await t.mutation(internal.orders.ops.awardTask, {
+      bidId: bidded.myBid?.id ?? "",
+      now: now + 1500,
+      ownerId: owner.userId,
+      taskId: task.id,
+    });
+    const orderId = awarded.orderId as Id<"orders">;
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("orders", orderId, {
+        paidAt: now + 2000,
+        status: "PAID",
+      });
+      await ctx.db.patch("tasks", task.id, { status: "BOOKED" });
+    });
+
+    const p1 = await createUploadForUser(t, sitter.userId, "day-p1.jpg");
+    const p2 = await createUploadForUser(t, sitter.userId, "day-p2.jpg");
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.checkIn, {
+        dayIndex: 9,
+        now: now + 3000,
+        orderId,
+        studentId: sitter.userId,
+      }),
+      "VALIDATION_ERROR",
+      "服务天数序号无效",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.checkIn, {
+        dayIndex: 2,
+        now: now + 3000,
+        orderId,
+        studentId: sitter.userId,
+      }),
+      "CONFLICT",
+      "请按顺序先完成第 1 天上门签到",
+    );
+
+    const day1CheckIn = await t.mutation(internal.orders.ops.checkIn, {
+      now: now + 4000,
+      orderId,
+      studentId: sitter.userId,
+    });
+
+    expect(day1CheckIn.status).toBe("IN_SERVICE");
+    expect(day1CheckIn.visits?.map((v) => v.status)).toEqual([
+      "IN_SERVICE",
+      "PENDING",
+      "PENDING",
+    ]);
+
+    const day1CheckInIdempotent = await t.mutation(
+      internal.orders.ops.checkIn,
+      {
+        dayIndex: 1,
+        now: now + 4500,
+        orderId,
+        studentId: sitter.userId,
+      },
+    );
+
+    expect(day1CheckInIdempotent.visits?.[0]?.status).toBe("IN_SERVICE");
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.updateVisitChecklist, {
+        checklistDone: ["喂食"],
+        dayIndex: 2,
+        now: now + 5000,
+        orderId,
+        studentId: sitter.userId,
+      }),
+      "CONFLICT",
+      "请先完成第 2 天到门签到",
+    );
+
+    const day1Done = await t.mutation(internal.orders.ops.completeOrder, {
+      checklistDone: ["喂食", "换水"],
+      now: now + 20_000,
+      orderId,
+      photos: [p1, p2],
+      studentId: sitter.userId,
+    });
+
+    expect(day1Done.status).toBe("IN_SERVICE");
+    expect(day1Done.visits?.map((v) => v.status)).toEqual([
+      "COMPLETED",
+      "PENDING",
+      "PENDING",
+    ]);
+
+    const day1DoneIdempotent = await t.mutation(
+      internal.orders.ops.completeOrder,
+      {
+        dayIndex: 1,
+        now: now + 21_000,
+        orderId,
+        photos: [p1, p2],
+        studentId: sitter.userId,
+      },
+    );
+
+    expect(day1DoneIdempotent.status).toBe("IN_SERVICE");
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.checkIn, {
+        dayIndex: 1,
+        now: now + 22_000,
+        orderId,
+        studentId: sitter.userId,
+      }),
+      "CONFLICT",
+      "第 1 天服务已完成",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.checkIn, {
+        dayIndex: 3,
+        now: now + 22_000,
+        orderId,
+        studentId: sitter.userId,
+      }),
+      "CONFLICT",
+      "请按顺序先完成第 2 天上门签到",
+    );
+    await expectAppError(
+      t.mutation(internal.orders.ops.updateVisitChecklist, {
+        checklistDone: ["喂食"],
+        dayIndex: 1,
+        now: now + 22_000,
+        orderId,
+        studentId: sitter.userId,
+      }),
+      "CONFLICT",
+      "当日服务已完成",
+    );
+
+    const day2CheckIn = await t.mutation(internal.orders.ops.checkIn, {
+      now: now + 30_000,
+      orderId,
+      studentId: sitter.userId,
+    });
+
+    expect(day2CheckIn.visits?.map((v) => v.status)).toEqual([
+      "COMPLETED",
+      "IN_SERVICE",
+      "PENDING",
+    ]);
+
+    const day2Done = await t.mutation(internal.orders.ops.completeOrder, {
+      now: now + 50_000,
+      orderId,
+      photos: [p1, p2],
+      studentId: sitter.userId,
+    });
+
+    expect(day2Done.status).toBe("IN_SERVICE");
+    expect(day2Done.visits?.map((v) => v.status)).toEqual([
+      "COMPLETED",
+      "COMPLETED",
+      "PENDING",
+    ]);
+
+    await t.mutation(internal.orders.ops.checkIn, {
+      dayIndex: 3,
+      now: now + 60_000,
+      orderId,
+      studentId: sitter.userId,
+    });
+
+    const day3Done = await t.mutation(internal.orders.ops.completeOrder, {
+      dayIndex: 3,
+      now: now + 80_000,
+      orderId,
+      photos: [p1, p2],
+      studentId: sitter.userId,
+    });
+
+    expect(day3Done.status).toBe("PENDING_CONFIRM");
+    expect(day3Done.visits?.map((v) => v.status)).toEqual([
+      "COMPLETED",
+      "COMPLETED",
+      "COMPLETED",
+    ]);
   });
 });

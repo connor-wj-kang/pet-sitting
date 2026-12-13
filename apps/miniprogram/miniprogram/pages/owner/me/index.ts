@@ -1,4 +1,4 @@
-import type { AuthProfile } from "../../../utils/api.js";
+import type { AppInstance, AuthProfile } from "../../../utils/api.js";
 
 import {
   createApiError,
@@ -12,6 +12,7 @@ import {
   requestSubscribe,
   syncSubscribeTemplates,
 } from "../../../utils/subscribe.js";
+import { openPrivacyManagement } from "../../../utils/wx-compat.js";
 
 type AddrField = "addrCommunity" | "addrDetail";
 
@@ -37,9 +38,11 @@ type OwnerMeHomeResponse = {
 type OwnerMePageCustom = {
   chooseMapLocation: () => void;
   closeAddressSheet: () => void;
+  executeLogout: () => Promise<void>;
   goAddPet: () => void;
   goProfile: () => void;
   loadProfile: () => Promise<void>;
+  logout: () => void;
   noop: () => void;
   onAddrInput: (
     event: WechatMiniprogram.CustomEvent<
@@ -94,10 +97,9 @@ type OwnerPetItem = {
 const MENU: MenuItem[] = [
   { desc: "18+ 实名核验，保障入户安全", label: "实名认证" },
   { desc: "接单、签到与完工节点提醒", label: "订阅消息授权" },
-  { desc: "门牌限时开放与访问留痕", label: "隐私设置" },
+  { desc: "查看隐私保护指引与定位/相册授权", label: "隐私与授权管理" },
   { desc: "平台规则、权责边界与隐私保障", label: "用户协议" },
   { desc: "查看三方安心照护确认书", label: "服务协议与退款规则" },
-  { desc: "09:00–21:00 在线协助", label: "联系客服" },
 ];
 
 const isAddrField = (value: unknown): value is AddrField =>
@@ -171,6 +173,18 @@ Page<OwnerMePageData, OwnerMePageCustom>({
     showAddressSheet: false,
   },
 
+  async executeLogout() {
+    try {
+      await getApp<AppInstance>().logout();
+      void wx.showToast({ icon: "none", title: "已退出当前登录状态" });
+      setTimeout(() => {
+        void wx.reLaunch({ url: "/pages/owner/home/index" });
+      }, 350);
+    } catch (error) {
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+    }
+  },
+
   goAddPet() {
     tapFeedback();
     void wx.navigateTo({ url: "/pages/owner/pet-edit/index" });
@@ -236,6 +250,20 @@ Page<OwnerMePageData, OwnerMePageCustom>({
     }
   },
 
+  logout() {
+    wx.showModal({
+      confirmColor: "#D46939",
+      confirmText: "退出登录",
+      content: "退出后将清除本机登录态，重新进入时需通过微信重新登录。",
+      success: (result) => {
+        if (result.confirm) {
+          void this.executeLogout();
+        }
+      },
+      title: "退出登录",
+    });
+  },
+
   noop() {},
 
   onAddrInput(event) {
@@ -254,16 +282,6 @@ Page<OwnerMePageData, OwnerMePageCustom>({
 
   onMenu(event) {
     const label = event.currentTarget.dataset.label;
-
-    if (label === "联系客服") {
-      void wx.showModal({
-        confirmColor: "#D46939",
-        content: "客服在线时间 09:00–21:00，订单内也可随时一键上报异常。",
-        showCancel: false,
-        title: "联系客服",
-      });
-      return;
-    }
 
     if (label === "订阅消息授权") {
       void requestSubscribe([
@@ -289,6 +307,11 @@ Page<OwnerMePageData, OwnerMePageCustom>({
       return;
     }
 
+    if (label === "隐私与授权管理") {
+      openPrivacyManagement();
+      return;
+    }
+
     if (label === "实名认证") {
       void wx.navigateTo({ url: "/pages/identity/index" });
       return;
@@ -301,10 +324,7 @@ Page<OwnerMePageData, OwnerMePageCustom>({
 
     if (label === "服务协议与退款规则") {
       void wx.navigateTo({ url: "/pages/agreement/index?role=owner" });
-      return;
     }
-
-    void wx.showToast({ icon: "none", title: "该设置项即将上线" });
   },
 
   onPullDownRefresh() {

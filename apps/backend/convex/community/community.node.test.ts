@@ -603,7 +603,8 @@ describe("community/node callback internalActions end-to-end with convex-test", 
       viewerId: userId,
     });
 
-    expect(updated.moderationStatus).toBe("APPROVED");
+    expect(updated.moderationStatus).toBe("PENDING");
+    expect(updated.moderationReason).toBe("图片机审通过，等待人工复核");
     expect(warnSpy).toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalled();
   });

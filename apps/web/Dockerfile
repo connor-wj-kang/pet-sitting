@@ -9,6 +9,7 @@ ENV HUSKY=0
 COPY package.json package-lock.json ./
 COPY apps/admin/package.json ./apps/admin/package.json
 COPY apps/backend/package.json ./apps/backend/package.json
+COPY apps/miniprogram/package.json ./apps/miniprogram/package.json
 COPY apps/web/package.json ./apps/web/package.json
 COPY e2e/package.json ./e2e/package.json
 COPY packages/eslint-config/package.json ./packages/eslint-config/package.json

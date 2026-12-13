@@ -230,19 +230,8 @@ Page<SittersPageData, SittersPageCustom>({
           ratingText:
             item.rating && item.rating > 0
               ? Number(item.rating).toFixed(1)
-              : "4.8",
-          reviews:
-            item.reviews && item.reviews.length
-              ? item.reviews
-              : [
-                  {
-                    comment:
-                      "照护很细致，准时签到并拍了清晰照片和视频，毛孩子很喜欢！",
-                    dateText: "近期好评",
-                    reviewerName: "邻里宠友",
-                    stars: 5,
-                  },
-                ],
+              : "新入驻",
+          reviews: item.reviews && item.reviews.length ? item.reviews : [],
         }),
       );
       const defaultPick =
@@ -282,6 +271,7 @@ Page<SittersPageData, SittersPageCustom>({
     this.setData({
       category: options.category ? decodeURIComponent(options.category) : "",
       petId: options.petId ? decodeURIComponent(options.petId) : "",
+      selectedId: options.sitterId ? decodeURIComponent(options.sitterId) : "",
     });
     void this.loadMatch();
   },

@@ -343,6 +343,13 @@ export const checkIn = internalMutation({
   handler: async (ctx, args) => {
     const view = await checkInOrderTx(ctx, args);
     const targetOrderId = view.order?.id ?? args.orderId;
+    const activeVisit = view.visits?.find(
+      (visit) => visit.status === "IN_SERVICE",
+    );
+    const checkInStatusLabel =
+      view.visitDays > 1 && activeVisit !== undefined
+        ? `第 ${String(activeVisit.dayIndex)} 天已签到`
+        : "已上门签到";
 
     await dispatchSubscribeNotification(ctx, {
       eventType: "ORDER_CHECKED_IN",
@@ -355,7 +362,7 @@ export const checkIn = internalMutation({
           view.serviceCategory,
           view.pet.name || view.community,
         ),
-        status: "已上门签到",
+        status: checkInStatusLabel,
       }),
       templateKey: "ORDER_STATUS",
       userId: view.ownerId,
@@ -383,6 +390,7 @@ export const updateVisitChecklist = internalMutation({
 export const completeOrder = internalMutation({
   args: {
     checklistDone: v.optional(v.array(v.string())),
+    dayIndex: v.optional(v.number()),
     leaveLatitude: v.optional(v.number()),
     leaveLongitude: v.optional(v.number()),
     leavePhoto: v.optional(v.string()),

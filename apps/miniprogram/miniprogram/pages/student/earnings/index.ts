@@ -12,6 +12,7 @@ import {
   tapFeedback,
 } from "../../../utils/format.js";
 import { requestSubscribe } from "../../../utils/subscribe.js";
+import { requestMerchantTransfer } from "../../../utils/wx-compat.js";
 
 type DecoratedEarningRecord = EarningRecordInput & {
   amountText: string;
@@ -22,6 +23,9 @@ type DecoratedEarningRecord = EarningRecordInput & {
 
 type DecoratedWithdrawal = WithdrawalInput & {
   amountText: string;
+  canClaim: boolean;
+  canSync: boolean;
+  failReason: string;
   orderCount: number;
   statusClass: string;
   statusText: string;
@@ -41,17 +45,20 @@ type EarningRecordInput = {
 };
 
 type EarningsPageCustom = {
+  confirmReceipt: (event: WechatMiniprogram.BaseEvent) => Promise<void>;
   contactFinance: () => void;
   executeWithdraw: () => Promise<void>;
   goTasks: () => void;
   loadEarnings: () => Promise<void>;
   requestWithdraw: () => void;
   retry: () => void;
+  syncWithdrawalStatus: (event: WechatMiniprogram.BaseEvent) => Promise<void>;
 };
 
 type EarningsPageData = {
   availableFen: number;
   availableText: string;
+  busyWithdrawalId: string;
   canWithdraw: boolean;
   completedOrders: number;
   coolingText: string;
@@ -103,27 +110,61 @@ type EarningsResponse = {
   withdrawnFen?: number;
 };
 
+type WithdrawalClaimParams = {
+  appId: string;
+  mchId: string;
+  packageInfo: string;
+};
+
 type WithdrawalInput = {
   amountFen?: number;
+  channelOrderId?: string;
+  claimParams?: WithdrawalClaimParams;
   createdAt?: number | string;
   id?: string;
   netAmountFen?: number;
   note?: string;
+  outBillNo?: string;
   settlementIds?: string[];
   status: string;
+  transferFailReason?: string;
+  transferState?: string;
 };
 
 const WITHDRAWAL_STATUS_META: Record<string, { cls: string; text: string }> = {
+  CANCELLED: { cls: "status-neutral", text: "已撤销退回" },
+  FAILED: { cls: "status-danger", text: "打款失败已退回" },
   PAID: { cls: "status-secondary", text: "已到账零钱" },
-  PENDING: { cls: "status-accent", text: "打款处理中" },
-  REJECTED: { cls: "status-neutral", text: "已退回余额" },
+  PENDING: { cls: "status-accent", text: "待平台审核" },
+  PROCESSING: { cls: "status-accent", text: "转账处理中" },
+  REJECTED: { cls: "status-neutral", text: "已驳回退回" },
+  WAIT_USER_CONFIRM: { cls: "status-primary", text: "待确认收款" },
 };
+
+const isWithdrawalClaimParams = (
+  value: unknown,
+): value is WithdrawalClaimParams =>
+  isRecord(value) &&
+  typeof value.appId === "string" &&
+  typeof value.mchId === "string" &&
+  typeof value.packageInfo === "string";
 
 const isEarningRecordInput = (value: unknown): value is EarningRecordInput =>
   isRecord(value) && typeof value.status === "string";
 
 const isWithdrawalInput = (value: unknown): value is WithdrawalInput =>
-  isRecord(value) && typeof value.status === "string";
+  isRecord(value) &&
+  typeof value.status === "string" &&
+  (value.claimParams === undefined ||
+    isWithdrawalClaimParams(value.claimParams));
+
+const parseWithdrawalInput = (value: unknown): WithdrawalInput => {
+  if (!isWithdrawalInput(value)) {
+    throw createApiError("提现状态数据格式不正确");
+  }
+
+  return value;
+};
 
 const isEarningsResponse = (value: unknown): value is EarningsResponse =>
   isRecord(value) &&
@@ -143,11 +184,73 @@ const parseEarningsResponse = (value: unknown): EarningsResponse => {
 };
 
 Page<EarningsPageData, EarningsPageCustom>({
+  async confirmReceipt(event) {
+    const rawId: unknown = event.currentTarget.dataset.id;
+    const withdrawalId = typeof rawId === "string" ? rawId.trim() : "";
+
+    if (!withdrawalId || this.data.busyWithdrawalId) {
+      return;
+    }
+
+    const target = this.data.withdrawals.find(
+      (item) => item.id === withdrawalId,
+    );
+
+    if (!target?.claimParams) {
+      void wx.showToast({
+        icon: "none",
+        title: "收款凭证已失效，请刷新提现状态",
+      });
+      await this.loadEarnings();
+      return;
+    }
+
+    tapFeedback();
+    this.setData({ busyWithdrawalId: withdrawalId });
+
+    try {
+      const claimResult = await requestMerchantTransfer(target.claimParams);
+
+      if (!claimResult.ok) {
+        void wx.showToast({ icon: "none", title: claimResult.message });
+        await this.loadEarnings();
+        return;
+      }
+
+      let syncedStatus = "";
+
+      try {
+        const synced = await requestData(
+          `/v1/student/withdrawals/${encodeURIComponent(withdrawalId)}/sync`,
+          parseWithdrawalInput,
+          {
+            data: {},
+            method: "POST",
+          },
+        );
+        syncedStatus = synced.status;
+      } catch {
+        // WHY: Even if immediate sync fails due to transient network error, WeChat webhook and background reconciliation will finalize payout.
+      }
+
+      await this.loadEarnings();
+      void wx.showToast({
+        icon: syncedStatus === "PAID" ? "success" : "none",
+        title:
+          syncedStatus === "PAID"
+            ? "已到账微信零钱"
+            : "已确认收款，微信处理中，稍后自动更新",
+      });
+    } finally {
+      this.setData({ busyWithdrawalId: "" });
+    }
+  },
+
   contactFinance() {
     void wx.showModal({
       confirmColor: "#437D62",
       content:
-        "验收后经 24 小时冷静期无争议自动解冻，满 ¥50 即可申请免费提现（每周限 2 次，T+1 工作日到账微信零钱）；每周二 10:00 也会统一处理已达门槛的打款。如有疑问可联系客服核对订单号。",
+        "验收后经 24 小时冷静期无争议自动解冻，满 ¥50 即可申请免费提现（每周限 2 次）。平台审核通过后会发起微信商家转账，你在本页点击「确认收款」后立即入账微信零钱（24 小时内有效，超时未领将自动退回可提现余额）。",
       showCancel: false,
       title: "提现与对账说明",
     });
@@ -156,6 +259,7 @@ Page<EarningsPageData, EarningsPageCustom>({
   data: {
     availableFen: 0,
     availableText: "0",
+    busyWithdrawalId: "",
     canWithdraw: false,
     completedOrders: 0,
     coolingText: "0",
@@ -193,7 +297,7 @@ Page<EarningsPageData, EarningsPageCustom>({
       });
       void wx.showToast({
         icon: "none",
-        title: "提现申请已提交，预计 T+1 到账",
+        title: "提现申请已提交，审核后可在当前页确认收款",
       });
       await this.loadEarnings();
     } catch (error) {
@@ -243,10 +347,18 @@ Page<EarningsPageData, EarningsPageCustom>({
           cls: "status-neutral",
           text: item.status,
         };
+        const canClaim =
+          item.status === "WAIT_USER_CONFIRM" && item.claimParams !== undefined;
+        const canSync =
+          item.status === "WAIT_USER_CONFIRM" || item.status === "PROCESSING";
+        const failReason = (item.transferFailReason || "").trim();
 
         return {
           ...item,
           amountText: money(item.netAmountFen || item.amountFen),
+          canClaim,
+          canSync,
+          failReason,
           orderCount: (item.settlementIds || []).length,
           statusClass: st.cls,
           statusText: st.text,
@@ -347,5 +459,37 @@ Page<EarningsPageData, EarningsPageCustom>({
   retry() {
     this.setData({ error: "", loading: true });
     void this.loadEarnings();
+  },
+
+  async syncWithdrawalStatus(event) {
+    const rawId: unknown = event.currentTarget.dataset.id;
+    const withdrawalId = typeof rawId === "string" ? rawId.trim() : "";
+
+    if (!withdrawalId || this.data.busyWithdrawalId) {
+      return;
+    }
+
+    tapFeedback();
+    this.setData({ busyWithdrawalId: withdrawalId });
+
+    try {
+      const synced = await requestData(
+        `/v1/student/withdrawals/${encodeURIComponent(withdrawalId)}/sync`,
+        parseWithdrawalInput,
+        {
+          data: {},
+          method: "POST",
+        },
+      );
+      await this.loadEarnings();
+      void wx.showToast({
+        icon: synced.status === "PAID" ? "success" : "none",
+        title: synced.status === "PAID" ? "已到账微信零钱" : "提现状态已更新",
+      });
+    } catch (error) {
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+    } finally {
+      this.setData({ busyWithdrawalId: "" });
+    }
   },
 });

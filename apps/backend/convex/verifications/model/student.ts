@@ -7,7 +7,7 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { StudentView } from "../../users/model";
 
 import { createAppError } from "../../lib/errors";
-import { maskStudentNo } from "../../lib/pii";
+import { maskChsiCode, maskName, maskStudentNo } from "../../lib/pii";
 import { decryptPii, getConfiguredPiiKeySet } from "../../lib/piiCrypto";
 import { charLength, normalizeTrimmed } from "../../lib/text";
 import { getShanghaiDateParts } from "../../lib/time";
@@ -101,6 +101,31 @@ export const getStudentVerificationOrThrow = async (
   return existing;
 };
 
+export const getStudentVerificationPiiOrThrow = async (
+  ctx: MutationCtx | QueryCtx,
+  id: Id<"studentVerifications">,
+): Promise<{
+  chsiCode: string;
+  id: Id<"studentVerifications">;
+  realName: string;
+  studentNo: string;
+}> => {
+  const existing = await getStudentVerificationOrThrow(ctx, id);
+  const keySet = await getConfiguredPiiKeySet();
+  const [realName, studentNo, chsiCode] = await Promise.all([
+    decryptPii(PII_SCOPE_STUDENT_NAME, existing.realName, keySet),
+    decryptPii(PII_SCOPE_STUDENT_NO, existing.studentNo, keySet),
+    decryptPii(PII_SCOPE_CHSI_CODE, existing.chsiCode, keySet),
+  ]);
+
+  return {
+    chsiCode,
+    id: existing._id,
+    realName,
+    studentNo,
+  };
+};
+
 export const hydrateStudentVerification = async (
   ctx: MutationCtx | QueryCtx,
   doc: Doc<"studentVerifications">,
@@ -116,13 +141,23 @@ export const hydrateStudentVerification = async (
   ]);
 
   return {
-    ...doc,
-    chsiCode,
+    _creationTime: doc._creationTime,
+    _id: doc._id,
+    chsiCodeMasked: maskChsiCode(chsiCode),
+    enrollmentYear: doc.enrollmentYear,
     major,
-    realName,
-    studentNo,
+    realNameMasked: maskName(realName),
+    reviewedAt: doc.reviewedAt,
+    reviewedBy: doc.reviewedBy,
+    reviewNote: doc.reviewNote,
+    school: doc.school,
+    status: doc.status,
     studentNoMasked: maskStudentNo(studentNo),
+    submittedAt: doc.submittedAt,
+    updatedAt: doc.updatedAt,
+    userId: doc.userId,
     userName,
+    validUntil: doc.validUntil,
   };
 };
 

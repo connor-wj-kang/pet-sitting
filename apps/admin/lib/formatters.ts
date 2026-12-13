@@ -145,6 +145,7 @@ const STATUS_LABELS: Record<string, string> = {
   UNPAID: "待支付",
   UNVERIFIED: "未认证",
   VERIFIED: "已认证",
+  WAIT_USER_CONFIRM: "待确认收款",
   WALKING: "上门遛狗",
   WECHAT_CHANGE: "微信零钱",
 };
@@ -190,6 +191,7 @@ const STATUS_BADGE_VARIANTS: Record<string, SemanticBadgeVariant> = {
   UNPAID: "outline",
   UNVERIFIED: "outline",
   VERIFIED: "default",
+  WAIT_USER_CONFIRM: "secondary",
 };
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
@@ -204,17 +206,20 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   LEAD_REMOVED: "删除试点线索",
   LEAD_UPDATED: "更新试点线索",
   LEGAL_DOCUMENT_UPDATED: "更新用户协议",
+  ORDER_CANCELLED_BY_ADMIN: "运营取消订单",
   REFUND_APPROVED: "退款审核通过",
   REFUND_COMPLETED: "退款人工完成",
   REFUND_FAILED: "退款标记失败",
   REFUND_REJECTED: "退款审核驳回",
   SETTLEMENT_COMPLETED: "托管结算放款",
   SITTER_EARLY_BIRD_UPDATED: "调整早鸟资格",
+  STUDENT_PII_VIEWED: "查看学籍敏感信息",
   STUDENT_VERIFICATION_APPROVED: "学籍审核通过",
   STUDENT_VERIFICATION_REJECTED: "学籍审核驳回",
   USER_DISABLED: "停用用户账号",
   USER_ENABLED: "恢复用户账号",
   WITHDRAWAL_APPROVE: "提现审核打款",
+  WITHDRAWAL_CANCEL: "撤销微信转账",
   WITHDRAWAL_REJECT: "提现审核驳回",
 };
 

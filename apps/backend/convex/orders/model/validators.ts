@@ -46,6 +46,53 @@ export const adminOrderItemValidator = v.object({
   timeWindow: v.string(),
 });
 
+export const adminOrderVisitValidator = v.object({
+  arriveDistanceM: v.number(),
+  arrivePhotoUrl: v.string(),
+  checkInAt: v.union(v.number(), v.null()),
+  checklistDone: v.array(v.string()),
+  completedAt: v.union(v.number(), v.null()),
+  dayIndex: v.number(),
+  durationSeconds: v.number(),
+  id: v.id("taskVisits"),
+  leaveDistanceM: v.number(),
+  leavePhotoUrl: v.string(),
+  photoUrls: v.array(v.string()),
+  status: taskVisitStatusValidator,
+  timeWindow: v.string(),
+  visitDate: v.string(),
+});
+
+export const adminOrderDetailValidator = adminOrderItemValidator.extend({
+  addressMasked: v.string(),
+  dispute: v.union(disputeViewValidator, v.null()),
+  messages: v.array(
+    v.object({
+      content: v.string(),
+      createdAt: v.number(),
+      id: v.id("orderMessages"),
+      imageUrl: v.string(),
+      senderId: v.id("users"),
+      senderName: v.string(),
+      senderRole: agreementRoleValidator,
+    }),
+  ),
+  note: v.string(),
+  refund: v.union(refundViewValidator, v.null()),
+  settlement: v.union(
+    v.object({
+      channel: v.string(),
+      channelOrderId: v.string(),
+      holdReason: v.string(),
+      id: v.id("settlementRecords"),
+      status: settlementStatusValidator,
+    }),
+    v.null(),
+  ),
+  visitDays: v.number(),
+  visits: v.array(adminOrderVisitValidator),
+});
+
 export const metaValidator = v.object({
   budgetMaxFen: v.number(),
   budgetMinFen: v.number(),
@@ -107,6 +154,7 @@ export const bidViewValidator = v.object({
   id: v.id("bids"),
   message: v.string(),
   priceFen: v.number(),
+  pricing: v.optional(pricingBreakdownValidator),
   revision: v.number(),
   status: bidStatusValidator,
   student: studentViewValidator,
@@ -165,13 +213,18 @@ export const settlementViewValidator = v.object({
 });
 
 export const taskVisitViewValidator = v.object({
+  arriveDistanceM: v.optional(v.number()),
+  arrivePhoto: v.optional(v.string()),
   checkInAt: v.optional(v.string()),
   checkInLat: v.optional(v.number()),
   checkInLng: v.optional(v.number()),
   checklistDone: v.optional(v.array(v.string())),
   completedAt: v.optional(v.string()),
   dayIndex: v.number(),
+  durationSeconds: v.optional(v.number()),
   id: v.id("taskVisits"),
+  leaveDistanceM: v.optional(v.number()),
+  leavePhoto: v.optional(v.string()),
   notes: v.optional(v.string()),
   orderId: v.optional(v.string()),
   photos: v.optional(v.array(v.string())),
@@ -276,7 +329,9 @@ export const orderAgreementSnapshotViewValidator = v.object({
   version: v.string(),
 });
 
+export type AdminOrderDetail = Infer<typeof adminOrderDetailValidator>;
 export type AdminOrderItem = Infer<typeof adminOrderItemValidator>;
+export type AdminOrderVisit = Infer<typeof adminOrderVisitValidator>;
 export type BidView = Infer<typeof bidViewValidator>;
 export type FulfillmentProofView = Infer<typeof fulfillmentProofViewValidator>;
 export type MetaView = Infer<typeof metaValidator>;

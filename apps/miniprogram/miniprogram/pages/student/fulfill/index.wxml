@@ -51,19 +51,60 @@
                     <image class="action-icon" src="/assets/icons/chat.svg" mode="aspectFit" />
                     <text>站内联系主人</text>
                 </view>
-                <view class="hero-action hero-action-warn" hover-class="tap-press" bindtap="openDisputeSheet">
+                <view wx:if="{{!task.dispute}}" class="hero-action hero-action-warn" hover-class="tap-press" bindtap="openDisputeSheet">
                     <image class="action-icon" src="/assets/icons/alert.svg" mode="aspectFit" />
                     <text>上报异常</text>
+                </view>
+                <view wx:else class="hero-action hero-action-disputed">
+                    <image class="action-icon" src="/assets/icons/alert.svg" mode="aspectFit" />
+                    <text>{{task.disputeStatusText || '争议核查中'}}</text>
                 </view>
             </view>
         </view>
 
-        <!-- 实时服务停留计时器（服务中可见） -->
-        <view wx:if="{{task.status === 'IN_SERVICE'}}" class="card timer-card">
+        <view wx:if="{{task.dispute}}" class="card dispute-banner">
+            <view class="between">
+                <text class="bold dispute-title">争议处理中 · 结算已冻结</text>
+                <text class="status-pill status-danger">{{task.disputeStatusText}}</text>
+            </view>
+            <view class="small dispute-desc">{{task.dispute.description}}</view>
+            <view class="tiny muted dispute-note">平台客服将结合到门签到、现场实拍与站内聊天记录进行公正核查，你可继续在站内沟通补充说明。</view>
+        </view>
+
+        <!-- 多日履约进度与按天切换（连约订单可见） -->
+        <view wx:if="{{task.isMultiDay && task.visits.length}}" class="card visit-switcher-card">
+            <view class="between visit-switcher-head">
+                <text class="bold visit-switcher-title">多日履约日程</text>
+                <text class="visit-progress-pill tabular">{{task.visitProgressText}}</text>
+            </view>
+            <view class="visit-day-grid">
+                <view
+                    wx:for="{{task.visits}}"
+                    wx:key="dayIndex"
+                    class="visit-day-pill {{activeDayIndex === item.dayIndex ? 'visit-day-pill-active' : ''}} {{item.isCompleted ? 'visit-day-pill-done' : item.isInService ? 'visit-day-pill-live' : ''}}"
+                    hover-class="tap-press"
+                    data-day="{{item.dayIndex}}"
+                    bindtap="selectVisitDay"
+                >
+                    <view class="visit-day-top tabular">
+                        <text class="bold">{{item.dayLabel}}</text>
+                        <text wx:if="{{item.isCompleted}}" class="visit-day-check">✓</text>
+                    </view>
+                    <view class="tiny visit-day-date tabular">{{item.shortDateText || item.timeWindow}}</view>
+                    <view class="tiny visit-day-state">{{item.statusText}}</view>
+                </view>
+            </view>
+            <view wx:if="{{activeVisit}}" class="tiny muted visit-switcher-meta tabular">
+                当前查看：{{activeVisit.dayLabel}}（{{activeVisit.visitDate}} {{activeVisit.timeWindow}}）· {{activeVisit.statusText}}
+            </view>
+        </view>
+
+        <!-- 实时服务停留计时器（当日服务中可见） -->
+        <view wx:if="{{isActiveDayInService}}" class="card timer-card">
             <view class="between timer-head">
                 <view class="row timer-title-row">
                     <image class="timer-icon" src="/assets/icons/clock.svg" mode="aspectFit" />
-                    <text class="bold timer-label">现场服务计时</text>
+                    <text class="bold timer-label">{{task.isMultiDay ? '第 ' + activeDayIndex + ' 天 · 现场服务计时' : '现场服务计时'}}</text>
                 </view>
                 <view class="timer-badge {{canSubmitLeave ? 'timer-badge-ready' : ''}}">{{canSubmitLeave ? '已满最低时长 · 可离场' : '还需停留 ' + remainClockText}}</view>
             </view>
@@ -74,15 +115,15 @@
             <view class="timer-track">
                 <view class="timer-fill {{canSubmitLeave ? 'timer-fill-ready' : ''}}" style="width: {{timerPercent}}%;"></view>
             </view>
-            <view class="tiny muted timer-note" wx:if="{{task.fulfillment && task.fulfillment.arrivedTimeText}}">
-                已于 {{task.fulfillment.arrivedTimeText}} 到门签到（距地址 {{task.fulfillment.arriveDistanceText}}）· 服务端锁定计时防作弊
+            <view class="tiny muted timer-note" wx:if="{{activeProof && activeProof.arrivedTimeText}}">
+                已于 {{activeProof.arrivedTimeText}} 到门签到（距地址 {{activeProof.arriveDistanceText}}）· 服务端锁定计时防作弊
             </view>
         </view>
 
-        <!-- 照护清单（服务中实时勾选并同步后端） -->
+        <!-- 照护清单（当日服务中实时勾选并同步后端） -->
         <view class="card checklist-card">
             <view class="between checklist-head">
-                <text class="form-label no-mb">照护清单</text>
+                <text class="form-label no-mb">{{task.isMultiDay ? '第 ' + activeDayIndex + ' 天照护清单' : '照护清单'}}</text>
                 <text class="tiny tertiary tabular">已核对 {{checkedCount}} / {{checklistItems.length}}{{checklistSyncing ? ' · 同步中' : ''}}</text>
             </view>
             <view
@@ -99,10 +140,22 @@
             <view wx:if="{{task.note}}" class="owner-note">主人备注：{{task.note}}</view>
         </view>
 
+        <!-- 尚未轮到该天（多日顺序限制提示） -->
+        <view wx:if="{{isActiveDayBlockedByPrev}}" class="card blocked-day-card">
+            <view class="bold blocked-day-title">请按顺序先完成第 {{blockedByDayIndex}} 天服务</view>
+            <view class="small muted blocked-day-desc">连约订单需逐天完成到门签到、过程实拍与离场关门打卡，第 {{blockedByDayIndex}} 天完工后即可开启第 {{activeDayIndex}} 天签到。</view>
+            <button
+                wx:if="{{nextActionDayIndex}}"
+                class="btn-sage blocked-day-btn"
+                data-day="{{nextActionDayIndex}}"
+                bindtap="jumpToActionDay"
+            >前往第 {{nextActionDayIndex}} 天打卡</button>
+        </view>
+
         <!-- 阶段 1：已到达门口签到（强制 500m GPS + 仅相机现拍到门照） -->
-        <view wx:if="{{task.status === 'BOOKED'}}" class="section">
+        <view wx:if="{{canCheckInActiveDay}}" class="section">
             <view class="section-head">
-                <text class="section-title">第 1 步 · 到门拍照签到</text>
+                <text class="section-title">{{task.isMultiDay ? '第 ' + activeDayIndex + ' 天 · 第 1 步到门签到' : '第 1 步 · 到门拍照签到'}}</text>
                 <text class="camera-only-pill">仅相机现拍 · 防老图</text>
             </view>
             <view class="card checkin-card">
@@ -122,14 +175,14 @@
                     </view>
                 </view>
 
-                <button class="btn-sage checkin-button" loading="{{actionLoading}}" disabled="{{actionLoading}}" bindtap="checkIn">核验定位并到门签到</button>
+                <button class="btn-sage checkin-button" loading="{{actionLoading}}" disabled="{{actionLoading}}" bindtap="checkIn">{{task.isMultiDay ? '核验定位并完成第 ' + activeDayIndex + ' 天签到' : '核验定位并到门签到'}}</button>
             </view>
         </view>
 
         <!-- 阶段 2 & 3：过程实拍 + 离场关门确认照 + 离场 GPS 提交 -->
-        <view wx:if="{{task.status === 'IN_SERVICE'}}" class="section">
+        <view wx:if="{{isActiveDayInService}}" class="section">
             <view class="section-head">
-                <text class="section-title">第 2 步 · 服务过程实拍</text>
+                <text class="section-title">{{task.isMultiDay ? '第 ' + activeDayIndex + ' 天 · 过程实拍' : '第 2 步 · 服务过程实拍'}}</text>
                 <text class="camera-only-pill">仅相机现拍 · 至少 2 张</text>
             </view>
             <view class="card evidence-upload">
@@ -147,7 +200,7 @@
             </view>
 
             <view class="section-head leave-section-head">
-                <text class="section-title">第 3 步 · 离场关门确认照</text>
+                <text class="section-title">{{task.isMultiDay ? '第 ' + activeDayIndex + ' 天 · 离场关门照' : '第 3 步 · 离场关门确认照'}}</text>
                 <text class="camera-only-pill">必填 1 张</text>
             </view>
             <view class="card evidence-upload">
@@ -169,54 +222,54 @@
                     disabled="{{actionLoading}}"
                     bindtap="complete"
                 >
-                    {{canSubmitLeave ? '核验离场定位并提交完工' : '停留计时中（还需 ' + remainClockText + '）'}}
+                    {{canSubmitLeave ? (task.isMultiDay && !isFinalDay ? '完成第 ' + activeDayIndex + ' 天离场打卡' : '核验离场定位并提交完工') : '停留计时中（还需 ' + remainClockText + '）'}}
                 </button>
             </view>
         </view>
 
         <!-- 阶段 4：已提交的 3 阶段可信履约凭证 -->
-        <view wx:if="{{task.status === 'PENDING_CONFIRM' || task.status === 'COMPLETED' || task.status === 'SETTLED'}}" class="section">
+        <view wx:if="{{isActiveDayCompleted}}" class="section">
             <view class="section-head">
-                <text class="section-title">已提交的可信履约报告</text>
-                <text class="tiny muted tabular" wx:if="{{task.fulfillment}}">停留 {{task.fulfillment.durationText}}</text>
+                <text class="section-title">{{task.isMultiDay ? '第 ' + activeDayIndex + ' 天 · 已提交履约报告' : '已提交的可信履约报告'}}</text>
+                <text class="tiny muted tabular" wx:if="{{activeProof}}">停留 {{activeProof.durationText}}</text>
             </view>
             <view class="card proof-summary-card">
-                <view class="proof-metrics" wx:if="{{task.fulfillment}}">
+                <view class="proof-metrics" wx:if="{{activeProof}}">
                     <view class="proof-metric">
                         <text class="tiny tertiary">到门签到</text>
-                        <text class="bold tabular">{{task.fulfillment.arrivedTimeText || '已签到'}}</text>
-                        <text class="tiny muted">{{task.fulfillment.arriveDistanceText}}</text>
+                        <text class="bold tabular">{{activeProof.arrivedTimeText || '已签到'}}</text>
+                        <text class="tiny muted">{{activeProof.arriveDistanceText}}</text>
                     </view>
                     <view class="proof-metric">
                         <text class="tiny tertiary">实际停留</text>
-                        <text class="bold tabular">{{task.fulfillment.durationText}}</text>
-                        <text class="tiny muted">≥ {{task.fulfillment.minDurationMinutes}} 分钟</text>
+                        <text class="bold tabular">{{activeProof.durationText}}</text>
+                        <text class="tiny muted">≥ {{activeProof.minDurationMinutes}} 分钟</text>
                     </view>
                     <view class="proof-metric">
                         <text class="tiny tertiary">离场确认</text>
-                        <text class="bold tabular">{{task.fulfillment.leftTimeText || '已离场'}}</text>
-                        <text class="tiny muted">{{task.fulfillment.leaveDistanceText}}</text>
+                        <text class="bold tabular">{{activeProof.leftTimeText || '已离场'}}</text>
+                        <text class="tiny muted">{{activeProof.leaveDistanceText}}</text>
                     </view>
                 </view>
 
-                <view class="proof-pair" wx:if="{{task.fulfillment && (task.fulfillment.arrivePhotoUrl || task.fulfillment.leavePhotoUrl)}}">
-                    <view class="proof-pair-item" wx:if="{{task.fulfillment.arrivePhotoUrl}}">
+                <view class="proof-pair" wx:if="{{activeProof && (activeProof.arrivePhotoUrl || activeProof.leavePhotoUrl)}}">
+                    <view class="proof-pair-item" wx:if="{{activeProof.arrivePhotoUrl}}">
                         <image
                             class="upload-photo"
-                            src="{{task.fulfillment.arrivePhotoUrl}}"
+                            src="{{activeProof.arrivePhotoUrl}}"
                             mode="aspectFill"
-                            data-src="{{task.fulfillment.arrivePhotoUrl}}"
+                            data-src="{{activeProof.arrivePhotoUrl}}"
                             bindtap="previewProof"
                             binderror="onEvidenceImageError"
                         />
                         <view class="shot-tag">到门照</view>
                     </view>
-                    <view class="proof-pair-item" wx:if="{{task.fulfillment.leavePhotoUrl}}">
+                    <view class="proof-pair-item" wx:if="{{activeProof.leavePhotoUrl}}">
                         <image
                             class="upload-photo"
-                            src="{{task.fulfillment.leavePhotoUrl}}"
+                            src="{{activeProof.leavePhotoUrl}}"
                             mode="aspectFill"
-                            data-src="{{task.fulfillment.leavePhotoUrl}}"
+                            data-src="{{activeProof.leavePhotoUrl}}"
                             bindtap="previewProof"
                             binderror="onEvidenceImageError"
                         />
@@ -237,9 +290,21 @@
                         binderror="onEvidenceImageError"
                     />
                 </view>
-                <view class="waiting-box {{task.isDone ? 'waiting-box-done' : ''}}">
-                    <view class="waiting-title">{{task.isDone ? '订单已验收完成' : '等待主人验收（24 小时无争议自动确认）'}}</view>
-                    <view class="tiny muted">验收通过后，托管资金将解锁并进入你的可结算收益。</view>
+                <view class="waiting-box {{task.isDone ? 'waiting-box-done' : task.status === 'DISPUTED' ? 'waiting-box-disputed' : ''}}">
+                    <block wx:if="{{task.status === 'IN_SERVICE'}}">
+                        <view class="waiting-title">第 {{activeDayIndex}} 天打卡已记录（{{task.visitProgressText}}）</view>
+                        <view class="tiny muted">全部连约天数完成后将自动进入主人验收与资金结算。</view>
+                        <button
+                            wx:if="{{nextActionDayIndex && nextActionDayIndex !== activeDayIndex}}"
+                            class="btn-sage next-day-btn"
+                            data-day="{{nextActionDayIndex}}"
+                            bindtap="jumpToActionDay"
+                        >前往第 {{nextActionDayIndex}} 天打卡</button>
+                    </block>
+                    <block wx:else>
+                        <view class="waiting-title">{{task.status === 'DISPUTED' ? '订单已进入争议核查，结算暂冻' : task.isDone ? '订单已验收完成' : '等待主人验收（24 小时无争议自动确认）'}}</view>
+                        <view class="tiny muted">{{task.status === 'DISPUTED' ? '以上现场签到、实拍与清单已作为证据锁定，请等待客服裁决。' : '验收通过后，托管资金将解锁并进入你的可结算收益。'}}</view>
+                    </block>
                 </view>
             </view>
         </view>

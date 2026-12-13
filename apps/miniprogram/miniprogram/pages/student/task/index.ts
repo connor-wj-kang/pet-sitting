@@ -11,6 +11,7 @@ import {
 import {
   decorateTask,
   fmtTime,
+  formatRatePercent,
   money,
   parseTaskInput,
   tapFeedback,
@@ -67,6 +68,7 @@ type StudentTaskPageData = {
   canFulfill: boolean;
   canQuote: boolean;
   errorText: string;
+  feeRateLabel: string;
   feeText: string;
   id: string;
   identityConfirmed: boolean;
@@ -86,6 +88,7 @@ type StudentTaskPageData = {
 
 const DEAL_STATUSES = [
   "BOOKED",
+  "DISPUTED",
   "IN_SERVICE",
   "PENDING_CONFIRM",
   "COMPLETED",
@@ -137,6 +140,7 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
     canFulfill: false,
     canQuote: false,
     errorText: "",
+    feeRateLabel: "平台服务费",
     feeText: "0",
     id: "",
     identityConfirmed: false,
@@ -386,7 +390,18 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
 
   updateEstimate(price) {
     const cents = Math.round((Number(price) || 0) * 100);
-    const fee = Math.floor(cents * 0.1);
-    this.setData({ feeText: money(fee), receiveText: money(cents - fee) });
+    const task = this.data.task;
+    const earlyBirdApplied = Boolean(task?.earlyBirdApplied);
+    const sitterFeeBps = earlyBirdApplied ? 0 : (task?.sitterFeeBps ?? 0);
+    const fee = earlyBirdApplied
+      ? 0
+      : Math.floor((cents * sitterFeeBps) / 10000);
+    this.setData({
+      feeRateLabel: earlyBirdApplied
+        ? "平台服务费（早鸟 0%）"
+        : `平台服务费（${formatRatePercent(sitterFeeBps)}）`,
+      feeText: money(fee),
+      receiveText: money(cents - fee),
+    });
   },
 });

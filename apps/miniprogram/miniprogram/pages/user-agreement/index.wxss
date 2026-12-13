@@ -226,6 +226,12 @@
     opacity 0.12s var(--ease-out);
 }
 
+.cross-link-privacy {
+  margin-top: 14rpx;
+  border-color: rgba(212, 105, 57, 0.16);
+  background: var(--brand-warm-soft);
+}
+
 .cross-link-desc {
   margin-top: 6rpx;
 }
@@ -235,6 +241,10 @@
   font-size: 34rpx;
   font-weight: 700;
   flex-shrink: 0;
+}
+
+.cross-link-arrow-warm {
+  color: var(--brand-warm-dark);
 }
 
 .agreement-footnote {

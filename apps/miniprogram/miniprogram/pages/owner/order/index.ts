@@ -1,4 +1,7 @@
-import type { DecoratedTask } from "../../../utils/format.js";
+import type {
+  DecoratedTask,
+  DecoratedTaskVisit,
+} from "../../../utils/format.js";
 
 import {
   createApiError,
@@ -30,6 +33,7 @@ type DisputeCategoryOption = {
 };
 
 type OwnerOrderPageCustom = {
+  applyVisitView: (task: DecoratedTask, dayIndex: number) => void;
   closeChat: () => void;
   closeDisputeSheet: () => void;
   closeRating: () => void;
@@ -38,7 +42,10 @@ type OwnerOrderPageCustom = {
   executeConfirmOrder: () => Promise<void>;
   executeRefund: (reason: string) => Promise<void>;
   loadMessages: () => Promise<void>;
-  loadOrder: (showLoading?: boolean) => Promise<void>;
+  loadOrder: (
+    showLoading?: boolean,
+    preserveDaySelection?: boolean,
+  ) => Promise<void>;
   noop: () => void;
   onChatInput: (event: WechatMiniprogram.Input) => void;
   onDisputeInput: (event: WechatMiniprogram.Input) => void;
@@ -70,6 +77,13 @@ type OwnerOrderPageCustom = {
       { value?: number | string }
     >,
   ) => void;
+  selectVisitDay: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { day?: number | string }
+    >,
+  ) => void;
   sendChat: () => Promise<void>;
   submitDispute: () => Promise<void>;
   submitRating: () => Promise<void>;
@@ -77,6 +91,9 @@ type OwnerOrderPageCustom = {
 
 type OwnerOrderPageData = {
   actionLoading: boolean;
+  activeDayIndex: number;
+  activeProof: null | OwnerProofView;
+  activeVisit: DecoratedTaskVisit | null;
   chatDraft: string;
   chatSending: boolean;
   disputeCategories: DisputeCategoryOption[];
@@ -94,6 +111,25 @@ type OwnerOrderPageData = {
   stars: number;
   task: DecoratedTask | null;
   timeline: TimelineStep[];
+};
+
+type OwnerProofView = {
+  allProofPhotos: string[];
+  arriveDistanceText: string;
+  arrivedTimeText: string;
+  arrivePhotoUrl: string;
+  checklistDoneCount: number;
+  checklistStatus: Array<{ done: boolean; label: string }>;
+  checklistTotalCount: number;
+  durationText: string;
+  hasAnyProof: boolean;
+  isLive: boolean;
+  leaveDistanceText: string;
+  leavePhotoUrl: string;
+  leftAt: boolean;
+  leftTimeText: string;
+  minDurationMinutes: number;
+  processPhotoUrls: string[];
 };
 
 type TimelineStep = {
@@ -129,7 +165,92 @@ const parseChatMessages = (value: unknown): ChatMessage[] =>
     return item;
   });
 
+const resolveOwnerDefaultDayIndex = (task: DecoratedTask): number => {
+  if (!task.visits.length) {
+    return 1;
+  }
+
+  const inService = task.visits.find((visit) => visit.isInService);
+
+  if (inService) {
+    return inService.dayIndex;
+  }
+
+  const completed = task.visits.filter((visit) => visit.isCompleted);
+  const latestCompleted = completed[completed.length - 1];
+
+  if (latestCompleted) {
+    return latestCompleted.dayIndex;
+  }
+
+  return task.visits[0]?.dayIndex ?? 1;
+};
+
+const buildOwnerProofView = (
+  task: DecoratedTask,
+  visit: DecoratedTaskVisit | null,
+): null | OwnerProofView => {
+  const minDurationMinutes = task.fulfillment
+    ? task.fulfillment.minDurationMinutes
+    : 20;
+
+  if (visit) {
+    return {
+      allProofPhotos: visit.allProofPhotos,
+      arriveDistanceText: visit.arriveDistanceText,
+      arrivedTimeText: visit.arrivedTimeText,
+      arrivePhotoUrl: visit.arrivePhotoUrl,
+      checklistDoneCount: visit.checklistDoneCount,
+      checklistStatus: visit.checklistStatus,
+      checklistTotalCount: visit.checklistTotalCount,
+      durationText: visit.durationText,
+      hasAnyProof: visit.hasAnyProof,
+      isLive: visit.isInService,
+      leaveDistanceText: visit.leaveDistanceText,
+      leavePhotoUrl: visit.leavePhotoUrl,
+      leftAt: Boolean(visit.completedAt),
+      leftTimeText: visit.leftTimeText,
+      minDurationMinutes,
+      processPhotoUrls: visit.photoUrls,
+    };
+  }
+
+  if (task.fulfillment) {
+    return {
+      allProofPhotos: task.fulfillment.allProofPhotos,
+      arriveDistanceText: task.fulfillment.arriveDistanceText,
+      arrivedTimeText: task.fulfillment.arrivedTimeText,
+      arrivePhotoUrl: task.fulfillment.arrivePhotoUrl,
+      checklistDoneCount: task.fulfillment.checklistDoneCount,
+      checklistStatus: task.fulfillment.checklistStatus,
+      checklistTotalCount: task.fulfillment.checklistTotalCount,
+      durationText: task.fulfillment.durationText,
+      hasAnyProof: task.fulfillment.hasAnyProof,
+      isLive: task.status === "IN_SERVICE",
+      leaveDistanceText: task.fulfillment.leaveDistanceText,
+      leavePhotoUrl: task.fulfillment.leavePhotoUrl,
+      leftAt: Boolean(task.fulfillment.leftAt),
+      leftTimeText: task.fulfillment.leftTimeText,
+      minDurationMinutes: task.fulfillment.minDurationMinutes,
+      processPhotoUrls: task.fulfillment.processPhotoUrls,
+    };
+  }
+
+  return null;
+};
+
 Page<OwnerOrderPageData, OwnerOrderPageCustom>({
+  applyVisitView(task, dayIndex) {
+    const activeVisit =
+      task.visits.find((visit) => visit.dayIndex === dayIndex) ?? null;
+    const activeProof = buildOwnerProofView(task, activeVisit);
+    this.setData({
+      activeDayIndex: dayIndex,
+      activeProof,
+      activeVisit,
+    });
+  },
+
   closeChat() {
     this.setData({ showChat: false });
   },
@@ -174,6 +295,9 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
 
   data: {
     actionLoading: false,
+    activeDayIndex: 1,
+    activeProof: null,
+    activeVisit: null,
     chatDraft: "",
     chatSending: false,
     disputeCategories: DISPUTE_CATEGORIES,
@@ -243,7 +367,7 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
     }
   },
 
-  async loadOrder(showLoading = true) {
+  async loadOrder(showLoading = true, preserveDaySelection = false) {
     if (showLoading) {
       this.setData({ error: "", loading: true });
     }
@@ -274,7 +398,24 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
         done: index <= currentIndex,
         isLast: index === TIMELINE.length - 1,
       }));
-      this.setData({ error: "", loading: false, task: decorated, timeline });
+      const defaultDayIndex =
+        preserveDaySelection &&
+        decorated.visits.some((v) => v.dayIndex === this.data.activeDayIndex)
+          ? this.data.activeDayIndex
+          : resolveOwnerDefaultDayIndex(decorated);
+      const activeVisit =
+        decorated.visits.find((visit) => visit.dayIndex === defaultDayIndex) ??
+        null;
+      const activeProof = buildOwnerProofView(decorated, activeVisit);
+      this.setData({
+        activeDayIndex: defaultDayIndex,
+        activeProof,
+        activeVisit,
+        error: "",
+        loading: false,
+        task: decorated,
+        timeline,
+      });
     } catch (error) {
       const message = getErrorMessage(error);
       this.setData({ error: message, loading: false });
@@ -308,7 +449,7 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
 
   onShow() {
     if (this.data.task) {
-      void this.loadOrder(false);
+      void this.loadOrder(false, true);
     }
   },
 
@@ -330,10 +471,11 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
 
   previewPhoto(event) {
     const current = event.currentTarget.dataset.src || "";
+    const activeProof = this.data.activeProof;
     const task = this.data.task;
     const urls =
-      task && task.fulfillment && task.fulfillment.allProofPhotos.length > 0
-        ? task.fulfillment.allProofPhotos
+      activeProof && activeProof.allProofPhotos.length > 0
+        ? activeProof.allProofPhotos
         : task?.photos || [];
 
     if (!urls.length) {
@@ -398,6 +540,18 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
 
   selectStar(event) {
     this.setData({ stars: Number(event.currentTarget.dataset.value) });
+  },
+
+  selectVisitDay(event) {
+    const task = this.data.task;
+    const day = Number(event.currentTarget.dataset.day);
+
+    if (!task || !day || day === this.data.activeDayIndex) {
+      return;
+    }
+
+    tapFeedback();
+    this.applyVisitView(task, day);
   },
 
   async sendChat() {

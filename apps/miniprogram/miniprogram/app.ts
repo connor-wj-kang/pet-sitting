@@ -1,6 +1,7 @@
 import type { AppInstance, AuthProfile, AuthSession } from "./utils/api.js";
 
 import { createApiError, getErrorMessage } from "./utils/api.js";
+import { syncSubscribeTemplates } from "./utils/subscribe.js";
 import { getPlatform } from "./utils/wx-compat.js";
 
 const DEFAULT_DEV_API_BASE = "http://127.0.0.1:3211";
@@ -153,6 +154,7 @@ App<AppInstance>({
     this.globalData.token = "";
     this.globalData.profile = null;
     wx.removeStorageSync(TOKEN_KEY);
+    wx.removeStorageSync(PROFILE_KEY);
   },
 
   ensureAuth(force = false) {
@@ -218,11 +220,19 @@ App<AppInstance>({
   onLaunch() {
     this.globalData.token = readStoredString(TOKEN_KEY);
     this.globalData.profile = readStoredProfile();
-    this.globalData.authReady = this.ensureAuth().catch((error: unknown) => {
-      this.globalData.authError = getErrorMessage(error, "登录失败");
+    this.globalData.authReady = this.ensureAuth()
+      .then((token) => {
+        if (token) {
+          void syncSubscribeTemplates();
+        }
 
-      return "";
-    });
+        return token;
+      })
+      .catch((error: unknown) => {
+        this.globalData.authError = getErrorMessage(error, "登录失败");
+
+        return "";
+      });
   },
 
   setProfile(profile) {
