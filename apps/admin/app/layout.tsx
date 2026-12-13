@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 
 import { Geist, Geist_Mono, Noto_Sans_SC } from "next/font/google";
-import { Suspense } from "react";
 
-import LiveConvexAuthServerProvider from "@/components/auth/live-convex-auth-server-provider";
+import LiveConvexAuthProvider from "@/components/auth/live-convex-auth-provider";
 import ConvexClientProvider from "@/components/convex-client-provider";
 import { StoreProvider } from "@/components/store-provider";
 import ThemeProvider from "@/components/theme-provider";
@@ -65,11 +64,7 @@ const RootLayout = ({ children }: LayoutProps<"/">) => {
           enableSystem
         >
           {isLiveAuthEnabled() ? (
-            <Suspense fallback={<div className="min-h-screen bg-background" />}>
-              <LiveConvexAuthServerProvider>
-                {appProviders}
-              </LiveConvexAuthServerProvider>
-            </Suspense>
+            <LiveConvexAuthProvider>{appProviders}</LiveConvexAuthProvider>
           ) : (
             <ConvexClientProvider>{appProviders}</ConvexClientProvider>
           )}

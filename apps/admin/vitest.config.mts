@@ -21,7 +21,6 @@ export default defineConfig({
         "components/**/*.{ts,tsx}",
         "hooks/**/*.{ts,tsx}",
         "lib/**/*.{ts,tsx}",
-        "proxy.ts",
         "stores/**/*.{ts,tsx}",
       ],
       provider: "v8",

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 
+import { isLiveAuthEnabled, resolveLiveAuthEnabled } from "@/lib/convex-auth";
 import { parsePublicEnv } from "@/lib/env";
 
 describe("parsePublicEnv", () => {
@@ -58,5 +59,29 @@ describe("parsePublicEnv", () => {
     expect(() =>
       parsePublicEnv({ NEXT_PUBLIC_CONVEX_URL: "ftp://convex.example.com" }),
     ).toThrow("Invalid NEXT_PUBLIC_CONVEX_URL: expected an http(s) URL");
+  });
+});
+
+describe("resolveLiveAuthEnabled", () => {
+  test("enables live auth only when mock mode is off and a Convex URL is set", () => {
+    expect(
+      resolveLiveAuthEnabled({
+        convexMockMode: false,
+        convexUrl: "https://api.homepet.cn",
+      }),
+    ).toBe(true);
+    expect(
+      resolveLiveAuthEnabled({
+        convexMockMode: true,
+        convexUrl: "https://api.homepet.cn",
+      }),
+    ).toBe(false);
+    expect(
+      resolveLiveAuthEnabled({
+        convexMockMode: false,
+        convexUrl: undefined,
+      }),
+    ).toBe(false);
+    expect(typeof isLiveAuthEnabled()).toBe("boolean");
   });
 });

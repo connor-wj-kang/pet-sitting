@@ -2,15 +2,17 @@
 
 import type { ReactNode } from "react";
 
-import { useAuthActions } from "@convex-dev/auth/react";
+import { useAuthActions, useAuthToken } from "@convex-dev/auth/react";
 import { createContext, useContext, useMemo } from "react";
 
 type AdminAuthContextValue = {
+  hasAuthToken: boolean;
   isMockMode: boolean;
   signOut: () => Promise<void>;
 };
 
 const defaultAdminAuthValue: AdminAuthContextValue = {
+  hasAuthToken: false,
   isMockMode: true,
   signOut: async () => undefined,
 };
@@ -28,6 +30,7 @@ export const MockAdminAuthProvider = ({
 }) => {
   const value = useMemo<AdminAuthContextValue>(() => {
     return {
+      hasAuthToken: false,
       isMockMode: true,
       signOut: onSignOut ?? (async () => undefined),
     };
@@ -42,15 +45,17 @@ export const MockAdminAuthProvider = ({
 
 export const LiveAdminAuthBridge = ({ children }: { children: ReactNode }) => {
   const { signOut } = useAuthActions();
+  const authToken = useAuthToken();
 
   const value = useMemo<AdminAuthContextValue>(() => {
     return {
+      hasAuthToken: authToken !== null,
       isMockMode: false,
       signOut: async () => {
         await signOut();
       },
     };
-  }, [signOut]);
+  }, [authToken, signOut]);
 
   return (
     <AdminAuthContext.Provider value={value}>

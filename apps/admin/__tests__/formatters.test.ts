@@ -1,7 +1,6 @@
 import { ConvexError } from "convex/values";
 import { describe, expect, test } from "vitest";
 
-import { isSecureCookieEnv } from "@/lib/env";
 import {
   formatBps,
   formatDate,
@@ -135,23 +134,5 @@ describe("formatters", () => {
     expect(getAuditActionLabel("WITHDRAWAL_APPROVE")).toBe("提现审核打款");
     expect(getAuditActionLabel("USER_DISABLED")).toBe("停用用户账号");
     expect(getAuditActionLabel("CUSTOM_ACTION")).toBe("CUSTOM_ACTION");
-  });
-});
-
-describe("isSecureCookieEnv", () => {
-  test("uses the Convex URL scheme when configured", () => {
-    expect(isSecureCookieEnv("https://convex.example.com", "development")).toBe(
-      true,
-    );
-    expect(isSecureCookieEnv("http://127.0.0.1:3210", "production")).toBe(
-      false,
-    );
-  });
-
-  test("falls back to NODE_ENV production check when Convex URL is absent", () => {
-    expect(isSecureCookieEnv(undefined, "production")).toBe(true);
-    expect(isSecureCookieEnv(undefined, "development")).toBe(false);
-    expect(isSecureCookieEnv("", "production")).toBe(true);
-    expect(isSecureCookieEnv("", undefined)).toBe(false);
   });
 });
