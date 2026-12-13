@@ -9,7 +9,13 @@ export {
   matchSittersForUser,
   updateStudentLocationTx,
 } from "./matching";
-export { buildPetView, createPetTx, listPetsForOwner } from "./pets";
+export {
+  buildPetView,
+  createPetTx,
+  getPetForOwner,
+  listPetsForOwner,
+  updatePetTx,
+} from "./pets";
 export {
   buildProfileView,
   buildStudentView,

@@ -50,6 +50,8 @@ const EXPECTED_MINIPROGRAM_ROUTES: readonly [string, string][] = [
   ["GET", "/v1/owner/profile"],
   ["GET", "/v1/owner/pets"],
   ["POST", "/v1/pets"],
+  ["GET", "/v1/pets/:id"],
+  ["POST", "/v1/pets/:id"],
   ["GET", "/v1/sitters/nearby"],
   ["GET", "/v1/sitters/match"],
   ["GET", "/v1/sitters/:id/reviews"],
@@ -140,13 +142,13 @@ describe("http router", () => {
     });
   });
 
-  test("registers all 60 non-admin /v1 routes with zero /v1/admin/* exposure", () => {
+  test("registers all 62 non-admin /v1 routes with zero /v1/admin/* exposure", () => {
     const routes = http.getRoutes();
     const registered = new Set(
       routes.map(([path, method]) => `${method} ${path}`),
     );
 
-    expect(EXPECTED_MINIPROGRAM_ROUTES).toHaveLength(60);
+    expect(EXPECTED_MINIPROGRAM_ROUTES).toHaveLength(62);
 
     for (const [method, path] of EXPECTED_MINIPROGRAM_ROUTES) {
       expect(registered.has(`${method} ${path}`)).toBe(true);
@@ -235,6 +237,41 @@ describe("http router", () => {
     );
     expect(petRes.status).toBe(201);
     const petJson = (await petRes.json()) as { data: { id: string } };
+
+    const getPetRes = await t.fetch(
+      `/v1/pets/${petJson.data.id}`,
+      authGet(ownerToken),
+    );
+    expect(getPetRes.status).toBe(200);
+    expect(await getPetRes.json()).toMatchObject({
+      data: { id: petJson.data.id, name: "糯米", note: "怕生" },
+    });
+
+    const editPetRes = await t.fetch(
+      `/v1/pets/${petJson.data.id}`,
+      jsonReq(
+        {
+          age: "3岁",
+          breed: "英短银渐层",
+          flags: ["温顺粘人"],
+          name: "糯米",
+          note: "怕生但爱吃冻干",
+          species: "猫",
+        },
+        ownerToken,
+      ),
+    );
+    expect(editPetRes.status).toBe(200);
+    expect(await editPetRes.json()).toMatchObject({
+      data: {
+        age: "3岁",
+        breed: "英短银渐层",
+        flags: ["温顺粘人"],
+        id: petJson.data.id,
+        name: "糯米",
+        note: "怕生但爱吃冻干",
+      },
+    });
 
     const sitterLocRes = await t.fetch(
       "/v1/student/location",

@@ -244,8 +244,22 @@ const requestMerchantTransfer = ({
     });
   });
 
+const disableAlertBeforeUnload = (): void => {
+  if (typeof wx.disableAlertBeforeUnload === "function") {
+    wx.disableAlertBeforeUnload({});
+  }
+};
+
+const enableAlertBeforeUnload = (message: string): void => {
+  if (typeof wx.enableAlertBeforeUnload === "function") {
+    wx.enableAlertBeforeUnload({ message });
+  }
+};
+
 export {
   chooseCompressedImages,
+  disableAlertBeforeUnload,
+  enableAlertBeforeUnload,
   getNavBarMetrics,
   getPlatform,
   getStatusBarHeight,

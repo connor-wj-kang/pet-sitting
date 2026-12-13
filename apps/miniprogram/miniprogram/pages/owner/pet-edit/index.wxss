@@ -1,3 +1,31 @@
+.pet-skeleton-avatar {
+  width: 128rpx;
+  height: 128rpx;
+}
+
+.pet-skeleton-head {
+  margin-top: 0;
+  margin-bottom: 20rpx;
+}
+
+.pet-skeleton-species {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16rpx;
+}
+
+.pet-skeleton-species-tile {
+  height: 112rpx;
+  border-radius: var(--radius-md);
+}
+
+.pet-skeleton-field {
+  width: 100%;
+  height: 84rpx;
+  margin-top: 24rpx;
+  border-radius: var(--radius-md);
+}
+
 .preview-card {
   display: flex;
   align-items: center;
@@ -176,6 +204,18 @@
   margin-bottom: 12rpx;
 }
 
+.soft-field-error {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.field-error {
+  margin-top: 10rpx;
+  padding-left: 4rpx;
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .quick-chips {
   margin-bottom: 12rpx;
 }
@@ -193,6 +233,40 @@
   text-align: right;
 }
 
+.note-count-warn {
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.submit-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 24rpx;
+  padding: 18rpx 22rpx;
+  border: 1rpx solid rgba(184, 66, 59, 0.2);
+  border-radius: var(--radius-md);
+  background: var(--danger-soft);
+}
+
+.submit-error-icon {
+  width: 30rpx;
+  height: 30rpx;
+  flex-shrink: 0;
+}
+
+.submit-error-text {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .submit-button {
   margin-top: 32rpx;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preview-card,
+  .species-card {
+    transition: none;
+  }
 }

@@ -31,6 +31,12 @@ type DeadlineOption = {
   selected?: boolean;
 };
 
+type EditablePetSummary = {
+  id: string;
+  name: string;
+  summary: string;
+};
+
 type MetaResponse = {
   communities: string[];
   days: DayOption[];
@@ -60,6 +66,7 @@ type OwnerPetInput = {
   id: string;
   image?: string;
   name?: string;
+  note?: string;
   species?: string;
 };
 
@@ -96,6 +103,13 @@ type PublishPageCustom = {
   closeSheets: () => void;
   confirmAllSafety: () => void;
   goAddPet: () => void;
+  goEditPet: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { id?: string }
+    >,
+  ) => void;
   goIdentity: () => void;
   noop: () => void;
   onAddressInput: (event: WechatMiniprogram.Input) => void;
@@ -198,6 +212,7 @@ type PublishPageData = {
   deadlineMinutes: number;
   deadlineOptions: Array<DeadlineOption & { selected: boolean }>;
   dogWeightKg: number;
+  editablePet: EditablePetSummary | null;
   identityVerified: boolean;
   latitude: number;
   loading: boolean;
@@ -370,6 +385,35 @@ const parseCreatedTask = (value: unknown): { id: string } => {
   return { id: value.id };
 };
 
+const buildEditablePet = (pets: SelectablePet[]): EditablePetSummary | null => {
+  const selected = pets.filter((pet) => pet.selected);
+
+  if (selected.length !== 1) {
+    return null;
+  }
+
+  const [pet] = selected;
+
+  if (!pet) {
+    return null;
+  }
+
+  const name = (pet.name || "毛孩子").trim();
+  const note = (pet.note || "").trim();
+  const flagsText = (pet.flags || []).filter(Boolean).join(" · ");
+  const summary = note
+    ? `${name}：${note}`
+    : flagsText
+      ? `${name}：${flagsText}`
+      : `完善「${name}」的性格标签与照护提醒`;
+
+  return {
+    id: pet.id,
+    name,
+    summary,
+  };
+};
+
 Page<PublishPageData, PublishPageCustom>({
   changeBudget(event) {
     tapFeedback();
@@ -474,6 +518,7 @@ Page<PublishPageData, PublishPageCustom>({
     deadlineMinutes: 60,
     deadlineOptions: [],
     dogWeightKg: 8,
+    editablePet: null,
     identityVerified: false,
     latitude: 0,
     loading: true,
@@ -507,6 +552,19 @@ Page<PublishPageData, PublishPageCustom>({
 
   goAddPet() {
     void wx.navigateTo({ url: "/pages/owner/pet-edit/index" });
+  },
+
+  goEditPet(event) {
+    const petId = event.currentTarget.dataset.id;
+
+    if (!petId) {
+      return;
+    }
+
+    tapFeedback();
+    void wx.navigateTo({
+      url: `/pages/owner/pet-edit/index?id=${encodeURIComponent(petId)}`,
+    });
   },
 
   goIdentity() {
@@ -590,6 +648,7 @@ Page<PublishPageData, PublishPageCustom>({
           ...item,
           selected: item.minutes === 60,
         })),
+        editablePet: buildEditablePet(pets),
         identityVerified: Boolean(home.profile?.verified),
         latitude: savedAddress?.latitude || 0,
         loading: false,
@@ -679,6 +738,7 @@ Page<PublishPageData, PublishPageCustom>({
           : {
               addressDetail: this.data.addressDetail || address?.detail || "",
             }),
+        editablePet: buildEditablePet(pets),
         identityVerified: Boolean(home.profile?.verified),
         petIds,
         pets,
@@ -1029,7 +1089,11 @@ Page<PublishPageData, PublishPageCustom>({
       return;
     }
 
-    this.setData({ petIds: selectedIds, pets });
+    this.setData({
+      editablePet: buildEditablePet(pets),
+      petIds: selectedIds,
+      pets,
+    });
   },
 
   toggleService(event) {

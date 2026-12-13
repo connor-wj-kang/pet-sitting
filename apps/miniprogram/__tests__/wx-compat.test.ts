@@ -1,5 +1,7 @@
 import {
   chooseCompressedImages,
+  disableAlertBeforeUnload,
+  enableAlertBeforeUnload,
   getNavBarMetrics,
   getPlatform,
   getStatusBarHeight,
@@ -413,5 +415,26 @@ describe("miniprogram utils/wx-compat.ts", () => {
       ok: false,
       unsupported: true,
     });
+  });
+
+  it("toggles wx.enableAlertBeforeUnload and wx.disableAlertBeforeUnload safely when available", () => {
+    const enableMock = vi.fn();
+    const disableMock = vi.fn();
+    setWx({
+      disableAlertBeforeUnload: disableMock,
+      enableAlertBeforeUnload: enableMock,
+    });
+
+    enableAlertBeforeUnload("未保存修改");
+    disableAlertBeforeUnload();
+
+    expect(enableMock).toHaveBeenCalledWith({ message: "未保存修改" });
+    expect(disableMock).toHaveBeenCalledWith({});
+
+    setWx({});
+    expect(() => {
+      enableAlertBeforeUnload("未保存修改");
+      disableAlertBeforeUnload();
+    }).not.toThrow();
   });
 });

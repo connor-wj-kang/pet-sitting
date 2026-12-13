@@ -81,18 +81,29 @@
             </view>
 
             <view wx:if="{{pets.length}}" class="pet-list">
-                <view class="pet-item" wx:for="{{pets}}" wx:key="id">
+                <view
+                    class="pet-item"
+                    wx:for="{{pets}}"
+                    wx:key="id"
+                    hover-class="row-hover"
+                    data-id="{{item.id}}"
+                    bindtap="goEditPet"
+                    aria-role="button"
+                    aria-label="编辑 {{item.name}} 的名片"
+                >
                     <image class="pet-item-img" src="{{item.image}}" mode="aspectFill" />
-                    <view class="grow">
+                    <view class="grow pet-item-body">
                         <view class="row pet-item-top">
-                            <text class="small bold">{{item.name}}</text>
+                            <text class="small bold pet-item-name">{{item.name}}</text>
                             <text class="pet-species-tag">{{item.species === '狗' ? '汪星人' : '喵星人'}}</text>
                         </view>
-                        <view class="tiny muted">{{item.breed || item.species}} · {{item.age || '年龄未填'}}</view>
+                        <view class="tiny muted pet-item-meta">{{item.breed || item.species}} · {{item.age || '年龄未填'}}</view>
                         <view wx:if="{{item.flags && item.flags.length}}" class="pet-flags">
                             <text class="pet-flag" wx:for="{{item.flags}}" wx:for-item="f" wx:key="*this">{{f}}</text>
                         </view>
+                        <view wx:elif="{{item.note}}" class="tiny tertiary pet-item-note">{{item.note}}</view>
                     </view>
+                    <text class="pet-item-arrow">编辑 ›</text>
                 </view>
             </view>
 

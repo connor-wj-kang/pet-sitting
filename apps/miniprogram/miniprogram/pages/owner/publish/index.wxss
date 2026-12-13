@@ -191,6 +191,36 @@
   text-overflow: ellipsis;
 }
 
+.pet-edit-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  min-height: 76rpx;
+  margin-top: 14rpx;
+  padding: 14rpx 20rpx;
+  border: 1rpx solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  transition: background 0.12s var(--ease-out);
+}
+
+.pet-edit-strip-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pet-edit-strip-action {
+  color: var(--brand-warm-dark);
+  font-size: 24rpx;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .empty-pet {
   display: flex;
   align-items: center;
@@ -509,4 +539,10 @@
 
 .sheet-confirm-btn {
   margin-top: 28rpx;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-edit-strip {
+    transition: none;
+  }
 }

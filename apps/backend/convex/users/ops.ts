@@ -9,6 +9,7 @@ import {
   createPetTx,
   findNearbySitters,
   getOwnerAddressForUser,
+  getPetForOwner,
   getUserOrThrow,
   listPetsForOwner,
   listReviewsForUser,
@@ -27,6 +28,7 @@ import {
   sitterRegistrationViewValidator,
   studentLocationViewValidator,
   studentViewValidator,
+  updatePetTx,
   updateProfileTx,
   updateSitterProfileTx,
   updateStudentLocationTx,
@@ -179,6 +181,17 @@ export const listPets = internalQuery({
   returns: v.array(petViewValidator),
 });
 
+export const getPet = internalQuery({
+  args: {
+    ownerId: v.id("users"),
+    petId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    return await getPetForOwner(ctx, args);
+  },
+  returns: petViewValidator,
+});
+
 export const createPet = internalMutation({
   args: {
     age: v.string(),
@@ -193,6 +206,25 @@ export const createPet = internalMutation({
   },
   handler: async (ctx, args) => {
     return await createPetTx(ctx, args);
+  },
+  returns: petViewValidator,
+});
+
+export const updatePet = internalMutation({
+  args: {
+    age: v.string(),
+    breed: v.string(),
+    flags: v.array(v.string()),
+    image: v.optional(v.string()),
+    name: v.string(),
+    note: v.string(),
+    now: v.number(),
+    ownerId: v.id("users"),
+    petId: v.string(),
+    species: v.string(),
+  },
+  handler: async (ctx, args) => {
+    return await updatePetTx(ctx, args);
   },
   returns: petViewValidator,
 });
