@@ -153,6 +153,7 @@ App<AppInstance>({
   clearSession() {
     this.globalData.token = "";
     this.globalData.profile = null;
+    this.globalData.ownerOverride = false;
     wx.removeStorageSync(TOKEN_KEY);
     wx.removeStorageSync(PROFILE_KEY);
   },
@@ -177,6 +178,7 @@ App<AppInstance>({
     apiBase: defaultApiBase(),
     authError: "",
     authReady: null,
+    ownerOverride: false,
     profile: null,
     token: "",
   },

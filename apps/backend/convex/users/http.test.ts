@@ -505,11 +505,23 @@ describe("users HTTP router & ops", () => {
     const badRadius = await fetchUsers(
       "/v1/student/location",
       jsonInit(
-        { latitude: 39.993, longitude: 116.306, radiusKm: 9 },
+        { latitude: 39.993, longitude: 116.306, radiusKm: 25 },
         sitterNear.token,
       ),
     );
     expect(badRadius.status).toBe(400);
+
+    const wideRadiusLocation = await fetchUsers(
+      "/v1/student/location",
+      jsonInit(
+        { latitude: 39.993, longitude: 116.306, radiusKm: 20 },
+        sitterNear.token,
+      ),
+    );
+    expect(wideRadiusLocation.status).toBe(200);
+    expect(await wideRadiusLocation.json()).toMatchObject({
+      data: { locationEnabled: true, radiusKm: 20 },
+    });
 
     const okLocation = await fetchUsers(
       "/v1/student/location",
@@ -1206,6 +1218,7 @@ describe("users HTTP router & ops", () => {
           acceptedCategories: ["FEEDING"],
           intro: "农大西区同学，熟悉多猫照护",
           maxDogWeightKg: 10,
+          serviceRadiusKm: 10,
         },
         loginJson.data.token,
       ),
@@ -1219,6 +1232,7 @@ describe("users HTTP router & ops", () => {
           intro: string;
           isSitter: boolean;
           primaryRole: string;
+          serviceRadiusKm: number;
         };
       };
     };
@@ -1231,7 +1245,73 @@ describe("users HTTP router & ops", () => {
       intro: "农大西区同学，熟悉多猫照护",
       isSitter: true,
       primaryRole: "SITTER",
+      serviceRadiusKm: 10,
     });
+
+    const badProfileRadius = await fetchUsers(
+      "/v1/sitter/profile",
+      jsonInit(
+        {
+          acceptedCategories: ["FEEDING"],
+          intro: "跨区服务",
+          serviceRadiusKm: 21,
+        },
+        loginJson.data.token,
+      ),
+    );
+    expect(badProfileRadius.status).toBe(400);
+
+    const expandedProfileRadius = await fetchUsers(
+      "/v1/sitter/profile",
+      jsonInit(
+        {
+          acceptedCategories: ["FEEDING", "WALKING"],
+          intro: "可覆盖海淀南北 20km",
+          serviceRadiusKm: 20,
+        },
+        loginJson.data.token,
+      ),
+    );
+    expect(expandedProfileRadius.status).toBe(200);
+    expect(await expandedProfileRadius.json()).toMatchObject({
+      data: { serviceRadiusKm: 20 },
+    });
+
+    await t.run(async (ctx) => {
+      const user = await ctx.db
+        .query("users")
+        .withIndex("by_open_id", (q) => q.eq("openId", "dev:dev_sitter_reg"))
+        .unique();
+
+      if (user !== null) {
+        await ctx.db.patch("users", user._id, { ownerVerified: true });
+      }
+    });
+
+    const locRes = await fetchUsers(
+      "/v1/student/location",
+      jsonInit(
+        { latitude: 40.072, longitude: 116.256, radiusKm: 20 },
+        loginJson.data.token,
+      ),
+    );
+    expect(locRes.status).toBe(200);
+
+    const nearby20KmRes = await fetchUsers(
+      "/v1/sitters/nearby?lat=39.983&lng=116.316&radiusKm=20",
+      {
+        headers: { Authorization: `Bearer ${loginJson.data.token}` },
+      },
+    );
+    expect(nearby20KmRes.status).toBe(200);
+    const nearby20KmJson = (await nearby20KmRes.json()) as {
+      data: Array<{ name: string; serviceRadiusKm: number }>;
+    };
+    expect(nearby20KmJson.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "小李同学", serviceRadiusKm: 20 }),
+      ]),
+    );
 
     const reloginRes = await fetchUsers(
       "/v1/auth/wechat/login",

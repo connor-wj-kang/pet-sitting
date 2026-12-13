@@ -140,7 +140,7 @@ const canViewClosedTaskAsStudent = async (
   task: Doc<"tasks">,
   viewerId: Id<"users">,
 ): Promise<boolean> => {
-  if (task.ownerId === viewerId) {
+  if (task.ownerId === viewerId || task.targetSitterId === viewerId) {
     return true;
   }
 
@@ -194,6 +194,19 @@ export const getTaskData = async (
   const viewer = await getUserOrThrow(ctx, viewerId);
 
   if (task.status === "BIDDING") {
+    const isDirectTask =
+      task.mode === "direct" &&
+      task.targetSitterId !== null &&
+      task.targetSitterId !== undefined;
+
+    if (isDirectTask && task.targetSitterId !== viewerId) {
+      throw createAppError(
+        "FORBIDDEN",
+        "该任务为指定直约单，仅被指定宠护师可查看",
+      );
+    }
+
+    const isTargetedDirect = isDirectTask && task.targetSitterId === viewerId;
     const existingBid = await ctx.db
       .query("bids")
       .withIndex("by_task_id_and_student_id", (q) =>
@@ -204,14 +217,14 @@ export const getTaskData = async (
       existingBid !== null &&
       (existingBid.status === "ACTIVE" || existingBid.status === "WON");
 
-    if (!hasLiveBid) {
+    if (!hasLiveBid && !isTargetedDirect) {
       const studentLat = viewer.serviceLatitude ?? 0;
       const studentLng = viewer.serviceLongitude ?? 0;
 
       if (!isValidCoord(studentLat, studentLng)) {
         throw createAppError(
           "LOCATION_REQUIRED",
-          "请先开启定位，系统只会展示 5 公里内的任务",
+          "请先开启定位，系统会按你的服务半径匹配周边任务",
         );
       }
 
@@ -223,10 +236,7 @@ export const getTaskData = async (
         !isValidCoord(taskLat, taskLng) ||
         haversineDistanceKm(studentLat, studentLng, taskLat, taskLng) > radius
       ) {
-        throw createAppError(
-          "FORBIDDEN",
-          "任务距离超过接单范围，仅可查看 5 公里内任务",
-        );
+        throw createAppError("FORBIDDEN", "任务距离超过接单范围");
       }
     }
   } else {
@@ -409,69 +419,108 @@ export const listAvailableTasksData = async (
   if (!isValidCoord(studentLat, studentLng)) {
     throw createAppError(
       "LOCATION_REQUIRED",
-      "请先开启定位，系统只会展示 5 公里内的任务",
+      "请先开启定位，系统会按你的服务半径匹配周边任务",
     );
   }
 
   const radius = effectiveServiceRadiusKm(student);
   const acceptedCategories = effectiveAcceptedCategories(student);
   const maxDogWeight = effectiveMaxDogWeight(student);
-  const candidates = await queryAvailableTaskCandidates(ctx, {
-    lat: studentLat,
-    lng: studentLng,
-    now,
-    radiusKm: radius,
-  });
+  const [geoCandidates, directCandidates] = await Promise.all([
+    queryAvailableTaskCandidates(ctx, {
+      lat: studentLat,
+      lng: studentLng,
+      now,
+      radiusKm: radius,
+    }),
+    ctx.db
+      .query("tasks")
+      .withIndex("by_target_sitter_id", (q) =>
+        q.eq("targetSitterId", studentId),
+      )
+      .order("desc")
+      .take(AVAILABLE_TASKS_PER_CELL_LIMIT),
+  ]);
 
-  const matched: { distanceKm: number; task: Doc<"tasks"> }[] = [];
+  const candidateById = new Map<Id<"tasks">, Doc<"tasks">>();
 
-  for (const task of candidates) {
+  for (const task of geoCandidates) {
+    candidateById.set(task._id, task);
+  }
+
+  for (const task of directCandidates) {
+    if (
+      task.mode === "direct" &&
+      task.status === "BIDDING" &&
+      task.bidDeadlineAt > now
+    ) {
+      candidateById.set(task._id, task);
+    }
+  }
+
+  const matched: {
+    distanceKm: number;
+    isTargetedDirect: boolean;
+    task: Doc<"tasks">;
+  }[] = [];
+
+  for (const task of candidateById.values()) {
     if (task.ownerId === studentId) {
       continue;
     }
 
-    if (
+    const isDirectTask =
       task.mode === "direct" &&
       task.targetSitterId !== null &&
-      task.targetSitterId !== undefined &&
-      task.targetSitterId !== studentId
-    ) {
+      task.targetSitterId !== undefined;
+
+    if (isDirectTask && task.targetSitterId !== studentId) {
       continue;
     }
 
-    if (!acceptedCategories.includes(task.serviceCategory)) {
-      continue;
-    }
+    const isTargetedDirect = isDirectTask && task.targetSitterId === studentId;
 
-    if (
-      task.serviceCategory === "WALKING" &&
-      (task.dogWeightKg ?? 0) > maxDogWeight
-    ) {
-      continue;
+    if (!isTargetedDirect) {
+      if (!acceptedCategories.includes(task.serviceCategory)) {
+        continue;
+      }
+
+      if (
+        task.serviceCategory === "WALKING" &&
+        (task.dogWeightKg ?? 0) > maxDogWeight
+      ) {
+        continue;
+      }
     }
 
     const taskLat = task.latitude ?? 0;
     const taskLng = task.longitude ?? 0;
+    const validTaskCoord = isValidCoord(taskLat, taskLng);
 
-    if (!isValidCoord(taskLat, taskLng)) {
+    if (!validTaskCoord && !isTargetedDirect) {
       continue;
     }
 
-    const distance = haversineDistanceKm(
-      studentLat,
-      studentLng,
-      taskLat,
-      taskLng,
-    );
+    const distance = validTaskCoord
+      ? haversineDistanceKm(studentLat, studentLng, taskLat, taskLng)
+      : 0;
 
-    if (distance > radius) {
+    if (!isTargetedDirect && distance > radius) {
       continue;
     }
 
-    matched.push({ distanceKm: roundKm(distance), task });
+    matched.push({
+      distanceKm: roundKm(distance),
+      isTargetedDirect,
+      task,
+    });
   }
 
   matched.sort((left, right) => {
+    if (left.isTargetedDirect !== right.isTargetedDirect) {
+      return left.isTargetedDirect ? -1 : 1;
+    }
+
     if (left.distanceKm !== right.distanceKm) {
       return left.distanceKm - right.distanceKm;
     }
@@ -506,32 +555,66 @@ export const listStudentTasksData = async (
 ): Promise<TaskView[]> => {
   await getUserOrThrow(ctx, studentId);
 
-  const recentBids = await ctx.db
-    .query("bids")
-    .withIndex("by_student_id", (q) => q.eq("studentId", studentId))
-    .order("desc")
-    .take(MAX_STUDENT_BIDS_QUERY_LIMIT);
-
-  const seenTaskIds = new Set<Id<"tasks">>();
-  const taskIds: Id<"tasks">[] = [];
-
-  for (const bid of recentBids) {
-    if (!seenTaskIds.has(bid.taskId)) {
-      seenTaskIds.add(bid.taskId);
-      taskIds.push(bid.taskId);
-    }
-  }
-
-  const [loadedTasks, piiKeys] = await Promise.all([
-    Promise.all(
-      taskIds.map(async (taskId) => await ctx.db.get("tasks", taskId)),
-    ),
+  const [recentBids, directTasks, piiKeys] = await Promise.all([
+    ctx.db
+      .query("bids")
+      .withIndex("by_student_id", (q) => q.eq("studentId", studentId))
+      .order("desc")
+      .take(MAX_STUDENT_BIDS_QUERY_LIMIT),
+    ctx.db
+      .query("tasks")
+      .withIndex("by_target_sitter_id", (q) =>
+        q.eq("targetSitterId", studentId),
+      )
+      .order("desc")
+      .take(MAX_STUDENT_BIDS_QUERY_LIMIT),
     getConfiguredPiiKeySet(),
   ]);
 
-  const tasks = loadedTasks
-    .filter((task): task is Doc<"tasks"> => task !== null)
-    .toSorted((left, right) => left.startAt - right.startAt);
+  const tasksById = new Map<Id<"tasks">, Doc<"tasks">>();
+
+  for (const task of directTasks) {
+    if (task.mode === "direct" && task.ownerId !== studentId) {
+      tasksById.set(task._id, task);
+    }
+  }
+
+  const missingTaskIds: Id<"tasks">[] = [];
+  const seenMissing = new Set<Id<"tasks">>();
+
+  for (const bid of recentBids) {
+    if (!tasksById.has(bid.taskId) && !seenMissing.has(bid.taskId)) {
+      seenMissing.add(bid.taskId);
+      missingTaskIds.push(bid.taskId);
+    }
+  }
+
+  const loadedTasks = await Promise.all(
+    missingTaskIds.map(async (taskId) => await ctx.db.get("tasks", taskId)),
+  );
+
+  for (const task of loadedTasks) {
+    if (task !== null) {
+      tasksById.set(task._id, task);
+    }
+  }
+
+  const isPendingDirect = (task: Doc<"tasks">): boolean =>
+    task.mode === "direct" &&
+    task.status === "BIDDING" &&
+    task.targetSitterId === studentId &&
+    task.bidDeadlineAt > now;
+
+  const tasks = [...tasksById.values()].toSorted((left, right) => {
+    const leftPendingDirect = isPendingDirect(left);
+    const rightPendingDirect = isPendingDirect(right);
+
+    if (leftPendingDirect !== rightPendingDirect) {
+      return leftPendingDirect ? -1 : 1;
+    }
+
+    return left.startAt - right.startAt;
+  });
 
   return await Promise.all(
     tasks.map(async (task) => {
@@ -1083,6 +1166,9 @@ export const reopenTaskTx = async (
 
   const taskPatch = {
     bidDeadlineAt: params.now + REOPEN_BID_DURATION_MS,
+    ...(task.mode === "direct"
+      ? { mode: "fixed" as const, targetSitterId: null }
+      : {}),
     orderId: null,
     payDeadlineAt: null,
     priceFen: 0,

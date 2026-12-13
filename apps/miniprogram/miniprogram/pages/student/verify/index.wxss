@@ -425,3 +425,8 @@
   font-size: 24rpx;
   text-align: center;
 }
+
+.clear-cache-btn {
+  margin-top: 24rpx;
+  color: var(--ink-secondary);
+}

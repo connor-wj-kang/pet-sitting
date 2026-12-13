@@ -43,6 +43,7 @@ type AppGlobalData = {
   apiBase: string;
   authError: string;
   authReady: null | Promise<string>;
+  ownerOverride: boolean;
   profile: AuthProfile | null;
   token: string;
 };

@@ -103,6 +103,13 @@ export const sanitizeTaskViewForSitter = (view: TaskView): TaskView => {
     };
   }
 
+  if (sanitized.targetSitter !== undefined) {
+    sanitized.targetSitter = {
+      ...sanitized.targetSitter,
+      rating: 0,
+    };
+  }
+
   if (sanitized.myBid !== undefined) {
     sanitized.myBid = {
       ...sanitized.myBid,
@@ -560,6 +567,21 @@ export const buildTaskView = async (
   setIfNonEmpty(view, "targetSitterId", task.targetSitterId ?? undefined);
   setIfIso(view, "payDeadlineAt", task.payDeadlineAt);
 
+  if (
+    task.mode === "direct" &&
+    task.targetSitterId !== null &&
+    task.targetSitterId !== undefined
+  ) {
+    const targetSitterDoc = await ctx.db.get("users", task.targetSitterId);
+
+    if (targetSitterDoc !== null) {
+      view.targetSitter = await buildStudentView(ctx, targetSitterDoc, now, {
+        latitude: task.latitude,
+        longitude: task.longitude,
+      });
+    }
+  }
+
   const canSeeAddress =
     ownerView ||
     (order !== null &&
@@ -681,6 +703,21 @@ export const buildTaskView = async (
       winnerStudent = bids.find(
         (item) => item.id === task.winnerBidId,
       )?.student;
+    }
+
+    if (
+      view.pricing === undefined &&
+      task.mode === "direct" &&
+      task.targetSitterId !== null &&
+      task.targetSitterId !== undefined &&
+      task.budgetFen > 0
+    ) {
+      view.pricing = await computeOrderPricing(ctx, {
+        baseAmountFen: task.budgetFen,
+        ownerId: task.ownerId,
+        serviceCategory: task.serviceCategory,
+        sitterId: task.targetSitterId,
+      });
     }
   } else if (!ownerView) {
     const myBidDoc = await ctx.db

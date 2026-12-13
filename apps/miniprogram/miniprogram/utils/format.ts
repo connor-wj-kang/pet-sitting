@@ -62,10 +62,13 @@ export type DecoratedTask = Omit<
   disputeStatusText: string;
   distanceText: string;
   earlyBirdApplied: boolean;
+  estimatedPayText: string;
   feeText: string;
   fulfillment: DecoratedFulfillment | null;
   hasOrder: boolean;
+  isDirect: boolean;
   isDone: boolean;
+  isFixed: boolean;
   isFulfilling: boolean;
   isMultiDay: boolean;
   isWalking: boolean;
@@ -93,6 +96,12 @@ export type DecoratedTask = Omit<
   statusClass: string;
   statusText: string;
   studentReceiveText: string;
+  targetSitterAvatar: string;
+  targetSitterDistanceText: string;
+  targetSitterDoneCount: number;
+  targetSitterInitial: string;
+  targetSitterName: string;
+  targetSitterRatingText: string;
   tierLabel: string;
   visitDays: number;
   visitDaysText: string;
@@ -210,6 +219,18 @@ export type TaskInput = {
   services?: string[];
   settlement?: null | { status: string };
   status: string;
+  targetSitter?: null | {
+    avatar?: string;
+    distanceKm?: number;
+    doneCount?: number;
+    id?: string;
+    intro?: string;
+    name?: string;
+    rating?: number;
+    school?: string;
+    verified?: boolean;
+  };
+  targetSitterId?: string;
   timeWindow?: string;
   visitDays?: number;
   visits?: TaskVisitInput[];
@@ -564,10 +585,17 @@ const decorateTaskVisit = (
 };
 
 const decorateTask = (task: TaskInput): DecoratedTask => {
-  const meta = STATUS_META[task.status] ?? {
-    text: task.status,
-    tone: "neutral",
-  };
+  const isDirect = task.mode === "direct";
+  const isFixed = task.mode === "fixed";
+  const meta =
+    task.status === "BIDDING" && isDirect
+      ? { text: "待宠护师接单", tone: "primary" }
+      : task.status === "BIDDING" && isFixed
+        ? { text: "待接单", tone: "primary" }
+        : (STATUS_META[task.status] ?? {
+            text: task.status,
+            tone: "neutral",
+          });
   const refundMeta = task.refund
     ? (STATUS_META[task.refund.status] ?? {
         text: task.refund.status,
@@ -602,6 +630,18 @@ const decorateTask = (task: TaskInput): DecoratedTask => {
         avatar: mediaUrl(task.winner.avatar),
       }
     : task.winner;
+  const targetSitter = task.targetSitter
+    ? {
+        ...task.targetSitter,
+        avatar: mediaUrl(task.targetSitter.avatar),
+      }
+    : task.targetSitter;
+  const targetSitterRating = Number(targetSitter?.rating || 0);
+  const estimatedPayFen = task.order
+    ? task.order.amountFen
+    : task.pricing
+      ? task.pricing.ownerPayFen
+      : (task.budgetFen ?? 0) + ownerFeeFen;
 
   return {
     ...task,
@@ -631,10 +671,13 @@ const decorateTask = (task: TaskInput): DecoratedTask => {
         ? Number(task.distanceKm).toFixed(1)
         : "",
     earlyBirdApplied: Boolean(task.pricing?.earlyBirdApplied),
+    estimatedPayText: money(estimatedPayFen),
     feeText: task.order ? money(task.order.feeFen) : "",
     fulfillment,
     hasOrder: Boolean(task.order),
+    isDirect,
     isDone: ["COMPLETED", "SETTLED"].includes(task.status),
+    isFixed,
     isFulfilling: [
       "BOOKED",
       "DISPUTED",
@@ -683,6 +726,17 @@ const decorateTask = (task: TaskInput): DecoratedTask => {
     statusClass: `status-${meta.tone}`,
     statusText: meta.text,
     studentReceiveText: task.order ? money(task.order.studentFen) : "",
+    targetSitter,
+    targetSitterAvatar: targetSitter ? targetSitter.avatar : "",
+    targetSitterDistanceText:
+      targetSitter?.distanceKm !== undefined && targetSitter.distanceKm > 0
+        ? Number(targetSitter.distanceKm).toFixed(1)
+        : "",
+    targetSitterDoneCount: Number(targetSitter?.doneCount || 0),
+    targetSitterInitial: (targetSitter?.name || "宠").slice(0, 1),
+    targetSitterName: targetSitter?.name || "指定宠护师",
+    targetSitterRatingText:
+      targetSitterRating > 0 ? targetSitterRating.toFixed(1) : "新入驻",
     tierLabel: task.pricing?.tierLabel || "",
     visitDays,
     visitDaysText: visitDays > 1 ? `连约 ${visitDays} 天` : "单日服务",

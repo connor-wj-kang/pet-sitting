@@ -287,6 +287,7 @@ export const taskViewValidator = v.object({
   settlement: v.optional(settlementViewValidator),
   startAt: v.string(),
   status: taskStatusValidator,
+  targetSitter: v.optional(studentViewValidator),
   targetSitterId: v.optional(v.string()),
   timeWindow: v.string(),
   version: v.number(),

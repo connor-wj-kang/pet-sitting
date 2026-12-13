@@ -14,7 +14,7 @@ import type {
 } from "./validators";
 
 import { createAppError } from "../../lib/errors";
-import { isValidCoord } from "../../lib/geo";
+import { isValidCoord, MAX_DISPATCH_RADIUS_KM } from "../../lib/geo";
 import { charLength, normalizeTrimmed } from "../../lib/text";
 import { toIsoString } from "../../lib/time";
 import { ownerTasksByStatusAggregate } from "../../lib/triggers";
@@ -501,6 +501,20 @@ export const updateProfileTx = async (
   return await buildProfileView(ctx, { ...user, ...patch }, params.now);
 };
 
+const normalizeOptionalServiceRadius = (
+  raw: number | undefined,
+): number | undefined => {
+  if (raw === undefined) {
+    return undefined;
+  }
+
+  if (!Number.isFinite(raw) || raw < 1 || raw > MAX_DISPATCH_RADIUS_KM) {
+    throw createAppError("VALIDATION_ERROR", "接单范围必须在 1–20 公里之间");
+  }
+
+  return Math.round(raw);
+};
+
 export const updateSitterProfileTx = async (
   ctx: MutationCtx,
   params: {
@@ -508,6 +522,7 @@ export const updateSitterProfileTx = async (
     intro: string;
     maxDogWeightKg?: number;
     now: number;
+    serviceRadiusKm?: number;
     userId: Id<"users">;
   },
 ): Promise<StudentView> => {
@@ -531,10 +546,14 @@ export const updateSitterProfileTx = async (
     );
   }
 
+  const serviceRadiusKm = normalizeOptionalServiceRadius(
+    params.serviceRadiusKm,
+  );
   const patch = {
     acceptedCategories,
     intro,
     maxDogWeightKg,
+    ...(serviceRadiusKm !== undefined ? { serviceRadiusKm } : {}),
     updatedAt: params.now,
   };
 
@@ -550,6 +569,7 @@ export const registerSitterTx = async (
     intro?: string;
     maxDogWeightKg?: number;
     now: number;
+    serviceRadiusKm?: number;
     userId: Id<"users">;
   },
 ): Promise<SitterRegistrationView> => {
@@ -576,12 +596,16 @@ export const registerSitterTx = async (
     );
   }
 
+  const serviceRadiusKm = normalizeOptionalServiceRadius(
+    params.serviceRadiusKm,
+  );
   const patch = {
     acceptedCategories,
     intro,
     isSitter: true,
     maxDogWeightKg,
     primaryRole: "SITTER" as const,
+    ...(serviceRadiusKm !== undefined ? { serviceRadiusKm } : {}),
     sitterRegisteredAt: user.sitterRegisteredAt ?? params.now,
     updatedAt: params.now,
   };

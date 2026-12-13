@@ -74,8 +74,8 @@
                     <image class="fact-svg" src="/assets/icons/paw-sage.svg" mode="aspectFit" />
                 </view>
                 <view class="grow">
-                    <view class="tiny tertiary">主人预算</view>
-                    <view class="fact-value price tabular">≤ ¥{{task.budgetText}}</view>
+                    <view class="tiny tertiary">{{task.isDirect ? '约定服务费' : task.isFixed ? '一口价' : '主人预算'}}</view>
+                    <view class="fact-value price tabular">{{task.isDirect || task.isFixed ? ('¥' + task.budgetText) : ('≤ ¥' + task.budgetText)}}</view>
                 </view>
             </view>
         </view>
@@ -97,13 +97,17 @@
         <view wx:if="{{task.status === 'BIDDING'}}" class="card quote-card">
             <view class="between quote-head">
                 <view>
-                    <view class="form-label quote-label">{{task.myBid ? '我的报价' : '我的保密报价'}}</view>
-                    <view class="tiny muted">其他宠护师无法看到你的金额</view>
+                    <view class="form-label quote-label">{{task.isDirect ? '主人指定直约邀请' : task.isFixed ? '一口价服务费' : task.myBid ? '我的报价' : '我的保密报价'}}</view>
+                    <view class="tiny muted">{{task.isDirect ? '无需竞价，确认接单后订单立即锁定并通知主人支付' : task.isFixed ? '按主人设定一口价确认响应，等待主人确认' : '其他宠护师无法看到你的金额'}}</view>
                 </view>
                 <view class="status-pill status-accent tabular">剩余 {{task.remainingText}}</view>
             </view>
 
-            <view class="price-editor">
+            <view wx:if="{{task.isDirect || task.isFixed}}" class="direct-price-box">
+                <text class="tiny muted">{{task.isDirect ? '约定基础服务费' : '一口价基础服务费'}}</text>
+                <text class="direct-price-value tabular">¥{{task.budgetText}}</text>
+            </view>
+            <view wx:else class="price-editor">
                 <view class="price-step" hover-class="tap-press" data-delta="-2" bindtap="changePrice" aria-role="button" aria-label="减少 2 元">−</view>
                 <view class="price-input-wrap">
                     <text class="price-yen">¥</text>
@@ -133,7 +137,7 @@
             </view>
             <view wx:if="{{task.tierLabel}}" class="tiny muted tier-hint">当前费率档位：{{task.tierLabel}}（以平台配置规则实时计算）</view>
 
-            <view class="message-label">给主人的说明（选填）</view>
+            <view class="message-label">{{task.isDirect ? '给主人留句话（选填）' : '给主人的说明（选填）'}}</view>
             <textarea
                 class="textarea message-input"
                 disable-default-padding
@@ -142,13 +146,13 @@
                 value="{{message}}"
                 placeholder-class="field-placeholder"
                 bindinput="onMessageInput"
-                placeholder="例如：本小区附近，可提前 10 分钟到…"
+                placeholder="{{task.isDirect ? '例如：已收到直约，届时会提前 10 分钟到达…' : '例如：本小区附近，可提前 10 分钟到…'}}"
             />
 
             <view wx:if="{{!identityVerified}}" class="identity-warning" hover-class="tap-press" bindtap="goIdentity">
                 <image class="identity-warn-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
                 <view class="grow">
-                    <view class="small bold">报价前需完成 18+ 实名认证</view>
+                    <view class="small bold">{{task.isDirect ? '接单前需完成 18+ 实名认证' : '报价前需完成 18+ 实名认证'}}</view>
                     <view class="tiny muted">姓名与身份证件号码将加密存储</view>
                 </view>
                 <text class="identity-link">去认证 ›</text>
@@ -170,8 +174,9 @@
                 <view class="agreement-link" hover-class="bar-btn-hover" bindtap="showAgreement">查看协议全文 ›</view>
             </view>
 
-            <button class="btn-sage quote-submit" loading="{{submitting}}" disabled="{{submitting || !canQuote}}" bindtap="submitBid">{{quoteTitle}}</button>
-            <view class="tiny tertiary quote-rule">报价不得超过主人预算，低于 ¥20 无效；每条有效报价最多修改 2 次。</view>
+            <button class="btn-sage quote-submit" loading="{{submitting}}" disabled="{{submitting || !canQuote}}" bindtap="submitBid">{{task.isDirect ? ('确认接单（预计实收 ¥' + receiveText + '）') : quoteTitle}}</button>
+            <button wx:if="{{task.isDirect}}" class="btn-ghost decline-btn" disabled="{{submitting}}" bindtap="declineDirect">暂不方便接单</button>
+            <view class="tiny tertiary quote-rule">{{task.isDirect ? '确认接单后即直接锁定订单并等待主人支付，付款后开放详细门牌。' : task.isFixed ? '按一口价响应后等待主人确认锁定。' : '报价不得超过主人预算，低于 ¥20 无效；每条有效报价最多修改 2 次。'}}</view>
         </view>
 
         <view wx:else class="card state-card done-card">

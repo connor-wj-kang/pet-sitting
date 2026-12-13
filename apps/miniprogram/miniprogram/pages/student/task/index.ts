@@ -40,6 +40,8 @@ type StudentTaskPageCustom = {
       { delta?: number | string }
     >,
   ) => void;
+  declineDirect: () => void;
+  executeDeclineDirect: () => Promise<void>;
   goFulfill: () => void;
   goHall: () => void;
   goIdentity: () => void;
@@ -158,6 +160,49 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
     visitRecordConfirmed: false,
   },
 
+  declineDirect() {
+    if (!this.data.task?.isDirect || this.data.submitting) {
+      return;
+    }
+
+    tapFeedback();
+    wx.showModal({
+      confirmColor: "#B8423B",
+      confirmText: "暂不接单",
+      content: "婉拒后该直约邀请会取消并通知主人，主人可重新选择其他宠护师。",
+      success: (result) => {
+        if (!result.confirm) {
+          return;
+        }
+
+        void this.executeDeclineDirect();
+      },
+      title: "暂不方便接单",
+    });
+  },
+
+  async executeDeclineDirect() {
+    if (this.data.submitting) {
+      return;
+    }
+
+    this.setData({ submitting: true });
+
+    try {
+      await request(`/v1/tasks/${this.data.id}/decline`, {
+        data: {},
+        method: "POST",
+      });
+      void wx.showToast({ icon: "none", title: "已婉拒本次直约" });
+      setTimeout(() => {
+        void wx.reLaunch({ url: "/pages/student/tasks/index" });
+      }, 400);
+    } catch (error) {
+      this.setData({ submitting: false });
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+    }
+  },
+
   goFulfill() {
     if (!this.data.canFulfill || !this.data.task?.orderId) {
       return;
@@ -194,7 +239,7 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
       const budgetFen = task.budgetFen ?? 0;
       const defaultPrice = task.myBid
         ? task.myBid.priceFen / 100
-        : task.mode === "fixed"
+        : task.mode === "fixed" || task.mode === "direct"
           ? budgetFen / 100
           : Math.max(20, Math.round((budgetFen * 0.8) / 100));
       this.setData({
@@ -214,13 +259,18 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
         navTitle:
           myBidStatus === "WON" && DEAL_STATUSES.includes(task.status)
             ? "任务已成交"
-            : "任务详情",
+            : task.mode === "direct" && task.status === "BIDDING"
+              ? "指定直约邀请"
+              : "任务详情",
         price: defaultPrice,
-        quoteTitle: task.myBid
-          ? "更新报价"
-          : task.mode === "fixed"
-            ? "接受一口价"
-            : "提交保密报价",
+        quoteTitle:
+          task.mode === "direct"
+            ? "确认接单"
+            : task.myBid
+              ? "更新报价"
+              : task.mode === "fixed"
+                ? "接受一口价"
+                : "提交保密报价",
         task: decorated,
       });
       this.updateEstimate(defaultPrice);
@@ -337,8 +387,10 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
       return;
     }
 
-    const price = Number(this.data.price);
+    const isDirect = this.data.task.isDirect;
+    const isFixed = this.data.task.isFixed;
     const budget = (this.data.task.budgetFen ?? 0) / 100;
+    const price = isDirect || isFixed ? budget : Number(this.data.price);
 
     if (!price || price < 20 || price > budget) {
       void wx.showToast({
@@ -363,13 +415,20 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
           ],
           agreementVersion: this.data.agreementVersion,
           message: this.data.message,
-          priceFen: Math.round(price * 100),
+          priceFen:
+            isDirect || isFixed
+              ? this.data.task.budgetFen
+              : Math.round(price * 100),
         },
         method: "POST",
       });
       void wx.showToast({
         icon: "success",
-        title: this.data.task.myBid ? "报价已更新" : "报价已提交",
+        title: isDirect
+          ? "已确认接单，等待主人付款"
+          : this.data.task.myBid
+            ? "报价已更新"
+            : "报价已提交",
       });
       await this.loadTask();
     } catch (error) {

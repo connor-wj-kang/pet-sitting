@@ -958,7 +958,13 @@ Page<PublishPageData, PublishPageCustom>({
         data: payload,
         method: "POST",
       });
-      void wx.showToast({ icon: "success", title: "预约已发给附近邻居啦" });
+      void wx.showToast({
+        icon: "success",
+        title:
+          this.data.mode === "direct"
+            ? "直约已发送，等待对方确认"
+            : "预约已发给附近邻居啦",
+      });
       setTimeout(() => {
         void wx.redirectTo({ url: `/pages/owner/task/index?id=${task.id}` });
       }, 450);

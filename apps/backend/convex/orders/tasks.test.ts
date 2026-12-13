@@ -3447,4 +3447,159 @@ describe("orders domain ops, crons, and edge cases", () => {
       "COMPLETED",
     ]);
   });
+
+  test("surfaces direct-booking invitations to target sitter and locks directly into PENDING_PAYMENT on acceptance or cancels on decline", async () => {
+    const now = Date.UTC(2026, 11, 10, 2, 0, 0);
+    vi.setSystemTime(now);
+    const t = createTestConvex();
+    const owner = await createTestUserSession(t, {
+      user: { name: "直约宠主", ownerVerified: true },
+    });
+    const targetSitter = await createTestUserSession(t, {
+      user: {
+        acceptedCategories: ["FEEDING", "WALKING"],
+        name: "指定宠护师",
+        ownerVerified: true,
+        serviceLatitude: 40.25,
+        serviceLongitude: 116.55,
+        serviceRadiusKm: 5,
+      },
+    });
+    const otherSitter = await createTestUserSession(t, {
+      user: {
+        acceptedCategories: ["FEEDING", "WALKING"],
+        name: "其他宠护师",
+        ownerVerified: true,
+        serviceLatitude: 39.9998,
+        serviceLongitude: 116.3269,
+        serviceRadiusKm: 20,
+      },
+    });
+    const pet = await createPetDoc(t, owner.userId, "猫", "奶糖");
+
+    const directTask = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, pet, now),
+      mode: "direct",
+      targetSitterId: targetSitter.userId,
+    });
+
+    expect(directTask.mode).toBe("direct");
+    expect(directTask.status).toBe("BIDDING");
+    expect(directTask.targetSitter?.id).toBe(targetSitter.userId);
+    expect(directTask.targetSitter?.name).toBe("指定宠护师");
+    expect(directTask.pricing?.baseAmountFen).toBe(6000);
+
+    await expectAppError(
+      t.query(internal.orders.ops.getTask, {
+        now,
+        role: "student",
+        taskId: directTask.id,
+        viewerId: otherSitter.userId,
+      }),
+      "FORBIDDEN",
+      "仅被指定宠护师可查看",
+    );
+
+    const otherHall = await t.query(internal.orders.ops.listAvailableTasks, {
+      now,
+      studentId: otherSitter.userId,
+    });
+    expect(otherHall).toHaveLength(0);
+
+    const targetHall = await t.query(internal.orders.ops.listAvailableTasks, {
+      now,
+      studentId: targetSitter.userId,
+    });
+    expect(targetHall.map((item) => item.id)).toEqual([directTask.id]);
+
+    const targetTaskTab = await t.query(internal.orders.ops.listStudentTasks, {
+      now,
+      studentId: targetSitter.userId,
+    });
+    expect(targetTaskTab.map((item) => item.id)).toEqual([directTask.id]);
+
+    const targetDetail = await t.query(internal.orders.ops.getTask, {
+      now,
+      role: "student",
+      taskId: directTask.id,
+      viewerId: targetSitter.userId,
+    });
+    expect(targetDetail.id).toBe(directTask.id);
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.submitBid, {
+        agreementAccepted: true,
+        agreementItems: SITTER_ITEMS,
+        agreementVersion: AGREEMENT_VERSION,
+        clientIp: "127.0.0.1",
+        now: now + 1000,
+        priceFen: 5000,
+        studentId: targetSitter.userId,
+        taskId: directTask.id,
+        userAgent: "TestAgent",
+      }),
+      "VALIDATION_ERROR",
+      "按约定服务费确认接单",
+    );
+
+    const accepted = await t.mutation(internal.orders.ops.submitBid, {
+      agreementAccepted: true,
+      agreementItems: SITTER_ITEMS,
+      agreementVersion: AGREEMENT_VERSION,
+      clientIp: "127.0.0.1",
+      message: "已收到，准时上门",
+      now: now + 2000,
+      priceFen: 6000,
+      studentId: targetSitter.userId,
+      taskId: directTask.id,
+      userAgent: "TestAgent",
+    });
+
+    expect(accepted.status).toBe("PENDING_PAYMENT");
+    expect(accepted.orderId).toBeTruthy();
+    expect(accepted.myBid?.status).toBe("WON");
+    expect(accepted.order?.status).toBe("UNPAID");
+
+    const ownerAfterAccept = await t.query(internal.orders.ops.getTask, {
+      now: now + 3000,
+      role: "owner",
+      taskId: directTask.id,
+      viewerId: owner.userId,
+    });
+    expect(ownerAfterAccept.status).toBe("PENDING_PAYMENT");
+    expect(ownerAfterAccept.winner?.id).toBe(targetSitter.userId);
+
+    const reopened = await t.mutation(internal.orders.ops.reopenTask, {
+      now: now + 4000,
+      ownerId: owner.userId,
+      taskId: directTask.id,
+    });
+    expect(reopened.task.status).toBe("BIDDING");
+    expect(reopened.task.mode).toBe("fixed");
+    expect(reopened.task.targetSitterId).toBeUndefined();
+
+    const declineCandidate = await t.mutation(internal.orders.ops.publishTask, {
+      ...basePublishArgs(owner.userId, pet, now + 5000),
+      mode: "direct",
+      targetSitterId: targetSitter.userId,
+      timeWindow: "12:00-13:00",
+    });
+
+    await expectAppError(
+      t.mutation(internal.orders.ops.declineDirectTask, {
+        now: now + 6000,
+        studentId: otherSitter.userId,
+        taskId: declineCandidate.id,
+      }),
+      "FORBIDDEN",
+      "无权操作",
+    );
+
+    const declined = await t.mutation(internal.orders.ops.declineDirectTask, {
+      now: now + 7000,
+      studentId: targetSitter.userId,
+      taskId: declineCandidate.id,
+    });
+    expect(declined.status).toBe("CANCELLED");
+  });
 });

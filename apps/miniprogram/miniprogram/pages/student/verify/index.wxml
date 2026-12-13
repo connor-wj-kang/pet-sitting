@@ -35,7 +35,7 @@
             </view>
             <view class="onboard-title">成为核验宠护师，用课余时间陪伴毛孩子</view>
             <view class="tiny onboard-sub">
-                完成入驻后，你的微信账号将默认进入宠护师端，随时接附近 3–5km 上门照护单。
+                完成入驻后，你的微信账号将默认进入宠护师端，支持 1–20km 灵活接单。
             </view>
             <view class="onboard-perks">
                 <view class="onboard-perk">
@@ -73,6 +73,18 @@
                     >≤ {{item}}kg</view>
                 </view>
             </block>
+
+            <view class="field-prompt">期望接单服务半径（可随时调整）</view>
+            <view class="chips">
+                <view
+                    wx:for="{{radiusOptions}}"
+                    wx:key="*this"
+                    class="chip {{radiusInput === item ? 'chip-sitter-active' : ''}}"
+                    hover-class="chip-hover"
+                    data-value="{{item}}"
+                    bindtap="selectRadius"
+                >{{item}} km</view>
+            </view>
 
             <view class="field-prompt">简单介绍一下你的养宠经验（选填）</view>
             <textarea
@@ -209,6 +221,8 @@
                 </button>
             </view>
         </view>
+
+        <button class="btn-ghost clear-cache-btn" bindtap="clearCache">清理本地缓存</button>
 
         <view class="policy-note">喂宠到家 · 仅限非医疗类室内照护 · 隐私全程加密保护</view>
     </block>

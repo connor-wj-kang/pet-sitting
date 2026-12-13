@@ -49,7 +49,7 @@ describe("lib/geo", () => {
   test("validates latitude and longitude coordinates", () => {
     expect(EARTH_RADIUS_KM).toBe(6371.0088);
     expect(DEFAULT_DISPATCH_RADIUS_KM).toBe(5);
-    expect(MAX_DISPATCH_RADIUS_KM).toBe(5);
+    expect(MAX_DISPATCH_RADIUS_KM).toBe(20);
     expect(DEFAULT_GEOHASH_PRECISION).toBe(7);
 
     expect(isValidCoord(39.9929, 116.3059)).toBe(true);

@@ -9,7 +9,7 @@ export {
   getOrderAgreementData,
   upsertAgreementAcceptanceTx,
 } from "./agreements";
-export { awardTaskTx, submitBidTx } from "./bids";
+export { awardTaskTx, declineDirectTaskTx, submitBidTx } from "./bids";
 export {
   ACTIVE_ORDER_STATUSES,
   ACTIVE_TASK_STATUSES,

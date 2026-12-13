@@ -52,6 +52,7 @@ const registerSitterRequestSchema = z
     acceptedCategories: z.array(z.string()).optional(),
     intro: z.string().optional(),
     maxDogWeightKg: z.number().optional(),
+    serviceRadiusKm: z.number().optional(),
   })
   .strict();
 
@@ -59,6 +60,7 @@ const updateSitterProfileRequestSchema = z.object({
   acceptedCategories: z.array(z.string()).optional(),
   intro: z.string().optional().default(""),
   maxDogWeightKg: z.number().optional(),
+  serviceRadiusKm: z.number().optional(),
 });
 
 const updateLocationRequestSchema = z.object({
@@ -252,6 +254,9 @@ usersHttp.post("/sitter/register", requireUserMiddleware, async (c) => {
       ? { maxDogWeightKg: body.maxDogWeightKg }
       : {}),
     now: Date.now(),
+    ...(body.serviceRadiusKm !== undefined
+      ? { serviceRadiusKm: body.serviceRadiusKm }
+      : {}),
     userId: user._id,
   });
 
@@ -272,6 +277,9 @@ usersHttp.post("/sitter/profile", requireUserMiddleware, async (c) => {
         ? { maxDogWeightKg: body.maxDogWeightKg }
         : {}),
       now: Date.now(),
+      ...(body.serviceRadiusKm !== undefined
+        ? { serviceRadiusKm: body.serviceRadiusKm }
+        : {}),
       userId: user._id,
     },
   );
