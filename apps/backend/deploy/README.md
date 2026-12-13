@@ -239,3 +239,66 @@ npx convex export --env-file .env.production --path ./backups/convex-prod-$(date
 ```
 
 > Note: When not using S3, `backup-postgres.sh` backs up PostgreSQL and `/convex/data` sequentially; for strict point-in-time consistency between DB metadata and stored files/modules, prefer `npx convex export --include-file-storage` (or pause the backend briefly before running a cold physical backup, or configure S3/R2 storage for production).
+
+---
+
+## 8. MiniProgram CI Egress Proxy (Zero Build Load on the VPS)
+
+To satisfy WeChat MiniProgram CI's static IP whitelist without running a self-hosted GitHub Actions Runner or compiling `miniprogram-ci` on this 2 vCPU / 2 GiB VPS, `.github/workflows/miniprogram-release.yml` and `.github/workflows/miniprogram-preview.yml` run compilation on `ubuntu-latest` and tunnel only `miniprogram-ci` HTTPS requests (`MINIPROGRAM_PROXY` -> `ci.proxy()`) through a locked-down localhost `tinyproxy` on the VPS (~3 MiB RAM, zero public proxy ports):
+
+1. **Install and lock down `tinyproxy` (loopback-only, HTTPS port `443` + WeChat domain allowlist):**
+   ```bash
+   sudo apt-get update && sudo apt-get install -y tinyproxy
+   sudo tee /etc/tinyproxy/wechat-allowlist > /dev/null <<'EOF'
+   (^|\.)servicewechat\.com$
+   (^|\.)weixin\.qq\.com$
+   EOF
+   sudo tee /etc/tinyproxy/tinyproxy.conf > /dev/null <<'EOF'
+   User tinyproxy
+   Group tinyproxy
+   Port 8888
+   Listen 127.0.0.1
+   Allow 127.0.0.1
+   Timeout 600
+   LogLevel Warning
+   MaxClients 16
+   DisableViaHeader Yes
+   ConnectPort 443
+   Filter "/etc/tinyproxy/wechat-allowlist"
+   FilterURLs Off
+   FilterType ere
+   FilterCaseSensitive Off
+   FilterDefaultDeny Yes
+   EOF
+   sudo mkdir -p /etc/systemd/system/tinyproxy.service.d
+   sudo tee /etc/systemd/system/tinyproxy.service.d/limits.conf > /dev/null <<'EOF'
+   [Service]
+   CPUQuota=15%
+   MemoryMax=32M
+   OOMScoreAdjust=900
+   EOF
+   sudo systemctl daemon-reload && sudo systemctl enable tinyproxy && sudo systemctl restart tinyproxy
+   ```
+2. **Create a forward-only SSH user (`mp-proxy`, no shell, locked to `127.0.0.1:8888`):**
+   ```bash
+   sudo useradd -r -m -s /usr/sbin/nologin mp-proxy
+   sudo install -d -m 700 -o mp-proxy -g mp-proxy /home/mp-proxy/.ssh
+   # Put the dedicated Ed25519 public key into /home/mp-proxy/.ssh/authorized_keys with:
+   #   restrict,port-forwarding,permitopen="127.0.0.1:8888" ssh-ed25519 AAAA... github-actions-mp-proxy
+   sudo tee /etc/ssh/sshd_config.d/90-mp-proxy.conf > /dev/null <<'EOF'
+   Match User mp-proxy
+       PasswordAuthentication no
+       PubkeyAuthentication yes
+       AllowTcpForwarding local
+       PermitOpen 127.0.0.1:8888
+       X11Forwarding no
+       AllowAgentForwarding no
+       PermitTTY no
+   EOF
+   sudo sshd -t && sudo systemctl reload ssh
+   ```
+3. **Configure GitHub `production` Environment secrets** (Settings -> Environments -> `production`):
+   - `MINIPROGRAM_PROXY_HOST`: VPS static IP
+   - `MINIPROGRAM_PROXY_KNOWN_HOSTS`: output of `ssh-keyscan -p 22 <VPS_IP>`
+   - `MINIPROGRAM_PROXY_SSH_KEY`: dedicated Ed25519 private key for `mp-proxy`
+   - Optional environment variables: `MINIPROGRAM_PROXY_USER` (default `mp-proxy`), `MINIPROGRAM_PROXY_PORT` (default `22`), `MINIPROGRAM_PROXY_REMOTE_PORT` (default `8888`).

@@ -123,6 +123,12 @@ class Project {
 
 module.exports = {
   Project,
+  proxy: (url) => {
+    writeRecord({
+      action: "proxy",
+      url,
+    });
+  },
   analyseCode: async () => ({ files: [], modules: [] }),
   checkCodeQuality: async () => [],
   getCompiledResult: async () => ({}),
@@ -230,6 +236,7 @@ describe("scripts/upload-miniprogram.ts and scripts/preview-miniprogram.ts", () 
     expect(projectRecord?.keyExists).toBe(true);
     expect(projectRecord?.ignores).toContain("project.private.config.json");
     expect(fs.existsSync(String(projectRecord?.privateKeyPath))).toBe(false);
+    expect(records.find((r) => r.action === "proxy")).toBeUndefined();
     expect(uploadRecord?.setting).toEqual({ useProjectConfig: true });
     expect(uploadRecord?.threads).toBe(2);
     expect(smRecord?.sourceMapSavePath).toBe(sourceMapPath);
@@ -337,5 +344,89 @@ describe("scripts/upload-miniprogram.ts and scripts/preview-miniprogram.ts", () 
     });
     expect(badScene.status).toBe(1);
     expect(badScene.stderr).toContain("MINIPROGRAM_SCENE");
+  });
+
+  it("configures ci.proxy before upload and preview when MINIPROGRAM_PROXY is set and rejects invalid proxy URLs", () => {
+    const projectDir = makeMinimalProject();
+    const outDir = makeTempDir("mp-proxy-out-");
+    const uploadRecordFile = path.join(outDir, "upload-record.json");
+    const uploadCiDir = makeFakeReleaseCiDir({ recordFile: uploadRecordFile });
+
+    const uploadWithProxy = spawnSync(process.execPath, [UPLOAD_SCRIPT], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        MINIPROGRAM_CI_DIR: uploadCiDir,
+        MINIPROGRAM_PROJECT_PATH: projectDir,
+        MINIPROGRAM_PROXY: "http://127.0.0.1:18888",
+        WECHAT_MINIPROGRAM_PRIVATE_KEY: "dummy-key",
+      },
+    });
+    expect(uploadWithProxy.status).toBe(0);
+
+    const uploadRecords = JSON.parse(
+      fs.readFileSync(uploadRecordFile, "utf8"),
+    ) as Array<Record<string, unknown>>;
+    expect(uploadRecords[0]).toEqual({
+      action: "proxy",
+      url: "http://127.0.0.1:18888",
+    });
+    expect(uploadRecords.findIndex((r) => r.action === "proxy")).toBeLessThan(
+      uploadRecords.findIndex((r) => r.action === "Project"),
+    );
+
+    const previewRecordFile = path.join(outDir, "preview-record.json");
+    const previewCiDir = makeFakeReleaseCiDir({
+      recordFile: previewRecordFile,
+    });
+    const qrPath = path.join(outDir, "preview.jpg");
+
+    const previewWithProxy = spawnSync(process.execPath, [PREVIEW_SCRIPT], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        MINIPROGRAM_CI_DIR: previewCiDir,
+        MINIPROGRAM_PROJECT_PATH: projectDir,
+        MINIPROGRAM_PROXY: "http://127.0.0.1:18888",
+        MINIPROGRAM_QR_OUT: qrPath,
+        WECHAT_MINIPROGRAM_PRIVATE_KEY: "dummy-key",
+      },
+    });
+    expect(previewWithProxy.status).toBe(0);
+
+    const previewRecords = JSON.parse(
+      fs.readFileSync(previewRecordFile, "utf8"),
+    ) as Array<Record<string, unknown>>;
+    expect(previewRecords[0]).toEqual({
+      action: "proxy",
+      url: "http://127.0.0.1:18888",
+    });
+
+    const badProtocol = spawnSync(process.execPath, [UPLOAD_SCRIPT], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        MINIPROGRAM_CI_DIR: uploadCiDir,
+        MINIPROGRAM_PROJECT_PATH: projectDir,
+        MINIPROGRAM_PROXY: "socks5://127.0.0.1:1080",
+        WECHAT_MINIPROGRAM_PRIVATE_KEY: "dummy-key",
+      },
+    });
+    expect(badProtocol.status).toBe(1);
+    expect(badProtocol.stderr).toContain("MINIPROGRAM_PROXY");
+
+    const malformedUrl = spawnSync(process.execPath, [PREVIEW_SCRIPT], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        MINIPROGRAM_CI_DIR: previewCiDir,
+        MINIPROGRAM_PROJECT_PATH: projectDir,
+        MINIPROGRAM_PROXY: "not-a-valid-url",
+        MINIPROGRAM_QR_OUT: qrPath,
+        WECHAT_MINIPROGRAM_PRIVATE_KEY: "dummy-key",
+      },
+    });
+    expect(malformedUrl.status).toBe(1);
+    expect(malformedUrl.stderr).toContain("MINIPROGRAM_PROXY");
   });
 });

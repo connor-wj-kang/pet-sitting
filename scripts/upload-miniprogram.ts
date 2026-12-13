@@ -9,6 +9,7 @@ import type { MiniprogramSubPackageInfoItem } from "./miniprogram-ci-loader.ts";
 import {
   loadMiniprogramCi,
   MINIPROGRAM_CI_VERSION,
+  resolveMiniprogramProxy,
   withIsolatedMiniprogramCiWorkdir,
 } from "./miniprogram-ci-loader.ts";
 import { validateMiniprogram } from "./validate-miniprogram.ts";
@@ -155,6 +156,7 @@ const main = async (): Promise<void> => {
       .slice(0, 14);
   const desc = process.env.MINIPROGRAM_DESC?.trim() || "ci upload";
   const robot = Number(process.env.MINIPROGRAM_ROBOT || "1");
+  const proxyUrl = resolveMiniprogramProxy();
   const threads = resolveThreads();
   const sourceMapOut = process.env.MINIPROGRAM_SOURCEMAP_OUT?.trim()
     ? path.resolve(process.env.MINIPROGRAM_SOURCEMAP_OUT.trim())
@@ -185,6 +187,11 @@ const main = async (): Promise<void> => {
   }
 
   const ci = loadMiniprogramCi();
+
+  if (proxyUrl) {
+    ci.proxy(proxyUrl);
+  }
+
   const keyDir = fs.mkdtempSync(path.join(os.tmpdir(), "miniprogram-key-"));
   const keyPath = path.join(keyDir, "private.key");
 

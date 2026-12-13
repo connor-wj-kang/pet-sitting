@@ -152,6 +152,7 @@ class Project {
 
 module.exports = {
   Project,
+  proxy: () => {},
   upload: async () => ({}),
   preview: async () => ({}),
   getDevSourceMap: async () => ({}),
