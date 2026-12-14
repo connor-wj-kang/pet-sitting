@@ -196,18 +196,25 @@
   background: var(--border-subtle);
 }
 
-.ios-row-btn {
+.ios-group button.ios-row.ios-row-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   width: 100%;
+  min-height: 56px;
   margin: 0;
+  padding: 12px 14px;
   border: 0;
   border-radius: 0;
   background: transparent;
+  color: inherit;
   text-align: left;
   line-height: inherit;
+  font-size: inherit;
   font-weight: normal;
 }
 
-.ios-row-btn::after {
+.ios-group button.ios-row.ios-row-btn::after {
   border: 0;
 }
 
@@ -342,11 +349,12 @@
   line-height: 1.5;
 }
 
-.empty-pet-cta {
+.empty-pet button.empty-pet-cta {
   width: auto;
   min-height: 44px;
-  margin-top: 14px;
+  margin: 14px 0 0;
   padding: 0 24px;
+  border: 0;
   font-size: 14px;
 }
 
@@ -502,13 +510,14 @@
 }
 
 /* 独立退出登录行 */
-.logout-row {
+.me-page button.logout-row {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
   min-height: 50px;
-  margin-top: 22px;
+  margin: 22px 0 0;
+  padding: 0 16px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--bg-surface);
@@ -654,9 +663,11 @@
   line-height: 1.4;
 }
 
-.save-addr-btn {
+.sheet button.save-addr-btn {
   width: 100%;
-  margin-top: 6px;
+  min-height: 46px;
+  margin: 6px 0 0;
+  padding: 0 18px;
   border: 0;
 }
 
@@ -774,7 +785,7 @@
     align-items: start;
   }
 
-  .logout-row {
+  .me-page button.logout-row {
     max-width: 320px;
     margin-left: auto;
     margin-right: auto;
@@ -846,7 +857,7 @@
   .ios-row,
   .single-pet-card,
   .pet-card,
-  .logout-row,
+  .me-page button.logout-row,
   .loc-btn {
     transition: none;
   }
