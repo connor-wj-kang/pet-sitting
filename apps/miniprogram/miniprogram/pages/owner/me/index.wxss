@@ -181,7 +181,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 56px;
+  min-height: 66px;
   padding: 12px 14px;
   transition: background 0.12s var(--ease-out);
 }
@@ -201,7 +201,7 @@
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 56px;
+  min-height: 66px;
   margin: 0;
   padding: 12px 14px;
   border: 0;
