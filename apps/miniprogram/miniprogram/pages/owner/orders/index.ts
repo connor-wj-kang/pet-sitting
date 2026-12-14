@@ -1,7 +1,15 @@
 import type { DecoratedTask } from "../../../utils/format.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../../utils/skyline.js";
 
 import { getErrorMessage, q, requestData } from "../../../utils/api.js";
 import { decorateTask, parseTaskList } from "../../../utils/format.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../../utils/skyline.js";
 
 type FilterOption = {
   label: string;
@@ -19,6 +27,7 @@ type OwnerOrdersPageCustom = {
     >,
   ) => void;
   loadTasks: (showLoading?: boolean) => Promise<void>;
+  onRefresh: () => Promise<void>;
   retry: () => void;
   selectFilter: (
     event: WechatMiniprogram.TouchEvent<
@@ -34,9 +43,12 @@ type OwnerOrdersPageData = {
   filter: string;
   filters: FilterOption[];
   loading: boolean;
+  refreshing: boolean;
+  skyline: SkylineShellState;
   tasks: DecoratedTask[];
 };
 
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 const FILTERS = [
   { label: "全部", value: "all" },
   { label: "竞价中", value: "bidding" },
@@ -50,6 +62,8 @@ Page<OwnerOrdersPageData, OwnerOrdersPageCustom>({
     filter: "all",
     filters: FILTERS.map((item, index) => ({ ...item, selected: index === 0 })),
     loading: true,
+    refreshing: false,
+    skyline: createSkylineShellDefaults(),
     tasks: [],
   },
 
@@ -89,19 +103,34 @@ Page<OwnerOrdersPageData, OwnerOrdersPageCustom>({
   },
 
   onLoad() {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
     void this.loadTasks();
   },
 
-  onPullDownRefresh() {
-    void this.loadTasks(false).finally(() => {
-      void wx.stopPullDownRefresh();
-    });
+  async onRefresh() {
+    if (this.data.refreshing) {
+      return;
+    }
+
+    this.setData({ refreshing: true });
+
+    try {
+      await this.loadTasks(false);
+    } finally {
+      this.setData({ refreshing: false });
+    }
   },
 
   onShow() {
     if (!this.data.loading) {
       void this.loadTasks(false);
     }
+  },
+
+  onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
   },
 
   retry() {

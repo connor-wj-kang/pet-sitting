@@ -1,7 +1,15 @@
 import type { DecoratedTask } from "../../../utils/format.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../../utils/skyline.js";
 
 import { getErrorMessage, requestData } from "../../../utils/api.js";
 import { decorateTask, money, parseTaskList } from "../../../utils/format.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../../utils/skyline.js";
 
 type FilterOption = {
   label: string;
@@ -12,6 +20,7 @@ type StudentTasksPageCustom = {
   applyFilter: (filter: string, allTasks: StudentTaskView[]) => void;
   goHall: () => void;
   loadTasks: () => Promise<void>;
+  onRefresh: () => Promise<void>;
   openTask: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
@@ -34,6 +43,8 @@ type StudentTasksPageData = {
   filters: FilterOption[];
   loadError: boolean;
   loading: boolean;
+  refreshing: boolean;
+  skyline: SkylineShellState;
   tasks: StudentTaskView[];
 };
 
@@ -67,6 +78,8 @@ const DEAL_STATUSES = [
   "SETTLED",
 ];
 
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
+
 Page<StudentTasksPageData, StudentTasksPageCustom>({
   applyFilter(filter, allTasks) {
     let tasks = allTasks;
@@ -93,6 +106,8 @@ Page<StudentTasksPageData, StudentTasksPageCustom>({
     filters: FILTERS,
     loadError: false,
     loading: true,
+    refreshing: false,
+    skyline: createSkylineShellDefaults(),
     tasks: [],
   },
 
@@ -101,7 +116,9 @@ Page<StudentTasksPageData, StudentTasksPageCustom>({
   },
 
   async loadTasks() {
-    this.setData({ loadError: false, loading: true });
+    if (!this.data.refreshing) {
+      this.setData({ loadError: false, loading: true });
+    }
 
     try {
       const tasks = await requestData("/v1/student/tasks", parseTaskList);
@@ -133,14 +150,32 @@ Page<StudentTasksPageData, StudentTasksPageCustom>({
     }
   },
 
-  onPullDownRefresh() {
-    void this.loadTasks().finally(() => {
-      void wx.stopPullDownRefresh();
-    });
+  onLoad() {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
+  },
+
+  async onRefresh() {
+    if (this.data.refreshing) {
+      return;
+    }
+
+    this.setData({ refreshing: true });
+
+    try {
+      await this.loadTasks();
+    } finally {
+      this.setData({ refreshing: false });
+    }
   },
 
   onShow() {
     void this.loadTasks();
+  },
+
+  onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
   },
 
   openTask(event) {

@@ -1,4 +1,8 @@
 import type { DecoratedPost } from "../../utils/format.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../utils/skyline.js";
 
 import {
   createApiError,
@@ -12,6 +16,10 @@ import {
   tapFeedback,
 } from "../../utils/format.js";
 import { buildShareTitle } from "../../utils/moment-card.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../utils/skyline.js";
 
 type HugResponse = {
   hugCount: number;
@@ -36,7 +44,10 @@ type MomentPageData = {
   id: string;
   loading: boolean;
   post: DecoratedPost | null;
+  skyline: SkylineShellState;
 };
+
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 
 const parseHugResponse = (value: unknown): HugResponse => {
   if (
@@ -59,6 +70,7 @@ Page<MomentPageData, MomentPageCustom>({
     id: "",
     loading: true,
     post: null,
+    skyline: createSkylineShellDefaults(),
   },
 
   goGallery() {
@@ -84,6 +96,8 @@ Page<MomentPageData, MomentPageCustom>({
   },
 
   onLoad(options) {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
     const id = options.id ? decodeURIComponent(options.id) : "";
 
     if (!id) {
@@ -110,6 +124,11 @@ Page<MomentPageData, MomentPageCustom>({
       path: "/pages/community/index?role=owner",
       title: "喂宠到家 · 毛孩子时光纪念卡",
     };
+  },
+
+  onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
   },
 
   previewPhoto(event) {

@@ -13,12 +13,14 @@
   border-radius: var(--radius-sheet);
   background: var(--mood-bg, var(--bg-canvas));
   box-shadow: var(--shadow-float);
+  box-sizing: border-box;
 }
 
 .keepsake-card {
   padding: 18px 16px 16px;
   border-radius: var(--radius-lg);
   background: var(--bg-surface);
+  box-sizing: border-box;
 }
 
 .keepsake-head {
@@ -40,6 +42,7 @@
   color: var(--mood-accent, var(--ink-secondary));
   font-size: 12px;
   font-weight: 700;
+  box-sizing: border-box;
 }
 
 .stamp-icon {
@@ -54,31 +57,27 @@
 }
 
 .keepsake-photos {
-  display: grid;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 14px;
 }
 
-.keepsake-photos-1 {
-  grid-template-columns: 1fr;
+.keepsake-img {
+  border-radius: var(--radius-md);
+  background: var(--bg-well);
+  box-sizing: border-box;
 }
 
-.keepsake-photos-1 .keepsake-img {
+.keepsake-img-single {
+  width: 100%;
   height: 248px;
 }
 
-.keepsake-photos-multi {
-  grid-template-columns: repeat(2, 1fr);
-}
-
-.keepsake-photos-multi .keepsake-img {
+.keepsake-img-multi {
+  width: calc(50% - 4px);
   height: 148px;
-}
-
-.keepsake-img {
-  width: 100%;
-  border-radius: var(--radius-md);
-  background: var(--bg-well);
 }
 
 .keepsake-letter {
@@ -86,6 +85,7 @@
   padding: 20px 18px 18px;
   border-radius: var(--radius-md);
   background: var(--mood-bg, var(--bg-canvas));
+  box-sizing: border-box;
 }
 
 .quote-mark {
@@ -125,7 +125,10 @@
 
 .keepsake-footer {
   padding-top: 12px;
-  border-top: 1px dashed var(--border-strong);
+  border-style: dashed;
+  border-color: var(--border-strong);
+  border-width: 1px 0 0 0;
+  box-sizing: border-box;
 }
 
 .footer-brand {
@@ -146,6 +149,7 @@
 
 .detail-actions {
   display: flex;
+  flex-direction: row;
   gap: 10px;
   margin-top: 16px;
 }
@@ -154,22 +158,20 @@
   flex: 1;
 }
 
-@media (min-width: 600px) {
-  .moment-detail-page {
-    max-width: 560px;
-  }
+.vp-md .moment-detail-page {
+  max-width: 560px;
+}
 
-  .keepsake-card {
-    padding: 24px 22px 20px;
-  }
+.vp-md .keepsake-card {
+  padding: 24px 22px 20px;
+}
 
-  .keepsake-photos-1 .keepsake-img {
-    height: 300px;
-  }
+.vp-md .keepsake-img-single {
+  height: 300px;
 }
 
 @media (prefers-color-scheme: dark) {
   .keepsake-img {
-    filter: brightness(0.94);
+    opacity: 0.92;
   }
 }

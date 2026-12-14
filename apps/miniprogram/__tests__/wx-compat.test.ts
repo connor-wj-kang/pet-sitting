@@ -7,6 +7,7 @@ import {
   getModalConfirmColor,
   getNavBarMetrics,
   getPlatform,
+  getSkylineInfoSafe,
   getStatusBarHeight,
   getSystemTheme,
   getViewportMetrics,
@@ -864,5 +865,59 @@ describe("miniprogram utils/wx-compat.ts", () => {
 
     setWx({});
     expect(() => syncVerticalBarTheme("light")).not.toThrow();
+  });
+
+  it("reads Skyline runtime support safely via wx.getSkylineInfoSync across valid, malformed, missing, and throwing runtimes", () => {
+    setWx({
+      getSkylineInfoSync: () => ({
+        isSupported: true,
+        version: "1.3.5",
+      }),
+    });
+    expect(getSkylineInfoSafe()).toEqual({
+      isSupported: true,
+      reason: "",
+      version: "1.3.5",
+    });
+
+    setWx({
+      getSkylineInfoSync: () => ({
+        isSupported: false,
+        reason: "baselib not supported",
+        version: 123,
+      }),
+    });
+    expect(getSkylineInfoSafe()).toEqual({
+      isSupported: false,
+      reason: "baselib not supported",
+      version: "",
+    });
+
+    setWx({
+      getSkylineInfoSync: () => null,
+    });
+    expect(getSkylineInfoSafe()).toEqual({
+      isSupported: false,
+      reason: "invalid response",
+      version: "",
+    });
+
+    setWx({
+      getSkylineInfoSync: () => {
+        throw new Error("not supported");
+      },
+    });
+    expect(getSkylineInfoSafe()).toEqual({
+      isSupported: false,
+      reason: "unavailable",
+      version: "",
+    });
+
+    setWx({});
+    expect(getSkylineInfoSafe()).toEqual({
+      isSupported: false,
+      reason: "api unavailable",
+      version: "",
+    });
   });
 });

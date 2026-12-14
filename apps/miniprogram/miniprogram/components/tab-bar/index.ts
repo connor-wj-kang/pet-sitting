@@ -1,7 +1,17 @@
+import type { ViewportMetrics } from "../../utils/wx-compat.js";
+
+import { buildViewportClass } from "../../utils/skyline.js";
 import {
   getViewportMetrics,
   subscribeWindowResize,
 } from "../../utils/wx-compat.js";
+
+type TabBarLayoutState = {
+  barStyle: string;
+  dockStyle: string;
+  isExpanded: boolean;
+  isWide: boolean;
+};
 
 type TabBarRuntimeState = {
   unsubscribeResize: (() => void) | null;
@@ -35,6 +45,36 @@ const getRuntimeState = (instance: object): TabBarRuntimeState => {
   runtimeStates.set(instance, created);
 
   return created;
+};
+
+const computeTabBarLayout = (metrics: ViewportMetrics): TabBarLayoutState => {
+  const tokens = buildViewportClass(metrics).split(" ");
+  const isWide = tokens.includes("vp-md");
+  const isExpanded = tokens.includes("vp-lg");
+
+  if (isWide) {
+    const left = Math.max(20, metrics.safeAreaLeft);
+    const right = Math.max(20, metrics.safeAreaRight);
+    const bottom = 12 + metrics.safeAreaBottom;
+
+    return {
+      barStyle: "",
+      dockStyle: `padding-left: ${String(left)}px; padding-right: ${String(right)}px; padding-bottom: ${String(bottom)}px;`,
+      isExpanded,
+      isWide,
+    };
+  }
+
+  const left = Math.max(8, metrics.safeAreaLeft);
+  const right = Math.max(8, metrics.safeAreaRight);
+  const bottom = 8 + metrics.safeAreaBottom;
+
+  return {
+    barStyle: `padding-left: ${String(left)}px; padding-right: ${String(right)}px; padding-bottom: ${String(bottom)}px;`,
+    dockStyle: "",
+    isExpanded,
+    isWide,
+  };
 };
 
 const OWNER_TABS: TabItem[] = [
@@ -101,8 +141,10 @@ const STUDENT_TABS: TabItem[] = [
 
 Component({
   data: {
-    safeAreaLeft: 0,
-    safeAreaRight: 0,
+    barStyle: "padding-left: 8px; padding-right: 8px; padding-bottom: 8px;",
+    dockStyle: "",
+    isExpanded: false,
+    isWide: false,
     tabs: OWNER_TABS,
   },
   lifetimes: {
@@ -113,10 +155,7 @@ Component({
       });
       this.syncViewportInsets();
       state.unsubscribeResize = subscribeWindowResize((metrics) => {
-        this.setData({
-          safeAreaLeft: metrics.safeAreaLeft,
-          safeAreaRight: metrics.safeAreaRight,
-        });
+        this.applyLayout(computeTabBarLayout(metrics));
       });
     },
     detached() {
@@ -132,6 +171,18 @@ Component({
     },
   },
   methods: {
+    applyLayout(next: TabBarLayoutState) {
+      if (
+        this.data.barStyle === next.barStyle &&
+        this.data.dockStyle === next.dockStyle &&
+        this.data.isExpanded === next.isExpanded &&
+        this.data.isWide === next.isWide
+      ) {
+        return;
+      }
+
+      this.setData(next);
+    },
     onTap(
       event: WechatMiniprogram.TouchEvent<
         Record<string, never>,
@@ -162,10 +213,7 @@ Component({
               windowWidth: overrideWindowWidth,
             })
           : getViewportMetrics();
-      this.setData({
-        safeAreaLeft: metrics.safeAreaLeft,
-        safeAreaRight: metrics.safeAreaRight,
-      });
+      this.applyLayout(computeTabBarLayout(metrics));
     },
   },
   observers: {

@@ -1,4 +1,8 @@
 import type { AppInstance, AuthProfile } from "../../../utils/api.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../../utils/skyline.js";
 
 import {
   createApiError,
@@ -8,6 +12,10 @@ import {
   requestData,
 } from "../../../utils/api.js";
 import { tapFeedback } from "../../../utils/format.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../../utils/skyline.js";
 import {
   requestSubscribe,
   syncSubscribeTemplates,
@@ -79,6 +87,7 @@ type OwnerMePageCustom = {
       { label?: string }
     >,
   ) => void;
+  onRefresh: () => Promise<void>;
   openAddressSheet: () => void;
   pendingOpenAddress?: boolean;
   retry: () => void;
@@ -104,9 +113,11 @@ type OwnerMePageData = {
   profile: null | OwnerProfile;
   profileInitial: string;
   profileSubtitle: string;
+  refreshing: boolean;
   safetyMenu: MenuItem[];
   savingAddress: boolean;
   showAddressSheet: boolean;
+  skyline: SkylineShellState;
 };
 
 type OwnerPetItem = {
@@ -130,6 +141,7 @@ type OwnerProfile = AuthProfile & {
   phoneMask?: string;
 };
 
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 const LEGAL_MENU: MenuItem[] = [
   {
     desc: "",
@@ -322,9 +334,11 @@ Page<OwnerMePageData, OwnerMePageCustom>({
     profile: null,
     profileInitial: "宠",
     profileSubtitle: "喂宠好友 · 0 次安心完单",
+    refreshing: false,
     safetyMenu: buildSafetyMenu({}),
     savingAddress: false,
     showAddressSheet: false,
+    skyline: createSkylineShellDefaults(),
   },
 
   async executeLogout() {
@@ -446,6 +460,9 @@ Page<OwnerMePageData, OwnerMePageCustom>({
   },
 
   onLoad(options) {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
+
     if (options.openAddress === "1") {
       this.pendingOpenAddress = true;
     }
@@ -498,15 +515,28 @@ Page<OwnerMePageData, OwnerMePageCustom>({
     }
   },
 
-  onPullDownRefresh() {
-    void this.loadProfile().finally(() => {
-      void wx.stopPullDownRefresh();
-    });
+  async onRefresh() {
+    if (this.data.refreshing) {
+      return;
+    }
+
+    this.setData({ refreshing: true });
+
+    try {
+      await this.loadProfile();
+    } finally {
+      this.setData({ refreshing: false });
+    }
   },
 
   onShow() {
     void this.loadProfile();
     void syncSubscribeTemplates();
+  },
+
+  onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
   },
 
   openAddressSheet() {

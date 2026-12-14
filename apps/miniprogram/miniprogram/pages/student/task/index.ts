@@ -1,4 +1,8 @@
 import type { DecoratedTask } from "../../../utils/format.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../../utils/skyline.js";
 
 import {
   createApiError,
@@ -16,6 +20,10 @@ import {
   parseTaskInput,
   tapFeedback,
 } from "../../../utils/format.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../../utils/skyline.js";
 import { requestSubscribe } from "../../../utils/subscribe.js";
 import { getModalConfirmColor } from "../../../utils/wx-compat.js";
 
@@ -84,6 +92,7 @@ type StudentTaskPageData = {
   price: number | string;
   quoteTitle: string;
   receiveText: string;
+  skyline: SkylineShellState;
   submitting: boolean;
   task: DecoratedTask | null;
   visitRecordConfirmed: boolean;
@@ -98,6 +107,7 @@ const DEAL_STATUSES = [
   "SETTLED",
 ];
 const LOAD_ERROR_TEXT = "无法查看该任务，可能已被取消或无访问权限";
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 
 const isStudentConsentField = (value: unknown): value is StudentConsentField =>
   value === "agreementAccepted" ||
@@ -156,6 +166,7 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
     price: 0,
     quoteTitle: "提交保密报价",
     receiveText: "0",
+    skyline: createSkylineShellDefaults(),
     submitting: false,
     task: null,
     visitRecordConfirmed: false,
@@ -290,6 +301,9 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
   },
 
   onLoad(options) {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
+
     if (!options.id) {
       void wx.showToast({ icon: "none", title: "缺少任务编号" });
       return;
@@ -316,6 +330,8 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
   },
 
   onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
     this.stopTimer();
   },
 

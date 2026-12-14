@@ -1,4 +1,8 @@
 import type { AppInstance, AuthProfile } from "../../../utils/api.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../../utils/skyline.js";
 
 import {
   createApiError,
@@ -10,6 +14,10 @@ import {
   requestData,
 } from "../../../utils/api.js";
 import { money, tapFeedback } from "../../../utils/format.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../../utils/skyline.js";
 import {
   requestSubscribe,
   syncSubscribeTemplates,
@@ -96,6 +104,7 @@ type VerifyPageCustom = {
       { label?: string }
     >,
   ) => void;
+  onRefresh: () => Promise<void>;
   openChsiSheet: () => void;
   openPrefsSheet: () => void;
   openUserAgreement: () => void;
@@ -157,12 +166,14 @@ type VerifyPageData = {
   radiusInput: number;
   radiusOptions: number[];
   realNameInput: string;
+  refreshing: boolean;
   registering: boolean;
   reviewNote: string;
   savingPrefs: boolean;
   schoolInput: string;
   showChsiSheet: boolean;
   showPrefsSheet: boolean;
+  skyline: SkylineShellState;
   student: null | StudentProfileResponse;
   studentNoInput: string;
   submitting: boolean;
@@ -170,6 +181,7 @@ type VerifyPageData = {
 
 const DOG_WEIGHT_OPTIONS = [5, 10, 15];
 const RADIUS_OPTIONS = [1, 2, 3, 5, 10, 20];
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 
 const MENU: MenuItem[] = [
   { desc: "设置接单品类、服务半径与个人简介", label: "接单偏好与服务范围" },
@@ -313,12 +325,14 @@ Page<VerifyPageData, VerifyPageCustom>({
     radiusInput: 5,
     radiusOptions: RADIUS_OPTIONS,
     realNameInput: "",
+    refreshing: false,
     registering: false,
     reviewNote: "",
     savingPrefs: false,
     schoolInput: "",
     showChsiSheet: false,
     showPrefsSheet: false,
+    skyline: createSkylineShellDefaults(),
     student: null,
     studentNoInput: "",
     submitting: false,
@@ -456,6 +470,11 @@ Page<VerifyPageData, VerifyPageCustom>({
     this.setData({ introInput: event.detail.value });
   },
 
+  onLoad() {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
+  },
+
   onMenu(event) {
     const label = event.currentTarget.dataset.label;
 
@@ -503,15 +522,28 @@ Page<VerifyPageData, VerifyPageCustom>({
     }
   },
 
-  onPullDownRefresh() {
-    void this.loadProfile().finally(() => {
-      void wx.stopPullDownRefresh();
-    });
+  async onRefresh() {
+    if (this.data.refreshing) {
+      return;
+    }
+
+    this.setData({ refreshing: true });
+
+    try {
+      await this.loadProfile();
+    } finally {
+      this.setData({ refreshing: false });
+    }
   },
 
   onShow() {
     void this.loadProfile();
     void syncSubscribeTemplates();
+  },
+
+  onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
   },
 
   openChsiSheet() {

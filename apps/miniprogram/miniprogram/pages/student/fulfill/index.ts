@@ -2,6 +2,10 @@ import type {
   DecoratedTask,
   DecoratedTaskVisit,
 } from "../../../utils/format.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../../utils/skyline.js";
 
 import {
   createApiError,
@@ -20,6 +24,10 @@ import {
   parseTaskInput,
   tapFeedback,
 } from "../../../utils/format.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../../utils/skyline.js";
 import { requestSubscribe } from "../../../utils/subscribe.js";
 import {
   chooseCompressedImages,
@@ -197,6 +205,7 @@ type FulfillPageData = {
   remainSec: number;
   showChat: boolean;
   showDispute: boolean;
+  skyline: SkylineShellState;
   task: DecoratedTask | null;
   timerPercent: number;
 };
@@ -218,6 +227,8 @@ const SITTER_DISPUTE_CATEGORIES: DisputeCategoryOption[] = [
   { label: "与描述严重不符", value: "INFO_MISMATCH" },
   { label: "人身/安全隐患", value: "SAFETY_ALERT" },
 ];
+
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 
 const isChatMessage = (value: unknown): value is ChatMessage => isRecord(value);
 
@@ -588,6 +599,7 @@ Page<FulfillPageData, FulfillPageCustom>({
     remainSec: 1200,
     showChat: false,
     showDispute: false,
+    skyline: createSkylineShellDefaults(),
     task: null,
     timerPercent: 0,
   },
@@ -809,6 +821,9 @@ Page<FulfillPageData, FulfillPageCustom>({
   },
 
   onLoad(options) {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
+
     if (!options.id) {
       void wx.showToast({ icon: "none", title: "缺少订单编号" });
       return;
@@ -825,6 +840,8 @@ Page<FulfillPageData, FulfillPageCustom>({
   },
 
   onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
     this.stopServiceTimer();
   },
 

@@ -1,9 +1,23 @@
+:host {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
 .pet-backdrop {
-  position: fixed;
-  inset: 0;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+  box-sizing: border-box;
 }
 
 .sun-glow {
@@ -17,7 +31,19 @@
   width: 260px;
   height: 260px;
   background: radial-gradient(
-    circle,
+    circle 130px,
+    var(--glow-warm-top, rgba(246, 212, 174, 0.38)) 0%,
+    var(--glow-fade, rgba(250, 246, 240, 0)) 70%
+  );
+}
+
+.sun-glow-top-wide {
+  top: -110px;
+  right: -90px;
+  width: 420px;
+  height: 420px;
+  background: radial-gradient(
+    circle 210px,
     var(--glow-warm-top, rgba(246, 212, 174, 0.38)) 0%,
     var(--glow-fade, rgba(250, 246, 240, 0)) 70%
   );
@@ -29,7 +55,19 @@
   width: 240px;
   height: 240px;
   background: radial-gradient(
-    circle,
+    circle 120px,
+    var(--glow-sage-bottom, rgba(204, 229, 216, 0.3)) 0%,
+    var(--glow-fade, rgba(250, 246, 240, 0)) 72%
+  );
+}
+
+.sun-glow-bottom-wide {
+  bottom: 24px;
+  left: -120px;
+  width: 380px;
+  height: 380px;
+  background: radial-gradient(
+    circle 190px,
     var(--glow-sage-bottom, rgba(204, 229, 216, 0.3)) 0%,
     var(--glow-fade, rgba(250, 246, 240, 0)) 72%
   );
@@ -67,6 +105,16 @@
   transform: rotate(22deg);
 }
 
+.decor-fur-soft {
+  opacity: 0.2;
+}
+
+.decor-fur-low-wide {
+  left: 24px;
+  bottom: 84px;
+  opacity: 0.16;
+}
+
 /* 轻巧小爪印脚印路径 */
 .decor-paw-top {
   top: 86px;
@@ -93,6 +141,10 @@
   height: 111px;
   opacity: 0.24;
   transform: rotate(-28deg);
+}
+
+.decor-paw-soft {
+  opacity: 0.16;
 }
 
 /* 手绘白边小贴纸（落位在留白边角，避免遮挡文字） */
@@ -128,57 +180,26 @@
   opacity: 0.74;
 }
 
-/* 次级页面更克制的透明度，避免干扰表单与长列表阅读 */
-.pet-backdrop-soft .decor-fur-top,
-.pet-backdrop-soft .decor-fur-mid,
-.pet-backdrop-soft .decor-fur-low {
-  opacity: 0.2;
-}
-
-.pet-backdrop-soft .decor-paw-top,
-.pet-backdrop-soft .decor-paw-mid,
-.pet-backdrop-soft .decor-paw-low {
-  opacity: 0.16;
-}
-
-.pet-backdrop-soft .decor-sticker-paw,
-.pet-backdrop-soft .decor-sticker-bone {
+.decor-sticker-soft {
   opacity: 0.48;
 }
 
-@media (min-width: 600px) {
-  .sun-glow-top {
-    top: -110px;
-    right: -90px;
-    width: 420px;
-    height: 420px;
-  }
-
-  .sun-glow-bottom {
-    bottom: 24px;
-    left: -120px;
-    width: 380px;
-    height: 380px;
-  }
-
-  .decor-fur-low {
-    left: 24px;
-    bottom: 84px;
-    opacity: 0.16;
-  }
-
-  .decor-sticker-puppy,
-  .decor-sticker-kitty,
-  .decor-sticker-paw,
-  .decor-sticker-bone {
-    opacity: 0.42;
-  }
+.decor-sticker-wide {
+  opacity: 0.42;
 }
 
 @media (prefers-color-scheme: dark) {
   .sun-glow-top {
     background: radial-gradient(
-      circle,
+      circle 130px,
+      var(--glow-warm-top, rgba(224, 125, 79, 0.12)) 0%,
+      var(--glow-fade, rgba(20, 17, 15, 0)) 70%
+    );
+  }
+
+  .sun-glow-top-wide {
+    background: radial-gradient(
+      circle 210px,
       var(--glow-warm-top, rgba(224, 125, 79, 0.12)) 0%,
       var(--glow-fade, rgba(20, 17, 15, 0)) 70%
     );
@@ -186,14 +207,18 @@
 
   .sun-glow-bottom {
     background: radial-gradient(
-      circle,
+      circle 120px,
       var(--glow-sage-bottom, rgba(101, 174, 139, 0.1)) 0%,
       var(--glow-fade, rgba(20, 17, 15, 0)) 72%
     );
   }
 
-  .decor {
-    filter: brightness(0.76) contrast(0.95);
+  .sun-glow-bottom-wide {
+    background: radial-gradient(
+      circle 190px,
+      var(--glow-sage-bottom, rgba(101, 174, 139, 0.1)) 0%,
+      var(--glow-fade, rgba(20, 17, 15, 0)) 72%
+    );
   }
 
   .decor-fur-top,
@@ -202,36 +227,39 @@
     opacity: 0.14;
   }
 
+  .decor-fur-soft {
+    opacity: 0.1;
+  }
+
+  .decor-fur-low-wide {
+    opacity: 0.09;
+  }
+
   .decor-paw-top,
   .decor-paw-mid,
   .decor-paw-low {
     opacity: 0.12;
   }
 
+  .decor-paw-soft {
+    opacity: 0.08;
+  }
+
   .decor-sticker-puppy,
   .decor-sticker-kitty {
-    opacity: 0.3;
+    opacity: 0.26;
   }
 
   .decor-sticker-paw,
   .decor-sticker-bone {
-    opacity: 0.24;
+    opacity: 0.22;
   }
 
-  .pet-backdrop-soft .decor-fur-top,
-  .pet-backdrop-soft .decor-fur-mid,
-  .pet-backdrop-soft .decor-fur-low {
-    opacity: 0.1;
+  .decor-sticker-soft {
+    opacity: 0.16;
   }
 
-  .pet-backdrop-soft .decor-paw-top,
-  .pet-backdrop-soft .decor-paw-mid,
-  .pet-backdrop-soft .decor-paw-low {
-    opacity: 0.08;
-  }
-
-  .pet-backdrop-soft .decor-sticker-paw,
-  .pet-backdrop-soft .decor-sticker-bone {
-    opacity: 0.18;
+  .decor-sticker-wide {
+    opacity: 0.16;
   }
 }

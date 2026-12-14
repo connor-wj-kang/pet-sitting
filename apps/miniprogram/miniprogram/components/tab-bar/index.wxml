@@ -1,26 +1,28 @@
-<view class="tabbar-dock" style="left: {{safeAreaLeft}}px; right: {{safeAreaRight}}px;">
-    <view class="tabbar {{role === 'student' ? 'tabbar-student' : ''}}" aria-role="tablist">
+<view class="tabbar-dock {{isWide ? 'tabbar-dock-wide' : ''}}" style="{{dockStyle}}">
+    <view
+        class="tabbar {{isWide ? 'tabbar-wide' : ''}} {{isExpanded ? 'tabbar-expanded' : ''}}"
+        style="{{barStyle}}"
+        aria-role="tablist"
+    >
         <view
             wx:for="{{tabs}}"
             wx:key="key"
-            class="tab-item {{active === item.key ? 'tab-active' : ''}}"
+            class="tab-item {{isWide ? 'tab-item-wide' : ''}} {{isExpanded ? 'tab-item-expanded' : ''}} {{active === item.key ? (role === 'student' ? 'tab-active-student' : 'tab-active-owner') : ''}} {{active === item.key && isExpanded ? (role === 'student' ? 'tab-active-pill-student' : 'tab-active-pill-owner') : ''}}"
             hover-class="tab-item-hover"
             data-url="{{item.url}}"
             data-key="{{item.key}}"
             bindtap="onTap"
             aria-role="tab"
-            aria-selected="{{active === item.key}}"
             aria-label="{{item.label}}"
         >
-            <view class="tab-icon-halo {{active === item.key ? 'tab-icon-halo-active' : ''}}">
+            <view class="tab-icon-halo {{isExpanded ? 'tab-icon-halo-expanded' : (active === item.key ? (role === 'student' ? 'tab-icon-halo-student' : 'tab-icon-halo-owner') : '')}}">
                 <image
                     class="tab-icon-img"
                     src="{{active === item.key ? item.activeIcon : item.icon}}"
                     mode="aspectFit"
                 />
             </view>
-            <text class="tab-label">{{item.label}}</text>
+            <text class="tab-label {{active === item.key ? 'tab-label-active' : ''}} {{isExpanded ? 'tab-label-expanded' : ''}}">{{item.label}}</text>
         </view>
     </view>
 </view>
-<view class="tabbar-space"></view>

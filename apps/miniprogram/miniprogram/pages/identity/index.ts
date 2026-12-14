@@ -1,3 +1,8 @@
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../utils/skyline.js";
+
 import {
   createApiError,
   getErrorMessage,
@@ -5,6 +10,10 @@ import {
   request,
   requestData,
 } from "../../utils/api.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../utils/skyline.js";
 import { requestSubscribe } from "../../utils/subscribe.js";
 import {
   getCheckboxAccentColor,
@@ -66,6 +75,7 @@ type IdentityPageData = {
   pendingBizToken: string;
   realName: string;
   reviewNote: string;
+  skyline: SkylineShellState;
   statusText: string;
   submitting: boolean;
   verification: IdentityVerification | null;
@@ -95,6 +105,8 @@ const STATUS_TEXT: Record<string, string> = {
   UNVERIFIED: "未提交",
   VERIFIED: "已通过",
 };
+
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 
 const isIdentityField = (value: unknown): value is IdentityField =>
   value === "idNumber" || value === "realName";
@@ -159,6 +171,7 @@ Page<IdentityPageData, IdentityPageCustom>({
     pendingBizToken: "",
     realName: "",
     reviewNote: "",
+    skyline: createSkylineShellDefaults(),
     statusText: "未提交",
     submitting: false,
     verification: null,
@@ -250,6 +263,8 @@ Page<IdentityPageData, IdentityPageCustom>({
   },
 
   onLoad() {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
     this.setData({ checkboxColor: getCheckboxAccentColor() });
     this.unsubscribeTheme = subscribeThemeChange((theme) => {
       this.setData({ checkboxColor: getCheckboxAccentColor(theme) });
@@ -268,6 +283,8 @@ Page<IdentityPageData, IdentityPageCustom>({
   },
 
   onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
     this.unsubscribeTheme?.();
     this.unsubscribeTheme = undefined;
   },

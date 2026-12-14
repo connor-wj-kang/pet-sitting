@@ -4,6 +4,7 @@
   padding: 16px;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-soft);
+  box-sizing: border-box;
 }
 
 .guide-hero-owner {
@@ -18,7 +19,10 @@
 
 .guide-hero-bg {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   overflow: hidden;
   pointer-events: none;
 }
@@ -64,16 +68,22 @@
 .guide-hero-body {
   position: relative;
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
 }
 
 .hero-badge {
-  display: inline-flex;
+  display: flex;
+  flex-direction: row;
   align-items: center;
+  align-self: flex-start;
   gap: 6px;
   padding: 4px 10px;
   border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 700;
+  box-sizing: border-box;
 }
 
 .hero-badge-owner {
@@ -92,6 +102,7 @@
 }
 
 .hero-title {
+  width: 100%;
   margin-top: 8px;
   padding-right: 48px;
   color: var(--ink-primary);
@@ -99,23 +110,29 @@
   font-weight: 700;
   line-height: 1.3;
   letter-spacing: -0.3px;
+  box-sizing: border-box;
 }
 
 .hero-desc {
+  width: 100%;
   margin-top: 6px;
   line-height: 1.6;
 }
 
 .quick-grid {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   gap: 8px;
+  width: 100%;
   margin-top: 12px;
 }
 
 .quick-pill {
-  display: inline-flex;
+  display: flex;
+  flex-direction: row;
   align-items: center;
+  flex-shrink: 0;
   min-height: 34px;
   padding: 4px 12px;
   border: 1px solid var(--border-subtle);
@@ -125,6 +142,7 @@
   font-size: 13px;
   font-weight: 600;
   box-shadow: var(--shadow-xs);
+  box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
@@ -153,16 +171,19 @@
   display: flex;
   flex-direction: column;
   padding: 16px;
+  box-sizing: border-box;
 }
 
 .step-head {
   display: flex;
+  flex-direction: row;
   align-items: flex-start;
   gap: 10px;
 }
 
 .step-no {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   width: 34px;
@@ -171,6 +192,7 @@
   font-size: 14px;
   font-weight: 800;
   flex-shrink: 0;
+  box-sizing: border-box;
 }
 
 .step-no-owner {
@@ -211,10 +233,12 @@
   padding: 12px;
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
+  box-sizing: border-box;
 }
 
 .point-item {
   display: flex;
+  flex-direction: row;
   align-items: flex-start;
   gap: 8px;
 }
@@ -246,14 +270,17 @@
 
 .step-actions {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 12px;
 }
 
 .step-action-pill {
-  display: inline-flex;
+  display: flex;
+  flex-direction: row;
   align-items: center;
+  flex-shrink: 0;
   min-height: 36px;
   padding: 4px 14px;
   border: 1px solid var(--border-subtle);
@@ -262,6 +289,7 @@
   color: var(--ink-primary);
   font-size: 13px;
   font-weight: 600;
+  box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
@@ -281,17 +309,21 @@
 
 .faq-card {
   padding: 4px 10px;
+  box-sizing: border-box;
 }
 
 .faq-item {
   padding: 12px 8px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-style: solid;
+  border-color: var(--border-subtle);
+  border-width: 0 0 1px 0;
   border-radius: var(--radius-md);
-  transition: background 0.12s var(--ease-out);
+  box-sizing: border-box;
+  transition: background-color 0.12s var(--ease-out);
 }
 
-.faq-item:last-child {
-  border-bottom: 0;
+.faq-item-last {
+  border-width: 0;
 }
 
 .faq-q-row {
@@ -317,6 +349,7 @@
 
 .help-card {
   padding: 16px;
+  box-sizing: border-box;
 }
 
 .help-title {
@@ -330,6 +363,7 @@
 
 .help-links {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
@@ -342,52 +376,49 @@
   color: var(--ink-secondary);
   font-size: 12px;
   font-weight: 600;
+  box-sizing: border-box;
 }
 
 .help-contact-btn {
   margin-top: 14px;
 }
 
-@media (min-width: 600px) {
-  .guide-hero {
-    padding: 22px;
-  }
-
-  .hero-title {
-    font-size: 23px;
-  }
-
-  .step-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-    align-items: stretch;
-  }
-
-  .point-list {
-    flex: 1;
-  }
-
-  .step-actions {
-    margin-top: 14px;
-  }
-
-  .help-contact-btn {
-    max-width: 320px;
-  }
+.vp-md .guide-hero {
+  padding: 22px;
 }
 
-@media (min-width: 880px) {
-  .hero-title {
-    font-size: 25px;
-  }
+.vp-md .hero-title {
+  font-size: 23px;
+}
+
+.vp-md .step-list {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: stretch;
+}
+
+.vp-md .step-card {
+  width: calc(50% - 8px);
+}
+
+.vp-md .point-list {
+  flex: 1;
+}
+
+.vp-md .step-actions {
+  margin-top: 14px;
+}
+
+.vp-md .help-contact-btn {
+  max-width: 320px;
+}
+
+.vp-lg .hero-title {
+  font-size: 25px;
 }
 
 @media (prefers-color-scheme: dark) {
-  .hero-sticker {
-    filter: brightness(0.76) contrast(0.95);
-  }
-
   .hero-cat-paw,
   .hero-dog-paw {
     opacity: 0.22;

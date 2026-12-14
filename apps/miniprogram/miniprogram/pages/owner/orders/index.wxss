@@ -1,13 +1,19 @@
 .filter-scroll {
-  width: calc(100% + var(--page-gutter) * 2);
-  margin: 0 0 14px calc(var(--page-gutter) * -1);
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  height: 44px;
+  margin-bottom: 14px;
 }
 
 .filter-row {
   display: flex;
-  width: max-content;
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
   gap: 8px;
-  padding: 2px var(--page-gutter) 4px;
+  padding: 2px 0 4px;
+  box-sizing: border-box;
 }
 
 .filter-chip {
@@ -24,9 +30,11 @@
 
 .order-card {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 12px;
   padding: 14px;
+  box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
@@ -45,9 +53,6 @@
 .order-name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
   color: var(--ink-primary);
   font-size: 14px;
   font-weight: 700;
@@ -79,31 +84,27 @@
   margin-top: 12px;
 }
 
-@media (min-width: 600px) {
-  .filter-scroll {
-    width: 100%;
-    margin: 0 0 16px;
-  }
-
-  .filter-row {
-    width: auto;
-    flex-wrap: wrap;
-    padding: 2px 0 4px;
-  }
-
-  .order-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
-  }
-
-  .order-card {
-    padding: 16px;
-  }
+/* vp-md: windowWidth >= 600px */
+.vp-md .filter-scroll {
+  margin-bottom: 16px;
 }
 
-@media (min-width: 880px) {
-  .order-list {
-    gap: 16px;
-  }
+.vp-md .order-list {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.vp-md .order-card {
+  width: calc((100% - 14px) / 2);
+  padding: 16px;
+}
+
+/* vp-lg: windowWidth >= 880px */
+.vp-lg .order-list {
+  gap: 16px;
+}
+
+.vp-lg .order-card {
+  width: calc((100% - 16px) / 2);
 }

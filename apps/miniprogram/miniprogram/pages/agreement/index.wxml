@@ -1,54 +1,62 @@
-<nav-bar title="服务协议" back />
+<view class="skyline-page {{skyline.viewportClass}}">
+    <nav-bar title="服务协议" back />
 
-<view class="page page-no-tab agreement-page">
-    <view wx:if="{{loading}}" class="skeleton-stack">
-        <view class="skeleton-card">
-            <view class="skeleton-line skeleton-line-lg"></view>
-            <view class="skeleton-line skeleton-line-md"></view>
-            <view class="skeleton-line skeleton-line-sm"></view>
-        </view>
-    </view>
-
-    <view wx:elif="{{error}}" class="card state-card">
-        <view class="state-icon-box state-icon-box-danger">
-            <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
-        </view>
-        <view class="state-title">协议暂时无法加载</view>
-        <view class="state-desc">{{error}}</view>
-        <view class="state-actions">
-            <button class="btn-primary" bindtap="retry">重新加载</button>
-        </view>
-    </view>
-
-    <block wx:elif="{{agreement}}">
-        <view class="card agreement-card">
-            <view class="agreement-badges">
-                <text class="status-pill status-secondary">三方确认书</text>
-                <text class="status-pill status-neutral tabular">版本 {{agreement.version}}</text>
+    <scroll-view class="skyline-scroll" type="list" scroll-y>
+        <view class="page page-no-tab agreement-page" style="{{skyline.pagePaddingStyle}}">
+            <view wx:if="{{loading}}" class="skeleton-stack">
+                <view class="skeleton-card">
+                    <view class="skeleton-line skeleton-line-lg"></view>
+                    <view class="skeleton-line skeleton-line-md"></view>
+                    <view class="skeleton-line skeleton-line-sm"></view>
+                </view>
             </view>
-            <view class="agreement-title">{{agreement.title}}</view>
-            <view wx:if="{{agreement.contentHash}}" class="agreement-version tabular">内容摘要 {{agreement.contentHash}}</view>
-            <scroll-view class="agreement-content" scroll-y>
-                <text user-select>{{agreement.content}}</text>
-            </scroll-view>
-        </view>
 
-        <view wx:if="{{agreement.requiredItems && agreement.requiredItems.length}}" class="card checklist-card">
-            <view class="checklist-title">本角色必须确认的事项</view>
-            <view class="checklist-item" wx:for="{{agreement.requiredItems}}" wx:key="code">
-                <view class="checklist-mark">✓</view>
-                <text class="grow">{{item.label}}</text>
+            <view wx:elif="{{error}}" class="card state-card">
+                <view class="state-icon-box state-icon-box-danger">
+                    <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+                </view>
+                <view class="state-title">协议暂时无法加载</view>
+                <view class="state-desc">{{error}}</view>
+                <view class="state-actions">
+                    <button class="btn-primary" hover-class="button-hover" bindtap="retry">重新加载</button>
+                </view>
             </view>
-        </view>
 
-        <view class="card user-agreement-entry" hover-class="tap-press" bindtap="openUserAgreement">
-            <view class="grow">
-                <view class="small bold">查看平台《用户服务协议》全文</view>
-                <view class="tiny muted user-agreement-entry-desc">了解平台角色、双边费率、取消退款、紧急就医授权及争议规则</view>
-            </view>
-            <text class="user-agreement-entry-arrow">›</text>
-        </view>
+            <block wx:elif="{{agreement}}">
+                <view class="card agreement-card">
+                    <view class="agreement-badges">
+                        <view class="status-pill status-secondary">三方确认书</view>
+                        <view class="status-pill status-neutral tabular">版本 {{agreement.version}}</view>
+                    </view>
+                    <view class="agreement-title">{{agreement.title}}</view>
+                    <view wx:if="{{agreement.contentHash}}" class="agreement-version tabular">内容摘要 {{agreement.contentHash}}</view>
+                    <view class="agreement-content-box">
+                        <scroll-view class="agreement-content" type="list" scroll-y>
+                            <view class="agreement-content-inner">
+                                <text user-select>{{agreement.content}}</text>
+                            </view>
+                        </scroll-view>
+                    </view>
+                </view>
 
-        <view class="agreement-footnote">平台会保存本版本、内容摘要、确认时间、确认角色和必要的安全日志。试跑阶段为在线确认留痕；高风险订单将另行接入可靠电子签名。</view>
-    </block>
+                <view wx:if="{{agreement.requiredItems && agreement.requiredItems.length}}" class="card checklist-card">
+                    <view class="checklist-title">本角色必须确认的事项</view>
+                    <view class="checklist-item" wx:for="{{agreement.requiredItems}}" wx:key="code">
+                        <view class="checklist-mark">✓</view>
+                        <text class="grow">{{item.label}}</text>
+                    </view>
+                </view>
+
+                <view class="card user-agreement-entry" hover-class="tap-press" bindtap="openUserAgreement">
+                    <view class="grow">
+                        <view class="small bold">查看平台《用户服务协议》全文</view>
+                        <view class="tiny muted user-agreement-entry-desc">了解平台角色、双边费率、取消退款、紧急就医授权及争议规则</view>
+                    </view>
+                    <text class="user-agreement-entry-arrow">›</text>
+                </view>
+
+                <view class="agreement-footnote">平台会保存本版本、内容摘要、确认时间、确认角色和必要的安全日志。试跑阶段为在线确认留痕；高风险订单将另行接入可靠电子签名。</view>
+            </block>
+        </view>
+    </scroll-view>
 </view>

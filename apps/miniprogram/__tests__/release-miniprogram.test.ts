@@ -34,7 +34,24 @@ const makeMinimalProject = (): string => {
   fs.writeFileSync(path.join(dir, "app.wxss"), "");
   fs.writeFileSync(
     path.join(dir, "app.json"),
-    JSON.stringify({ pages: ["pages/home/index"] }),
+    JSON.stringify({
+      componentFramework: "glass-easel",
+      lazyCodeLoading: "requiredComponents",
+      pages: ["pages/home/index"],
+      renderer: "skyline",
+      rendererOptions: {
+        skyline: {
+          defaultContentBox: true,
+          defaultDisplayBlock: true,
+          disableABTest: true,
+          sdkVersionBegin: "3.1.0",
+          sdkVersionEnd: "15.255.255",
+        },
+      },
+      window: {
+        navigationStyle: "custom",
+      },
+    }),
   );
   fs.writeFileSync(
     path.join(dir, "project.config.json"),
@@ -60,7 +77,7 @@ const makeMinimalProject = (): string => {
   fs.writeFileSync(path.join(dir, "pages", "home", "index.json"), "{}");
   fs.writeFileSync(
     path.join(dir, "pages", "home", "index.wxml"),
-    "<view>ok</view>",
+    '<view><scroll-view type="list" scroll-y>ok</scroll-view></view>',
   );
   fs.writeFileSync(path.join(dir, "pages", "home", "index.wxss"), "");
 

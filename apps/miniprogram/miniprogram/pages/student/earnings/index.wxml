@@ -1,6 +1,16 @@
-<nav-bar title="收益与提现" right-text="规则" bind:right="contactFinance" />
+<view class="skyline-page {{skyline.viewportClass}}">
+    <nav-bar title="收益与提现" right-text="规则" bind:right="contactFinance" />
 
-<view class="page earnings-page">
+    <scroll-view
+        class="skyline-scroll"
+        type="list"
+        scroll-y
+        refresher-enabled="{{true}}"
+        refresher-triggered="{{refreshing}}"
+        refresher-default-style="{{skyline.refresherStyle}}"
+        bind:refresherrefresh="onRefresh"
+    >
+        <view class="page earnings-page" style="{{skyline.pagePaddingStyle}}">
     <view wx:if="{{loading}}" class="skeleton-stack">
         <view class="skeleton-card">
             <view class="skeleton-line skeleton-line-sm"></view>
@@ -20,7 +30,7 @@
         <view class="state-title">收益明细暂时没连上</view>
         <view class="state-desc">{{error}}</view>
         <view class="state-actions">
-            <button class="btn-sage" bindtap="retry">重新加载</button>
+            <button class="btn-sage" hover-class="button-hover" bindtap="retry">重新加载</button>
         </view>
     </view>
 
@@ -37,7 +47,7 @@
             <view class="between earning-amount-row">
                 <view class="earning-total tabular">¥{{availableText}}</view>
                 <button
-                    class="withdraw-btn {{!canWithdraw ? 'withdraw-btn-disabled' : ''}}"
+                    class="withdraw-btn {{!canWithdraw ? 'withdraw-btn-disabled' : ''}} {{submitting ? 'btn-disabled' : ''}}"
                     hover-class="button-hover"
                     loading="{{submitting}}"
                     disabled="{{submitting}}"
@@ -70,12 +80,12 @@
         <view class="card policy-card">
             <view class="between policy-head">
                 <text class="bold policy-title">提现与结算规则</text>
-                <text class="policy-quota tabular">本周剩余 {{policy.weeklyLeft}}/{{policy.weeklyFreeLimit}} 次</text>
+                <view class="policy-quota tabular">本周剩余 {{policy.weeklyLeft}}/{{policy.weeklyFreeLimit}} 次</view>
             </view>
             <view class="policy-list">
-                <view class="policy-item">• <text class="bold">T+1 冷静期解冻</text>：主人确认验收（或 24h 自动确认）后，经 {{policy.coolingHours || 24}} 小时售后冷静期无争议自动转入可提现余额。</view>
-                <view class="policy-item">• <text class="bold">提现节奏</text>：满 ¥{{policy.minAmountText}} 随时可提（每周限 {{policy.weeklyFreeLimit}} 次，单日上限 ¥{{policy.maxDailyText}}），每周二 10:00 也会统一批结处理。</view>
-                <view class="policy-item">• <text class="bold">到账渠道</text>：{{policy.arrivalText}}。早鸟前 10 单 0 佣金，熟人直约复购佣金低至 8%。</view>
+                <text class="policy-item">• <text class="bold">T+1 冷静期解冻</text>：主人确认验收（或 24h 自动确认）后，经 {{policy.coolingHours || 24}} 小时售后冷静期无争议自动转入可提现余额。</text>
+                <text class="policy-item">• <text class="bold">提现节奏</text>：满 ¥{{policy.minAmountText}} 随时可提（每周限 {{policy.weeklyFreeLimit}} 次，单日上限 ¥{{policy.maxDailyText}}），每周二 10:00 也会统一批结处理。</text>
+                <text class="policy-item">• <text class="bold">到账渠道</text>：{{policy.arrivalText}}。早鸟前 10 单 0 佣金，熟人直约复购佣金低至 8%。</text>
             </view>
         </view>
 
@@ -92,7 +102,7 @@
                             <view class="tiny muted tabular">{{item.timeText}} · 含 {{item.orderCount}} 笔订单 · 0 手续费</view>
                             <view wx:if="{{item.outBillNo}}" class="tiny tertiary tabular wd-bill-no">转账单号：{{item.outBillNo}}</view>
                         </view>
-                        <text class="status-pill {{item.statusClass}}">{{item.statusText}}</text>
+                        <view class="status-pill {{item.statusClass}}">{{item.statusText}}</view>
                     </view>
                     <view wx:if="{{item.status === 'WAIT_USER_CONFIRM'}}" class="tiny wd-claim-banner">
                         平台已通过微信商家转账打款，请在 24 小时内点击下方按钮确认收款；超时未领取将自动退回可提现余额。
@@ -104,7 +114,7 @@
                     <view wx:if="{{item.canClaim || item.canSync}}" class="wd-actions">
                         <button
                             wx:if="{{item.canClaim}}"
-                            class="wd-claim-btn"
+                            class="wd-claim-btn {{busyWithdrawalId !== '' ? 'btn-disabled' : ''}}"
                             hover-class="button-hover"
                             data-id="{{item.id}}"
                             loading="{{busyWithdrawalId === item.id}}"
@@ -113,7 +123,7 @@
                         >立即确认收款</button>
                         <button
                             wx:if="{{item.canSync}}"
-                            class="wd-sync-btn"
+                            class="wd-sync-btn {{busyWithdrawalId !== '' ? 'btn-disabled' : ''}}"
                             hover-class="button-hover"
                             data-id="{{item.id}}"
                             loading="{{busyWithdrawalId === item.id && !item.canClaim}}"
@@ -126,7 +136,10 @@
         </view>
 
         <view class="section">
-            <view class="section-head"><text class="section-title">托管账单明细</text><text class="tiny tertiary">按服务日期</text></view>
+            <view class="section-head">
+                <text class="section-title">托管账单明细</text>
+                <text class="tiny tertiary">按服务日期</text>
+            </view>
             <view wx:if="{{records.length}}" class="record-list">
                 <view class="card record-card" wx:for="{{records}}" wx:key="orderId">
                     <view class="between record-head">
@@ -134,12 +147,21 @@
                             <view class="bold">{{item.petName}} 上门照护</view>
                             <view class="tiny muted tabular">{{item.serviceDate}} {{item.timeWindow}}</view>
                         </view>
-                        <text class="status-pill status-secondary">{{item.statusText}}</text>
+                        <view class="status-pill status-secondary">{{item.statusText}}</view>
                     </view>
                     <view class="record-money">
-                        <view class="money-cell"><text class="tiny tertiary">主人实付</text><text class="tabular">¥{{item.amountText}}</text></view>
-                        <view class="money-cell"><text class="tiny tertiary">双边服务费</text><text class="tabular">− ¥{{item.feeText}}</text></view>
-                        <view class="money-cell money-cell-main"><text class="tiny tertiary">预计到手</text><text class="receive tabular">¥{{item.studentText}}</text></view>
+                        <view class="money-cell">
+                            <text class="tiny tertiary">主人实付</text>
+                            <text class="tabular">¥{{item.amountText}}</text>
+                        </view>
+                        <view class="money-cell">
+                            <text class="tiny tertiary">双边服务费</text>
+                            <text class="tabular">− ¥{{item.feeText}}</text>
+                        </view>
+                        <view class="money-cell money-cell-main">
+                            <text class="tiny tertiary">预计到手</text>
+                            <text class="receive tabular">¥{{item.studentText}}</text>
+                        </view>
                     </view>
                 </view>
             </view>
@@ -150,11 +172,13 @@
                 <view class="state-title">暂无托管收益记录</view>
                 <view class="state-desc">完成首单并经主人验收与 24h 冷静期后，可在此一键提现到微信零钱</view>
                 <view class="state-actions">
-                    <button class="btn-sage" bindtap="goTasks">查看我的任务</button>
+                    <button class="btn-sage" hover-class="button-hover" bindtap="goTasks">查看我的任务</button>
                 </view>
             </view>
         </view>
     </block>
-</view>
+        </view>
+    </scroll-view>
 
-<tab-bar role="student" active="earnings" />
+    <tab-bar role="student" active="earnings" />
+</view>

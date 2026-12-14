@@ -1,6 +1,14 @@
 import type { AppInstance } from "../../utils/api.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../utils/skyline.js";
 
 import { tapFeedback } from "../../utils/format.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../utils/skyline.js";
 import { requestSubscribe } from "../../utils/subscribe.js";
 import {
   openPrivacyContract,
@@ -61,6 +69,7 @@ type GuidePageData = {
   pageTitle: string;
   quickLinks: GuideAction[];
   role: GuideRole;
+  skyline: SkylineShellState;
   steps: GuideStep[];
 };
 
@@ -334,6 +343,8 @@ const resolveRole = (rawRole?: string): GuideRole => {
     : "owner";
 };
 
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
+
 Page<GuidePageData, GuidePageCustom>({
   data: {
     fallbackUrl: "/pages/owner/me/index",
@@ -347,6 +358,7 @@ Page<GuidePageData, GuidePageCustom>({
     pageTitle: "使用教程",
     quickLinks: OWNER_QUICK_LINKS,
     role: "owner",
+    skyline: createSkylineShellDefaults(),
     steps: OWNER_STEPS,
   },
 
@@ -450,6 +462,8 @@ Page<GuidePageData, GuidePageCustom>({
   },
 
   onLoad(options: Record<string, string | undefined>) {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
     const role = resolveRole(options.role);
     const isSitter = role === "student";
 
@@ -470,6 +484,11 @@ Page<GuidePageData, GuidePageCustom>({
       role,
       steps: isSitter ? SITTER_STEPS : OWNER_STEPS,
     });
+  },
+
+  onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
   },
 
   toggleFaq(event) {

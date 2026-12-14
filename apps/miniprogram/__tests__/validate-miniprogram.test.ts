@@ -20,6 +20,31 @@ const REAL_MINIPROGRAM_DIR = path.join(WORKSPACE_DIR, "miniprogram");
 
 const tempDirs: string[] = [];
 
+const makeSkylineAppJson = (
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> => ({
+  componentFramework: "glass-easel",
+  lazyCodeLoading: "requiredComponents",
+  pages: ["pages/home/index"],
+  renderer: "skyline",
+  rendererOptions: {
+    skyline: {
+      defaultContentBox: true,
+      defaultDisplayBlock: true,
+      disableABTest: true,
+      sdkVersionBegin: "3.1.0",
+      sdkVersionEnd: "15.255.255",
+    },
+  },
+  usingComponents: {
+    badge: "/components/badge/index",
+  },
+  window: {
+    navigationStyle: "custom",
+  },
+  ...overrides,
+});
+
 const makeMinimalFixture = () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mp-validate-test-"));
   tempDirs.push(dir);
@@ -29,17 +54,15 @@ const makeMinimalFixture = () => {
   fs.mkdirSync(path.join(dir, "components", "badge"), { recursive: true });
   fs.mkdirSync(path.join(dir, "utils"), { recursive: true });
 
-  fs.writeFileSync(path.join(dir, "assets", "icons", "paw.svg"), "<svg></svg>");
+  fs.writeFileSync(
+    path.join(dir, "assets", "icons", "paw.svg"),
+    '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="#D46939" /></svg>',
+  );
   fs.writeFileSync(path.join(dir, "app.ts"), "App({});\n");
   fs.writeFileSync(path.join(dir, "app.wxss"), "");
   fs.writeFileSync(
     path.join(dir, "app.json"),
-    JSON.stringify({
-      pages: ["pages/home/index"],
-      usingComponents: {
-        badge: "/components/badge/index",
-      },
-    }),
+    JSON.stringify(makeSkylineAppJson()),
   );
   fs.writeFileSync(
     path.join(dir, "project.config.json"),
@@ -68,7 +91,7 @@ const makeMinimalFixture = () => {
   fs.writeFileSync(path.join(dir, "pages", "home", "index.json"), "{}");
   fs.writeFileSync(
     path.join(dir, "pages", "home", "index.wxml"),
-    '<view><image src="/assets/icons/paw.svg" /><text>{{ok}}</text></view>',
+    '<view class="skyline-page"><scroll-view type="list" scroll-y><image src="/assets/icons/paw.svg" mode="aspectFit" /><text>{{ok}}</text></scroll-view></view>',
   );
   fs.writeFileSync(path.join(dir, "pages", "home", "index.wxss"), "");
   fs.writeFileSync(
@@ -77,7 +100,7 @@ const makeMinimalFixture = () => {
   );
   fs.writeFileSync(
     path.join(dir, "components", "badge", "index.json"),
-    '{"component":true}',
+    '{"component":true,"styleIsolation":"isolated"}',
   );
   fs.writeFileSync(
     path.join(dir, "components", "badge", "index.wxml"),
@@ -111,71 +134,301 @@ describe("scripts/validate-miniprogram.ts", () => {
     expect(output).toContain("21 pages");
     expect(output).toContain("24 WXML files");
     expect(output).toContain("25 WXSS files");
-    expect(output).toContain("33 TS files");
+    expect(output).toContain("34 TS files");
   });
 
   it("rejects unclosed WXML tags and accepts paired image/textarea tags", () => {
     const wxmlDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(wxmlDir, "pages", "home", "index.wxml"),
-      "<view><text>broken</view>",
+      '<view><scroll-view type="list" scroll-y><text>broken</scroll-view></view>',
     );
     expect(() => runValidator(wxmlDir)).toThrow();
 
     const unclosedVoidDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(unclosedVoidDir, "pages", "home", "index.wxml"),
-      '<view><image src="/assets/icons/paw.svg"></view>',
+      '<view><scroll-view type="list" scroll-y><image src="/assets/icons/paw.svg" mode="aspectFit"></scroll-view></view>',
     );
     expect(() => runValidator(unclosedVoidDir)).toThrow();
 
     const pairedDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(pairedDir, "pages", "home", "index.wxml"),
-      '<view><image src="/assets/icons/paw.svg"></image><textarea value="{{ok}}"></textarea></view>',
+      '<view><scroll-view type="list" scroll-y><image src="/assets/icons/paw.svg" mode="aspectFit"></image><textarea value="{{ok}}"></textarea></scroll-view></view>',
     );
     expect(runValidator(pairedDir)).toContain("Mini program checks OK:");
   });
 
-  it("rejects WXML wx:for elements missing wx:key", () => {
-    const dir = makeMinimalFixture();
+  it("rejects WXML wx:for elements missing wx:key and legacy hyphen wx-* syntax", () => {
+    const missingKeyDir = makeMinimalFixture();
     fs.writeFileSync(
-      path.join(dir, "pages", "home", "index.wxml"),
-      '<view wx:for="{{items}}">{{item}}</view>',
+      path.join(missingKeyDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><view wx:for="{{items}}">{{item}}</view></scroll-view></view>',
     );
-    expect(() => runValidator(dir)).toThrow();
+    expect(() => runValidator(missingKeyDir)).toThrow();
+
+    const hyphenDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(hyphenDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><view wx-if="{{ok}}">hi</view></scroll-view></view>',
+    );
+    expect(() => runValidator(hyphenDir)).toThrow(/hyphen syntax/);
   });
 
-  it("rejects missing static /assets references in WXML", () => {
-    const dir = makeMinimalFixture();
+  it("rejects missing static /assets references and non-aspectFit static SVG images in WXML", () => {
+    const missingAssetDir = makeMinimalFixture();
     fs.writeFileSync(
-      path.join(dir, "pages", "home", "index.wxml"),
-      '<view><image src="/assets/icons/missing.svg" /></view>',
+      path.join(missingAssetDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><image src="/assets/icons/missing.svg" mode="aspectFit" /></scroll-view></view>',
     );
-    expect(() => runValidator(dir)).toThrow();
+    expect(() => runValidator(missingAssetDir)).toThrow();
+
+    const badSvgModeDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(badSvgModeDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><image src="/assets/icons/paw.svg" mode="scaleToFill" /></scroll-view></view>',
+    );
+    expect(() => runValidator(badSvgModeDir)).toThrow(/mode="aspectFit"/);
   });
 
-  it("rejects WXSS :active pseudo-classes and overflow scrolling without iOS momentum touch", () => {
-    const activeDir = makeMinimalFixture();
+  it("enforces Skyline app.json and page.json config guardrails", () => {
+    const missingRendererDir = makeMinimalFixture();
     fs.writeFileSync(
-      path.join(activeDir, "app.wxss"),
-      ".btn:active { opacity: 0.8; }\n",
+      path.join(missingRendererDir, "app.json"),
+      JSON.stringify(makeSkylineAppJson({ renderer: "webview" })),
     );
-    expect(() => runValidator(activeDir)).toThrow();
+    expect(() => runValidator(missingRendererDir)).toThrow(
+      /"renderer": "skyline"/,
+    );
 
-    const scrollDir = makeMinimalFixture();
+    const badOptionKeyDir = makeMinimalFixture();
     fs.writeFileSync(
-      path.join(scrollDir, "app.wxss"),
-      ".sheet { overflow-y: auto; }\n",
+      path.join(badOptionKeyDir, "app.json"),
+      JSON.stringify(
+        makeSkylineAppJson({
+          rendererOptions: {
+            skyline: {
+              defaultContentBox: true,
+              defaultDisplayBlock: true,
+              sdkVersionBegin: "3.1.0",
+              sdkVersionEnd: "15.255.255",
+              tagNameStyleIsolation: "legacy",
+            },
+          },
+        }),
+      ),
     );
-    expect(() => runValidator(scrollDir)).toThrow();
+    expect(() => runValidator(badOptionKeyDir)).toThrow(
+      /tagNameStyleIsolation/,
+    );
 
-    const validScrollDir = makeMinimalFixture();
+    const badSdkEndDir = makeMinimalFixture();
     fs.writeFileSync(
-      path.join(validScrollDir, "app.wxss"),
-      ".sheet { overflow-y: auto; -webkit-overflow-scrolling: touch; }\n",
+      path.join(badSdkEndDir, "app.json"),
+      JSON.stringify(
+        makeSkylineAppJson({
+          rendererOptions: {
+            skyline: {
+              defaultContentBox: true,
+              defaultDisplayBlock: true,
+              sdkVersionBegin: "3.1.0",
+              sdkVersionEnd: "3.9.0",
+            },
+          },
+        }),
+      ),
     );
-    expect(runValidator(validScrollDir)).toContain("Mini program checks OK:");
+    expect(() => runValidator(badSdkEndDir)).toThrow(/15\.255\.255/);
+
+    const pullDownDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(pullDownDir, "pages", "home", "index.json"),
+      JSON.stringify({ enablePullDownRefresh: true }),
+    );
+    expect(() => runValidator(pullDownDir)).toThrow(/enablePullDownRefresh/);
+
+    const reachBottomDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(reachBottomDir, "pages", "home", "index.json"),
+      JSON.stringify({ onReachBottomDistance: 50 }),
+    );
+    expect(() => runValidator(reachBottomDir)).toThrow(/onReachBottomDistance/);
+
+    const defaultNavDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(defaultNavDir, "pages", "home", "index.json"),
+      JSON.stringify({ navigationStyle: "default" }),
+    );
+    expect(() => runValidator(defaultNavDir)).toThrow(/navigationStyle/);
+  });
+
+  it("enforces Skyline WXSS guardrails while allowing dark mode, button::after, and valid flex", () => {
+    const validWxssDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(validWxssDir, "app.wxss"),
+      [
+        "page { --shadow-soft: 0 3px 10px rgba(46, 38, 34, 0.08); }",
+        "button { border: 0; background: transparent; }",
+        "button::after { border: 0; }",
+        ".row { display: flex; flex-direction: row; font-size: 1rem; }",
+        "@media (prefers-color-scheme: dark) { page { --shadow-soft: 0 3px 10px rgba(0, 0, 0, 0.36); } }",
+      ].join("\n"),
+    );
+    expect(runValidator(validWxssDir)).toContain("Mini program checks OK:");
+
+    const invalidCases: Array<[string, string]> = [
+      [".btn:active { opacity: 0.8; }", "unsupported pseudo"],
+      [".sheet { overflow-y: auto; }", "does not scroll in Skyline"],
+      [".sheet { -webkit-overflow-scrolling: touch; }", "WebView-only"],
+      ["* { box-sizing: border-box; }", "universal selector"],
+      [".btn[disabled] { opacity: 0.5; }", "attribute selector"],
+      [
+        "@media (min-width: 600px) { .a { width: 10px; } }",
+        "unsupported @media",
+      ],
+      [".g { display: grid; }", "display: grid"],
+      [
+        ".f { display: inline-flex; flex-direction: row; }",
+        "display: inline-flex",
+      ],
+      [".f { display: flex; align-items: center; }", "flex-direction"],
+      [".h { position: sticky; top: 0; }", "position: sticky"],
+      [
+        ".p { padding-left: max(16px, env(safe-area-inset-left)); }",
+        "max()/min()/clamp()",
+      ],
+      [".t { -webkit-line-clamp: 2; }", "-webkit-line-clamp"],
+      [".img { filter: brightness(0.9); }", "filter"],
+      [".bar { backdrop-filter: blur(12px); }", "backdrop-filter"],
+      [".chip { box-shadow: inset 0 0 0 1px #000; }", "box-shadow: inset"],
+      [
+        ".card { box-shadow: 0 1px 2px rgba(0,0,0,0.1), 0 4px 8px rgba(0,0,0,0.2); }",
+        "multi-layer",
+      ],
+      [".mask { position: fixed; inset: 0; }", "inset"],
+      [".row { width: max-content; }", "max-content"],
+      [".badge::before { content: 'x'; }", "::before"],
+      [".item::after { border: 0; }", "::after"],
+      [".a + .b { margin-top: 8px; }", "sibling combinator"],
+      [".item:last-of-type { margin: 0; }", "unsupported pseudo"],
+      [".txt { font-size: 1.2em; }", '"em" length unit'],
+      [".line { border-color: currentColor; }", "currentColor"],
+      [".pre { white-space: pre-wrap; }", "white-space: pre-wrap"],
+      [".wb { word-break: break-word; }", "word-break: break-word"],
+      [".cap { text-transform: uppercase; }", "text-transform"],
+    ];
+
+    for (const [css, expectedFragment] of invalidCases) {
+      const dir = makeMinimalFixture();
+      fs.writeFileSync(path.join(dir, "app.wxss"), `${css}\n`);
+      expect(() => runValidator(dir)).toThrow(expectedFragment);
+    }
+  });
+
+  it("enforces Skyline WXML scroll-view, blocked tag, TS API, SVG asset, and .webp rules", () => {
+    const missingScrollTypeDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(missingScrollTypeDir, "pages", "home", "index.wxml"),
+      "<view><scroll-view scroll-y><text>hi</text></scroll-view></view>",
+    );
+    expect(() => runValidator(missingScrollTypeDir)).toThrow(/type="list"/);
+
+    const missingRootScrollDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(missingRootScrollDir, "pages", "home", "index.wxml"),
+      "<view><text>no scroll-view</text></view>",
+    );
+    expect(() => runValidator(missingRootScrollDir)).toThrow(
+      /root <scroll-view scroll-y>/,
+    );
+
+    const blockedTagDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(blockedTagDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><progress percent="50" /></scroll-view></view>',
+    );
+    expect(() => runValidator(blockedTagDir)).toThrow(/<progress>/);
+
+    const xrFrameDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(xrFrameDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><xr-frame /></scroll-view></view>',
+    );
+    expect(() => runValidator(xrFrameDir)).toThrow(/<xr-frame>/);
+
+    const placeholderClassDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(placeholderClassDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><input placeholder-class="muted" /></scroll-view></view>',
+    );
+    expect(() => runValidator(placeholderClassDir)).toThrow(
+      /placeholder-class/,
+    );
+
+    const horizontalScrollDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(horizontalScrollDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><scroll-view type="list" scroll-x><view>a</view></scroll-view></scroll-view></view>',
+    );
+    expect(() => runValidator(horizontalScrollDir)).toThrow(/enable-flex/);
+
+    const nestedNonTextDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(nestedNonTextDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><text><view>bad</view></text></scroll-view></view>',
+    );
+    expect(() => runValidator(nestedNonTextDir)).toThrow(
+      /nested inside <text>/,
+    );
+
+    const badTsCases: Array<[string, string]> = [
+      ["Page({ onPullDownRefresh() {} });", "onPullDownRefresh"],
+      ["Page({ onReachBottom() {} });", "onReachBottom"],
+      ["Page({ onPageScroll() {} });", "onPageScroll"],
+      [
+        "Page({ go() { wx.pageScrollTo({ scrollTop: 0 }); } });",
+        "wx.pageScrollTo",
+      ],
+      [
+        "Page({ q() { wx.createSelectorQuery().in(this); } });",
+        "this.createSelectorQuery()",
+      ],
+    ];
+
+    for (const [tsSource, expectedFragment] of badTsCases) {
+      const dir = makeMinimalFixture();
+      fs.writeFileSync(
+        path.join(dir, "pages", "home", "index.ts"),
+        `${tsSource}\n`,
+      );
+      expect(() => runValidator(dir)).toThrow(expectedFragment);
+    }
+
+    const badSvgCases: Array<[string, string]> = [
+      ["<svg><style>.a{fill:#000}</style></svg>", "<style>"],
+      [
+        '<svg><rect fill="rgba(0,0,0,0.5)" width="10" height="10" /></svg>',
+        "rgba()",
+      ],
+      [
+        '<svg><rect width="100%" height="10" fill="#000" /></svg>',
+        "percentage (%)",
+      ],
+    ];
+
+    for (const [svgSource, expectedFragment] of badSvgCases) {
+      const dir = makeMinimalFixture();
+      fs.writeFileSync(path.join(dir, "assets", "icons", "paw.svg"), svgSource);
+      expect(() => runValidator(dir)).toThrow(expectedFragment);
+    }
+
+    const webpDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(webpDir, "assets", "icons", "sample.webp"),
+      Buffer.from("RIFFxxxxWEBP"),
+    );
+    expect(runValidator(webpDir)).toContain("Mini program checks OK:");
   });
 
   it("rejects border-box <input> styles whose vertical padding collapses content height", () => {
@@ -186,7 +439,7 @@ describe("scripts/validate-miniprogram.ts", () => {
     );
     fs.writeFileSync(
       path.join(missingHeightDir, "pages", "home", "index.wxml"),
-      '<view><input class="soft-field" /></view>',
+      '<view><scroll-view type="list" scroll-y><input class="soft-field" /></scroll-view></view>',
     );
     expect(() => runValidator(missingHeightDir)).toThrow();
 
@@ -197,18 +450,18 @@ describe("scripts/validate-miniprogram.ts", () => {
     );
     fs.writeFileSync(
       path.join(crushedHeightDir, "pages", "home", "index.wxml"),
-      '<view><input class="soft-field" /></view>',
+      '<view><scroll-view type="list" scroll-y><input class="soft-field" /></scroll-view></view>',
     );
     expect(() => runValidator(crushedHeightDir)).toThrow();
 
     const validInputDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(validInputDir, "app.wxss"),
-      "input { box-sizing: border-box; }\n.soft-field { width: 100%; height: 88rpx; min-height: 88rpx; padding: 0 28rpx; line-height: 88rpx; }\n",
+      "input { box-sizing: border-box; }\n.soft-field { width: 100%; height: 88rpx; min-height: 88rpx; padding: 0 28rpx; line-height: 88rpx; }\n.vp-md .soft-field { font-size: 15px; }\n",
     );
     fs.writeFileSync(
       path.join(validInputDir, "pages", "home", "index.wxml"),
-      '<view><input class="soft-field" /></view>',
+      '<view><scroll-view type="list" scroll-y><input class="soft-field" /></scroll-view></view>',
     );
     expect(runValidator(validInputDir)).toContain("Mini program checks OK:");
   });
@@ -221,10 +474,11 @@ describe("scripts/validate-miniprogram.ts", () => {
     const badSubpkgDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(badSubpkgDir, "app.json"),
-      JSON.stringify({
-        pages: ["pages/home/index"],
-        subpackages: [{ pages: ["detail/index"], root: "subpkg" }],
-      }),
+      JSON.stringify(
+        makeSkylineAppJson({
+          subpackages: [{ pages: ["detail/index"], root: "subpkg" }],
+        }),
+      ),
     );
     expect(() => runValidator(badSubpkgDir)).toThrow();
 
@@ -361,16 +615,17 @@ describe("scripts/validate-miniprogram.ts", () => {
     const validDarkDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(validDarkDir, "app.json"),
-      JSON.stringify({
-        darkmode: true,
-        pages: ["pages/home/index"],
-        themeLocation: "theme.json",
-        usingComponents: { badge: "/components/badge/index" },
-        window: {
-          backgroundColor: "@bgColor",
-          backgroundTextStyle: "@bgTxtStyle",
-        },
-      }),
+      JSON.stringify(
+        makeSkylineAppJson({
+          darkmode: true,
+          themeLocation: "theme.json",
+          window: {
+            backgroundColor: "@bgColor",
+            backgroundTextStyle: "@bgTxtStyle",
+            navigationStyle: "custom",
+          },
+        }),
+      ),
     );
     fs.writeFileSync(
       path.join(validDarkDir, "theme.json"),
@@ -388,11 +643,12 @@ describe("scripts/validate-miniprogram.ts", () => {
     const missingThemeFileDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(missingThemeFileDir, "app.json"),
-      JSON.stringify({
-        darkmode: true,
-        pages: ["pages/home/index"],
-        themeLocation: "theme.json",
-      }),
+      JSON.stringify(
+        makeSkylineAppJson({
+          darkmode: true,
+          themeLocation: "theme.json",
+        }),
+      ),
     );
     expect(() => runValidator(missingThemeFileDir)).toThrow(
       /Missing theme config file/,
@@ -401,12 +657,16 @@ describe("scripts/validate-miniprogram.ts", () => {
     const missingVarDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(missingVarDir, "app.json"),
-      JSON.stringify({
-        darkmode: true,
-        pages: ["pages/home/index"],
-        themeLocation: "theme.json",
-        window: { backgroundColor: "@missingColor" },
-      }),
+      JSON.stringify(
+        makeSkylineAppJson({
+          darkmode: true,
+          themeLocation: "theme.json",
+          window: {
+            backgroundColor: "@missingColor",
+            navigationStyle: "custom",
+          },
+        }),
+      ),
     );
     fs.writeFileSync(
       path.join(missingVarDir, "theme.json"),
@@ -420,11 +680,12 @@ describe("scripts/validate-miniprogram.ts", () => {
     const missingPageVarDir = makeMinimalFixture();
     fs.writeFileSync(
       path.join(missingPageVarDir, "app.json"),
-      JSON.stringify({
-        darkmode: true,
-        pages: ["pages/home/index"],
-        themeLocation: "theme.json",
-      }),
+      JSON.stringify(
+        makeSkylineAppJson({
+          darkmode: true,
+          themeLocation: "theme.json",
+        }),
+      ),
     );
     fs.writeFileSync(
       path.join(missingPageVarDir, "theme.json"),

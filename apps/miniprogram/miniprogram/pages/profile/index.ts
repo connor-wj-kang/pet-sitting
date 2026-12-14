@@ -1,4 +1,8 @@
 import type { AppInstance } from "../../utils/api.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../utils/skyline.js";
 
 import {
   getErrorMessage,
@@ -7,6 +11,10 @@ import {
   requestData,
   upload,
 } from "../../utils/api.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../utils/skyline.js";
 
 type ProfilePageCustom = {
   loadProfile: () => Promise<void>;
@@ -31,7 +39,10 @@ type ProfilePageData = {
   loading: boolean;
   name: string;
   saving: boolean;
+  skyline: SkylineShellState;
 };
+
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 
 Page<ProfilePageData, ProfilePageCustom>({
   data: {
@@ -42,6 +53,7 @@ Page<ProfilePageData, ProfilePageCustom>({
     loading: true,
     name: "",
     saving: false,
+    skyline: createSkylineShellDefaults(),
   },
 
   async loadProfile() {
@@ -90,6 +102,8 @@ Page<ProfilePageData, ProfilePageCustom>({
   },
 
   onLoad() {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
     void this.loadProfile();
   },
 
@@ -99,6 +113,11 @@ Page<ProfilePageData, ProfilePageCustom>({
       initials: (name.trim() || "宠").slice(0, 1),
       name,
     });
+  },
+
+  onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
   },
 
   retry() {

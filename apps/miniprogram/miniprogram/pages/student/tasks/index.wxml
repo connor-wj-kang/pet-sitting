@@ -1,7 +1,17 @@
-<nav-bar title="我的任务" />
+<view class="skyline-page {{skyline.viewportClass}}">
+    <nav-bar title="我的任务" />
 
-<view class="page student-tasks-page">
-    <scroll-view class="filter-scroll" scroll-x enhanced show-scrollbar="{{false}}">
+    <scroll-view
+        class="skyline-scroll"
+        type="list"
+        scroll-y
+        refresher-enabled="{{true}}"
+        refresher-triggered="{{refreshing}}"
+        refresher-default-style="{{skyline.refresherStyle}}"
+        bind:refresherrefresh="onRefresh"
+    >
+        <view class="page student-tasks-page" style="{{skyline.pagePaddingStyle}}">
+            <scroll-view class="filter-scroll" type="list" scroll-x enable-flex enhanced show-scrollbar="{{false}}">
         <view class="filter-row">
             <view
                 wx:for="{{filters}}"
@@ -46,23 +56,23 @@
                 <view class="row task-name-row grow">
                     <image class="task-pet" src="{{item.pet.image}}" mode="aspectFill" />
                     <view class="grow task-title-wrap">
-                        <view class="bold task-title">{{item.pet.name}} · {{item.serviceTitle}}</view>
+                        <text class="bold task-title ellipsis-1" overflow="ellipsis" max-lines="{{1}}">{{item.pet.name}} · {{item.serviceTitle}}</text>
                         <view class="row tiny muted task-time tabular">
                             <image class="meta-inline-icon" src="/assets/icons/clock.svg" mode="aspectFit" />
                             <text>{{item.serviceDateText}} {{item.timeWindow}}</text>
                         </view>
                     </view>
                 </view>
-                <text class="status-pill {{item.statusClass}}">{{item.statusText}}</text>
+                <view class="status-pill {{item.statusClass}}">{{item.statusText}}</view>
             </view>
             <view class="task-progress">
                 <view class="progress-dot"></view>
-                <view wx:if="{{item.wonActive}}" class="tiny muted grow">主人已选择你，请按时履约</view>
-                <view wx:elif="{{item.won && item.status === 'PENDING_PAYMENT'}}" class="tiny muted grow">主人已选择你，等待主人完成支付</view>
-                <view wx:elif="{{item.won}}" class="tiny muted grow">订单已取消或退款处理中</view>
-                <view wx:elif="{{item.pendingDirect}}" class="tiny muted grow tabular">主人指定直约 · 约定 <text class="bid-amount">¥{{item.budgetText}}</text>，点击确认接单</view>
-                <view wx:elif="{{item.myBidText}}" class="tiny muted grow tabular">你的报价 <text class="bid-amount">¥{{item.myBidText}}</text> · {{item.myBidStatusText}}</view>
-                <view wx:else class="tiny muted grow">查看直约或任务详情</view>
+                <text wx:if="{{item.wonActive}}" class="tiny muted grow">主人已选择你，请按时履约</text>
+                <text wx:elif="{{item.won && item.status === 'PENDING_PAYMENT'}}" class="tiny muted grow">主人已选择你，等待主人完成支付</text>
+                <text wx:elif="{{item.won}}" class="tiny muted grow">订单已取消或退款处理中</text>
+                <text wx:elif="{{item.pendingDirect}}" class="tiny muted grow tabular">主人指定直约 · 约定 <text class="bid-amount">¥{{item.budgetText}}</text>，点击确认接单</text>
+                <text wx:elif="{{item.myBidText}}" class="tiny muted grow tabular">你的报价 <text class="bid-amount">¥{{item.myBidText}}</text> · {{item.myBidStatusText}}</text>
+                <text wx:else class="tiny muted grow">查看直约或任务详情</text>
                 <text class="progress-arrow">›</text>
             </view>
         </view>
@@ -75,7 +85,7 @@
         <view class="state-title">加载失败</view>
         <view class="state-desc">网络异常或登录状态失效，请稍后重试</view>
         <view class="state-actions">
-            <button class="btn-sage" bindtap="loadTasks">重新加载</button>
+            <button class="btn-sage" hover-class="button-hover" bindtap="loadTasks">重新加载</button>
         </view>
     </view>
 
@@ -86,9 +96,11 @@
         <view class="state-title">暂无相关任务</view>
         <view class="state-desc">去接单大厅看看附近邻居发布的毛孩子照护需求吧</view>
         <view class="state-actions">
-            <button class="btn-sage" bindtap="goHall">去接单大厅</button>
+            <button class="btn-sage" hover-class="button-hover" bindtap="goHall">去接单大厅</button>
         </view>
     </view>
-</view>
+        </view>
+    </scroll-view>
 
-<tab-bar role="student" active="tasks" />
+    <tab-bar role="student" active="tasks" />
+</view>
