@@ -30,13 +30,13 @@
     "skills:update": "npx --yes convex ai-files update"
   },
   "dependencies": {
-    "@convex-dev/aggregate": "^0.4.0",
+    "@convex-dev/aggregate": "^0.4.1",
     "@convex-dev/auth": "^2.1.0",
     "@convex-dev/rate-limiter": "^0.4.3",
     "@convex-dev/sharded-counter": "^0.2.4",
     "@convex-dev/workpool": "^0.5.1",
-    "convex": "^1.51.1",
-    "convex-helpers": "^0.1.138",
+    "convex": "^1.51.2",
+    "convex-helpers": "^0.1.139",
     "fast-xml-parser": "^5.12.1",
     "hono": "^4.13.24",
     "zod": "^4.6.7"
