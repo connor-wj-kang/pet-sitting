@@ -3,7 +3,7 @@
   flex-direction: column;
   align-items: center;
   padding: 40rpx 28rpx 32rpx;
-  border: 1rpx solid rgba(148, 89, 20, 0.12);
+  border: 1rpx solid var(--border-amber);
   border-radius: var(--radius-lg);
   background: linear-gradient(
     155deg,
@@ -38,7 +38,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--bg-surface);
+  color: var(--ink-on-accent);
   background: var(--brand-warm);
   font-size: 58rpx;
   font-weight: 700;

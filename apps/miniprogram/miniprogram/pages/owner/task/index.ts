@@ -17,6 +17,7 @@ import {
   tapFeedback,
 } from "../../../utils/format.js";
 import { requestSubscribe } from "../../../utils/subscribe.js";
+import { getModalConfirmColor } from "../../../utils/wx-compat.js";
 
 type OwnerBid = DecoratedBid & {
   lowest: boolean;
@@ -139,7 +140,7 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
   cancelTask() {
     const isDirect = Boolean(this.data.task?.isDirect);
     wx.showModal({
-      confirmColor: "#B8423B",
+      confirmColor: getModalConfirmColor("danger"),
       confirmText: "确认撤单",
       content: isDirect
         ? "撤销后本次指定直约将取消；当前未付款，无需退款。"
@@ -366,7 +367,7 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
 
     void requestSubscribe(["ORDER_STATUS", "UNREAD_MESSAGE"]).then(() => {
       wx.showModal({
-        confirmColor: "#D46939",
+        confirmColor: getModalConfirmColor("warm"),
         confirmText: "确认支付",
         content: `确认通过微信支付 ¥${amountText}${feeDetail}？支付结果以微信回调为准。`,
         success: (result) => {

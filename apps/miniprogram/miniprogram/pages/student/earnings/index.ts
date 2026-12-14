@@ -12,7 +12,10 @@ import {
   tapFeedback,
 } from "../../../utils/format.js";
 import { requestSubscribe } from "../../../utils/subscribe.js";
-import { requestMerchantTransfer } from "../../../utils/wx-compat.js";
+import {
+  getModalConfirmColor,
+  requestMerchantTransfer,
+} from "../../../utils/wx-compat.js";
 
 type DecoratedEarningRecord = EarningRecordInput & {
   amountText: string;
@@ -248,7 +251,7 @@ Page<EarningsPageData, EarningsPageCustom>({
 
   contactFinance() {
     void wx.showModal({
-      confirmColor: "#437D62",
+      confirmColor: getModalConfirmColor("sage"),
       content:
         "验收后经 24 小时冷静期无争议自动解冻，满 ¥50 即可申请免费提现（每周限 2 次）。平台审核通过后会发起微信商家转账，你在本页点击「确认收款」后立即入账微信零钱（24 小时内有效，超时未领将自动退回可提现余额）。",
       showCancel: false,
@@ -441,7 +444,7 @@ Page<EarningsPageData, EarningsPageCustom>({
 
     void requestSubscribe(["AUDIT_RESULT"]).then(() => {
       wx.showModal({
-        confirmColor: "#437D62",
+        confirmColor: getModalConfirmColor("sage"),
         confirmText: "确认提现",
         content: `确认提现可提余额 ¥${availableText}？免手续费，预计 T+1 工作日打款至你绑定的微信零钱账户。`,
         success: (res) => {

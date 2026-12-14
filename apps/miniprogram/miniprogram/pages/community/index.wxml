@@ -82,15 +82,14 @@
                 wx:for="{{posts}}"
                 wx:for-index="postIndex"
                 wx:key="id"
-                class="moment-card {{selectMode && item.selectOrder > 0 ? 'moment-card-selected' : ''}}"
-                style="background: {{item.moodBg}};"
+                class="moment-card mood-tone-{{item.mood}} {{selectMode && item.selectOrder > 0 ? 'moment-card-selected' : ''}}"
                 data-id="{{item.id}}"
                 bindtap="onMomentCardTap"
             >
                 <view class="moment-inner">
                     <!-- 顶栏：情绪印记 + 里程碑 + 日期邮戳 / 多选序号 -->
                     <view class="between moment-top">
-                        <view class="row mood-stamp-pill" style="background: {{item.moodAccentSoft}}; color: {{item.moodAccent}};">
+                        <view class="row mood-stamp-pill">
                             <image class="stamp-svg" src="{{item.moodIcon}}" mode="aspectFit" />
                             <text>{{item.moodStamp}}<text wx:if="{{item.milestoneText}}"> · {{item.milestoneText}}</text></text>
                         </view>
@@ -121,8 +120,8 @@
                     </view>
 
                     <!-- 无图：文艺信笺内卡片（特别适合难过/小低落/随笔） -->
-                    <view wx:if="{{!item.images.length && item.content}}" class="letter-frame" style="background: {{item.moodBg}};">
-                        <text class="letter-quote" style="color: {{item.moodAccent}};">“</text>
+                    <view wx:if="{{!item.images.length && item.content}}" class="letter-frame">
+                        <text class="letter-quote">“</text>
                         <text class="letter-text" user-select>{{item.content}}</text>
                     </view>
 
@@ -224,9 +223,8 @@
                 <view
                     wx:for="{{moodList}}"
                     wx:key="code"
-                    class="mood-pick-card {{draftMood === item.code ? 'mood-pick-card-on' : ''}}"
+                    class="mood-pick-card mood-tone-{{item.code}} {{draftMood === item.code ? 'mood-pick-card-on' : ''}}"
                     hover-class="tap-press"
-                    style="background: {{draftMood === item.code ? item.bg : '#F3ECE2'}}; border-color: {{draftMood === item.code ? item.accent : 'transparent'}};"
                     data-code="{{item.code}}"
                     bindtap="pickDraftMood"
                 >
@@ -237,7 +235,7 @@
             </view>
         </scroll-view>
         <view class="composer-section">
-            <view class="tiny mood-prompt-tip" style="color: {{draftMoodTheme.accent}};">{{draftMoodTheme.prompt}}</view>
+            <view class="tiny mood-prompt-tip mood-tone-{{draftMood}}">{{draftMoodTheme.prompt}}</view>
 
             <!-- 生日 / 纪念日专属小标签 -->
             <block wx:if="{{draftMoodTheme.milestoneLabel}}">

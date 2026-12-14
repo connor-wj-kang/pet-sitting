@@ -21,7 +21,10 @@ import {
   tapFeedback,
 } from "../../../utils/format.js";
 import { requestSubscribe } from "../../../utils/subscribe.js";
-import { chooseCompressedImages } from "../../../utils/wx-compat.js";
+import {
+  chooseCompressedImages,
+  getModalConfirmColor,
+} from "../../../utils/wx-compat.js";
 
 type ActiveProofSummary = {
   allProofPhotos: string[];
@@ -418,7 +421,7 @@ Page<FulfillPageData, FulfillPageCustom>({
       : "";
     tapFeedback();
     wx.showModal({
-      confirmColor: "#437D62",
+      confirmColor: getModalConfirmColor("sage"),
       confirmText: "确认签到",
       content: `系统将核验当前 GPS（需在服务地址 500 米内）并上传到门照，签到后开启至少 ${this.data.minDurationMinutes} 分钟的服务计时。`,
       success: (result) => {
@@ -530,7 +533,7 @@ Page<FulfillPageData, FulfillPageCustom>({
     tapFeedback();
     void requestSubscribe(["ORDER_STATUS"]).then(() => {
       wx.showModal({
-        confirmColor: "#437D62",
+        confirmColor: getModalConfirmColor("sage"),
         confirmText:
           isMultiDay && !isFinalDay ? "提交今日打卡" : "确认离场提交",
         content: modalContent,
@@ -709,7 +712,7 @@ Page<FulfillPageData, FulfillPageCustom>({
       wx.getLocation({
         fail: () => {
           wx.showModal({
-            confirmColor: "#437D62",
+            confirmColor: getModalConfirmColor("sage"),
             confirmText: "去开启",
             content:
               "上门签到与离场需核验现场 GPS 定位（500 米内），请在设置中允许使用位置信息。",

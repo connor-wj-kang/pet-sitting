@@ -11,6 +11,7 @@
   padding: 16rpx;
   border: 1rpx solid var(--border-subtle);
   border-radius: var(--radius-sheet);
+  background: var(--mood-bg, var(--bg-canvas));
   box-shadow: var(--shadow-float);
 }
 
@@ -25,6 +26,7 @@
 }
 
 .date-en {
+  color: var(--mood-accent, var(--ink-primary));
   font-size: 28rpx;
   font-weight: 800;
   letter-spacing: 1rpx;
@@ -34,6 +36,8 @@
   gap: 8rpx;
   padding: 10rpx 20rpx;
   border-radius: var(--radius-pill);
+  background: var(--mood-accent-soft, var(--bg-well));
+  color: var(--mood-accent, var(--ink-secondary));
   font-size: 24rpx;
   font-weight: 700;
 }
@@ -81,10 +85,12 @@
   margin-bottom: 24rpx;
   padding: 40rpx 32rpx 36rpx;
   border-radius: var(--radius-md);
+  background: var(--mood-bg, var(--bg-canvas));
 }
 
 .quote-mark {
   display: block;
+  color: var(--mood-accent, var(--ink-secondary));
   font-family: Georgia, serif;
   font-size: 76rpx;
   line-height: 0.7;
@@ -119,7 +125,7 @@
 
 .keepsake-footer {
   padding-top: 20rpx;
-  border-top: 1rpx dashed rgba(92, 80, 72, 0.18);
+  border-top: 1rpx dashed var(--border-strong);
 }
 
 .footer-brand {
@@ -146,4 +152,10 @@
 
 .action-btn {
   flex: 1;
+}
+
+@media (prefers-color-scheme: dark) {
+  .keepsake-img {
+    filter: brightness(0.94);
+  }
 }

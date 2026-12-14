@@ -12,7 +12,10 @@ import {
   requestSubscribe,
   syncSubscribeTemplates,
 } from "../../../utils/subscribe.js";
-import { openPrivacyManagement } from "../../../utils/wx-compat.js";
+import {
+  getModalConfirmColor,
+  openPrivacyManagement,
+} from "../../../utils/wx-compat.js";
 
 type AddrField = "addrCommunity" | "addrDetail";
 
@@ -283,7 +286,7 @@ Page<OwnerMePageData, OwnerMePageCustom>({
 
   logout() {
     wx.showModal({
-      confirmColor: "#D46939",
+      confirmColor: getModalConfirmColor("warm"),
       confirmText: "退出登录",
       content: "退出后将清除本机登录态，重新进入时需通过微信重新登录。",
       success: (result) => {

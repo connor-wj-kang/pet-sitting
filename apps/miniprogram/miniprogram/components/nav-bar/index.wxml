@@ -14,7 +14,8 @@
             aria-role="button"
             aria-label="返回"
         >
-            <image class="nav-back-icon" src="/assets/icons/back.svg" mode="aspectFit" />
+            <image class="nav-back-icon nav-back-icon-light" src="/assets/icons/back.svg" mode="aspectFit" />
+            <image class="nav-back-icon nav-back-icon-dark" src="/assets/icons/back-dark.svg" mode="aspectFit" />
         </view>
         <view class="nav-title {{back ? 'nav-title-center' : ''}}">{{title}}</view>
         <view

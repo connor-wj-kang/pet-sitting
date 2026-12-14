@@ -1,5 +1,6 @@
 import type { AppInstance, AuthProfile } from "../../../utils/api.js";
 import type { DecoratedTask, TaskInput } from "../../../utils/format.js";
+import type { AppTheme } from "../../../utils/wx-compat.js";
 
 import {
   createApiError,
@@ -14,6 +15,10 @@ import {
   isTaskInput,
   tapFeedback,
 } from "../../../utils/format.js";
+import {
+  getMapThemeColors,
+  subscribeThemeChange,
+} from "../../../utils/wx-compat.js";
 
 type ActiveTrackInput = {
   distanceKm?: number;
@@ -106,6 +111,7 @@ type OwnerAddress = {
 
 type OwnerHomePageCustom = {
   allowOwnerOverride?: boolean;
+  applyMapTheme: (theme?: AppTheme) => void;
   closeGuaranteeSheet: () => void;
   goMatchAll: (
     event?: WechatMiniprogram.TouchEvent<
@@ -131,6 +137,7 @@ type OwnerHomePageCustom = {
   openGuaranteeSheet: () => void;
   openTrackedOrder: () => void;
   retry: () => void;
+  unsubscribeTheme?: () => void;
 };
 
 type OwnerHomePageData = {
@@ -232,6 +239,36 @@ const greetingForHour = (): string => {
 };
 
 Page<OwnerHomePageData, OwnerHomePageCustom>({
+  applyMapTheme(theme) {
+    const track = this.data.activeTrack;
+
+    if (!track) {
+      return;
+    }
+
+    const mapColors = getMapThemeColors(theme);
+    this.setData({
+      mapMarkers: this.data.mapMarkers.map((marker) => ({
+        ...marker,
+        callout: {
+          ...marker.callout,
+          bgColor:
+            marker.id === 1
+              ? mapColors.homeCalloutBg
+              : mapColors.sitterCalloutBg,
+          color:
+            marker.id === 1
+              ? mapColors.homeCalloutColor
+              : mapColors.sitterCalloutColor,
+        },
+      })),
+      mapPolyline: this.data.mapPolyline.map((line) => ({
+        ...line,
+        color: mapColors.polylineColor,
+      })),
+    });
+  },
+
   closeGuaranteeSheet() {
     this.setData({ showGuarantee: false });
   },
@@ -373,12 +410,13 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
           { latitude: t.homeLatitude, longitude: t.homeLongitude },
           { latitude: t.sitterLatitude, longitude: t.sitterLongitude },
         ];
+        const mapColors = getMapThemeColors();
         mapMarkers = [
           {
             callout: {
-              bgColor: "#FFFDF9",
+              bgColor: mapColors.homeCalloutBg,
               borderRadius: 10,
-              color: "#2E2622",
+              color: mapColors.homeCalloutColor,
               content: `${t.petName} 的家`,
               display: "ALWAYS",
               fontSize: 11,
@@ -392,9 +430,9 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
           },
           {
             callout: {
-              bgColor: "#D46939",
+              bgColor: mapColors.sitterCalloutBg,
               borderRadius: 10,
-              color: "#FFFDF9",
+              color: mapColors.sitterCalloutColor,
               content: `${t.sitterName} · 距 ${activeTrack.distanceText}km`,
               display: "ALWAYS",
               fontSize: 11,
@@ -409,7 +447,7 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
         ];
         mapPolyline = [
           {
-            color: "#437D62",
+            color: mapColors.polylineColor,
             dottedLine: true,
             points: mapPoints,
             width: 4,
@@ -460,6 +498,10 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
       return;
     }
 
+    this.unsubscribeTheme = subscribeThemeChange((theme) => {
+      this.applyMapTheme(theme);
+    });
+
     void this.loadHome();
   },
 
@@ -471,10 +513,16 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
 
   onShow() {
     this.setData({ greetingText: greetingForHour() });
+    this.applyMapTheme();
 
     if (!this.data.loading) {
       void this.loadHome(false);
     }
+  },
+
+  onUnload() {
+    this.unsubscribeTheme?.();
+    this.unsubscribeTheme = undefined;
   },
 
   openGuaranteeSheet() {

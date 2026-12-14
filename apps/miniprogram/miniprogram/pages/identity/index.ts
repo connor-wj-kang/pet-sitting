@@ -6,6 +6,10 @@ import {
   requestData,
 } from "../../utils/api.js";
 import { requestSubscribe } from "../../utils/subscribe.js";
+import {
+  getCheckboxAccentColor,
+  subscribeThemeChange,
+} from "../../utils/wx-compat.js";
 
 type FaceIdResultResponse = {
   passed?: boolean;
@@ -41,10 +45,12 @@ type IdentityPageCustom = {
   relaunchFaceId: () => void;
   retry: () => void;
   submit: () => Promise<void>;
+  unsubscribeTheme?: () => void;
 };
 
 type IdentityPageData = {
   agreed: boolean;
+  checkboxColor: string;
   checkingFaceId: boolean;
   consentContent: string;
   consentVersion: string;
@@ -137,6 +143,7 @@ const parseFaceIdStartResponse = (value: unknown): FaceIdStartResponse => {
 Page<IdentityPageData, IdentityPageCustom>({
   data: {
     agreed: false,
+    checkboxColor: getCheckboxAccentColor(),
     checkingFaceId: false,
     consentContent: "",
     consentVersion: "",
@@ -242,13 +249,27 @@ Page<IdentityPageData, IdentityPageCustom>({
     }
   },
 
+  onLoad() {
+    this.setData({ checkboxColor: getCheckboxAccentColor() });
+    this.unsubscribeTheme = subscribeThemeChange((theme) => {
+      this.setData({ checkboxColor: getCheckboxAccentColor(theme) });
+    });
+  },
+
   onShow() {
+    this.setData({ checkboxColor: getCheckboxAccentColor() });
+
     if (this.data.pendingBizToken && this.data.faceIdEnabled) {
       void this.queryFaceIdResult(true);
       return;
     }
 
     void this.loadVerification();
+  },
+
+  onUnload() {
+    this.unsubscribeTheme?.();
+    this.unsubscribeTheme = undefined;
   },
 
   openUserAgreement() {

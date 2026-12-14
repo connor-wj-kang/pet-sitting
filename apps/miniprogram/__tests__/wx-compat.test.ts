@@ -2,12 +2,17 @@ import {
   chooseCompressedImages,
   disableAlertBeforeUnload,
   enableAlertBeforeUnload,
+  getCheckboxAccentColor,
+  getMapThemeColors,
+  getModalConfirmColor,
   getNavBarMetrics,
   getPlatform,
   getStatusBarHeight,
+  getSystemTheme,
   openPrivacyContract,
   openPrivacyManagement,
   requestMerchantTransfer,
+  subscribeThemeChange,
 } from "@miniprogram/utils/wx-compat.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -436,5 +441,96 @@ describe("miniprogram utils/wx-compat.ts", () => {
       enableAlertBeforeUnload("未保存修改");
       disableAlertBeforeUnload();
     }).not.toThrow();
+  });
+
+  it("reads system theme from wx.getAppBaseInfo with wx.getSystemInfoSync fallback", () => {
+    const getAppBaseInfo = vi.fn(() => ({ theme: "dark" }));
+    const getSystemInfoSync = vi.fn(() => ({ theme: "light" }));
+    setWx({ getAppBaseInfo, getSystemInfoSync });
+
+    expect(getSystemTheme()).toBe("dark");
+    expect(getAppBaseInfo).toHaveBeenCalledTimes(1);
+    expect(getSystemInfoSync).not.toHaveBeenCalled();
+
+    setWx({
+      getAppBaseInfo: () => ({ theme: "light" }),
+      getSystemInfoSync,
+    });
+    expect(getSystemTheme()).toBe("light");
+
+    setWx({
+      getAppBaseInfo: () => ({}),
+      getSystemInfoSync: () => ({ theme: "dark" }),
+    });
+    expect(getSystemTheme()).toBe("dark");
+
+    setWx({ getSystemInfoSync: () => ({}) });
+    expect(getSystemTheme()).toBe("light");
+
+    setWx({});
+    expect(getSystemTheme()).toBe("light");
+  });
+
+  it("subscribes to and unsubscribes from wx.onThemeChange safely", () => {
+    let activeHandler: ((res: { theme?: string }) => void) | undefined;
+    const onThemeChange = vi.fn((cb: (res: { theme?: string }) => void) => {
+      activeHandler = cb;
+    });
+    const offThemeChange = vi.fn();
+    setWx({ offThemeChange, onThemeChange });
+
+    const observed: string[] = [];
+    const unsubscribe = subscribeThemeChange((theme) => {
+      observed.push(theme);
+    });
+
+    expect(onThemeChange).toHaveBeenCalledTimes(1);
+    activeHandler?.({ theme: "dark" });
+    activeHandler?.({ theme: "light" });
+    activeHandler?.({});
+    expect(observed).toEqual(["dark", "light", "light"]);
+
+    unsubscribe();
+    expect(offThemeChange).toHaveBeenCalledWith(activeHandler);
+
+    setWx({ onThemeChange });
+    const unsubNoOff = subscribeThemeChange(() => undefined);
+    expect(() => unsubNoOff()).not.toThrow();
+
+    setWx({});
+    const unsubUnsupported = subscribeThemeChange(() => undefined);
+    expect(() => unsubUnsupported()).not.toThrow();
+  });
+
+  it("resolves accessible modal, checkbox, and map theme colors for light and dark modes", () => {
+    setWx({ getAppBaseInfo: () => ({ theme: "light" }) });
+    expect(getModalConfirmColor()).toBe("#D46939");
+    expect(getModalConfirmColor("sage")).toBe("#437D62");
+    expect(getModalConfirmColor("danger")).toBe("#B8423B");
+    expect(getCheckboxAccentColor()).toBe("#437D62");
+    expect(getMapThemeColors()).toEqual({
+      homeCalloutBg: "#FFFDF9",
+      homeCalloutColor: "#2E2622",
+      polylineColor: "#437D62",
+      sitterCalloutBg: "#D46939",
+      sitterCalloutColor: "#FFFDF9",
+    });
+
+    setWx({ getAppBaseInfo: () => ({ theme: "dark" }) });
+    expect(getModalConfirmColor()).toBe("#F2A078");
+    expect(getModalConfirmColor("sage")).toBe("#89CCA9");
+    expect(getModalConfirmColor("danger")).toBe("#F2857D");
+    expect(getCheckboxAccentColor()).toBe("#65AE8B");
+    expect(getMapThemeColors()).toEqual({
+      homeCalloutBg: "#1F1B18",
+      homeCalloutColor: "#F3EDE6",
+      polylineColor: "#65AE8B",
+      sitterCalloutBg: "#E07D4F",
+      sitterCalloutColor: "#181310",
+    });
+
+    expect(getModalConfirmColor("warm", "light")).toBe("#D46939");
+    expect(getCheckboxAccentColor("light")).toBe("#437D62");
+    expect(getMapThemeColors("light").homeCalloutBg).toBe("#FFFDF9");
   });
 });
