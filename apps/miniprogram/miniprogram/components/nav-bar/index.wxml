@@ -4,7 +4,7 @@
 >
     <view
         class="nav-inner"
-        style="height: {{capsuleHeight}}px; padding-right: {{capsuleRightInset}}px;"
+        style="height: {{capsuleHeight}}px; padding-left: {{navLeftInset}}px; padding-right: {{navRightInset}}px;"
     >
         <view
             wx:if="{{back}}"
@@ -17,7 +17,10 @@
             <image class="nav-back-icon nav-back-icon-light" src="/assets/icons/back.svg" mode="aspectFit" />
             <image class="nav-back-icon nav-back-icon-dark" src="/assets/icons/back-dark.svg" mode="aspectFit" />
         </view>
-        <view class="nav-title {{back ? 'nav-title-center' : ''}}">{{title}}</view>
+        <view
+            class="nav-title {{back ? 'nav-title-center' : ''}}"
+            style="{{back ? 'max-width: calc(100% - ' + (titleSideInset * 2) + 'px);' : ''}}"
+        >{{title}}</view>
         <view
             wx:if="{{rightIcon || rightText}}"
             class="nav-right"

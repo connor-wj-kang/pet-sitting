@@ -9,10 +9,14 @@ import {
   getPlatform,
   getStatusBarHeight,
   getSystemTheme,
+  getViewportMetrics,
   openPrivacyContract,
   openPrivacyManagement,
   requestMerchantTransfer,
+  subscribeMenuButtonChange,
   subscribeThemeChange,
+  subscribeWindowResize,
+  syncVerticalBarTheme,
 } from "@miniprogram/utils/wx-compat.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -532,5 +536,333 @@ describe("miniprogram utils/wx-compat.ts", () => {
     expect(getModalConfirmColor("warm", "light")).toBe("#D46939");
     expect(getCheckboxAccentColor("light")).toBe("#437D62");
     expect(getMapThemeColors("light").homeCalloutBg).toBe("#FFFDF9");
+  });
+
+  it("guards against stale post-rotation capsule coordinates in getNavBarMetrics", () => {
+    setWx({
+      getMenuButtonBoundingClientRect: () => ({
+        height: 32,
+        left: 296,
+        top: 12,
+        width: 87,
+      }),
+      getWindowInfo: () => ({
+        statusBarHeight: 20,
+        windowWidth: 890,
+      }),
+    });
+
+    expect(getNavBarMetrics(20, 890)).toEqual({
+      capsuleHeight: 32,
+      capsuleRightInset: 107,
+      capsuleTop: 12,
+      navBarHeight: 40,
+      navBottomPadding: 8,
+      statusBarHeight: 20,
+      totalHeight: 52,
+    });
+
+    setWx({
+      getMenuButtonBoundingClientRect: () => ({
+        height: 32,
+        left: 296,
+        top: 12,
+        width: 0,
+      }),
+      getWindowInfo: () => ({
+        statusBarHeight: 20,
+        windowWidth: 1180,
+      }),
+    });
+
+    expect(getNavBarMetrics()).toEqual({
+      capsuleHeight: 32,
+      capsuleRightInset: 107,
+      capsuleTop: 12,
+      navBarHeight: 40,
+      navBottomPadding: 8,
+      statusBarHeight: 20,
+      totalHeight: 52,
+    });
+  });
+
+  it("computes responsive viewport metrics for iPhone, iPhone Duo, and iPad across orientations", () => {
+    setWx({});
+    expect(getViewportMetrics()).toEqual({
+      foldState: "unknown",
+      isCompactHeight: true,
+      isFoldable: false,
+      isPad: false,
+      orientation: "portrait",
+      safeAreaBottom: 0,
+      safeAreaLeft: 0,
+      safeAreaRight: 0,
+      safeAreaTop: 0,
+      sizeClass: "compact",
+      windowHeight: 667,
+      windowWidth: 375,
+    });
+
+    setWx({
+      getDeviceInfo: () => ({ isFoldable: true, model: "iPhone Duo" }),
+      getWindowInfo: () => ({
+        foldState: "folded",
+        safeArea: { bottom: 658, left: 0, right: 410, top: 47 },
+        screenHeight: 678,
+        screenWidth: 466,
+        windowHeight: 678,
+        windowWidth: 466,
+      }),
+    });
+    expect(getViewportMetrics()).toEqual({
+      foldState: "folded",
+      isCompactHeight: true,
+      isFoldable: true,
+      isPad: false,
+      orientation: "portrait",
+      safeAreaBottom: 20,
+      safeAreaLeft: 0,
+      safeAreaRight: 56,
+      safeAreaTop: 47,
+      sizeClass: "compact",
+      windowHeight: 678,
+      windowWidth: 466,
+    });
+
+    setWx({
+      getDeviceInfo: () => ({ isFoldable: true, model: "iPhone Duo" }),
+      getWindowInfo: () => ({
+        foldState: "unfolded",
+        safeArea: { bottom: 870, left: 0, right: 626, top: 82 },
+        screenHeight: 890,
+        screenWidth: 626,
+        windowHeight: 890,
+        windowWidth: 626,
+      }),
+    });
+    expect(getViewportMetrics()).toEqual({
+      foldState: "unfolded",
+      isCompactHeight: false,
+      isFoldable: true,
+      isPad: false,
+      orientation: "portrait",
+      safeAreaBottom: 20,
+      safeAreaLeft: 0,
+      safeAreaRight: 0,
+      safeAreaTop: 82,
+      sizeClass: "medium",
+      windowHeight: 890,
+      windowWidth: 626,
+    });
+
+    setWx({
+      getDeviceInfo: () => ({ model: "iPhone Duo" }),
+      getWindowInfo: () => ({
+        foldState: "partiallyFolded",
+        safeArea: { bottom: 606, left: 24, right: 834 },
+        screenHeight: 626,
+        screenWidth: 890,
+        windowHeight: 626,
+        windowWidth: 890,
+      }),
+    });
+    expect(getViewportMetrics()).toEqual({
+      foldState: "partiallyFolded",
+      isCompactHeight: true,
+      isFoldable: true,
+      isPad: false,
+      orientation: "landscape",
+      safeAreaBottom: 20,
+      safeAreaLeft: 24,
+      safeAreaRight: 56,
+      safeAreaTop: 0,
+      sizeClass: "expanded",
+      windowHeight: 626,
+      windowWidth: 890,
+    });
+
+    setWx({
+      getDeviceInfo: () => ({ model: "iPad Air" }),
+      getWindowInfo: () => ({
+        safeArea: { bottom: 800, left: 0, right: 1180, top: 24 },
+        screenHeight: 820,
+        screenWidth: 1180,
+        windowHeight: 820,
+        windowWidth: 1180,
+      }),
+    });
+    expect(getViewportMetrics()).toEqual({
+      foldState: "unknown",
+      isCompactHeight: false,
+      isFoldable: false,
+      isPad: true,
+      orientation: "landscape",
+      safeAreaBottom: 20,
+      safeAreaLeft: 0,
+      safeAreaRight: 0,
+      safeAreaTop: 24,
+      sizeClass: "expanded",
+      windowHeight: 820,
+      windowWidth: 1180,
+    });
+
+    expect(
+      getViewportMetrics({ windowHeight: 1180, windowWidth: 820 }),
+    ).toEqual({
+      foldState: "unknown",
+      isCompactHeight: false,
+      isFoldable: false,
+      isPad: true,
+      orientation: "portrait",
+      safeAreaBottom: 0,
+      safeAreaLeft: 0,
+      safeAreaRight: 0,
+      safeAreaTop: 0,
+      sizeClass: "medium",
+      windowHeight: 1180,
+      windowWidth: 820,
+    });
+
+    setWx({
+      getSystemInfoSync: () => ({
+        model: "Tablet",
+        screenHeight: 1024,
+        screenWidth: 768,
+        windowHeight: 0,
+        windowWidth: 0,
+      }),
+    });
+    expect(getViewportMetrics()).toMatchObject({
+      isPad: true,
+      sizeClass: "compact",
+      windowHeight: 667,
+      windowWidth: 375,
+    });
+  });
+
+  it("subscribes to window resize, fold state, and menu button changes safely", () => {
+    let resizeCb:
+      | ((res: { size: { windowHeight: number; windowWidth: number } }) => void)
+      | undefined;
+    let foldCb: ((res: { foldState?: string }) => void) | undefined;
+    let menuCb: (() => void) | undefined;
+
+    const onWindowResize = vi.fn((cb: NonNullable<typeof resizeCb>) => {
+      resizeCb = cb;
+    });
+    const offWindowResize = vi.fn();
+    const onFoldStateChange = vi.fn((cb: NonNullable<typeof foldCb>) => {
+      foldCb = cb;
+    });
+    const offFoldStateChange = vi.fn();
+    const onMenuButtonBoundingClientRectWeightChange = vi.fn(
+      (cb: NonNullable<typeof menuCb>) => {
+        menuCb = cb;
+      },
+    );
+    const offMenuButtonBoundingClientRectWeightChange = vi.fn();
+
+    setWx({
+      getDeviceInfo: () => ({ isFoldable: true, model: "iPhone Duo" }),
+      getWindowInfo: () => ({
+        foldState: "folded",
+        windowHeight: 678,
+        windowWidth: 466,
+      }),
+      offFoldStateChange,
+      offMenuButtonBoundingClientRectWeightChange,
+      offWindowResize,
+      onFoldStateChange,
+      onMenuButtonBoundingClientRectWeightChange,
+      onWindowResize,
+    });
+
+    const events: Array<{ foldState: string; width: number }> = [];
+    const unsubscribeResize = subscribeWindowResize((metrics) => {
+      events.push({ foldState: metrics.foldState, width: metrics.windowWidth });
+    });
+
+    resizeCb?.({ size: { windowHeight: 890, windowWidth: 626 } });
+    foldCb?.({ foldState: "unfolded" });
+    foldCb?.({ foldState: "unknown" });
+
+    expect(events).toEqual([
+      { foldState: "folded", width: 626 },
+      { foldState: "unfolded", width: 466 },
+      { foldState: "folded", width: 466 },
+    ]);
+
+    unsubscribeResize();
+    expect(offWindowResize).toHaveBeenCalledWith(resizeCb);
+    expect(offFoldStateChange).toHaveBeenCalledWith(foldCb);
+
+    const onMenuChange = vi.fn();
+    const unsubscribeMenu = subscribeMenuButtonChange(onMenuChange);
+    menuCb?.();
+    expect(onMenuChange).toHaveBeenCalledTimes(1);
+    unsubscribeMenu();
+    expect(offMenuButtonBoundingClientRectWeightChange).toHaveBeenCalledWith(
+      menuCb,
+    );
+
+    setWx({
+      onFoldStateChange,
+      onMenuButtonBoundingClientRectWeightChange,
+      onWindowResize,
+    });
+    const unsubNoOffResize = subscribeWindowResize(() => undefined);
+    const unsubNoOffMenu = subscribeMenuButtonChange(() => undefined);
+    expect(() => {
+      unsubNoOffResize();
+      unsubNoOffMenu();
+    }).not.toThrow();
+
+    setWx({});
+    const unsubUnsupportedResize = subscribeWindowResize(() => undefined);
+    const unsubUnsupportedMenu = subscribeMenuButtonChange(() => undefined);
+    expect(() => {
+      unsubUnsupportedResize();
+      unsubUnsupportedMenu();
+    }).not.toThrow();
+  });
+
+  it("syncs vertical bar theme colors for light, dark, unsupported, and throwing runtimes", () => {
+    const setNavigationBarColor = vi.fn((options?: { fail?: () => void }) => {
+      options?.fail?.();
+    });
+    setWx({
+      getAppBaseInfo: () => ({ theme: "light" }),
+      setNavigationBarColor,
+    });
+
+    syncVerticalBarTheme();
+    expect(setNavigationBarColor).toHaveBeenCalledWith(
+      expect.objectContaining({
+        backgroundColor: "#FAF6F0",
+        frontColor: "#000000",
+        verticalBarColor: "#FAF6F0",
+        verticalBarFrontColor: "#000000",
+      }),
+    );
+
+    syncVerticalBarTheme("dark");
+    expect(setNavigationBarColor).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        backgroundColor: "#14110F",
+        frontColor: "#ffffff",
+        verticalBarColor: "#14110F",
+        verticalBarFrontColor: "#ffffff",
+      }),
+    );
+
+    setWx({
+      setNavigationBarColor: () => {
+        throw new Error("not ready");
+      },
+    });
+    expect(() => syncVerticalBarTheme("light")).not.toThrow();
+
+    setWx({});
+    expect(() => syncVerticalBarTheme("light")).not.toThrow();
   });
 });

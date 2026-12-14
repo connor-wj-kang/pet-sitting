@@ -1,13 +1,13 @@
 .pet-summary {
   display: flex;
   align-items: flex-start;
-  gap: 20rpx;
-  padding: 24rpx;
+  gap: 12px;
+  padding: 14px;
 }
 
 .pet-summary-img {
-  width: 128rpx;
-  height: 128rpx;
+  width: 64px;
+  height: 64px;
   flex-shrink: 0;
   border-radius: var(--radius-md);
   background: var(--bg-well);
@@ -15,7 +15,7 @@
 
 .pet-name {
   color: var(--ink-primary);
-  font-size: 30rpx;
+  font-size: 15px;
   font-weight: 700;
   line-height: 1.35;
 }
@@ -23,37 +23,37 @@
 .pet-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 8rpx;
-  margin-top: 10rpx;
+  gap: 6px;
+  margin-top: 6px;
 }
 
 .pet-tag {
-  padding: 4rpx 14rpx;
+  padding: 2px 8px;
   border-radius: var(--radius-pill);
   color: var(--amber);
   background: var(--amber-soft);
-  font-size: 22rpx;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .pet-note {
-  margin-top: 10rpx;
+  margin-top: 6px;
   line-height: 1.55;
 }
 
 .task-facts {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 16rpx;
-  margin-top: 20rpx;
+  gap: 10px;
+  margin-top: 12px;
 }
 
 .fact {
   display: flex;
   align-items: flex-start;
-  gap: 12rpx;
-  padding: 20rpx;
-  border: 1rpx solid var(--border-subtle);
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
   box-shadow: var(--shadow-xs);
@@ -63,112 +63,112 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48rpx;
-  height: 48rpx;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
   border-radius: var(--radius-sm);
   background: var(--bg-canvas);
 }
 
 .fact-svg {
-  width: 28rpx;
-  height: 28rpx;
+  width: 16px;
+  height: 16px;
 }
 
 .fact-value {
-  margin-top: 4rpx;
+  margin-top: 2px;
   color: var(--ink-primary);
-  font-size: 24rpx;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.4;
 }
 
 .checklist-card {
-  margin-top: 20rpx;
+  margin-top: 12px;
 }
 
 .check-item {
   display: flex;
   align-items: center;
-  gap: 12rpx;
-  padding: 10rpx 0;
+  gap: 8px;
+  padding: 6px 0;
   color: var(--ink-primary);
-  font-size: 26rpx;
+  font-size: 14px;
 }
 
 .check-mark-dot {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32rpx;
-  height: 32rpx;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: var(--brand-sage-soft);
   color: var(--brand-sage-dark);
-  font-size: 20rpx;
+  font-size: 11px;
   font-weight: 700;
   flex-shrink: 0;
 }
 
 .task-note {
-  margin-top: 16rpx;
-  padding: 20rpx 24rpx;
+  margin-top: 10px;
+  padding: 12px;
   border-radius: var(--radius-md);
   color: var(--ink-secondary);
   background: var(--bg-canvas);
-  font-size: 24rpx;
+  font-size: 13px;
   line-height: 1.6;
 }
 
 .privacy-note {
   display: flex;
   align-items: flex-start;
-  gap: 12rpx;
-  margin: 20rpx 4rpx;
+  gap: 8px;
+  margin: 12px 2px;
   color: var(--ink-secondary);
-  font-size: 24rpx;
+  font-size: 13px;
   line-height: 1.55;
 }
 
 .privacy-svg {
-  width: 28rpx;
-  height: 28rpx;
-  margin-top: 4rpx;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
   flex-shrink: 0;
 }
 
 .quote-card {
-  margin-top: 12rpx;
+  margin-top: 8px;
 }
 
 .quote-head {
   align-items: flex-start;
-  gap: 12rpx;
+  gap: 8px;
 }
 
 .quote-label {
-  margin-bottom: 4rpx;
+  margin-bottom: 2px;
 }
 
 .price-editor {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 28rpx;
-  margin: 28rpx 0 24rpx;
+  gap: 16px;
+  margin: 16px 0 14px;
 }
 
 .price-step {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 76rpx;
-  height: 76rpx;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   color: var(--brand-sage-dark);
   background: var(--brand-sage-soft);
-  border: 1rpx solid var(--border-sage);
-  font-size: 36rpx;
+  border: 1px solid var(--border-sage);
+  font-size: 20px;
   font-weight: 700;
   transition:
     transform 0.12s var(--ease-out),
@@ -179,25 +179,25 @@
   display: flex;
   align-items: baseline;
   justify-content: center;
-  min-width: 224rpx;
-  padding: 8rpx 20rpx;
-  border-bottom: 3rpx solid var(--brand-sage);
+  min-width: 120px;
+  padding: 4px 12px;
+  border-bottom: 2px solid var(--brand-sage);
 }
 
 .price-yen {
   color: var(--brand-sage-dark);
-  font-size: 32rpx;
+  font-size: 18px;
   font-weight: 700;
 }
 
 .price-input {
-  width: 164rpx;
-  height: 76rpx;
-  min-height: 76rpx;
+  width: 88px;
+  height: 44px;
+  min-height: 44px;
   color: var(--brand-sage-dark);
-  font-size: 56rpx;
+  font-size: 28px;
   font-weight: 800;
-  line-height: 76rpx;
+  line-height: 44px;
   text-align: center;
 }
 
@@ -205,16 +205,16 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin-bottom: 20rpx;
-  padding: 22rpx 26rpx;
-  border: 1rpx solid var(--border-sage);
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-sage);
   border-radius: var(--radius-md);
   background: var(--brand-sage-soft);
 }
 
 .direct-price-value {
   color: var(--brand-sage-dark);
-  font-size: 46rpx;
+  font-size: 24px;
   font-weight: 800;
   line-height: 1.1;
 }
@@ -222,7 +222,7 @@
 .earnings-row {
   display: flex;
   align-items: center;
-  padding: 20rpx 12rpx;
+  padding: 12px 8px;
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
 }
@@ -233,9 +233,9 @@
 }
 
 .earning-value {
-  margin-top: 6rpx;
+  margin-top: 4px;
   color: var(--ink-primary);
-  font-size: 28rpx;
+  font-size: 15px;
   font-weight: 700;
 }
 
@@ -244,35 +244,35 @@
 }
 
 .earning-divider {
-  width: 1rpx;
-  height: 44rpx;
+  width: 1px;
+  height: 24px;
   background: var(--border-subtle);
 }
 
 .tier-hint {
-  margin-top: 10rpx;
+  margin-top: 6px;
   text-align: center;
 }
 
 .message-label {
-  margin: 28rpx 0 12rpx;
+  margin: 16px 0 8px;
   color: var(--ink-primary);
-  font-size: 26rpx;
+  font-size: 13px;
   font-weight: 700;
 }
 
 .message-input {
-  height: 156rpx;
-  min-height: 156rpx;
+  height: 84px;
+  min-height: 84px;
 }
 
 .identity-warning {
   display: flex;
   align-items: center;
-  gap: 16rpx;
-  margin-top: 24rpx;
-  padding: 20rpx 24rpx;
-  border: 1rpx solid var(--border-danger);
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-danger);
   border-radius: var(--radius-md);
   background: var(--danger-soft);
   transition:
@@ -281,21 +281,21 @@
 }
 
 .identity-warn-svg {
-  width: 36rpx;
-  height: 36rpx;
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
 }
 
 .identity-link {
   flex-shrink: 0;
   color: var(--danger);
-  font-size: 24rpx;
+  font-size: 13px;
   font-weight: 700;
 }
 
 .consent-list {
-  margin-top: 20rpx;
-  padding: 12rpx 16rpx;
+  margin-top: 12px;
+  padding: 8px 10px;
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
 }
@@ -303,8 +303,8 @@
 .consent-row {
   display: flex;
   align-items: flex-start;
-  gap: 14rpx;
-  padding: 14rpx 8rpx;
+  gap: 8px;
+  padding: 8px 4px;
   border-radius: var(--radius-sm);
   line-height: 1.55;
   transition: background 0.12s var(--ease-out);
@@ -314,14 +314,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40rpx;
-  height: 40rpx;
+  width: 22px;
+  height: 22px;
   flex-shrink: 0;
-  margin-top: 2rpx;
+  margin-top: 1px;
   border-radius: 50%;
   background: var(--bg-well);
   color: transparent;
-  font-size: 22rpx;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -334,27 +334,38 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  min-height: 56rpx;
-  padding: 4rpx 8rpx;
+  min-height: 32px;
+  padding: 2px 4px;
   color: var(--brand-sage-dark);
-  font-size: 24rpx;
+  font-size: 13px;
   font-weight: 600;
 }
 
 .quote-submit {
-  margin-top: 24rpx;
+  margin-top: 14px;
 }
 
 .decline-btn {
-  margin-top: 16rpx;
+  margin-top: 10px;
 }
 
 .quote-rule {
-  margin-top: 14rpx;
+  margin-top: 8px;
   line-height: 1.5;
   text-align: center;
 }
 
 .done-card {
-  margin-top: 12rpx;
+  margin-top: 8px;
+}
+
+@media (min-width: 600px) {
+  .student-task-page {
+    max-width: 760px;
+  }
+
+  .task-facts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
 }

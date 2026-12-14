@@ -1,4 +1,4 @@
-import type { AppTheme } from "./wx-compat.js";
+import type { AppTheme, ViewportMetrics } from "./wx-compat.js";
 
 export type AppInstance = {
   authPromise?: null | Promise<string>;
@@ -49,6 +49,7 @@ type AppGlobalData = {
   profile: AuthProfile | null;
   theme: AppTheme;
   token: string;
+  viewport: ViewportMetrics;
 };
 
 type ErrorPayload = {

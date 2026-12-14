@@ -1,17 +1,17 @@
 .filter-scroll {
-  width: calc(100% + 64rpx);
-  margin: 0 0 24rpx -32rpx;
+  width: calc(100% + var(--page-gutter) * 2);
+  margin: 0 0 14px calc(var(--page-gutter) * -1);
 }
 
 .filter-row {
   display: flex;
   width: max-content;
-  gap: 12rpx;
-  padding: 4rpx 32rpx 8rpx;
+  gap: 8px;
+  padding: 2px var(--page-gutter) 4px;
 }
 
 .filter-chip {
-  min-width: 132rpx;
+  min-width: 68px;
   flex-shrink: 0;
   text-align: center;
 }
@@ -19,14 +19,14 @@
 .order-list {
   display: flex;
   flex-direction: column;
-  gap: 20rpx;
+  gap: 12px;
 }
 
 .order-card {
   display: flex;
   align-items: center;
-  gap: 20rpx;
-  padding: 24rpx;
+  gap: 12px;
+  padding: 14px;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
@@ -35,45 +35,75 @@
 .order-main {
   display: flex;
   flex-direction: column;
-  gap: 10rpx;
+  gap: 6px;
 }
 
 .order-top {
-  gap: 12rpx;
+  gap: 8px;
 }
 
 .order-name {
-  max-width: 310rpx;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--ink-primary);
-  font-size: 28rpx;
+  font-size: 14px;
   font-weight: 700;
 }
 
 .order-time {
-  gap: 8rpx;
+  gap: 6px;
   color: var(--ink-secondary);
-  font-size: 24rpx;
+  font-size: 13px;
 }
 
 .order-foot {
-  margin-top: 4rpx;
-  padding-top: 12rpx;
-  border-top: 1rpx solid var(--border-subtle);
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .order-price {
-  font-size: 28rpx;
+  font-size: 14px;
 }
 
 .bid-count {
   color: var(--brand-warm-dark);
-  font-size: 24rpx;
+  font-size: 13px;
   font-weight: 700;
 }
 
 .empty-state {
-  margin-top: 24rpx;
+  margin-top: 12px;
+}
+
+@media (min-width: 600px) {
+  .filter-scroll {
+    width: 100%;
+    margin: 0 0 16px;
+  }
+
+  .filter-row {
+    width: auto;
+    flex-wrap: wrap;
+    padding: 2px 0 4px;
+  }
+
+  .order-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .order-card {
+    padding: 16px;
+  }
+}
+
+@media (min-width: 880px) {
+  .order-list {
+    gap: 16px;
+  }
 }

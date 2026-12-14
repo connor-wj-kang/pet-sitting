@@ -2,8 +2,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 40rpx 28rpx 32rpx;
-  border: 1rpx solid var(--border-amber);
+  padding: 22px 16px 18px;
+  border: 1px solid var(--border-amber);
   border-radius: var(--radius-lg);
   background: linear-gradient(
     155deg,
@@ -15,8 +15,8 @@
 
 .avatar-button {
   position: relative;
-  width: 176rpx;
-  height: 176rpx;
+  width: 88px;
+  height: 88px;
   padding: 0;
   overflow: visible;
   border-radius: 50%;
@@ -26,9 +26,9 @@
 }
 
 .avatar-image {
-  width: 176rpx;
-  height: 176rpx;
-  border: 8rpx solid var(--bg-surface);
+  width: 88px;
+  height: 88px;
+  border: 4px solid var(--bg-surface);
   border-radius: 50%;
   background: var(--bg-well);
   box-shadow: var(--shadow-float);
@@ -40,57 +40,73 @@
   justify-content: center;
   color: var(--ink-on-accent);
   background: var(--brand-warm);
-  font-size: 58rpx;
+  font-size: 28px;
   font-weight: 700;
 }
 
 .camera-badge {
   position: absolute;
   right: 0;
-  bottom: 4rpx;
+  bottom: 2px;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 56rpx;
-  height: 56rpx;
-  border: 4rpx solid var(--bg-surface);
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--bg-surface);
   border-radius: 50%;
   background: var(--brand-sage-soft);
   box-shadow: var(--shadow-xs);
 }
 
 .camera-badge-svg {
-  width: 30rpx;
-  height: 30rpx;
+  width: 15px;
+  height: 15px;
 }
 
 .avatar-title {
-  margin-top: 24rpx;
+  margin-top: 12px;
   color: var(--ink-primary);
-  font-size: 32rpx;
+  font-size: 16px;
   font-weight: 700;
 }
 
 .avatar-desc {
-  margin-top: 8rpx;
+  margin-top: 4px;
   text-align: center;
 }
 
 .form-card {
-  margin-top: 24rpx;
+  margin-top: 14px;
 }
 
 .field-prompt {
   color: var(--ink-primary);
-  font-size: 28rpx;
+  font-size: 14px;
   font-weight: 700;
-  margin-bottom: 16rpx;
+  margin-bottom: 10px;
 }
 
 .field-hint {
-  margin-top: 16rpx;
+  margin-top: 10px;
 }
 
 .save-button {
-  margin-top: 32rpx;
+  margin-top: 18px;
+}
+
+@media (min-width: 600px) {
+  .profile-page {
+    max-width: 560px;
+  }
+
+  .avatar-hero {
+    padding: 28px 24px 22px;
+  }
+
+  .save-button {
+    max-width: 320px;
+    margin-left: auto;
+    margin-right: auto;
+  }
 }

@@ -1,40 +1,40 @@
 .error-card {
-  margin-top: 24rpx;
+  margin-top: 12px;
 }
 
 .greeting-block {
-  padding: 4rpx 4rpx 0;
+  padding: 2px 2px 0;
 }
 
 .greeting-top {
-  gap: 12rpx;
+  gap: 8px;
 }
 
 .greeting-kicker {
-  gap: 8rpx;
+  gap: 6px;
   color: var(--brand-warm-dark);
-  font-size: 24rpx;
+  font-size: 13px;
   font-weight: 600;
 }
 
 .greeting-paw {
-  width: 28rpx;
-  height: 28rpx;
+  width: 16px;
+  height: 16px;
   flex-shrink: 0;
 }
 
 .location-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6rpx;
-  max-width: 300rpx;
-  min-height: 56rpx;
-  padding: 6rpx 18rpx;
-  border: 1rpx solid var(--border-subtle);
+  gap: 4px;
+  max-width: 172px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pill);
   background: var(--bg-surface);
   color: var(--ink-secondary);
-  font-size: 22rpx;
+  font-size: 12px;
   font-weight: 600;
   box-shadow: var(--shadow-xs);
   transition:
@@ -49,24 +49,24 @@
 }
 
 .location-pin {
-  width: 24rpx;
-  height: 24rpx;
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
 }
 
 .greeting-title {
-  margin-top: 12rpx;
+  margin-top: 8px;
   color: var(--ink-primary);
-  font-size: 38rpx;
+  font-size: 20px;
   font-weight: 700;
   line-height: 1.3;
-  letter-spacing: -0.4rpx;
+  letter-spacing: -0.3px;
 }
 
 .greeting-subtitle {
-  margin-top: 8rpx;
+  margin-top: 4px;
   color: var(--ink-secondary);
-  font-size: 24rpx;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -74,15 +74,15 @@
 .bento-grid {
   display: grid;
   grid-template-columns: 1.18fr 1fr;
-  gap: 20rpx;
-  margin-top: 28rpx;
+  gap: 12px;
+  margin-top: 16px;
 }
 
 .bento-main {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1rpx solid var(--border-warm);
+  border: 1px solid var(--border-warm);
   border-radius: var(--radius-lg);
   background: linear-gradient(
     180deg,
@@ -97,8 +97,8 @@
 
 .bento-photo-wrap {
   position: relative;
-  height: 204rpx;
-  padding: 12rpx 12rpx 0;
+  height: 108px;
+  padding: 8px 8px 0;
 }
 
 .bento-photo {
@@ -110,40 +110,40 @@
 
 .bento-float-tag {
   position: absolute;
-  left: 24rpx;
-  bottom: 12rpx;
+  left: 14px;
+  bottom: 8px;
   display: inline-flex;
   align-items: center;
-  gap: 6rpx;
-  padding: 6rpx 14rpx;
+  gap: 4px;
+  padding: 3px 8px;
   border-radius: var(--radius-pill);
   background: var(--bg-overlay);
   color: var(--brand-warm-dark);
-  font-size: 22rpx;
+  font-size: 12px;
   font-weight: 600;
   box-shadow: var(--shadow-xs);
 }
 
 .bento-tag-icon {
-  width: 24rpx;
-  height: 24rpx;
+  width: 13px;
+  height: 13px;
 }
 
 .bento-main-body {
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: 20rpx 24rpx 24rpx;
+  padding: 12px;
 }
 
 .bento-main-title {
   color: var(--ink-primary);
-  font-size: 32rpx;
+  font-size: 16px;
   font-weight: 700;
 }
 
 .bento-main-desc {
-  margin-top: 6rpx;
+  margin-top: 4px;
 }
 
 .bento-cta-pill {
@@ -151,11 +151,11 @@
   align-items: center;
   align-self: flex-start;
   margin-top: auto;
-  padding: 12rpx 22rpx;
+  padding: 7px 12px;
   border-radius: var(--radius-pill);
   background: var(--brand-warm);
   color: var(--ink-on-accent);
-  font-size: 24rpx;
+  font-size: 12px;
   font-weight: 600;
   box-shadow: var(--shadow-btn-warm);
 }
@@ -163,15 +163,15 @@
 .bento-side {
   display: flex;
   flex-direction: column;
-  gap: 20rpx;
+  gap: 12px;
 }
 
 .bento-walk {
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: 24rpx;
-  border: 1rpx solid var(--border-sage);
+  padding: 14px;
+  border: 1px solid var(--border-sage);
   border-radius: var(--radius-lg);
   background: linear-gradient(
     155deg,
@@ -188,40 +188,42 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 72rpx;
-  height: 72rpx;
+  width: 38px;
+  height: 38px;
   border-radius: var(--radius-md);
   background: var(--bg-surface);
   box-shadow: var(--shadow-xs);
 }
 
 .bento-icon-svg {
-  width: 44rpx;
-  height: 44rpx;
+  width: 22px;
+  height: 22px;
 }
 
 .bento-side-title {
-  margin-top: 16rpx;
+  margin-top: 10px;
   color: var(--ink-primary);
-  font-size: 30rpx;
+  font-size: 15px;
   font-weight: 700;
 }
 
 .bento-side-desc {
-  margin-top: 6rpx;
+  margin-top: 4px;
 }
 
 .bento-side-link {
   margin-top: auto;
-  padding-top: 12rpx;
+  padding-top: 8px;
   color: var(--brand-sage-dark);
-  font-size: 24rpx;
+  font-size: 13px;
   font-weight: 700;
 }
 
 .bento-trust {
-  padding: 22rpx 24rpx;
-  border: 1rpx solid var(--border-amber);
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  border: 1px solid var(--border-amber);
   border-radius: var(--radius-lg);
   background: var(--bg-cream);
   transition:
@@ -230,26 +232,26 @@
 }
 
 .bento-trust-head {
-  gap: 10rpx;
+  gap: 6px;
 }
 
 .bento-trust-svg {
-  width: 32rpx;
-  height: 32rpx;
+  width: 18px;
+  height: 18px;
 }
 
 .bento-trust-title {
   color: var(--ink-primary);
-  font-size: 28rpx;
+  font-size: 15px;
   font-weight: 700;
 }
 
 .bento-trust-desc {
-  margin-top: 6rpx;
+  margin-top: 4px;
 }
 
 .bento-trust-more {
-  margin-top: 10rpx;
+  margin-top: 6px;
   color: var(--amber);
   font-weight: 600;
 }
@@ -258,14 +260,14 @@
 .task-stack {
   display: flex;
   flex-direction: column;
-  gap: 16rpx;
+  gap: 10px;
 }
 
 .active-task {
   display: flex;
   align-items: center;
-  gap: 20rpx;
-  padding: 24rpx;
+  gap: 12px;
+  padding: 14px;
   background: linear-gradient(
     135deg,
     var(--bg-surface) 0%,
@@ -279,30 +281,31 @@
 .active-task-body {
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 4px;
 }
 
 .active-task-top {
-  gap: 12rpx;
+  gap: 8px;
 }
 
 .active-task-name {
-  max-width: 300rpx;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 28rpx;
+  font-size: 14px;
   font-weight: 700;
   color: var(--ink-primary);
 }
 
 .active-task-price {
-  font-size: 28rpx;
+  font-size: 14px;
 }
 
 .bid-count {
   color: var(--brand-warm-dark);
-  font-size: 24rpx;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -310,8 +313,8 @@
 .match-prompt-card {
   display: flex;
   align-items: center;
-  gap: 16rpx;
-  padding: 24rpx;
+  gap: 10px;
+  padding: 14px;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
@@ -321,51 +324,51 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 72rpx;
-  height: 72rpx;
+  width: 38px;
+  height: 38px;
   border-radius: var(--radius-md);
   background: var(--brand-warm-soft);
   flex-shrink: 0;
 }
 
 .prompt-pin {
-  width: 40rpx;
-  height: 40rpx;
+  width: 20px;
+  height: 20px;
 }
 
 .prompt-desc {
-  margin-top: 4rpx;
+  margin-top: 2px;
 }
 
 .prompt-go {
   color: var(--brand-warm-dark);
-  font-size: 24rpx;
+  font-size: 13px;
   font-weight: 700;
   flex-shrink: 0;
 }
 
 .match-sub-hint {
-  margin: -8rpx 4rpx 16rpx;
+  margin: -4px 2px 10px;
 }
 
 .h-scroll {
-  width: calc(100% + 64rpx);
-  margin-left: -32rpx;
+  width: calc(100% + var(--page-gutter) * 2);
+  margin-left: calc(var(--page-gutter) * -1);
 }
 
 .h-row {
   display: flex;
   width: max-content;
-  gap: 20rpx;
-  padding: 4rpx 32rpx 16rpx;
+  gap: 12px;
+  padding: 2px var(--page-gutter) 10px;
 }
 
 .sitter-card {
   display: flex;
   flex-direction: column;
-  width: 472rpx;
+  width: 244px;
   flex-shrink: 0;
-  padding: 24rpx;
+  padding: 14px;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
@@ -383,27 +386,27 @@
 
 .top-rec-pill {
   align-self: flex-start;
-  margin-bottom: 14rpx;
-  padding: 4rpx 14rpx;
+  margin-bottom: 8px;
+  padding: 2px 8px;
   border-radius: var(--radius-pill);
   background: var(--amber-soft);
   color: var(--amber);
-  font-size: 22rpx;
+  font-size: 12px;
   font-weight: 700;
 }
 
 .sitter-head {
-  gap: 16rpx;
+  gap: 10px;
 }
 
 .sitter-avatar {
-  width: 88rpx;
-  height: 88rpx;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
 }
 
 .sitter-name {
-  font-size: 30rpx;
+  font-size: 15px;
   font-weight: 700;
   color: var(--ink-primary);
 }
@@ -415,12 +418,12 @@
 .sitter-badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 10rpx;
-  margin-top: 14rpx;
+  gap: 6px;
+  margin-top: 8px;
 }
 
 .sitter-intro {
-  margin-top: 12rpx;
+  margin-top: 8px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -429,50 +432,50 @@
 
 .sitter-foot {
   margin-top: auto;
-  padding-top: 16rpx;
-  border-top: 1rpx solid var(--border-subtle);
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .sitter-cta-pill {
-  padding: 8rpx 20rpx;
+  padding: 5px 12px;
   border-radius: var(--radius-pill);
   background: var(--brand-warm-soft);
   color: var(--brand-warm-dark);
-  font-size: 24rpx;
+  font-size: 12px;
   font-weight: 700;
 }
 
 /* 首页底部实时照护地图模块 */
 .live-map-section {
-  margin-bottom: 12rpx;
+  margin-bottom: 8px;
 }
 
 .live-map-card {
-  padding: 24rpx;
+  padding: 14px;
 }
 
 .live-nurse-row {
-  gap: 16rpx;
+  gap: 10px;
 }
 
 .live-avatar {
-  width: 84rpx;
-  height: 84rpx;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
 }
 
 .live-pct {
-  padding: 6rpx 16rpx;
+  padding: 4px 10px;
   border-radius: var(--radius-pill);
   background: var(--brand-sage-soft);
   color: var(--brand-sage-dark);
-  font-size: 24rpx;
+  font-size: 12px;
   font-weight: 700;
 }
 
 .progress-track {
-  height: 14rpx;
-  margin-top: 20rpx;
+  height: 8px;
+  margin-top: 12px;
   border-radius: var(--radius-pill);
   background: var(--bg-well);
   overflow: hidden;
@@ -485,12 +488,12 @@
 }
 
 .progress-desc {
-  margin-top: 10rpx;
+  margin-top: 6px;
 }
 
 .map-frame {
-  margin-top: 16rpx;
-  border: 1rpx solid var(--border-subtle);
+  margin-top: 10px;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--bg-well);
@@ -498,18 +501,18 @@
 
 .live-map {
   width: 100%;
-  height: 320rpx;
+  height: 176px;
 }
 
 .live-map-foot {
-  margin-top: 16rpx;
-  padding-top: 14rpx;
-  border-top: 1rpx solid var(--border-subtle);
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .live-detail-link {
   color: var(--brand-warm-dark);
-  font-size: 24rpx;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -517,14 +520,14 @@
 .guarantee-sheet-list {
   display: flex;
   flex-direction: column;
-  gap: 16rpx;
+  gap: 10px;
 }
 
 .guarantee-sheet-item {
   display: flex;
   align-items: flex-start;
-  gap: 16rpx;
-  padding: 22rpx 24rpx;
+  gap: 10px;
+  padding: 12px 14px;
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
 }
@@ -533,8 +536,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 68rpx;
-  height: 68rpx;
+  width: 36px;
+  height: 36px;
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
   box-shadow: var(--shadow-xs);
@@ -542,16 +545,16 @@
 }
 
 .guarantee-svg {
-  width: 40rpx;
-  height: 40rpx;
+  width: 20px;
+  height: 20px;
 }
 
 .guarantee-desc {
-  margin-top: 6rpx;
+  margin-top: 4px;
 }
 
 .sheet-done-btn {
-  margin-top: 28rpx;
+  margin-top: 16px;
 }
 
 /* 温馨手账风底部贴纸收尾 */
@@ -559,20 +562,20 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-top: 52rpx;
-  padding: 12rpx 0 8rpx;
+  margin-top: 28px;
+  padding: 8px 0 4px;
 }
 
 .cozy-sticker-row {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 18rpx;
+  gap: 10px;
 }
 
 .cozy-sticker {
-  width: 76rpx;
-  height: 76rpx;
+  width: 38px;
+  height: 38px;
   opacity: 0.9;
 }
 
@@ -581,26 +584,169 @@
 }
 
 .cozy-sticker-b {
-  width: 66rpx;
-  height: 66rpx;
-  transform: translateY(-6rpx) rotate(6deg);
+  width: 34px;
+  height: 34px;
+  transform: translateY(-3px) rotate(6deg);
 }
 
 .cozy-sticker-c {
-  width: 82rpx;
-  height: 62rpx;
+  width: 42px;
+  height: 32px;
   transform: rotate(-6deg);
 }
 
 .cozy-sticker-d {
-  width: 72rpx;
-  height: 72rpx;
-  transform: translateY(-4rpx) rotate(8deg);
+  width: 36px;
+  height: 36px;
+  transform: translateY(-2px) rotate(8deg);
 }
 
 .cozy-caption {
-  margin-top: 14rpx;
-  letter-spacing: 1rpx;
+  margin-top: 8px;
+  letter-spacing: 0.5px;
+}
+
+/* iPhone Duo Unfolded Portrait (626pt) & iPad Portrait (744-834pt) */
+@media (min-width: 600px) {
+  .location-pill {
+    max-width: 240px;
+  }
+
+  .greeting-title {
+    font-size: 23px;
+  }
+
+  .bento-grid {
+    grid-template-columns: 1.15fr 1fr;
+    gap: 16px;
+    margin-top: 20px;
+  }
+
+  .bento-photo-wrap {
+    height: 160px;
+    padding: 10px 10px 0;
+  }
+
+  .bento-main-body {
+    padding: 16px;
+  }
+
+  .bento-main-title {
+    font-size: 18px;
+  }
+
+  .bento-cta-pill {
+    margin-top: 16px;
+    padding: 9px 16px;
+    font-size: 13px;
+  }
+
+  .bento-side {
+    gap: 16px;
+  }
+
+  .bento-walk,
+  .bento-trust {
+    padding: 18px;
+  }
+
+  .bento-side-title,
+  .bento-trust-title {
+    font-size: 16px;
+  }
+
+  .task-stack {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .h-scroll {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .h-row {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    padding: 2px 0 8px;
+  }
+
+  .sitter-card {
+    width: auto;
+    min-width: 0;
+    padding: 16px;
+  }
+
+  .sitter-foot {
+    padding-top: 12px;
+    margin-top: 14px;
+  }
+
+  .live-map {
+    height: 224px;
+  }
+}
+
+/* iPhone Duo Unfolded Landscape (890x626pt) & iPad Landscape (1024-1366pt) */
+@media (min-width: 880px) {
+  .greeting-title {
+    font-size: 25px;
+  }
+
+  .bento-grid {
+    grid-template-columns: 1.65fr 1.85fr;
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  .bento-main {
+    flex-direction: row;
+    align-items: stretch;
+  }
+
+  .bento-photo-wrap {
+    width: 46%;
+    min-width: 168px;
+    height: auto;
+    min-height: 172px;
+    padding: 12px 0 12px 12px;
+  }
+
+  .bento-float-tag {
+    left: 20px;
+    bottom: 20px;
+  }
+
+  .bento-main-body {
+    padding: 18px 18px 18px 16px;
+  }
+
+  .bento-cta-pill {
+    margin-top: auto;
+  }
+
+  .bento-side {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .bento-trust-more {
+    margin-top: auto;
+    padding-top: 12px;
+  }
+
+  .h-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .live-map {
+    height: 260px;
+  }
 }
 
 @media (prefers-color-scheme: dark) {

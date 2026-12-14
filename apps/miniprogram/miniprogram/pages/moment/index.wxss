@@ -1,62 +1,62 @@
 .keepsake-skeleton-media {
-  height: 360rpx;
-  margin: 20rpx 0;
+  height: 184px;
+  margin: 12px 0;
 }
 
 .error-box {
-  margin-top: 32rpx;
+  margin-top: 16px;
 }
 
 .keepsake-outer {
-  padding: 16rpx;
-  border: 1rpx solid var(--border-subtle);
+  padding: 10px;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sheet);
   background: var(--mood-bg, var(--bg-canvas));
   box-shadow: var(--shadow-float);
 }
 
 .keepsake-card {
-  padding: 32rpx 28rpx 28rpx;
+  padding: 18px 16px 16px;
   border-radius: var(--radius-lg);
   background: var(--bg-surface);
 }
 
 .keepsake-head {
-  gap: 12rpx;
+  gap: 8px;
 }
 
 .date-en {
   color: var(--mood-accent, var(--ink-primary));
-  font-size: 28rpx;
+  font-size: 14px;
   font-weight: 800;
-  letter-spacing: 1rpx;
+  letter-spacing: 0.5px;
 }
 
 .stamp-badge {
-  gap: 8rpx;
-  padding: 10rpx 20rpx;
+  gap: 6px;
+  padding: 5px 12px;
   border-radius: var(--radius-pill);
   background: var(--mood-accent-soft, var(--bg-well));
   color: var(--mood-accent, var(--ink-secondary));
-  font-size: 24rpx;
+  font-size: 12px;
   font-weight: 700;
 }
 
 .stamp-icon {
-  width: 30rpx;
-  height: 30rpx;
+  width: 16px;
+  height: 16px;
 }
 
 .head-divider {
-  height: 1rpx;
-  margin: 20rpx 0 24rpx;
+  height: 1px;
+  margin: 12px 0 14px;
   background: var(--border-subtle);
 }
 
 .keepsake-photos {
   display: grid;
-  gap: 12rpx;
-  margin-bottom: 24rpx;
+  gap: 8px;
+  margin-bottom: 14px;
 }
 
 .keepsake-photos-1 {
@@ -64,7 +64,7 @@
 }
 
 .keepsake-photos-1 .keepsake-img {
-  height: 480rpx;
+  height: 248px;
 }
 
 .keepsake-photos-multi {
@@ -72,7 +72,7 @@
 }
 
 .keepsake-photos-multi .keepsake-img {
-  height: 280rpx;
+  height: 148px;
 }
 
 .keepsake-img {
@@ -82,8 +82,8 @@
 }
 
 .keepsake-letter {
-  margin-bottom: 24rpx;
-  padding: 40rpx 32rpx 36rpx;
+  margin-bottom: 14px;
+  padding: 20px 18px 18px;
   border-radius: var(--radius-md);
   background: var(--mood-bg, var(--bg-canvas));
 }
@@ -92,66 +92,80 @@
   display: block;
   color: var(--mood-accent, var(--ink-secondary));
   font-family: Georgia, serif;
-  font-size: 76rpx;
+  font-size: 38px;
   line-height: 0.7;
   opacity: 0.32;
-  margin-bottom: 14rpx;
+  margin-bottom: 8px;
 }
 
 .letter-body {
   display: block;
   color: var(--ink-primary);
-  font-size: 30rpx;
+  font-size: 15px;
   line-height: 1.78;
 }
 
 .keepsake-text-wrap {
-  margin-bottom: 24rpx;
+  margin-bottom: 14px;
 }
 
 .keepsake-pet-title {
-  margin-bottom: 10rpx;
+  margin-bottom: 6px;
   color: var(--ink-primary);
-  font-size: 32rpx;
+  font-size: 16px;
   font-weight: 700;
 }
 
 .keepsake-body {
   display: block;
   color: var(--ink-secondary);
-  font-size: 28rpx;
+  font-size: 14px;
   line-height: 1.7;
 }
 
 .keepsake-footer {
-  padding-top: 20rpx;
-  border-top: 1rpx dashed var(--border-strong);
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-strong);
 }
 
 .footer-brand {
-  gap: 8rpx;
+  gap: 6px;
 }
 
 .footer-paw {
-  width: 26rpx;
-  height: 26rpx;
+  width: 14px;
+  height: 14px;
 }
 
 .quiet-hint {
-  margin-top: 24rpx;
+  margin-top: 14px;
   text-align: center;
   color: var(--ink-tertiary);
-  font-size: 22rpx;
+  font-size: 12px;
 }
 
 .detail-actions {
   display: flex;
-  gap: 16rpx;
-  margin-top: 28rpx;
+  gap: 10px;
+  margin-top: 16px;
 }
 
 .action-btn {
   flex: 1;
+}
+
+@media (min-width: 600px) {
+  .moment-detail-page {
+    max-width: 560px;
+  }
+
+  .keepsake-card {
+    padding: 24px 22px 20px;
+  }
+
+  .keepsake-photos-1 .keepsake-img {
+    height: 300px;
+  }
 }
 
 @media (prefers-color-scheme: dark) {

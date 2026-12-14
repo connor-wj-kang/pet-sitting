@@ -1,24 +1,26 @@
-<view class="tabbar {{role === 'student' ? 'tabbar-student' : ''}}" aria-role="tablist">
-    <view
-        wx:for="{{tabs}}"
-        wx:key="key"
-        class="tab-item {{active === item.key ? 'tab-active' : ''}}"
-        hover-class="tab-item-hover"
-        data-url="{{item.url}}"
-        data-key="{{item.key}}"
-        bindtap="onTap"
-        aria-role="tab"
-        aria-selected="{{active === item.key}}"
-        aria-label="{{item.label}}"
-    >
-        <view class="tab-icon-halo {{active === item.key ? 'tab-icon-halo-active' : ''}}">
-            <image
-                class="tab-icon-img"
-                src="{{active === item.key ? item.activeIcon : item.icon}}"
-                mode="aspectFit"
-            />
+<view class="tabbar-dock" style="left: {{safeAreaLeft}}px; right: {{safeAreaRight}}px;">
+    <view class="tabbar {{role === 'student' ? 'tabbar-student' : ''}}" aria-role="tablist">
+        <view
+            wx:for="{{tabs}}"
+            wx:key="key"
+            class="tab-item {{active === item.key ? 'tab-active' : ''}}"
+            hover-class="tab-item-hover"
+            data-url="{{item.url}}"
+            data-key="{{item.key}}"
+            bindtap="onTap"
+            aria-role="tab"
+            aria-selected="{{active === item.key}}"
+            aria-label="{{item.label}}"
+        >
+            <view class="tab-icon-halo {{active === item.key ? 'tab-icon-halo-active' : ''}}">
+                <image
+                    class="tab-icon-img"
+                    src="{{active === item.key ? item.activeIcon : item.icon}}"
+                    mode="aspectFit"
+                />
+            </view>
+            <text class="tab-label">{{item.label}}</text>
         </view>
-        <text class="tab-label">{{item.label}}</text>
     </view>
 </view>
 <view class="tabbar-space"></view>

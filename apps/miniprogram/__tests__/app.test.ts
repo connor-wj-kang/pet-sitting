@@ -11,6 +11,11 @@ type AppInstance = {
     profile: null | Record<string, unknown>;
     theme: "dark" | "light";
     token: string;
+    viewport: {
+      sizeClass: "compact" | "expanded" | "medium";
+      windowHeight: number;
+      windowWidth: number;
+    };
   };
   login: () => Promise<string>;
   logout: () => Promise<void>;
@@ -42,6 +47,7 @@ const loadAppModule = async ({
   envVersion = "release",
   getAccountInfoSync,
   loginFail = false,
+  onWindowResize,
   platform = "ios",
   storage = {},
   theme = "light",
@@ -50,6 +56,9 @@ const loadAppModule = async ({
   envVersion?: string;
   getAccountInfoSync?: () => unknown;
   loginFail?: boolean;
+  onWindowResize?: (
+    cb: (res: { size: { windowHeight: number; windowWidth: number } }) => void,
+  ) => void;
   platform?: string;
   storage?: Record<string, unknown>;
   theme?: "dark" | "light";
@@ -78,6 +87,7 @@ const loadAppModule = async ({
 
         options.success?.({ code: "wx-code-123" });
       },
+      onWindowResize,
       removeStorageSync: (key: string) => {
         store.delete(key);
       },
@@ -300,5 +310,34 @@ describe("miniprogram app.ts", () => {
 
     darkApp.app.onThemeChange({ theme: "dark" });
     expect(darkApp.app.globalData.theme).toBe("dark");
+  });
+
+  it("tracks viewport metrics and updates globalData.viewport on window resize", async () => {
+    let resizeHandler:
+      | ((res: { size: { windowHeight: number; windowWidth: number } }) => void)
+      | undefined;
+
+    const { app } = await loadAppModule({
+      onWindowResize: (cb) => {
+        resizeHandler = cb;
+      },
+    });
+
+    app.onLaunch();
+    expect(app.globalData.viewport.sizeClass).toBe("compact");
+
+    resizeHandler?.({ size: { windowHeight: 890, windowWidth: 626 } });
+    expect(app.globalData.viewport).toMatchObject({
+      sizeClass: "medium",
+      windowHeight: 890,
+      windowWidth: 626,
+    });
+
+    resizeHandler?.({ size: { windowHeight: 820, windowWidth: 1180 } });
+    expect(app.globalData.viewport).toMatchObject({
+      sizeClass: "expanded",
+      windowHeight: 820,
+      windowWidth: 1180,
+    });
   });
 });

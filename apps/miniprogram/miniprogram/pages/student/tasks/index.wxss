@@ -1,17 +1,17 @@
 .filter-scroll {
-  width: calc(100% + 64rpx);
-  margin: 0 0 24rpx -32rpx;
+  width: calc(100% + var(--page-gutter) * 2);
+  margin: 0 0 14px calc(var(--page-gutter) * -1);
 }
 
 .filter-row {
   display: flex;
   width: max-content;
-  gap: 12rpx;
-  padding: 4rpx 32rpx 8rpx;
+  gap: 8px;
+  padding: 2px var(--page-gutter) 4px;
 }
 
 .filter-chip {
-  min-width: 132rpx;
+  min-width: 68px;
   flex-shrink: 0;
   text-align: center;
 }
@@ -19,11 +19,13 @@
 .task-list {
   display: flex;
   flex-direction: column;
-  gap: 20rpx;
+  gap: 12px;
 }
 
 .student-task-card {
-  padding: 24rpx;
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
@@ -31,17 +33,17 @@
 
 .task-head {
   align-items: flex-start;
-  gap: 12rpx;
+  gap: 8px;
 }
 
 .task-name-row {
-  gap: 16rpx;
+  gap: 10px;
   min-width: 0;
 }
 
 .task-pet {
-  width: 88rpx;
-  height: 88rpx;
+  width: 46px;
+  height: 46px;
   border-radius: var(--radius-md);
   background: var(--bg-well);
   flex-shrink: 0;
@@ -56,27 +58,27 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--ink-primary);
-  font-size: 28rpx;
+  font-size: 14px;
 }
 
 .task-time {
-  gap: 6rpx;
-  margin-top: 6rpx;
+  gap: 4px;
+  margin-top: 4px;
 }
 
 .task-progress {
   display: flex;
   align-items: center;
-  gap: 12rpx;
-  margin-top: 20rpx;
-  padding: 16rpx 20rpx;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
   border-radius: var(--radius-sm);
   background: var(--bg-canvas);
 }
 
 .progress-dot {
-  width: 12rpx;
-  height: 12rpx;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--brand-sage);
   flex-shrink: 0;
@@ -90,10 +92,48 @@
 .progress-arrow {
   margin-left: auto;
   color: var(--ink-tertiary);
-  font-size: 30rpx;
+  font-size: 16px;
   flex-shrink: 0;
 }
 
 .state-block {
-  margin-top: 24rpx;
+  margin-top: 12px;
+}
+
+@media (min-width: 600px) {
+  .filter-scroll {
+    width: 100%;
+    margin: 0 0 16px;
+  }
+
+  .filter-row {
+    width: auto;
+    flex-wrap: wrap;
+    padding: 2px 0 4px;
+  }
+
+  .task-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    align-items: stretch;
+  }
+
+  .student-task-card {
+    padding: 16px;
+  }
+
+  .task-progress {
+    margin-top: auto;
+  }
+
+  .task-head + .task-progress {
+    margin-top: 12px;
+  }
+}
+
+@media (min-width: 880px) {
+  .task-list {
+    gap: 16px;
+  }
 }
