@@ -343,16 +343,19 @@ button::after {
   opacity: 0.62;
 }
 
-.btn-primary,
-.btn-secondary,
-.btn-sage,
-.btn-ghost,
-.btn-danger {
+button.btn-primary,
+button.btn-secondary,
+button.btn-sage,
+button.btn-ghost,
+button.btn-danger {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: center;
+  width: 100%;
   min-height: 46px;
+  margin-left: 0;
+  margin-right: 0;
   padding: 0 18px;
   border-radius: var(--radius-pill);
   font-size: 14px;
@@ -632,18 +635,26 @@ button::after {
 }
 
 .state-title {
+  align-self: stretch;
+  width: 100%;
   color: var(--ink-primary);
   font-size: 16px;
   font-weight: 700;
   line-height: 1.35;
+  text-align: center;
+  box-sizing: border-box;
 }
 
 .state-desc {
-  max-width: 320px;
+  align-self: stretch;
+  width: 100%;
   margin-top: 8px;
+  padding: 0 12px;
   color: var(--ink-secondary);
   font-size: 13px;
   line-height: 1.6;
+  text-align: center;
+  box-sizing: border-box;
 }
 
 .state-actions {
@@ -1213,6 +1224,10 @@ button::after {
   margin-left: auto;
   margin-right: auto;
   padding: 36px 28px;
+}
+
+.vp-md .state-desc {
+  padding: 0 56px;
 }
 
 .vp-md .guide-bar {

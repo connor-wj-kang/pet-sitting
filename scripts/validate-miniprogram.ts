@@ -1000,6 +1000,8 @@ const validateWxssDeclarations = (
 ): void => {
   let hasDisplayFlex = false;
   let hasFlexDirection = false;
+  let hasDashedOrDottedBorderStyle = false;
+  let hasPartialZeroBorderWidth = false;
 
   for (const [property, value] of declarations) {
     if (
@@ -1031,6 +1033,18 @@ const validateWxssDeclarations = (
 
     if (property === "flex-direction") {
       hasFlexDirection = true;
+    }
+
+    if (property === "border-style" && /\b(?:dashed|dotted)\b/i.test(value)) {
+      hasDashedOrDottedBorderStyle = true;
+    }
+
+    if (
+      property === "border-width" &&
+      /\s/.test(value) &&
+      /(?:^|\s)0(?:px|rpx)?(?:\s|$)/i.test(value)
+    ) {
+      hasPartialZeroBorderWidth = true;
     }
 
     if (property === "position" && /\b(?:-webkit-)?sticky\b/i.test(value)) {
@@ -1124,6 +1138,12 @@ const validateWxssDeclarations = (
   if (hasDisplayFlex && !hasFlexDirection) {
     throw new Error(
       `${filePath}: "${selector}" declares "display: flex" without an explicit "flex-direction"`,
+    );
+  }
+
+  if (hasDashedOrDottedBorderStyle && hasPartialZeroBorderWidth) {
+    throw new Error(
+      `${filePath}: "${selector}" combines dashed/dotted "border-style" with partial-zero "border-width" (renders a 4-sided rectangle border on Skyline); use a single-side solid border or divider view instead`,
     );
   }
 };

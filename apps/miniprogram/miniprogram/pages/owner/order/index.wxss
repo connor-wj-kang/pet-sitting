@@ -626,7 +626,8 @@
   box-sizing: border-box;
 }
 
-.chat-send {
+button.chat-send {
+  width: auto;
   min-height: 44px;
   padding: 0 18px;
   flex-shrink: 0;

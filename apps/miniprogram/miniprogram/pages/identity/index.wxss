@@ -4,16 +4,24 @@
 }
 
 .status-desc {
+  align-self: stretch;
+  width: 100%;
   margin-top: 8px;
   color: var(--ink-primary);
   font-size: 14px;
   font-weight: 600;
+  text-align: center;
+  box-sizing: border-box;
 }
 
 .status-meta {
-  max-width: 320px;
+  align-self: stretch;
+  width: 100%;
   margin-top: 8px;
+  padding: 0 12px;
   line-height: 1.65;
+  text-align: center;
+  box-sizing: border-box;
 }
 
 .status-actions {
@@ -184,6 +192,10 @@
 
 .vp-md .identity-page {
   max-width: 600px;
+}
+
+.vp-md .status-meta {
+  padding: 0 56px;
 }
 
 .vp-md .form-card {

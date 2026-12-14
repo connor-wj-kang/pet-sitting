@@ -250,7 +250,7 @@
   flex-shrink: 0;
 }
 
-.pick-button {
+button.pick-button {
   min-height: 44px;
   margin-top: auto;
   font-size: 13px;
@@ -283,14 +283,15 @@
   border-top: 1px solid var(--border-subtle);
 }
 
-.cancel-link {
+button.cancel-link {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: center;
   width: 100%;
   min-height: 44px;
-  margin-top: 14px;
+  margin: 14px 0 0;
+  padding: 0;
   color: var(--ink-tertiary);
   font-size: 13px;
   font-weight: 500;

@@ -273,9 +273,7 @@
 .moment-foot {
   margin-top: 12px;
   padding-top: 10px;
-  border-style: dashed;
-  border-color: var(--border-strong);
-  border-width: 1px 0 0 0;
+  border-top: 1px solid var(--border-subtle);
   box-sizing: border-box;
 }
 
@@ -615,8 +613,10 @@
   flex-shrink: 0;
 }
 
-.share-btn {
+button.share-btn {
   flex: 1;
+  width: auto;
+  min-width: 0;
 }
 
 .header-top-row {
@@ -697,7 +697,8 @@
   color: var(--ink-on-accent);
 }
 
-.build-milestone-btn {
+button.build-milestone-btn {
+  width: auto;
   min-width: 118px;
   min-height: 42px;
   padding: 0 16px;

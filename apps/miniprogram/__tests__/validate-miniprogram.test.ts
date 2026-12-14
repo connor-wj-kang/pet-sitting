@@ -317,6 +317,10 @@ describe("scripts/validate-miniprogram.ts", () => {
       [".pre { white-space: pre-wrap; }", "white-space: pre-wrap"],
       [".wb { word-break: break-word; }", "word-break: break-word"],
       [".cap { text-transform: uppercase; }", "text-transform"],
+      [
+        ".foot { border-style: dashed; border-width: 1px 0 0 0; }",
+        "4-sided rectangle border",
+      ],
     ];
 
     for (const [css, expectedFragment] of invalidCases) {
