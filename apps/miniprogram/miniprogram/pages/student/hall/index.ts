@@ -1,5 +1,9 @@
 import type { AppInstance, AuthProfile } from "../../../utils/api.js";
 import type { DecoratedTask } from "../../../utils/format.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../../utils/skyline.js";
 
 import {
   createApiError,
@@ -16,6 +20,10 @@ import {
   parseTaskList,
   tapFeedback,
 } from "../../../utils/format.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../../utils/skyline.js";
 
 type HallPageCustom = {
   filterByCategory: (list: HallTaskView[], filter: string) => HallTaskView[];
@@ -29,6 +37,7 @@ type HallPageCustom = {
   ) => void;
   goVerify: () => void;
   loadHall: (showLoading?: boolean) => Promise<void>;
+  onRefresh: () => Promise<void>;
   openLocationSetting: () => void;
   retry: () => void;
   selectCategoryFilter: (
@@ -50,6 +59,8 @@ type HallPageData = {
   locationDenied: boolean;
   profile: AuthProfile | null;
   ratingText: string;
+  refreshing: boolean;
+  skyline: SkylineShellState;
   student: null | StudentProfile;
   tasks: HallTaskView[];
 };
@@ -85,6 +96,8 @@ const parseStudentProfile = (value: unknown): StudentProfile => {
   return value;
 };
 
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
+
 const extractErrMsg = (error: unknown): string => {
   if (
     typeof error === "object" &&
@@ -109,6 +122,8 @@ Page<HallPageData, HallPageCustom>({
     locationDenied: false,
     profile: null,
     ratingText: "新入驻",
+    refreshing: false,
+    skyline: createSkylineShellDefaults(),
     student: null,
     tasks: [],
   },
@@ -246,19 +261,34 @@ Page<HallPageData, HallPageCustom>({
   },
 
   onLoad() {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
     void this.loadHall();
   },
 
-  onPullDownRefresh() {
-    void this.loadHall(false).finally(() => {
-      void wx.stopPullDownRefresh();
-    });
+  async onRefresh() {
+    if (this.data.refreshing) {
+      return;
+    }
+
+    this.setData({ refreshing: true });
+
+    try {
+      await this.loadHall(false);
+    } finally {
+      this.setData({ refreshing: false });
+    }
   },
 
   onShow() {
     if (!this.data.loading) {
       void this.loadHall(false);
     }
+  },
+
+  onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
   },
 
   openLocationSetting() {

@@ -12,6 +12,17 @@ export type MiniprogramValidationSummary = {
   wxssCount: number;
 };
 
+type ParsedWxss = {
+  medias: string[];
+  rules: ParsedWxssRule[];
+};
+
+type ParsedWxssRule = {
+  body: string;
+  inMedia: boolean;
+  selector: string;
+};
+
 const DEFAULT_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -49,9 +60,32 @@ const ALLOWED_EXTENSIONS = new Set([
   ".ts",
   ".wasm",
   ".wav",
+  ".webp",
   ".wxml",
   ".wxs",
   ".wxss",
+]);
+const ALLOWED_SKYLINE_RENDERER_OPTION_KEYS = new Set([
+  "androidVersionBegin",
+  "androidVersionEnd",
+  "defaultContentBox",
+  "defaultDisplayBlock",
+  "disableABTest",
+  "iosVersionBegin",
+  "iosVersionEnd",
+  "sdkVersionBegin",
+  "sdkVersionEnd",
+]);
+const SKYLINE_BLOCKED_TAGS = new Set([
+  "editor",
+  "keyboard-accessory",
+  "match-media",
+  "movable-area",
+  "movable-view",
+  "navigation-bar",
+  "progress",
+  "web-view",
+  "xr-frame",
 ]);
 const PACKAGE_SIZE_EXCLUDED_FILES = new Set([
   "project.config.json",
@@ -61,8 +95,12 @@ const MAX_MAIN_PACKAGE_BYTES = 1536 * 1024;
 const IMPORT_PATTERN =
   /\b(?:import|export)\s+(?:[^"'`]*?\s+from\s+)?["']([^"']+)["']/g;
 const STATIC_ASSET_SRC_PATTERN = /\bsrc\s*=\s*["'](\/assets\/[^"']+)["']/g;
-const OVERFLOW_SCROLL_PATTERN = /\boverflow(?:-[xy])?\s*:\s*(?:scroll|auto)\b/i;
-const TOUCH_SCROLL_PATTERN = /-webkit-overflow-scrolling\s*:\s*touch\b/i;
+const DARK_MODE_MEDIA_PATTERN =
+  /^@media\s*\(\s*prefers-color-scheme\s*:\s*(?:dark|light)\s*\)$/i;
+const FORBIDDEN_PSEUDO_PATTERN =
+  /:(?:hover|active|focus|first-of-type|last-of-type|nth-of-type|selection|placeholder)\b|:(?:is|where)\s*\(/i;
+const EM_UNIT_PATTERN =
+  /(?:^|[\s:(,+-])(?:\d+(?:\.\d+)?|\.\d+)em(?![a-zA-Z_-])/i;
 const WECHAT_DEFAULT_INPUT_HEIGHT_RPX = 44.8;
 const MIN_INPUT_CONTENT_HEIGHT_RPX = 40;
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
@@ -125,6 +163,146 @@ const assertInsideRoot = (
   if (relativeToRoot.startsWith("..") || path.isAbsolute(relativeToRoot)) {
     throw new Error(`${context} escapes miniprogram root`);
   }
+};
+
+const validateSkylineRendererOptions = (
+  rawRendererOptions: unknown,
+  context: string,
+  requireDefaults: boolean,
+): void => {
+  if (rawRendererOptions === undefined && !requireDefaults) {
+    return;
+  }
+
+  if (!isRecord(rawRendererOptions)) {
+    throw new Error(`${context}: rendererOptions must be a JSON object`);
+  }
+
+  const rawSkyline = rawRendererOptions.skyline;
+
+  if (rawSkyline === undefined && !requireDefaults) {
+    return;
+  }
+
+  if (!isRecord(rawSkyline)) {
+    throw new Error(
+      `${context}: rendererOptions.skyline must be declared as a JSON object`,
+    );
+  }
+
+  for (const key of Object.keys(rawSkyline)) {
+    if (!ALLOWED_SKYLINE_RENDERER_OPTION_KEYS.has(key)) {
+      throw new Error(
+        `${context}: unsupported rendererOptions.skyline key "${key}" (disallowed by miniprogram-ci@2.1.31 schema)`,
+      );
+    }
+  }
+
+  if (!requireDefaults) {
+    return;
+  }
+
+  if (rawSkyline.defaultDisplayBlock !== true) {
+    throw new Error(
+      `${context}: rendererOptions.skyline.defaultDisplayBlock must be true for Skyline/WebView layout parity`,
+    );
+  }
+
+  if (rawSkyline.defaultContentBox !== true) {
+    throw new Error(
+      `${context}: rendererOptions.skyline.defaultContentBox must be true for Skyline/WebView box-sizing parity`,
+    );
+  }
+
+  if (
+    typeof rawSkyline.sdkVersionBegin !== "string" ||
+    rawSkyline.sdkVersionBegin.trim().length === 0
+  ) {
+    throw new Error(
+      `${context}: rendererOptions.skyline.sdkVersionBegin must declare a non-empty base library version string`,
+    );
+  }
+
+  if (rawSkyline.sdkVersionEnd !== "15.255.255") {
+    throw new Error(
+      `${context}: rendererOptions.skyline.sdkVersionEnd must be "15.255.255"`,
+    );
+  }
+};
+
+const validateSkylineAppConfig = (app: Record<string, unknown>): void => {
+  if (app.renderer !== "skyline") {
+    throw new Error('app.json must set "renderer": "skyline"');
+  }
+
+  if (app.componentFramework !== "glass-easel") {
+    throw new Error(
+      'app.json must set "componentFramework": "glass-easel" for Skyline',
+    );
+  }
+
+  if (app.lazyCodeLoading !== "requiredComponents") {
+    throw new Error(
+      'app.json must set "lazyCodeLoading": "requiredComponents" for Skyline',
+    );
+  }
+
+  if (!isRecord(app.window) || app.window.navigationStyle !== "custom") {
+    throw new Error(
+      'app.json window must set "navigationStyle": "custom" for Skyline',
+    );
+  }
+
+  validateSkylineRendererOptions(app.rendererOptions, "app.json", true);
+};
+
+const validateSkylinePageConfig = (
+  pageConfig: Record<string, unknown>,
+  context: string,
+): "skyline" | "webview" => {
+  if (
+    pageConfig.renderer !== undefined &&
+    pageConfig.renderer !== "skyline" &&
+    pageConfig.renderer !== "webview"
+  ) {
+    throw new Error(
+      `${context}: renderer must be "skyline" or "webview" when specified`,
+    );
+  }
+
+  validateSkylineRendererOptions(pageConfig.rendererOptions, context, false);
+
+  const effectiveRenderer: "skyline" | "webview" =
+    pageConfig.renderer === "webview" ? "webview" : "skyline";
+
+  if (effectiveRenderer === "skyline") {
+    if (pageConfig.enablePullDownRefresh === true) {
+      throw new Error(
+        `${context}: "enablePullDownRefresh": true is unsupported on Skyline pages; use <scroll-view refresher-enabled> instead`,
+      );
+    }
+
+    if (pageConfig.onReachBottomDistance !== undefined) {
+      throw new Error(
+        `${context}: "onReachBottomDistance" is unsupported on Skyline pages; use <scroll-view lower-threshold bind:scrolltolower> instead`,
+      );
+    }
+
+    if (
+      pageConfig.navigationStyle !== undefined &&
+      pageConfig.navigationStyle !== "custom"
+    ) {
+      const displayValue =
+        typeof pageConfig.navigationStyle === "string"
+          ? `"${pageConfig.navigationStyle}"`
+          : JSON.stringify(pageConfig.navigationStyle);
+      throw new Error(
+        `${context}: "navigationStyle": ${displayValue} is forbidden on Skyline pages (must be "custom")`,
+      );
+    }
+  }
+
+  return effectiveRenderer;
 };
 
 const validateThemeConfig = (
@@ -303,7 +481,11 @@ const collectDeclaredPages = (app: Record<string, unknown>): string[] => {
   return pages;
 };
 
-const validateWxmlFile = (resolvedRoot: string, filePath: string): void => {
+const validateWxmlFile = (
+  resolvedRoot: string,
+  filePath: string,
+  isSkylinePage: boolean,
+): void => {
   const withoutComments = readUtf8File(filePath).replace(
     /<!--[\s\S]*?-->/g,
     "",
@@ -311,6 +493,7 @@ const validateWxmlFile = (resolvedRoot: string, filePath: string): void => {
   const source = withoutComments.replace(/{{[\s\S]*?}}/g, "EXPR");
   const stack: string[] = [];
   const tagPattern = /<\/?([a-zA-Z][\w-]*)(\s[^<>]*?)?(\/?)>/g;
+  let hasScrollViewY = false;
 
   for (const match of source.matchAll(tagPattern)) {
     const closing = match[0].startsWith("</");
@@ -332,10 +515,55 @@ const validateWxmlFile = (resolvedRoot: string, filePath: string): void => {
         );
       }
     } else {
+      if (/\bwx-(?:if|elif|else|for)\s*=/.test(attrs)) {
+        throw new Error(
+          `${filePath}: <${name}> uses removed hyphen syntax (wx-if/wx-for); use glass-easel colon syntax (wx:if/wx:for)`,
+        );
+      }
+
       if (/\bwx:for\s*=/.test(attrs) && !/\bwx:key\s*=/.test(attrs)) {
         throw new Error(
           `${filePath}: <${name}> with wx:for must declare wx:key`,
         );
+      }
+
+      if (/\bplaceholder-class\s*=/.test(attrs)) {
+        throw new Error(
+          `${filePath}: <${name}> uses WebView-only placeholder-class; use placeholder-style="{{skyline.placeholderStyle}}" instead`,
+        );
+      }
+
+      if (stack.includes("text") && name !== "text") {
+        throw new Error(
+          `${filePath}: <${name}> nested inside <text> is silently dropped on WebView fallback; only <text> children are allowed inside <text>`,
+        );
+      }
+
+      if (isSkylinePage && SKYLINE_BLOCKED_TAGS.has(name)) {
+        throw new Error(
+          `${filePath}: <${name}> is unsupported on Skyline pages`,
+        );
+      }
+
+      if (name === "scroll-view") {
+        if (!/\btype\s*=\s*["'](?:list|custom|nested)["']/.test(attrs)) {
+          throw new Error(
+            `${filePath}: <scroll-view> must declare type="list", type="custom", or type="nested" for Skyline`,
+          );
+        }
+
+        if (
+          /\bscroll-x(?:\s*=|\s|$)/.test(attrs) &&
+          !/\benable-flex(?:\s*=|\s|$)/.test(attrs)
+        ) {
+          throw new Error(
+            `${filePath}: horizontal <scroll-view scroll-x> must declare enable-flex for Skyline/WebView parity`,
+          );
+        }
+
+        if (/\bscroll-y(?:\s*=|\s|$)/.test(attrs)) {
+          hasScrollViewY = true;
+        }
       }
 
       if (!selfClosing) {
@@ -346,6 +574,29 @@ const validateWxmlFile = (resolvedRoot: string, filePath: string): void => {
 
   if (stack.length > 0) {
     throw new Error(`${filePath}: unclosed tags ${stack.join(", ")}`);
+  }
+
+  if (isSkylinePage && !hasScrollViewY) {
+    throw new Error(
+      `${filePath}: Skyline page must declare a root <scroll-view scroll-y> (page-level scrolling is disabled in Skyline)`,
+    );
+  }
+
+  for (const match of withoutComments.matchAll(/<image\b([^<>]*?)\/?\s*>/g)) {
+    const attrs = match[1] ?? "";
+    const srcMatch = /\bsrc\s*=\s*["']([^"']+)["']/.exec(attrs);
+    const srcValue = srcMatch?.[1];
+
+    if (
+      srcValue !== undefined &&
+      !srcValue.includes("{{") &&
+      /\.svg$/i.test(srcValue) &&
+      !/\bmode\s*=\s*["']aspectFit["']/.test(attrs)
+    ) {
+      throw new Error(
+        `${filePath}: static SVG <image src="${srcValue}"> must declare mode="aspectFit" for Skyline/WebView parity`,
+      );
+    }
   }
 
   for (const match of withoutComments.matchAll(STATIC_ASSET_SRC_PATTERN)) {
@@ -364,6 +615,132 @@ const validateWxmlFile = (resolvedRoot: string, filePath: string): void => {
       );
     }
   }
+};
+
+const parseWxss = (wxssSource: string): ParsedWxss => {
+  const clean = wxssSource.replace(/\/\*[\s\S]*?\*\//g, "");
+  const medias: string[] = [];
+  const rules: ParsedWxssRule[] = [];
+  let cursor = 0;
+
+  const parseScope = (inKeyframes: boolean, inMedia: boolean): void => {
+    while (cursor < clean.length) {
+      while (cursor < clean.length && /\s/.test(clean[cursor] ?? "")) {
+        cursor += 1;
+      }
+
+      if (cursor >= clean.length) {
+        return;
+      }
+
+      if (clean[cursor] === "}") {
+        cursor += 1;
+        return;
+      }
+
+      const headerStart = cursor;
+
+      while (
+        cursor < clean.length &&
+        clean[cursor] !== "{" &&
+        clean[cursor] !== "}" &&
+        clean[cursor] !== ";"
+      ) {
+        cursor += 1;
+      }
+
+      if (clean[cursor] === ";") {
+        cursor += 1;
+        continue;
+      }
+
+      if (clean[cursor] === "}") {
+        cursor += 1;
+        return;
+      }
+
+      if (cursor >= clean.length) {
+        return;
+      }
+
+      const header = clean.slice(headerStart, cursor).trim();
+      cursor += 1;
+
+      if (/^@media\b/i.test(header)) {
+        medias.push(header);
+        parseScope(false, true);
+      } else if (/^@(?:-webkit-)?keyframes\b/i.test(header)) {
+        parseScope(true, inMedia);
+      } else if (header.startsWith("@")) {
+        parseScope(false, inMedia);
+      } else {
+        const bodyStart = cursor;
+        let depth = 1;
+
+        while (cursor < clean.length && depth > 0) {
+          const ch = clean[cursor];
+
+          if (ch === "{") {
+            depth += 1;
+          } else if (ch === "}") {
+            depth -= 1;
+          }
+
+          cursor += 1;
+        }
+
+        const body = clean.slice(bodyStart, Math.max(bodyStart, cursor - 1));
+
+        if (!inKeyframes) {
+          rules.push({ body, inMedia, selector: header });
+        }
+      }
+    }
+  };
+
+  parseScope(false, false);
+
+  return { medias, rules };
+};
+
+const parseDeclarations = (rawBody: string): Array<[string, string]> => {
+  const declarations: Array<[string, string]> = [];
+
+  for (const part of rawBody.split(";")) {
+    const colonIndex = part.indexOf(":");
+
+    if (colonIndex <= 0) {
+      continue;
+    }
+
+    const property = part.slice(0, colonIndex).trim().toLowerCase();
+    const value = part
+      .slice(colonIndex + 1)
+      .replace(/!important\s*$/i, "")
+      .trim();
+
+    if (property && value) {
+      declarations.push([property, value]);
+    }
+  }
+
+  return declarations;
+};
+
+const hasTopLevelComma = (value: string): boolean => {
+  let depth = 0;
+
+  for (const ch of value) {
+    if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+    } else if (ch === "," && depth === 0) {
+      return true;
+    }
+  }
+
+  return false;
 };
 
 const parseLengthToRpx = (rawValue: string): null | number => {
@@ -400,42 +777,21 @@ const parseLengthToRpx = (rawValue: string): null | number => {
 const extractWxssRules = (
   wxssSource: string,
 ): Map<string, Map<string, string>> => {
-  const stripped = wxssSource.replace(/\/\*[\s\S]*?\*\//g, "");
+  const parsed = parseWxss(wxssSource);
   const rules = new Map<string, Map<string, string>>();
 
-  for (const match of stripped.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const rawSelectors = match[1];
-    const rawBody = match[2];
-
-    if (rawSelectors === undefined || rawBody === undefined) {
+  for (const rule of parsed.rules) {
+    if (rule.inMedia) {
       continue;
     }
 
-    const declarations: Array<[string, string]> = [];
-
-    for (const part of rawBody.split(";")) {
-      const colonIndex = part.indexOf(":");
-
-      if (colonIndex <= 0) {
-        continue;
-      }
-
-      const property = part.slice(0, colonIndex).trim().toLowerCase();
-      const value = part
-        .slice(colonIndex + 1)
-        .replace(/!important\s*$/i, "")
-        .trim();
-
-      if (property && value) {
-        declarations.push([property, value]);
-      }
-    }
+    const declarations = parseDeclarations(rule.body);
 
     if (declarations.length === 0) {
       continue;
     }
 
-    for (const rawSelector of rawSelectors.split(",")) {
+    for (const rawSelector of rule.selector.split(",")) {
       const selector = rawSelector.trim();
       const key =
         selector === "input"
@@ -599,28 +955,272 @@ const validateInputHeightsInWxml = (
   }
 };
 
-const validateWxssFile = (filePath: string): void => {
-  const source = readUtf8File(filePath).replace(/\/\*[\s\S]*?\*\//g, "");
-
-  if (/:active\b/.test(source)) {
+const validateWxssSelector = (filePath: string, selector: string): void => {
+  if (selector.includes("*")) {
     throw new Error(
-      `${filePath}: avoid CSS :active pseudo-class in WXSS; use WeChat hover-class instead`,
+      `${filePath}: universal selector "${selector}" is a WXSS compile error in Skyline`,
     );
   }
 
-  for (const match of source.matchAll(/\{([^{}]*)\}/g)) {
-    const body = match[1];
+  if (/\[[^\]]+\]/.test(selector)) {
+    throw new Error(
+      `${filePath}: attribute selector "${selector}" is dropped in Skyline and widens matches; use an explicit class instead`,
+    );
+  }
 
+  if (/[+~]/.test(selector)) {
+    throw new Error(
+      `${filePath}: sibling combinator in "${selector}" is disallowed; use explicit conditional classes instead`,
+    );
+  }
+
+  if (FORBIDDEN_PSEUDO_PATTERN.test(selector)) {
+    throw new Error(
+      `${filePath}: unsupported pseudo-class/element in "${selector}"; use hover-class or explicit classes instead`,
+    );
+  }
+
+  if (/::?before\b/i.test(selector)) {
+    throw new Error(
+      `${filePath}: "::before" pseudo-element in "${selector}" is disallowed in Skyline; use explicit WXML markup instead`,
+    );
+  }
+
+  if (/::?after\b/i.test(selector) && selector !== "button::after") {
+    throw new Error(
+      `${filePath}: "::after" pseudo-element in "${selector}" is disallowed (only "button::after" border reset is permitted for WebView style v2 parity)`,
+    );
+  }
+};
+
+const validateWxssDeclarations = (
+  filePath: string,
+  selector: string,
+  declarations: ReadonlyArray<[string, string]>,
+): void => {
+  let hasDisplayFlex = false;
+  let hasFlexDirection = false;
+
+  for (const [property, value] of declarations) {
     if (
-      body !== undefined &&
-      OVERFLOW_SCROLL_PATTERN.test(body) &&
-      !TOUCH_SCROLL_PATTERN.test(body)
+      /^overflow(?:-[xy])?$/.test(property) &&
+      /\b(?:auto|scroll)\b/i.test(value)
     ) {
       throw new Error(
-        `${filePath}: WXSS rule using overflow scroll/auto must include -webkit-overflow-scrolling: touch`,
+        `${filePath}: "${property}: ${value}" does not scroll in Skyline; use <scroll-view> instead`,
+      );
+    }
+
+    if (property === "-webkit-overflow-scrolling") {
+      throw new Error(
+        `${filePath}: "-webkit-overflow-scrolling" is WebView-only; use <scroll-view> instead`,
+      );
+    }
+
+    if (property === "display") {
+      if (/^(?:grid|inline-grid|inline-flex|-webkit-box)$/i.test(value)) {
+        throw new Error(
+          `${filePath}: "display: ${value}" is unsupported in Skyline; use Flexbox instead`,
+        );
+      }
+
+      if (/^flex$/i.test(value)) {
+        hasDisplayFlex = true;
+      }
+    }
+
+    if (property === "flex-direction") {
+      hasFlexDirection = true;
+    }
+
+    if (property === "position" && /\b(?:-webkit-)?sticky\b/i.test(value)) {
+      throw new Error(
+        `${filePath}: "position: ${value}" is unsupported in Skyline`,
+      );
+    }
+
+    if (property === "-webkit-line-clamp" || property === "line-clamp") {
+      throw new Error(
+        `${filePath}: "${property}" is unsupported in Skyline; use <text overflow="ellipsis" max-lines="{{N}}"> instead`,
+      );
+    }
+
+    if (property === "text-transform") {
+      throw new Error(
+        `${filePath}: "text-transform" is unsupported in Skyline`,
+      );
+    }
+
+    if (
+      property === "white-space" &&
+      /^(?:pre|pre-wrap|pre-line)$/i.test(value)
+    ) {
+      throw new Error(
+        `${filePath}: "white-space: ${value}" is unsupported in Skyline (only normal/nowrap are supported)`,
+      );
+    }
+
+    if (property === "word-break" && /^(?:break-word|keep-all)$/i.test(value)) {
+      throw new Error(
+        `${filePath}: "word-break: ${value}" degrades in Skyline (only normal/break-all are supported)`,
+      );
+    }
+
+    if (
+      property === "filter" ||
+      property === "backdrop-filter" ||
+      property === "-webkit-backdrop-filter"
+    ) {
+      throw new Error(
+        `${filePath}: "${property}" is disallowed in Skyline; use opacity or translucent background colors instead`,
+      );
+    }
+
+    if (property === "inset") {
+      throw new Error(
+        `${filePath}: "inset" shorthand is disallowed in Skyline; use explicit top/right/bottom/left`,
+      );
+    }
+
+    if (/\bmax-content\b/i.test(value)) {
+      throw new Error(
+        `${filePath}: "max-content" in "${property}: ${value}" is unsupported in Skyline`,
+      );
+    }
+
+    if (/\b(?:max|min|clamp)\s*\(/i.test(value)) {
+      throw new Error(
+        `${filePath}: CSS math max()/min()/clamp() in "${property}: ${value}" fails in Skyline; compute safe-area values in JS`,
+      );
+    }
+
+    if (property === "box-shadow" || property.startsWith("--shadow-")) {
+      if (/\binset\b/i.test(value)) {
+        throw new Error(
+          `${filePath}: "box-shadow: inset" in "${property}" is disallowed in Skyline; use border instead`,
+        );
+      }
+
+      if (hasTopLevelComma(value)) {
+        throw new Error(
+          `${filePath}: multi-layer comma-separated shadow in "${property}" is unsupported in Skyline`,
+        );
+      }
+    }
+
+    if (EM_UNIT_PATTERN.test(value)) {
+      throw new Error(
+        `${filePath}: "em" length unit in "${property}: ${value}" is unsupported in Skyline; use px or rpx`,
+      );
+    }
+
+    if (/\bcurrentcolor\b/i.test(value)) {
+      throw new Error(
+        `${filePath}: "currentColor" in "${property}: ${value}" is unsupported in Skyline; specify an explicit color`,
       );
     }
   }
+
+  if (hasDisplayFlex && !hasFlexDirection) {
+    throw new Error(
+      `${filePath}: "${selector}" declares "display: flex" without an explicit "flex-direction"`,
+    );
+  }
+};
+
+const validateWxssFile = (filePath: string): void => {
+  const parsed = parseWxss(readUtf8File(filePath));
+
+  for (const media of parsed.medias) {
+    const normalized = media.replace(/\s+/g, " ").trim();
+
+    if (!DARK_MODE_MEDIA_PATTERN.test(normalized)) {
+      throw new Error(
+        `${filePath}: unsupported @media query "${normalized}" (Skyline strips non-prefers-color-scheme conditions and applies them unconditionally; use .vp-* classes from utils/skyline.ts)`,
+      );
+    }
+  }
+
+  for (const rule of parsed.rules) {
+    for (const rawSelector of rule.selector.split(",")) {
+      const selector = rawSelector.trim();
+
+      if (selector) {
+        validateWxssSelector(filePath, selector);
+      }
+    }
+
+    validateWxssDeclarations(
+      filePath,
+      rule.selector,
+      parseDeclarations(rule.body),
+    );
+  }
+};
+
+const stripTsComments = (source: string): string => {
+  let result = "";
+  let index = 0;
+
+  while (index < source.length) {
+    const ch = source[index];
+    const next = source[index + 1];
+
+    if (ch === '"' || ch === "'" || ch === "`") {
+      const quote = ch;
+      result += ch;
+      index += 1;
+
+      while (index < source.length) {
+        const inner = source[index];
+        result += inner ?? "";
+
+        if (inner === "\\") {
+          result += source[index + 1] ?? "";
+          index += 2;
+          continue;
+        }
+
+        index += 1;
+
+        if (inner === quote) {
+          break;
+        }
+      }
+
+      continue;
+    }
+
+    if (ch === "/" && next === "/") {
+      index += 2;
+
+      while (index < source.length && source[index] !== "\n") {
+        index += 1;
+      }
+
+      continue;
+    }
+
+    if (ch === "/" && next === "*") {
+      index += 2;
+
+      while (
+        index < source.length &&
+        !(source[index] === "*" && source[index + 1] === "/")
+      ) {
+        index += 1;
+      }
+
+      index += 2;
+      result += " ";
+      continue;
+    }
+
+    result += ch ?? "";
+    index += 1;
+  }
+
+  return result;
 };
 
 const validateTsImports = (resolvedRoot: string, filePath: string): void => {
@@ -665,6 +1265,73 @@ const validateTsImports = (resolvedRoot: string, filePath: string): void => {
       resolvedRoot,
       resolvedTarget,
       `${filePath}: import "${specifier}"`,
+    );
+  }
+};
+
+const validateTsSkylineRules = (
+  filePath: string,
+  isSkylinePage: boolean,
+  isComponent: boolean,
+): void => {
+  if (!isSkylinePage && !isComponent) {
+    return;
+  }
+
+  const stripped = stripTsComments(readUtf8File(filePath));
+
+  if (/\bonPullDownRefresh\s*(?:\(|:)/.test(stripped)) {
+    throw new Error(
+      `${filePath}: onPullDownRefresh is unsupported in Skyline; use <scroll-view bind:refresherrefresh>`,
+    );
+  }
+
+  if (/\bonReachBottom\s*(?:\(|:)/.test(stripped)) {
+    throw new Error(
+      `${filePath}: onReachBottom is unsupported in Skyline; use <scroll-view bind:scrolltolower>`,
+    );
+  }
+
+  if (/\bonPageScroll\s*(?:\(|:)/.test(stripped)) {
+    throw new Error(
+      `${filePath}: onPageScroll is unsupported in Skyline; use <scroll-view bind:scroll>`,
+    );
+  }
+
+  if (/\bwx\.pageScrollTo\b/.test(stripped)) {
+    throw new Error(
+      `${filePath}: wx.pageScrollTo is unsupported in Skyline; use <scroll-view scroll-into-view / scroll-top>`,
+    );
+  }
+
+  if (/\bwx\.createSelectorQuery\s*\(/.test(stripped)) {
+    throw new Error(
+      `${filePath}: use this.createSelectorQuery() instead of wx.createSelectorQuery() under glass-easel`,
+    );
+  }
+};
+
+const validateSvgFile = (filePath: string): void => {
+  const withoutComments = readUtf8File(filePath).replace(
+    /<!--[\s\S]*?-->/g,
+    "",
+  );
+
+  if (/<style\b/i.test(withoutComments)) {
+    throw new Error(
+      `${filePath}: SVG <style> elements are unsupported in Skyline; inline fill/stroke attributes instead`,
+    );
+  }
+
+  if (/\brgba\s*\(/i.test(withoutComments)) {
+    throw new Error(
+      `${filePath}: SVG rgba() colors are unsupported in Skyline; use hex colors with fill-opacity/stroke-opacity`,
+    );
+  }
+
+  if (/=\s*["'][^"']*%[^"']*["']/.test(withoutComments)) {
+    throw new Error(
+      `${filePath}: SVG percentage (%) attribute values are unsupported in Skyline; use absolute viewBox coordinates`,
     );
   }
 };
@@ -721,10 +1388,13 @@ export const validateMiniprogram = (
     );
   }
 
+  validateSkylineAppConfig(app);
   const themeTokens = validateThemeConfig(resolvedRoot, app);
   validateThemeReferences(themeTokens, app.window, "app.json window");
 
   const declaredPages = collectDeclaredPages(app);
+  const skylinePageWxmlPaths = new Set<string>();
+  const skylinePageTsPaths = new Set<string>();
   const missing: string[] = [];
 
   for (const page of declaredPages) {
@@ -735,16 +1405,19 @@ export const validateMiniprogram = (
         missing.push(`${page}${extension}`);
       } else if (extension === ".json") {
         const pageConfig = readJsonFile(fullPath);
+        const pageContext = path.relative(resolvedRoot, fullPath);
         validateUsingComponents(
           resolvedRoot,
           fullPath,
           pageConfig.usingComponents,
         );
-        validateThemeReferences(
-          themeTokens,
-          pageConfig,
-          path.relative(resolvedRoot, fullPath),
-        );
+        validateThemeReferences(themeTokens, pageConfig, pageContext);
+        const pageRenderer = validateSkylinePageConfig(pageConfig, pageContext);
+
+        if (pageRenderer === "skyline") {
+          skylinePageWxmlPaths.add(path.join(resolvedRoot, `${page}.wxml`));
+          skylinePageTsPaths.add(path.join(resolvedRoot, `${page}.ts`));
+        }
       }
     }
   }
@@ -835,12 +1508,17 @@ export const validateMiniprogram = (
   const wxmlFiles = allFiles.filter((file) => file.endsWith(".wxml"));
   const wxssFiles = allFiles.filter((file) => file.endsWith(".wxss"));
   const tsFiles = allFiles.filter((file) => file.endsWith(".ts"));
+  const svgFiles = allFiles.filter((file) => {
+    const rel = path.relative(resolvedRoot, file).split(path.sep).join("/");
+
+    return rel.startsWith("assets/") && file.toLowerCase().endsWith(".svg");
+  });
   const appWxssRules = extractWxssRules(
     readUtf8File(path.join(resolvedRoot, "app.wxss")),
   );
 
   for (const file of wxmlFiles) {
-    validateWxmlFile(resolvedRoot, file);
+    validateWxmlFile(resolvedRoot, file, skylinePageWxmlPaths.has(file));
     validateInputHeightsInWxml(file, appWxssRules);
   }
 
@@ -850,6 +1528,16 @@ export const validateMiniprogram = (
 
   for (const file of tsFiles) {
     validateTsImports(resolvedRoot, file);
+    const rel = path.relative(resolvedRoot, file).split(path.sep).join("/");
+    validateTsSkylineRules(
+      file,
+      skylinePageTsPaths.has(file),
+      rel.startsWith("components/"),
+    );
+  }
+
+  for (const file of svgFiles) {
+    validateSvgFile(file);
   }
 
   return {

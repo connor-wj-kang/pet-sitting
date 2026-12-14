@@ -1,9 +1,18 @@
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../utils/skyline.js";
+
 import {
   createApiError,
   getErrorMessage,
   isRecord,
   requestData,
 } from "../../utils/api.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../utils/skyline.js";
 
 type AgreementDocument = {
   content?: string;
@@ -24,9 +33,12 @@ type AgreementPageData = {
   error: string;
   loading: boolean;
   role: AgreementRole;
+  skyline: SkylineShellState;
 };
 
 type AgreementRole = "owner" | "sitter";
+
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 
 const isAgreementDocument = (value: unknown): value is AgreementDocument =>
   isRecord(value) &&
@@ -47,6 +59,7 @@ Page<AgreementPageData, AgreementPageCustom>({
     error: "",
     loading: true,
     role: "owner",
+    skyline: createSkylineShellDefaults(),
   },
 
   async loadAgreement(role) {
@@ -65,9 +78,16 @@ Page<AgreementPageData, AgreementPageCustom>({
   },
 
   onLoad(options) {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
     const role: AgreementRole = options.role === "sitter" ? "sitter" : "owner";
     this.setData({ role });
     void this.loadAgreement(role);
+  },
+
+  onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
   },
 
   openUserAgreement() {

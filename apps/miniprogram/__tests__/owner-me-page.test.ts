@@ -46,9 +46,15 @@ type OwnerMePageData = {
   };
   profileInitial: string;
   profileSubtitle: string;
+  refreshing: boolean;
   safetyMenu: MenuItemView[];
   savingAddress: boolean;
   showAddressSheet: boolean;
+  skyline: {
+    pagePaddingStyle: string;
+    refresherStyle: "black" | "white";
+    viewportClass: string;
+  };
 };
 
 type OwnerMePageInstance = {
@@ -62,7 +68,10 @@ type OwnerMePageInstance = {
     currentTarget: { dataset: { field?: string } };
     detail: { value: string };
   }) => void;
+  onLoad: (options: Record<string, string | undefined>) => void;
   onMenu: (event: { currentTarget: { dataset: { label?: string } } }) => void;
+  onRefresh: () => Promise<void>;
+  onUnload: () => void;
   openAddressSheet: () => void;
   saveAddress: () => Promise<void>;
   setData: (patch: Partial<OwnerMePageData>) => void;
@@ -286,5 +295,23 @@ describe("owner/me redesigned profile, pets, grouped menus, and address validati
     expect(navigateTo).toHaveBeenCalledWith({
       url: "/pages/agreement/index?role=owner",
     });
+  });
+
+  it("binds skyline shell on load, refreshes via scroll-view refresher, and cleans up on unload", async () => {
+    const { page } = await setupOwnerMe({
+      pets: [],
+      profile: { name: "林安然", verified: true },
+    });
+
+    page.onLoad({});
+    expect(page.data.skyline.pagePaddingStyle).toContain("padding-left:");
+    expect(page.data.skyline.refresherStyle).toBe("black");
+
+    expect(page.data.refreshing).toBe(false);
+    await page.onRefresh();
+    expect(page.data.refreshing).toBe(false);
+    expect(page.data.profile?.name).toBe("林安然");
+
+    page.onUnload();
   });
 });

@@ -1,7 +1,7 @@
 {
   "appid": "wxdd3914d33dd4506c",
   "compileType": "miniprogram",
-  "libVersion": "3.6.6",
+  "libVersion": "3.8.12",
   "projectname": "pet-feeding-miniapp",
   "description": "上门喂宠区域竞价平台小程序",
   "setting": {

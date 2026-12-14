@@ -1,8 +1,10 @@
 .summary-card {
   display: flex;
+  flex-direction: row;
   align-items: flex-start;
   gap: 12px;
   padding: 14px;
+  box-sizing: border-box;
 }
 
 .summary-img {
@@ -24,9 +26,6 @@
 .summary-name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
   color: var(--ink-primary);
   font-size: 15px;
   font-weight: 700;
@@ -49,9 +48,6 @@
 .summary-services {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .summary-budget {
@@ -61,6 +57,7 @@
 
 .bidding-banner {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -71,6 +68,7 @@
   color: var(--amber);
   background: var(--amber-soft);
   font-size: 13px;
+  box-sizing: border-box;
 }
 
 .banner-left {
@@ -86,6 +84,7 @@
 
 .banner-right {
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .banner-right-label {
@@ -100,6 +99,7 @@
 
 .direct-banner {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -110,6 +110,7 @@
   color: var(--brand-sage-dark);
   background: var(--brand-sage-soft);
   font-size: 13px;
+  box-sizing: border-box;
 }
 
 .direct-banner-label {
@@ -124,6 +125,11 @@
 
 .direct-wait-card {
   padding: 16px;
+  box-sizing: border-box;
+}
+
+.direct-meta {
+  display: block;
 }
 
 .direct-wait-tip {
@@ -134,6 +140,7 @@
   color: var(--brand-sage-dark);
   font-size: 13px;
   line-height: 1.55;
+  box-sizing: border-box;
 }
 
 .bid-section {
@@ -150,10 +157,16 @@
   display: flex;
   flex-direction: column;
   padding: 16px;
+  box-sizing: border-box;
+}
+
+.bid-body {
+  margin-bottom: 12px;
 }
 
 .bid-head {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 10px;
 }
@@ -173,6 +186,7 @@
 }
 
 .bid-meta {
+  display: block;
   margin-top: 4px;
 }
 
@@ -202,6 +216,7 @@
   background: var(--brand-sage-soft);
   font-size: 12px;
   font-weight: 600;
+  box-sizing: border-box;
 }
 
 .bid-fee-note {
@@ -210,10 +225,12 @@
   border-radius: var(--radius-sm);
   background: var(--amber-soft);
   color: var(--amber);
+  box-sizing: border-box;
 }
 
 .bid-message {
   display: flex;
+  flex-direction: row;
   align-items: flex-start;
   gap: 8px;
   margin-top: 12px;
@@ -223,6 +240,7 @@
   background: var(--bg-canvas);
   font-size: 13px;
   line-height: 1.55;
+  box-sizing: border-box;
 }
 
 .bid-msg-icon {
@@ -234,7 +252,7 @@
 
 .pick-button {
   min-height: 44px;
-  margin-top: 12px;
+  margin-top: auto;
   font-size: 13px;
 }
 
@@ -247,10 +265,12 @@
   padding: 10px 12px;
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
+  box-sizing: border-box;
 }
 
 .fee-line {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -265,6 +285,7 @@
 
 .cancel-link {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   width: 100%;
@@ -281,6 +302,7 @@
 
 .winner-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 10px;
 }
@@ -288,6 +310,7 @@
 .winner-name-row {
   gap: 6px;
   margin-bottom: 2px;
+  flex-wrap: wrap;
 }
 
 .pay-amount {
@@ -299,6 +322,7 @@
 
 .countdown-box {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -310,6 +334,7 @@
   background: var(--amber-soft);
   font-size: 13px;
   font-weight: 600;
+  box-sizing: border-box;
 }
 
 .countdown-left {
@@ -319,6 +344,7 @@
 .countdown-value {
   font-size: 16px;
   font-weight: 800;
+  flex-shrink: 0;
 }
 
 .pay-note {
@@ -334,23 +360,31 @@
   margin-top: 10px;
 }
 
+.sheet-confirm-body {
+  display: flex;
+  flex-direction: column;
+}
+
 .sheet-summary {
   padding: 4px 14px;
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
+  box-sizing: border-box;
 }
 
 .info-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
   padding: 10px 0;
   border-bottom: 1px solid var(--border-subtle);
   font-size: 13px;
+  box-sizing: border-box;
 }
 
-.info-row:last-child {
+.info-row-last {
   border-bottom: 0;
 }
 
@@ -366,36 +400,35 @@
   background: var(--amber-soft);
   font-size: 13px;
   line-height: 1.55;
+  box-sizing: border-box;
 }
 
 .sheet-submit {
   margin-top: 16px;
 }
 
-@media (min-width: 600px) {
-  .task-page {
-    max-width: 780px;
-  }
+/* vp-md: windowWidth >= 600px */
+.vp-md .task-page {
+  max-width: 780px;
+}
 
-  .bid-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
-    align-items: stretch;
-  }
+.vp-md .bid-list {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 14px;
+}
 
-  .pick-button {
-    margin-top: auto;
-  }
+.vp-md .bid-card {
+  width: calc((100% - 14px) / 2);
+}
 
-  .bid-message + .pick-button,
-  .bid-fee-note + .pick-button {
-    margin-top: 14px;
-  }
+.vp-md .bid-body {
+  margin-bottom: 14px;
+}
 
-  .payment-card,
-  .direct-wait-card {
-    max-width: 600px;
-    margin: 0 auto;
-  }
+.vp-md .payment-card,
+.vp-md .direct-wait-card {
+  max-width: 600px;
+  margin: 0 auto;
 }

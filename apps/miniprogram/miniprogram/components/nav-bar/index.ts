@@ -1,3 +1,4 @@
+import { buildViewportClass } from "../../utils/skyline.js";
 import {
   getNavBarMetrics,
   getViewportMetrics,
@@ -41,11 +42,13 @@ Component({
     capsuleHeight: 32,
     capsuleRightInset: 104,
     capsuleTop: 26,
+    isWide: false,
     navBarHeight: 44,
     navBottomPadding: 6,
     navLeftInset: 16,
     navRightInset: 104,
     statusBarHeight: 20,
+    titleMaxWidth: 167,
     titleSideInset: 104,
     totalHeight: 64,
   },
@@ -131,6 +134,8 @@ Component({
               windowWidth: overrideWindowWidth,
             })
           : getViewportMetrics();
+      const viewportClasses = buildViewportClass(viewport).split(" ");
+      const isWide = viewportClasses.includes("vp-md");
       const navLeftInset = Math.max(16, viewport.safeAreaLeft + 16);
       const navRightInset = Math.max(
         metrics.capsuleRightInset,
@@ -141,10 +146,16 @@ Component({
         navLeftInset + (this.data.back ? 40 : 0),
         navRightInset,
       );
+      const titleMaxWidth = Math.max(
+        96,
+        viewport.windowWidth - titleSideInset * 2,
+      );
       this.setData({
         ...metrics,
+        isWide,
         navLeftInset,
         navRightInset,
+        titleMaxWidth,
         titleSideInset,
         totalHeight,
       });
@@ -167,5 +178,6 @@ Component({
     rightIcon: { type: String, value: "" },
     rightText: { type: String, value: "" },
     title: { type: String, value: "" },
+    transparent: { type: Boolean, value: false },
   },
 });

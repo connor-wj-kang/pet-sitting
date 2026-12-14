@@ -1,5 +1,9 @@
 import type { AuthProfile } from "../../../utils/api.js";
 import type { PricingBreakdownInput } from "../../../utils/format.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../../utils/skyline.js";
 
 import {
   createApiError,
@@ -10,6 +14,10 @@ import {
   requestData,
 } from "../../../utils/api.js";
 import { money, tapFeedback } from "../../../utils/format.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../../utils/skyline.js";
 import { requestSubscribe } from "../../../utils/subscribe.js";
 import { getModalConfirmColor } from "../../../utils/wx-compat.js";
 
@@ -235,6 +243,7 @@ type PublishPageData = {
   showAddressSheet: boolean;
   showBudgetSheet: boolean;
   showSafetySheet: boolean;
+  skyline: SkylineShellState;
   submitting: boolean;
   targetSitterId: string;
   targetSitterName: string;
@@ -291,6 +300,7 @@ type SelectableValue = {
 
 type ServiceCategory = "FEEDING" | "WALKING";
 
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 const FEEDING_SERVICES = ["喂食", "换水", "清理猫砂", "清理生活区", "拍照反馈"];
 const WALKING_SERVICES = ["牵绳遛狗", "饮水补给", "排便清理", "拍照反馈"];
 const WALK_DURATIONS = [
@@ -541,6 +551,7 @@ Page<PublishPageData, PublishPageCustom>({
     showAddressSheet: false,
     showBudgetSheet: false,
     showSafetySheet: false,
+    skyline: createSkylineShellDefaults(),
     submitting: false,
     targetSitterId: "",
     targetSitterName: "",
@@ -590,6 +601,9 @@ Page<PublishPageData, PublishPageCustom>({
   },
 
   async onLoad(options) {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
+
     const initCategory: ServiceCategory =
       options.category === "WALKING" ? "WALKING" : "FEEDING";
     const initMode =
@@ -690,6 +704,11 @@ Page<PublishPageData, PublishPageCustom>({
     if (this.ready) {
       void this.refreshPets();
     }
+  },
+
+  onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
   },
 
   openAddressSheet() {

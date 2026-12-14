@@ -1,5 +1,9 @@
 import type { AppInstance, AuthProfile } from "../../../utils/api.js";
 import type { DecoratedTask, TaskInput } from "../../../utils/format.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../../utils/skyline.js";
 import type { AppTheme } from "../../../utils/wx-compat.js";
 
 import {
@@ -15,6 +19,10 @@ import {
   isTaskInput,
   tapFeedback,
 } from "../../../utils/format.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../../utils/skyline.js";
 import {
   getMapThemeColors,
   subscribeThemeChange,
@@ -134,6 +142,7 @@ type OwnerHomePageCustom = {
   ) => void;
   loadHome: (showLoading?: boolean) => Promise<void>;
   noop: () => void;
+  onRefresh: () => Promise<void>;
   openGuaranteeSheet: () => void;
   openTrackedOrder: () => void;
   retry: () => void;
@@ -154,7 +163,9 @@ type OwnerHomePageData = {
   matchedSitters: DecoratedSitter[];
   matchSummary: string;
   profile: AuthProfile | null;
+  refreshing: boolean;
   showGuarantee: boolean;
+  skyline: SkylineShellState;
   tasks: DecoratedTask[];
 };
 
@@ -170,6 +181,8 @@ type SitterMatchResponse = {
   matchSummary?: string;
   sitters?: MatchedSitterInput[];
 };
+
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 
 const GUARANTEE_ICON_SRC: Record<string, string> = {
   eye: "/assets/icons/lock.svg",
@@ -287,7 +300,9 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
     matchedSitters: [],
     matchSummary: "",
     profile: null,
+    refreshing: false,
     showGuarantee: false,
+    skyline: createSkylineShellDefaults(),
     tasks: [],
   },
 
@@ -483,6 +498,9 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
   noop() {},
 
   onLoad(options: Record<string, string | undefined>) {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
+
     const app = getApp<AppInstance>();
     const forceOwner = options.role === "owner";
 
@@ -505,10 +523,18 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
     void this.loadHome();
   },
 
-  onPullDownRefresh() {
-    void this.loadHome(false).finally(() => {
-      void wx.stopPullDownRefresh();
-    });
+  async onRefresh() {
+    if (this.data.refreshing) {
+      return;
+    }
+
+    this.setData({ refreshing: true });
+
+    try {
+      await this.loadHome(false);
+    } finally {
+      this.setData({ refreshing: false });
+    }
   },
 
   onShow() {
@@ -521,6 +547,8 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
   },
 
   onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
     this.unsubscribeTheme?.();
     this.unsubscribeTheme = undefined;
   },

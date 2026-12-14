@@ -1,8 +1,10 @@
 .pet-summary {
   display: flex;
+  flex-direction: row;
   align-items: flex-start;
   gap: 12px;
   padding: 14px;
+  box-sizing: border-box;
 }
 
 .pet-summary-img {
@@ -22,6 +24,7 @@
 
 .pet-tags {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 6px;
@@ -34,6 +37,7 @@
   background: var(--amber-soft);
   font-size: 12px;
   font-weight: 600;
+  box-sizing: border-box;
 }
 
 .pet-note {
@@ -42,14 +46,17 @@
 }
 
 .task-facts {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 12px;
 }
 
 .fact {
+  width: calc(50% - 5px);
   display: flex;
+  flex-direction: row;
   align-items: flex-start;
   gap: 8px;
   padding: 12px;
@@ -57,10 +64,12 @@
   border-radius: var(--radius-md);
   background: var(--bg-surface);
   box-shadow: var(--shadow-xs);
+  box-sizing: border-box;
 }
 
 .fact-icon-box {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   width: 28px;
@@ -89,15 +98,18 @@
 
 .check-item {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   padding: 6px 0;
   color: var(--ink-primary);
   font-size: 14px;
+  box-sizing: border-box;
 }
 
 .check-mark-dot {
-  display: inline-flex;
+  display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   width: 18px;
@@ -108,6 +120,7 @@
   font-size: 11px;
   font-weight: 700;
   flex-shrink: 0;
+  box-sizing: border-box;
 }
 
 .task-note {
@@ -118,10 +131,12 @@
   background: var(--bg-canvas);
   font-size: 13px;
   line-height: 1.6;
+  box-sizing: border-box;
 }
 
 .privacy-note {
   display: flex;
+  flex-direction: row;
   align-items: flex-start;
   gap: 8px;
   margin: 12px 2px;
@@ -152,6 +167,7 @@
 
 .price-editor {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   gap: 16px;
@@ -160,6 +176,7 @@
 
 .price-step {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   width: 40px;
@@ -170,6 +187,7 @@
   border: 1px solid var(--border-sage);
   font-size: 20px;
   font-weight: 700;
+  box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
@@ -177,11 +195,13 @@
 
 .price-input-wrap {
   display: flex;
+  flex-direction: row;
   align-items: baseline;
   justify-content: center;
   min-width: 120px;
   padding: 4px 12px;
   border-bottom: 2px solid var(--brand-sage);
+  box-sizing: border-box;
 }
 
 .price-yen {
@@ -199,10 +219,12 @@
   font-weight: 800;
   line-height: 44px;
   text-align: center;
+  box-sizing: border-box;
 }
 
 .direct-price-box {
   display: flex;
+  flex-direction: row;
   align-items: baseline;
   justify-content: space-between;
   margin-bottom: 12px;
@@ -210,6 +232,7 @@
   border: 1px solid var(--border-sage);
   border-radius: var(--radius-md);
   background: var(--brand-sage-soft);
+  box-sizing: border-box;
 }
 
 .direct-price-value {
@@ -221,14 +244,17 @@
 
 .earnings-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   padding: 12px 8px;
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
+  box-sizing: border-box;
 }
 
 .earning-cell {
   flex: 1;
+  min-width: 0;
   text-align: center;
 }
 
@@ -268,6 +294,7 @@
 
 .identity-warning {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 10px;
   margin-top: 14px;
@@ -275,6 +302,7 @@
   border: 1px solid var(--border-danger);
   border-radius: var(--radius-md);
   background: var(--danger-soft);
+  box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
@@ -298,20 +326,24 @@
   padding: 8px 10px;
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
+  box-sizing: border-box;
 }
 
 .consent-row {
   display: flex;
+  flex-direction: row;
   align-items: flex-start;
   gap: 8px;
   padding: 8px 4px;
   border-radius: var(--radius-sm);
   line-height: 1.55;
-  transition: background 0.12s var(--ease-out);
+  box-sizing: border-box;
+  transition: background-color 0.12s var(--ease-out);
 }
 
 .consent-dot {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   width: 22px;
@@ -332,6 +364,7 @@
 
 .agreement-link {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: flex-end;
   min-height: 32px;
@@ -339,6 +372,7 @@
   color: var(--brand-sage-dark);
   font-size: 13px;
   font-weight: 600;
+  box-sizing: border-box;
 }
 
 .quote-submit {
@@ -359,13 +393,14 @@
   margin-top: 8px;
 }
 
-@media (min-width: 600px) {
-  .student-task-page {
-    max-width: 760px;
-  }
+.vp-md .student-task-page {
+  max-width: 760px;
+}
 
-  .task-facts {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
-  }
+.vp-md .task-facts {
+  gap: 12px;
+}
+
+.vp-md .fact {
+  width: calc(25% - 9px);
 }

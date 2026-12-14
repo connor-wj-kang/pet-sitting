@@ -1,6 +1,8 @@
-<nav-bar title="{{navTitle}}" back />
+<view class="skyline-page {{skyline.viewportClass}}">
+    <nav-bar title="{{navTitle}}" back />
 
-<view class="page page-no-tab student-task-page">
+    <scroll-view class="skyline-scroll" type="list" scroll-y>
+        <view class="page page-no-tab student-task-page" style="{{skyline.pagePaddingStyle}}">
     <view wx:if="{{loading}}" class="skeleton-stack">
         <view class="skeleton-card skeleton-row">
             <view class="skeleton-thumb"></view>
@@ -24,8 +26,8 @@
         <view class="state-title">无法查看该任务</view>
         <view class="state-desc">{{errorText}}</view>
         <view class="state-actions">
-            <button class="btn-sage" bindtap="loadTask">重试</button>
-            <button class="btn-ghost" bindtap="goHall">返回接单大厅</button>
+            <button class="btn-sage" hover-class="button-hover" bindtap="loadTask">重试</button>
+            <button class="btn-ghost" hover-class="button-hover" bindtap="goHall">返回接单大厅</button>
         </view>
     </view>
 
@@ -35,7 +37,7 @@
             <view class="grow">
                 <view class="pet-name">{{task.pet.name}} · {{task.pet.breed}} · {{task.pet.age}}</view>
                 <view wx:if="{{task.pet.flags && task.pet.flags.length}}" class="pet-tags">
-                    <text class="pet-tag" wx:for="{{task.pet.flags}}" wx:key="*this">{{item}}</text>
+                    <view class="pet-tag" wx:for="{{task.pet.flags}}" wx:key="*this">{{item}}</view>
                 </view>
                 <view wx:if="{{task.pet.note}}" class="tiny muted pet-note">{{task.pet.note}}</view>
             </view>
@@ -57,7 +59,7 @@
                 </view>
                 <view class="grow">
                     <view class="tiny tertiary">服务位置</view>
-                    <view class="fact-value tabular">{{task.community}}<text wx:if="{{task.distanceText}}"> · 约 {{task.distanceText}}km</text></view>
+                    <view class="fact-value tabular"><text>{{task.community}}<text wx:if="{{task.distanceText}}"> · 约 {{task.distanceText}}km</text></text></view>
                 </view>
             </view>
             <view class="fact">
@@ -117,7 +119,7 @@
                         value="{{price}}"
                         cursor-spacing="24"
                         confirm-type="done"
-                        placeholder-class="field-placeholder"
+                        placeholder-style="{{skyline.placeholderStyle}}"
                         bindinput="onPriceInput"
                     />
                 </view>
@@ -144,7 +146,7 @@
                 maxlength="200"
                 cursor-spacing="24"
                 value="{{message}}"
-                placeholder-class="field-placeholder"
+                placeholder-style="{{skyline.placeholderStyle}}"
                 bindinput="onMessageInput"
                 placeholder="{{task.isDirect ? '例如：已收到直约，届时会提前 10 分钟到达…' : '例如：本小区附近，可提前 10 分钟到…'}}"
             />
@@ -174,8 +176,20 @@
                 <view class="agreement-link" hover-class="bar-btn-hover" bindtap="showAgreement">查看协议全文 ›</view>
             </view>
 
-            <button class="btn-sage quote-submit" loading="{{submitting}}" disabled="{{submitting || !canQuote}}" bindtap="submitBid">{{task.isDirect ? ('确认接单（预计实收 ¥' + receiveText + '）') : quoteTitle}}</button>
-            <button wx:if="{{task.isDirect}}" class="btn-ghost decline-btn" disabled="{{submitting}}" bindtap="declineDirect">暂不方便接单</button>
+            <button
+                class="btn-sage quote-submit {{submitting || !canQuote ? 'btn-disabled' : ''}}"
+                hover-class="button-hover"
+                loading="{{submitting}}"
+                disabled="{{submitting || !canQuote}}"
+                bindtap="submitBid"
+            >{{task.isDirect ? ('确认接单（预计实收 ¥' + receiveText + '）') : quoteTitle}}</button>
+            <button
+                wx:if="{{task.isDirect}}"
+                class="btn-ghost decline-btn {{submitting ? 'btn-disabled' : ''}}"
+                hover-class="button-hover"
+                disabled="{{submitting}}"
+                bindtap="declineDirect"
+            >暂不方便接单</button>
             <view class="tiny tertiary quote-rule">{{task.isDirect ? '确认接单后即直接锁定订单并等待主人支付，付款后开放详细门牌。' : task.isFixed ? '按一口价响应后等待主人确认锁定。' : '报价不得超过主人预算，低于 ¥20 无效；每条有效报价最多修改 2 次。'}}</view>
         </view>
 
@@ -213,9 +227,11 @@
                 <view class="state-desc">任务状态：{{task.statusText}}。{{myBidStatus ? '你的报价已提交，请等待主人选择。' : '可以返回大厅查看其他任务。'}}</view>
             </block>
             <view class="state-actions">
-                <button wx:if="{{canFulfill}}" class="btn-sage" bindtap="goFulfill">{{task.status === 'DISPUTED' ? '查看履约与争议详情' : '查看我的履约订单'}}</button>
-                <button class="btn-ghost" bindtap="goHall">返回接单大厅</button>
+                <button wx:if="{{canFulfill}}" class="btn-sage" hover-class="button-hover" bindtap="goFulfill">{{task.status === 'DISPUTED' ? '查看履约与争议详情' : '查看我的履约订单'}}</button>
+                <button class="btn-ghost" hover-class="button-hover" bindtap="goHall">返回接单大厅</button>
             </view>
         </view>
     </block>
+        </view>
+    </scroll-view>
 </view>

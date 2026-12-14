@@ -2,6 +2,10 @@ import type {
   DecoratedTask,
   DecoratedTaskVisit,
 } from "../../../utils/format.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../../utils/skyline.js";
 
 import {
   createApiError,
@@ -17,6 +21,10 @@ import {
   parseTaskInput,
   tapFeedback,
 } from "../../../utils/format.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../../utils/skyline.js";
 import { requestSubscribe } from "../../../utils/subscribe.js";
 import { getModalConfirmColor } from "../../../utils/wx-compat.js";
 
@@ -108,6 +116,7 @@ type OwnerOrderPageData = {
   showChat: boolean;
   showDispute: boolean;
   showRating: boolean;
+  skyline: SkylineShellState;
   starOptions: Array<{ value: number }>;
   stars: number;
   task: DecoratedTask | null;
@@ -141,6 +150,7 @@ type TimelineStep = {
   label: string;
 };
 
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 const TIMELINE = [
   { key: "BOOKED", label: "已预约" },
   { key: "IN_SERVICE", label: "服务中" },
@@ -312,6 +322,7 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
     showChat: false,
     showDispute: false,
     showRating: false,
+    skyline: createSkylineShellDefaults(),
     starOptions: [1, 2, 3, 4, 5].map((value) => ({ value })),
     stars: 5,
     task: null,
@@ -435,6 +446,9 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
   },
 
   onLoad(options) {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
+
     if (!options.id) {
       void wx.showToast({ icon: "none", title: "缺少订单编号" });
       return;
@@ -452,6 +466,11 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
     if (this.data.task) {
       void this.loadOrder(false, true);
     }
+  },
+
+  onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
   },
 
   async openChat() {

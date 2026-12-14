@@ -7,6 +7,7 @@ import {
   getSystemTheme,
   getViewportMetrics,
   subscribeWindowResize,
+  syncVerticalBarTheme,
 } from "./utils/wx-compat.js";
 
 const DEFAULT_DEV_API_BASE = "http://127.0.0.1:3211";
@@ -229,6 +230,7 @@ App<AppInstance>({
   onLaunch() {
     this.globalData.theme = getSystemTheme();
     this.globalData.viewport = getViewportMetrics();
+    syncVerticalBarTheme(this.globalData.theme);
     subscribeWindowResize((metrics) => {
       this.globalData.viewport = metrics;
     });
@@ -251,6 +253,7 @@ App<AppInstance>({
 
   onThemeChange(result) {
     this.globalData.theme = result.theme === "dark" ? "dark" : "light";
+    syncVerticalBarTheme(this.globalData.theme);
   },
 
   setProfile(profile) {

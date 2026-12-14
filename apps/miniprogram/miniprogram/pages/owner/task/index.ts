@@ -1,4 +1,8 @@
 import type { DecoratedBid, DecoratedTask } from "../../../utils/format.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../../utils/skyline.js";
 
 import {
   createApiError,
@@ -16,6 +20,10 @@ import {
   parseTaskInput,
   tapFeedback,
 } from "../../../utils/format.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../../utils/skyline.js";
 import { requestSubscribe } from "../../../utils/subscribe.js";
 import { getModalConfirmColor } from "../../../utils/wx-compat.js";
 
@@ -61,6 +69,7 @@ type OwnerTaskPageData = {
   navTitle: string;
   selectedBid: null | OwnerBid;
   showSheet: boolean;
+  skyline: SkylineShellState;
   task: DecoratedTask | null;
 };
 
@@ -72,6 +81,8 @@ type PaymentChallengeResponse = {
 type PaymentError = Error & {
   cancelled?: boolean;
 };
+
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 
 const isPaymentCancelled = (error: unknown): boolean =>
   typeof error === "object" &&
@@ -197,6 +208,7 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
     navTitle: "报价详情",
     selectedBid: null,
     showSheet: false,
+    skyline: createSkylineShellDefaults(),
     task: null,
   },
 
@@ -332,6 +344,9 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
   },
 
   onLoad(options) {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
+
     if (!options.id) {
       void wx.showToast({ icon: "none", title: "缺少任务编号" });
       return;
@@ -348,6 +363,8 @@ Page<OwnerTaskPageData, OwnerTaskPageCustom>({
   },
 
   onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
     this.stopTimer();
   },
 

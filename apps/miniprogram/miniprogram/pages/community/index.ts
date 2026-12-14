@@ -7,6 +7,10 @@ import type {
   MoodTheme,
   PosterStyle,
 } from "../../utils/moment-card.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../utils/skyline.js";
 
 import {
   createApiError,
@@ -35,6 +39,10 @@ import {
   renderShareCard54,
 } from "../../utils/moment-card.js";
 import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../utils/skyline.js";
+import {
   chooseCompressedImages,
   getModalConfirmColor,
 } from "../../utils/wx-compat.js";
@@ -59,6 +67,7 @@ type CommunityPageCustom = {
   mediaRefreshAt?: number;
   noop: () => void;
   onContentInput: (event: WechatMiniprogram.Input) => void;
+  onLoadMore: () => void;
   onMilestoneInput: (event: WechatMiniprogram.Input) => void;
   onMilestoneTitleInput: (event: WechatMiniprogram.Input) => void;
   onMomentCardTap: (
@@ -69,6 +78,7 @@ type CommunityPageCustom = {
     >,
   ) => void;
   onPostImageError: () => void;
+  onRefresh: () => Promise<void>;
   openComposer: () => void;
   openMilestoneSheet: () => void;
   openShareSheet: (
@@ -193,6 +203,7 @@ type CommunityPageData = {
   posterTempPath: string;
   posts: SelectablePost[];
   publishing: boolean;
+  refreshing: boolean;
   renderingMilestone: boolean;
   renderingPoster: boolean;
   role: "owner" | "student";
@@ -206,6 +217,7 @@ type CommunityPageData = {
   showMilestoneSheet: boolean;
   showPosterFooter: boolean;
   showShareSheet: boolean;
+  skyline: SkylineShellState;
   visibility: PostVisibility;
 };
 
@@ -243,6 +255,8 @@ const MILESTONE_TITLE_PRESETS = [
   "乖乖康复记",
   "我们的暖心时光",
 ];
+
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 
 const isMilestoneStyle = (value: unknown): value is MilestoneStyle =>
   value === "almanac" || value === "film" || value === "timeline";
@@ -367,6 +381,7 @@ Page<CommunityPageData, CommunityPageCustom>({
     posterTempPath: "",
     posts: [],
     publishing: false,
+    refreshing: false,
     renderingMilestone: false,
     renderingPoster: false,
     role: "owner",
@@ -380,6 +395,7 @@ Page<CommunityPageData, CommunityPageCustom>({
     showMilestoneSheet: false,
     showPosterFooter: true,
     showShareSheet: false,
+    skyline: createSkylineShellDefaults(),
     visibility: "PUBLIC",
   },
 
@@ -448,8 +464,7 @@ Page<CommunityPageData, CommunityPageCustom>({
 
   getCanvasNode(selector) {
     return new Promise((resolve) => {
-      wx.createSelectorQuery()
-        .in(this)
+      this.createSelectorQuery()
         .select(selector)
         .fields({ node: true, size: true })
         .exec((res: Array<null | { node?: CanvasLike }> | undefined) => {
@@ -554,10 +569,16 @@ Page<CommunityPageData, CommunityPageCustom>({
   },
 
   onLoad(options) {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
     const role = options.role === "student" ? "student" : "owner";
     this.setData({ role });
     void this.loadPosts(true);
     void this.loadMyPets();
+  },
+
+  onLoadMore() {
+    void this.loadMore();
   },
 
   onMilestoneInput(event) {
@@ -617,14 +638,18 @@ Page<CommunityPageData, CommunityPageCustom>({
     this.refreshPostMedia();
   },
 
-  onPullDownRefresh() {
-    void this.loadPosts(true, false).finally(() => {
-      void wx.stopPullDownRefresh();
-    });
-  },
+  async onRefresh() {
+    if (this.data.refreshing) {
+      return;
+    }
 
-  onReachBottom() {
-    void this.loadMore();
+    this.setData({ refreshing: true });
+
+    try {
+      await this.loadPosts(true, false);
+    } finally {
+      this.setData({ refreshing: false });
+    }
   },
 
   onShareAppMessage() {
@@ -664,6 +689,11 @@ Page<CommunityPageData, CommunityPageCustom>({
       void this.loadPosts(true, false);
       void this.loadMyPets();
     }
+  },
+
+  onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
   },
 
   openComposer() {

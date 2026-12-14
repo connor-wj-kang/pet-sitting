@@ -1,3 +1,8 @@
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../../utils/skyline.js";
+
 import {
   createApiError,
   getErrorCode,
@@ -7,6 +12,10 @@ import {
   requestData,
 } from "../../../utils/api.js";
 import { BADGE_LABELS, tapFeedback } from "../../../utils/format.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../../utils/skyline.js";
 
 type DecoratedMatchedSitter = MatchedSitterInput & {
   avatarUrl: string;
@@ -58,6 +67,7 @@ type SittersPageCustom = {
   goAddressManage: () => void;
   goOpenPublish: () => void;
   loadMatch: (showLoading?: boolean) => Promise<void>;
+  onRefresh: () => Promise<void>;
   retry: () => void;
   selectCategory: (
     event: WechatMiniprogram.TouchEvent<
@@ -84,11 +94,15 @@ type SittersPageData = {
   needAddress: boolean;
   originName: string;
   petId: string;
+  refreshing: boolean;
   searchRadiusKm: number;
   selectedId: string;
   selectedSitter: DecoratedMatchedSitter | null;
   sitters: DecoratedMatchedSitter[];
+  skyline: SkylineShellState;
 };
+
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 
 const isOwnerAddressResponse = (
   value: unknown,
@@ -164,10 +178,12 @@ Page<SittersPageData, SittersPageCustom>({
     needAddress: false,
     originName: "",
     petId: "",
+    refreshing: false,
     searchRadiusKm: 5,
     selectedId: "",
     selectedSitter: null,
     sitters: [],
+    skyline: createSkylineShellDefaults(),
   },
 
   goAddressManage() {
@@ -270,6 +286,9 @@ Page<SittersPageData, SittersPageCustom>({
   },
 
   onLoad(options) {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
+
     this.setData({
       category: options.category ? decodeURIComponent(options.category) : "",
       petId: options.petId ? decodeURIComponent(options.petId) : "",
@@ -278,16 +297,29 @@ Page<SittersPageData, SittersPageCustom>({
     void this.loadMatch();
   },
 
-  onPullDownRefresh() {
-    void this.loadMatch(false).finally(() => {
-      void wx.stopPullDownRefresh();
-    });
+  async onRefresh() {
+    if (this.data.refreshing) {
+      return;
+    }
+
+    this.setData({ refreshing: true });
+
+    try {
+      await this.loadMatch(false);
+    } finally {
+      this.setData({ refreshing: false });
+    }
   },
 
   onShow() {
     if (this.data.needAddress) {
       void this.loadMatch();
     }
+  },
+
+  onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
   },
 
   retry() {

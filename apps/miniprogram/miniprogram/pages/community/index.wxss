@@ -2,8 +2,13 @@
   padding-bottom: 84px;
 }
 
+.moments-page-with-bar {
+  padding-bottom: 24px;
+}
+
 .moments-header {
   padding: 2px 2px 0;
+  box-sizing: border-box;
 }
 
 .header-kicker {
@@ -38,19 +43,26 @@
 
 /* 情绪筛选条 */
 .mood-filter-scroll {
-  width: calc(100% + var(--page-gutter) * 2);
-  margin: 14px 0 14px calc(var(--page-gutter) * -1);
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  height: 46px;
+  margin: 14px 0;
 }
 
 .mood-filter-row {
   display: flex;
-  width: max-content;
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
   gap: 8px;
-  padding: 2px var(--page-gutter) 4px;
+  padding: 2px 0 4px;
+  box-sizing: border-box;
 }
 
 .mood-filter-pill {
-  display: inline-flex;
+  display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 6px;
   min-height: 36px;
@@ -63,9 +75,10 @@
   font-weight: 600;
   flex-shrink: 0;
   box-shadow: var(--shadow-xs);
+  box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
-    background 0.14s var(--ease-out),
+    background-color 0.14s var(--ease-out),
     color 0.14s var(--ease-out);
 }
 
@@ -93,12 +106,14 @@
   border-radius: var(--radius-lg);
   background: var(--mood-bg, var(--bg-canvas));
   box-shadow: var(--shadow-soft);
+  box-sizing: border-box;
 }
 
 .moment-inner {
   padding: 14px 14px 12px;
   border-radius: var(--radius-md);
   background: var(--bg-surface);
+  box-sizing: border-box;
 }
 
 .moment-top {
@@ -114,6 +129,7 @@
   color: var(--mood-accent, var(--ink-secondary));
   font-size: 12px;
   font-weight: 700;
+  box-sizing: border-box;
 }
 
 .stamp-svg {
@@ -134,6 +150,7 @@
   color: var(--ink-secondary);
   font-size: 12px;
   font-weight: 600;
+  box-sizing: border-box;
 }
 
 .status-tag {
@@ -143,43 +160,37 @@
   color: var(--amber);
   font-size: 12px;
   font-weight: 600;
+  box-sizing: border-box;
 }
 
 /* 拍立得感图片排版 */
 .moment-photos {
-  display: grid;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 12px;
 }
 
-.moment-photos-1 {
-  grid-template-columns: 1fr;
+.moment-photo {
+  border-radius: var(--radius-md);
+  background: var(--bg-well);
+  box-sizing: border-box;
 }
 
-.moment-photos-1 .moment-photo {
+.moment-photo-1 {
+  width: 100%;
   height: 224px;
 }
 
-.moment-photos-2 {
-  grid-template-columns: repeat(2, 1fr);
-}
-
-.moment-photos-2 .moment-photo {
+.moment-photo-2 {
+  width: calc(50% - 3px);
   height: 144px;
 }
 
-.moment-photos-grid {
-  grid-template-columns: repeat(3, 1fr);
-}
-
-.moment-photos-grid .moment-photo {
+.moment-photo-grid {
+  width: calc(33.333% - 4px);
   height: 102px;
-}
-
-.moment-photo {
-  width: 100%;
-  border-radius: var(--radius-md);
-  background: var(--bg-well);
 }
 
 /* 纯文字信笺卡片 */
@@ -189,6 +200,7 @@
   padding: 18px 16px 16px;
   border-radius: var(--radius-md);
   background: var(--mood-bg, var(--bg-canvas));
+  box-sizing: border-box;
 }
 
 .letter-quote {
@@ -223,10 +235,12 @@
   color: var(--danger);
   background: var(--danger-soft);
   font-size: 12px;
+  box-sizing: border-box;
 }
 
 .moment-meta {
   padding-top: 4px;
+  box-sizing: border-box;
 }
 
 .author-mini {
@@ -243,6 +257,7 @@
 
 .mini-avatar-fallback {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   background: var(--brand-warm);
@@ -258,19 +273,25 @@
 .moment-foot {
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px dashed var(--border-strong);
+  border-style: dashed;
+  border-color: var(--border-strong);
+  border-width: 1px 0 0 0;
+  box-sizing: border-box;
 }
 
 .hug-pill,
 .share-card-pill {
-  display: inline-flex;
+  display: flex;
+  flex-direction: row;
   align-items: center;
+  flex-shrink: 0;
   gap: 6px;
   min-height: 36px;
   padding: 4px 12px;
   border-radius: var(--radius-pill);
   font-size: 13px;
   font-weight: 600;
+  box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
@@ -296,14 +317,14 @@
   height: 15px;
 }
 
-/* 悬浮「记一刻」按钮 */
+/* 悬浮「记一刻」按钮（直接定位在 .skyline-page 内） */
 .fab-record {
-  position: fixed;
-  right: 16px;
-  right: max(16px, env(safe-area-inset-right));
+  position: absolute;
+  right: 32rpx;
   bottom: calc(80px + env(safe-area-inset-bottom));
-  z-index: 65;
-  display: inline-flex;
+  z-index: 35;
+  display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 6px;
   height: 46px;
@@ -312,6 +333,7 @@
   background: var(--brand-warm);
   color: var(--ink-on-accent);
   box-shadow: var(--shadow-btn-warm);
+  box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
@@ -339,15 +361,6 @@
 }
 
 /* 记录时光抽屉 */
-.sheet.composer-sheet {
-  max-height: 88vh;
-  padding: 10px 0 calc(22px + env(safe-area-inset-bottom));
-}
-
-.composer-section {
-  padding: 0 16px;
-}
-
 .composer-label {
   margin: 12px 0 8px;
   color: var(--ink-primary);
@@ -355,15 +368,25 @@
   font-weight: 700;
 }
 
+.composer-label-first {
+  margin-top: 0;
+}
+
 .mood-pick-scroll {
+  display: flex;
+  flex-direction: row;
   width: 100%;
+  height: 100px;
 }
 
 .mood-pick-row {
   display: flex;
-  width: max-content;
+  flex-direction: row;
+  align-items: stretch;
+  flex-shrink: 0;
   gap: 8px;
-  padding: 2px 16px;
+  padding: 2px 0;
+  box-sizing: border-box;
 }
 
 .mood-pick-card {
@@ -377,6 +400,7 @@
   border: 1.5px solid transparent;
   background: var(--bg-well);
   flex-shrink: 0;
+  box-sizing: border-box;
   transition: transform 0.12s var(--ease-out);
 }
 
@@ -412,15 +436,18 @@
 }
 
 .composer-photos {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 12px;
 }
 
 .selected-item {
   position: relative;
+  width: calc(33.333% - 5.34px);
   height: 96px;
+  box-sizing: border-box;
 }
 
 .selected-image {
@@ -435,6 +462,7 @@
   top: 4px;
   right: 4px;
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   width: 24px;
@@ -451,10 +479,12 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
+  width: calc(33.333% - 5.34px);
   height: 96px;
   border-radius: var(--radius-md);
   border: 1.5px dashed var(--border-sage-strong);
   background: var(--brand-sage-soft);
+  box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
@@ -466,27 +496,37 @@
 }
 
 .visibility-bar {
-  display: grid;
-  grid-template-columns: 1.35fr 1fr;
+  display: flex;
+  flex-direction: row;
   gap: 6px;
   margin-top: 12px;
   padding: 4px;
   border-radius: var(--radius-pill);
   background: var(--bg-well);
+  box-sizing: border-box;
 }
 
 .vis-pill {
+  flex: 1;
+  min-width: 0;
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   min-height: 36px;
+  padding: 0 8px;
   border-radius: var(--radius-pill);
   color: var(--ink-secondary);
   font-size: 13px;
   font-weight: 600;
+  box-sizing: border-box;
   transition:
-    background 0.14s var(--ease-out),
+    background-color 0.14s var(--ease-out),
     color 0.14s var(--ease-out);
+}
+
+.vis-pill-wide {
+  flex: 1.35;
 }
 
 .vis-pill-on {
@@ -497,22 +537,21 @@
 }
 
 .publish-btn {
-  margin-top: 14px;
+  margin-top: 12px;
+  flex-shrink: 0;
 }
 
 /* 分享时光纪念卡预览抽屉 */
-.share-sheet {
-  max-height: 90vh;
-}
-
 .poster-stage {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   min-height: 260px;
   padding: 10px;
   border-radius: var(--radius-lg);
   background: var(--bg-canvas);
+  box-sizing: border-box;
 }
 
 .poster-preview {
@@ -545,9 +584,10 @@
   color: var(--ink-secondary);
   font-size: 12px;
   font-weight: 600;
+  box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
-    background 0.14s var(--ease-out);
+    background-color 0.14s var(--ease-out);
 }
 
 .style-pill-on {
@@ -564,12 +604,15 @@
   font-size: 12px;
   font-weight: 600;
   flex-shrink: 0;
+  box-sizing: border-box;
 }
 
 .share-actions {
   display: flex;
+  flex-direction: row;
   gap: 10px;
-  margin-top: 14px;
+  margin-top: 12px;
+  flex-shrink: 0;
 }
 
 .share-btn {
@@ -581,7 +624,8 @@
 }
 
 .milestone-entry {
-  display: inline-flex;
+  display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 6px;
   min-height: 32px;
@@ -593,6 +637,7 @@
   font-size: 13px;
   font-weight: 700;
   flex-shrink: 0;
+  box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
@@ -615,6 +660,7 @@
   border: 1px solid var(--border-amber);
   border-radius: var(--radius-md);
   background: var(--bg-cream);
+  box-sizing: border-box;
 }
 
 .select-guide-title {
@@ -624,14 +670,14 @@
 }
 
 .moment-card-selected {
-  border-color: var(--brand-warm);
-  box-shadow:
-    inset 0 0 0 1px var(--brand-warm),
-    var(--shadow-float);
+  padding: 7px;
+  border: 2px solid var(--brand-warm);
+  box-shadow: var(--shadow-float);
 }
 
 .select-badge {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   width: 24px;
@@ -642,32 +688,13 @@
   color: transparent;
   font-size: 12px;
   font-weight: 700;
+  box-sizing: border-box;
 }
 
 .select-badge-on {
   border-color: var(--brand-warm);
   background: var(--brand-warm);
   color: var(--ink-on-accent);
-}
-
-.select-bottom-bar {
-  position: fixed;
-  left: 12px;
-  left: max(12px, env(safe-area-inset-left));
-  right: 12px;
-  right: max(12px, env(safe-area-inset-right));
-  bottom: calc(78px + env(safe-area-inset-bottom));
-  z-index: 66;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px 10px 16px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: var(--bg-glass-bar);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: var(--shadow-float);
 }
 
 .build-milestone-btn {
@@ -678,18 +705,27 @@
   flex-shrink: 0;
 }
 
-.milestone-preview-scroll {
-  max-height: 44vh;
+.milestone-preview-stage {
   border-radius: var(--radius-lg);
   background: var(--bg-canvas);
+  overflow: hidden;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.milestone-preview-scroll {
+  width: 100%;
+  height: 34vh;
 }
 
 .milestone-preview-inner {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   min-height: 220px;
   padding: 10px;
+  box-sizing: border-box;
 }
 
 .milestone-preview-img {
@@ -701,9 +737,11 @@
 
 .milestone-title-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   margin-top: 12px;
+  flex-shrink: 0;
 }
 
 .milestone-title-input {
@@ -714,10 +752,12 @@
   padding: 0 12px;
   font-size: 13px;
   line-height: 40px;
+  box-sizing: border-box;
 }
 
 .refresh-title-btn {
-  display: inline-flex;
+  display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   min-height: 40px;
@@ -728,20 +768,29 @@
   font-size: 13px;
   font-weight: 700;
   flex-shrink: 0;
+  box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
 }
 
 .title-preset-scroll {
+  display: flex;
+  flex-direction: row;
   width: 100%;
+  height: 34px;
   margin-top: 8px;
+  flex-shrink: 0;
 }
 
 .title-preset-row {
   display: flex;
-  width: max-content;
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
   gap: 6px;
+  padding: 2px 0;
+  box-sizing: border-box;
 }
 
 .title-preset-chip {
@@ -752,6 +801,7 @@
   font-size: 12px;
   font-weight: 600;
   flex-shrink: 0;
+  box-sizing: border-box;
   transition: transform 0.12s var(--ease-out);
 }
 
@@ -767,116 +817,100 @@
   pointer-events: none;
 }
 
-@media (min-width: 600px) {
-  .moments-page {
-    padding-bottom: 96px;
-  }
-
-  .header-title {
-    font-size: 22px;
-  }
-
-  .mood-filter-scroll {
-    width: 100%;
-    margin: 16px 0;
-  }
-
-  .mood-filter-row {
-    width: auto;
-    flex-wrap: wrap;
-    padding: 2px 0 4px;
-  }
-
-  .moment-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-    align-items: start;
-  }
-
-  .moment-photos-1 .moment-photo {
-    height: 204px;
-  }
-
-  .moment-photos-2 .moment-photo {
-    height: 132px;
-  }
-
-  .moment-photos-grid .moment-photo {
-    height: 94px;
-  }
-
-  .fab-record {
-    right: max(28px, env(safe-area-inset-right));
-    bottom: calc(90px + env(safe-area-inset-bottom));
-  }
-
-  .select-bottom-bar {
-    left: max(24px, env(safe-area-inset-left));
-    right: max(24px, env(safe-area-inset-right));
-    bottom: calc(90px + env(safe-area-inset-bottom));
-    max-width: 560px;
-    margin: 0 auto;
-  }
-
-  .sheet.composer-sheet {
-    padding: 20px 0 24px;
-  }
-
-  .composer-section {
-    padding: 0 24px;
-  }
-
-  .mood-pick-row {
-    padding: 2px 24px;
-  }
-
-  .composer-photos {
-    grid-template-columns: repeat(4, 1fr);
-  }
+.vp-md .moments-page {
+  padding-bottom: 96px;
 }
 
-@media (min-width: 880px) {
-  .header-title {
-    font-size: 24px;
-  }
-
-  .moment-list {
-    gap: 20px;
-  }
-
-  .moment-photos-1 .moment-photo {
-    height: 236px;
-  }
-
-  .load-more-btn {
-    max-width: 320px;
-    margin-left: auto;
-    margin-right: auto;
-  }
+.vp-md .moments-page-with-bar {
+  padding-bottom: 28px;
 }
 
-@media (min-width: 600px) and (max-height: 680px) {
-  .poster-stage {
-    min-height: 196px;
-    padding: 8px;
-  }
+.vp-md .header-title {
+  font-size: 22px;
+}
 
-  .poster-preview {
-    width: 176px;
-  }
+.vp-md .mood-filter-scroll {
+  margin: 16px 0;
+}
 
-  .milestone-preview-scroll {
-    max-height: 36vh;
-  }
+.vp-md .moment-list {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
 
-  .milestone-preview-img {
-    width: 184px;
-  }
+.vp-md .moment-card {
+  width: calc(50% - 8px);
+}
+
+.vp-md .moment-photo-1 {
+  height: 204px;
+}
+
+.vp-md .moment-photo-2 {
+  height: 132px;
+}
+
+.vp-md .moment-photo-grid {
+  height: 94px;
+}
+
+.vp-md .fab-record {
+  right: 28px;
+  bottom: calc(90px + env(safe-area-inset-bottom));
+}
+
+.vp-md .selected-item,
+.vp-md .add-img-tile {
+  width: calc(25% - 6px);
+}
+
+.vp-md .milestone-preview-scroll {
+  height: 38vh;
+}
+
+.vp-lg .header-title {
+  font-size: 24px;
+}
+
+.vp-lg .moment-list {
+  gap: 20px;
+}
+
+.vp-lg .moment-card {
+  width: calc(50% - 10px);
+}
+
+.vp-lg .moment-photo-1 {
+  height: 236px;
+}
+
+.vp-lg .load-more-btn {
+  max-width: 320px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.vp-compact-h .poster-stage {
+  min-height: 196px;
+  padding: 8px;
+}
+
+.vp-compact-h .poster-preview {
+  width: 176px;
+}
+
+.vp-compact-h .milestone-preview-scroll {
+  height: 28vh;
+}
+
+.vp-compact-h .milestone-preview-img {
+  width: 184px;
 }
 
 @media (prefers-color-scheme: dark) {
   .moment-photo {
-    filter: brightness(0.94);
+    opacity: 0.92;
   }
 }

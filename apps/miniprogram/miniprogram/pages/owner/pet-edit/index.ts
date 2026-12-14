@@ -3,6 +3,10 @@ import type {
   PetFormSnapshot,
   PetSpecies,
 } from "../../../utils/pet-form.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../../utils/skyline.js";
 
 import {
   getErrorMessage,
@@ -23,6 +27,10 @@ import {
   parsePetRecord,
   validatePetName,
 } from "../../../utils/pet-form.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../../utils/skyline.js";
 import {
   chooseCompressedImages,
   disableAlertBeforeUnload,
@@ -106,11 +114,13 @@ type PetEditPageData = {
   pageTitle: string;
   petId: string;
   selectedFlags: string[];
+  skyline: SkylineShellState;
   species: PetSpecies;
   submitError: string;
   submitting: boolean;
 };
 
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 const UNSAVED_LEAVE_MESSAGE = "当前修改尚未保存，离开后将丢失修改内容";
 
 const createEmptySnapshot = (): PetFormSnapshot => ({
@@ -194,6 +204,7 @@ Page<PetEditPageData, PetEditPageCustom>({
     pageTitle: "新建毛孩子名片",
     petId: "",
     selectedFlags: [],
+    skyline: createSkylineShellDefaults(),
     species: "猫",
     submitError: "",
     submitting: false,
@@ -304,6 +315,9 @@ Page<PetEditPageData, PetEditPageCustom>({
   },
 
   onLoad(options) {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
+
     const petId = decodePetId(options.id);
 
     if (petId) {
@@ -384,6 +398,9 @@ Page<PetEditPageData, PetEditPageCustom>({
   },
 
   onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
+
     if (this.backTimer !== undefined) {
       clearTimeout(this.backTimer);
       this.backTimer = undefined;

@@ -1,3 +1,8 @@
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../../utils/skyline.js";
+
 import {
   createApiError,
   getErrorMessage,
@@ -11,6 +16,10 @@ import {
   STATUS_META,
   tapFeedback,
 } from "../../../utils/format.js";
+import {
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../../utils/skyline.js";
 import { requestSubscribe } from "../../../utils/subscribe.js";
 import {
   getModalConfirmColor,
@@ -53,6 +62,7 @@ type EarningsPageCustom = {
   executeWithdraw: () => Promise<void>;
   goTasks: () => void;
   loadEarnings: () => Promise<void>;
+  onRefresh: () => Promise<void>;
   requestWithdraw: () => void;
   retry: () => void;
   syncWithdrawalStatus: (event: WechatMiniprogram.BaseEvent) => Promise<void>;
@@ -70,6 +80,8 @@ type EarningsPageData = {
   pendingText: string;
   policy: EarningsPolicyView;
   records: DecoratedEarningRecord[];
+  refreshing: boolean;
+  skyline: SkylineShellState;
   submitting: boolean;
   totalText: string;
   withdrawals: DecoratedWithdrawal[];
@@ -143,6 +155,8 @@ const WITHDRAWAL_STATUS_META: Record<string, { cls: string; text: string }> = {
   REJECTED: { cls: "status-neutral", text: "已驳回退回" },
   WAIT_USER_CONFIRM: { cls: "status-primary", text: "待确认收款" },
 };
+
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 
 const isWithdrawalClaimParams = (
   value: unknown,
@@ -282,6 +296,8 @@ Page<EarningsPageData, EarningsPageCustom>({
       weeklyUsed: 0,
     },
     records: [],
+    refreshing: false,
+    skyline: createSkylineShellDefaults(),
     submitting: false,
     totalText: "0",
     withdrawals: [],
@@ -416,14 +432,32 @@ Page<EarningsPageData, EarningsPageCustom>({
     }
   },
 
-  onPullDownRefresh() {
-    void this.loadEarnings().finally(() => {
-      void wx.stopPullDownRefresh();
-    });
+  onLoad() {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
+  },
+
+  async onRefresh() {
+    if (this.data.refreshing) {
+      return;
+    }
+
+    this.setData({ refreshing: true });
+
+    try {
+      await this.loadEarnings();
+    } finally {
+      this.setData({ refreshing: false });
+    }
   },
 
   onShow() {
     void this.loadEarnings();
+  },
+
+  onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
   },
 
   requestWithdraw() {

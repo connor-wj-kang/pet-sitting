@@ -1,94 +1,113 @@
-<nav-bar title="我的订单" right-text="发布" bind:right="goPublish" />
-<pet-backdrop variant="soft" />
+<view class="skyline-page {{skyline.viewportClass}}">
+  <pet-backdrop variant="soft" />
+  <nav-bar title="我的订单" right-text="发布" bind:right="goPublish" />
 
-<view class="page orders-page">
-    <scroll-view class="filter-scroll" scroll-x enhanced show-scrollbar="{{false}}">
+  <scroll-view
+    class="skyline-scroll"
+    type="list"
+    scroll-y
+    refresher-enabled="{{true}}"
+    refresher-triggered="{{refreshing}}"
+    refresher-default-style="{{skyline.refresherStyle}}"
+    bind:refresherrefresh="onRefresh"
+  >
+    <view class="page orders-page" style="{{skyline.pagePaddingStyle}}">
+      <scroll-view
+        class="filter-scroll"
+        type="list"
+        scroll-x
+        enable-flex
+        enhanced
+        show-scrollbar="{{false}}"
+      >
         <view class="filter-row">
-            <view
-                wx:for="{{filters}}"
-                wx:key="value"
-                class="chip filter-chip {{item.selected ? 'chip-active' : ''}}"
-                hover-class="chip-hover"
-                data-value="{{item.value}}"
-                bindtap="selectFilter"
-            >{{item.label}}</view>
+          <view
+            wx:for="{{filters}}"
+            wx:key="value"
+            class="chip filter-chip {{item.selected ? 'chip-active' : ''}}"
+            hover-class="chip-hover"
+            data-value="{{item.value}}"
+            bindtap="selectFilter"
+          >{{item.label}}</view>
         </view>
-    </scroll-view>
+      </scroll-view>
 
-    <view wx:if="{{loading}}" class="skeleton-stack">
+      <view wx:if="{{loading}}" class="skeleton-stack">
         <view class="skeleton-card skeleton-row">
-            <view class="skeleton-thumb"></view>
-            <view class="grow">
-                <view class="skeleton-line skeleton-line-lg"></view>
-                <view class="skeleton-line skeleton-line-md"></view>
-                <view class="skeleton-line skeleton-line-sm"></view>
-            </view>
+          <view class="skeleton-thumb"></view>
+          <view class="grow">
+            <view class="skeleton-line skeleton-line-lg"></view>
+            <view class="skeleton-line skeleton-line-md"></view>
+            <view class="skeleton-line skeleton-line-sm"></view>
+          </view>
         </view>
         <view class="skeleton-card skeleton-row">
-            <view class="skeleton-thumb"></view>
-            <view class="grow">
-                <view class="skeleton-line skeleton-line-lg"></view>
-                <view class="skeleton-line skeleton-line-md"></view>
-                <view class="skeleton-line skeleton-line-sm"></view>
-            </view>
+          <view class="skeleton-thumb"></view>
+          <view class="grow">
+            <view class="skeleton-line skeleton-line-lg"></view>
+            <view class="skeleton-line skeleton-line-md"></view>
+            <view class="skeleton-line skeleton-line-sm"></view>
+          </view>
         </view>
-    </view>
+      </view>
 
-    <view wx:elif="{{error}}" class="card state-card">
+      <view wx:elif="{{error}}" class="card state-card">
         <view class="state-icon-box state-icon-box-danger">
-            <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+          <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
         </view>
         <view class="state-title">订单暂时没连上</view>
         <view class="state-desc">{{error}}</view>
         <view class="state-actions">
-            <button class="btn-primary" bindtap="retry">重新加载</button>
+          <button class="btn-primary" hover-class="button-hover" bindtap="retry">重新加载</button>
         </view>
-    </view>
+      </view>
 
-    <view wx:elif="{{tasks.length}}" class="order-list">
+      <view wx:elif="{{tasks.length}}" class="order-list">
         <view
-            wx:for="{{tasks}}"
-            wx:key="id"
-            class="card order-card"
-            hover-class="tap-press"
-            data-id="{{item.id}}"
-            data-status="{{item.status}}"
-            data-order-id="{{item.orderId}}"
-            bindtap="goTask"
+          wx:for="{{tasks}}"
+          wx:key="id"
+          class="card order-card"
+          hover-class="tap-press"
+          data-id="{{item.id}}"
+          data-status="{{item.status}}"
+          data-order-id="{{item.orderId}}"
+          bindtap="goTask"
         >
-            <image class="pet-thumb" src="{{item.pet.image}}" mode="aspectFill" />
-            <view class="grow order-main">
-                <view class="between order-top">
-                    <text class="order-name">{{item.pet.name}} · {{item.serviceTitle}}</text>
-                    <text class="status-pill {{item.statusClass}}">{{item.statusText}}</text>
-                </view>
-                <view class="row order-time tabular">
-                    <image class="meta-inline-icon" src="/assets/icons/clock.svg" mode="aspectFit" />
-                    <text>{{item.serviceDateText}} {{item.timeWindow}}</text>
-                </view>
-                <view class="between order-foot">
-                    <text wx:if="{{item.hasOrder}}" class="price order-price tabular">实付 ¥{{item.amountText}}</text>
-                    <text wx:elif="{{item.priceFen}}" class="price order-price tabular">报价 ¥{{item.priceText}}</text>
-                    <text wx:elif="{{item.isDirect}}" class="price order-price tabular">约定 ¥{{item.budgetText}}</text>
-                    <text wx:else class="price order-price tabular">预算 ≤ ¥{{item.budgetText}}</text>
-                    <text wx:if="{{item.status === 'BIDDING' && item.isDirect}}" class="bid-count">直约待确认 ›</text>
-                    <text wx:elif="{{item.status === 'BIDDING'}}" class="bid-count tabular">{{item.bidCount}} 位已报价 ›</text>
-                    <text wx:else class="tiny muted">查看详情 ›</text>
-                </view>
+          <image class="pet-thumb" src="{{item.pet.image}}" mode="aspectFill" />
+          <view class="grow order-main">
+            <view class="between order-top">
+              <text class="order-name ellipsis-1" overflow="ellipsis" max-lines="{{1}}">{{item.pet.name}} · {{item.serviceTitle}}</text>
+              <view class="status-pill {{item.statusClass}}">{{item.statusText}}</view>
             </view>
+            <view class="row order-time tabular">
+              <image class="meta-inline-icon" src="/assets/icons/clock.svg" mode="aspectFit" />
+              <text>{{item.serviceDateText}} {{item.timeWindow}}</text>
+            </view>
+            <view class="between order-foot">
+              <text wx:if="{{item.hasOrder}}" class="price order-price tabular">实付 ¥{{item.amountText}}</text>
+              <text wx:elif="{{item.priceFen}}" class="price order-price tabular">报价 ¥{{item.priceText}}</text>
+              <text wx:elif="{{item.isDirect}}" class="price order-price tabular">约定 ¥{{item.budgetText}}</text>
+              <text wx:else class="price order-price tabular">预算 ≤ ¥{{item.budgetText}}</text>
+              <text wx:if="{{item.status === 'BIDDING' && item.isDirect}}" class="bid-count">直约待确认 ›</text>
+              <text wx:elif="{{item.status === 'BIDDING'}}" class="bid-count tabular">{{item.bidCount}} 位已报价 ›</text>
+              <text wx:else class="tiny muted">查看详情 ›</text>
+            </view>
+          </view>
         </view>
-    </view>
+      </view>
 
-    <view wx:else class="card state-card empty-state">
+      <view wx:else class="card state-card empty-state">
         <view class="state-icon-box">
-            <image class="state-icon-svg" src="/assets/icons/paw.svg" mode="aspectFit" />
+          <image class="state-icon-svg" src="/assets/icons/paw.svg" mode="aspectFit" />
         </view>
         <view class="state-title">还没有喂宠订单</view>
         <view class="state-desc">发布预约后，附近已核验的邻里宠护师报价与照护进度都会显示在这里</view>
         <view class="state-actions">
-            <button class="btn-primary" bindtap="goPublish">发布喂宠预约</button>
+          <button class="btn-primary" hover-class="button-hover" bindtap="goPublish">发布喂宠预约</button>
         </view>
+      </view>
     </view>
-</view>
+  </scroll-view>
 
-<tab-bar role="owner" active="orders" />
+  <tab-bar role="owner" active="orders" />
+</view>

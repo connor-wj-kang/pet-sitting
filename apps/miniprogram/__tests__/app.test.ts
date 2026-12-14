@@ -49,6 +49,7 @@ const loadAppModule = async ({
   loginFail = false,
   onWindowResize,
   platform = "ios",
+  setNavigationBarColor,
   storage = {},
   theme = "light",
   wxRequest = vi.fn<(options: WxRequestOptions) => void>(),
@@ -60,6 +61,7 @@ const loadAppModule = async ({
     cb: (res: { size: { windowHeight: number; windowWidth: number } }) => void,
   ) => void;
   platform?: string;
+  setNavigationBarColor?: (options: Record<string, unknown>) => void;
   storage?: Record<string, unknown>;
   theme?: "dark" | "light";
   wxRequest?: ReturnType<typeof vi.fn<(options: WxRequestOptions) => void>>;
@@ -92,6 +94,7 @@ const loadAppModule = async ({
         store.delete(key);
       },
       request: wxRequest,
+      setNavigationBarColor,
       setStorageSync: (key: string, value: unknown) => {
         store.set(key, value);
       },
@@ -302,14 +305,38 @@ describe("miniprogram app.ts", () => {
   });
 
   it("tracks initial system theme and updates globalData.theme on onThemeChange", async () => {
-    const darkApp = await loadAppModule({ theme: "dark" });
+    const setNavigationBarColor = vi.fn();
+    const darkApp = await loadAppModule({
+      setNavigationBarColor,
+      theme: "dark",
+    });
     expect(darkApp.app.globalData.theme).toBe("dark");
+
+    darkApp.app.onLaunch();
+    expect(setNavigationBarColor).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        backgroundColor: "#14110F",
+        frontColor: "#ffffff",
+      }),
+    );
 
     darkApp.app.onThemeChange({ theme: "light" });
     expect(darkApp.app.globalData.theme).toBe("light");
+    expect(setNavigationBarColor).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        backgroundColor: "#FAF6F0",
+        frontColor: "#000000",
+      }),
+    );
 
     darkApp.app.onThemeChange({ theme: "dark" });
     expect(darkApp.app.globalData.theme).toBe("dark");
+    expect(setNavigationBarColor).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        backgroundColor: "#14110F",
+        frontColor: "#ffffff",
+      }),
+    );
   });
 
   it("tracks viewport metrics and updates globalData.viewport on window resize", async () => {

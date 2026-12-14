@@ -8,6 +8,7 @@
     var(--bg-cream) 100%
   );
   box-shadow: var(--shadow-soft);
+  box-sizing: border-box;
 }
 
 .earning-hero-top {
@@ -47,6 +48,7 @@
   padding: 0 18px;
   height: 40px;
   line-height: 40px;
+  border: 0;
   border-radius: var(--radius-pill);
   font-size: 14px;
   font-weight: 700;
@@ -54,13 +56,10 @@
   background: var(--brand-sage);
   box-shadow: var(--shadow-btn-sage);
   flex-shrink: 0;
+  box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
-}
-
-.withdraw-btn::after {
-  border: 0;
 }
 
 .withdraw-btn-disabled {
@@ -76,18 +75,21 @@
 }
 
 .earning-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 14px;
 }
 
 .earning-box {
+  width: calc(50% - 4px);
   padding: 10px 8px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: var(--bg-overlay);
   text-align: center;
+  box-sizing: border-box;
 }
 
 .earning-box-value {
@@ -113,6 +115,7 @@
 .policy-card {
   margin-top: 12px;
   padding: 14px;
+  box-sizing: border-box;
 }
 
 .policy-head {
@@ -132,6 +135,7 @@
   font-weight: 600;
   color: var(--brand-sage-dark);
   background: var(--brand-sage-soft);
+  box-sizing: border-box;
 }
 
 .policy-list {
@@ -156,6 +160,7 @@
   display: flex;
   flex-direction: column;
   padding: 14px;
+  box-sizing: border-box;
 }
 
 .wd-head {
@@ -175,6 +180,7 @@
   background: var(--brand-warm-soft);
   color: var(--brand-warm-dark);
   line-height: 1.55;
+  box-sizing: border-box;
 }
 
 .wd-fail-banner {
@@ -185,6 +191,7 @@
   background: var(--danger-soft);
   color: var(--danger);
   line-height: 1.55;
+  box-sizing: border-box;
 }
 
 .wd-note {
@@ -192,10 +199,12 @@
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   background: var(--bg-canvas);
+  box-sizing: border-box;
 }
 
 .wd-actions {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   margin-top: 10px;
@@ -203,7 +212,9 @@
 
 .wd-claim-btn {
   flex: 1;
+  min-width: 0;
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   height: 40px;
@@ -214,6 +225,7 @@
   color: var(--ink-on-accent);
   background: var(--brand-sage);
   box-shadow: var(--shadow-btn-sage);
+  box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
@@ -221,6 +233,7 @@
 
 .wd-sync-btn {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   height: 40px;
@@ -231,6 +244,7 @@
   color: var(--ink-secondary);
   background: var(--bg-well);
   flex-shrink: 0;
+  box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
@@ -242,16 +256,11 @@
   opacity: 0.9;
 }
 
-.wd-claim-btn[disabled],
-.wd-sync-btn[disabled] {
-  opacity: 0.48;
-  box-shadow: none;
-}
-
 .record-card {
   display: flex;
   flex-direction: column;
   padding: 16px;
+  box-sizing: border-box;
 }
 
 .record-head {
@@ -260,14 +269,17 @@
 
 .record-money {
   display: flex;
+  flex-direction: row;
   gap: 8px;
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--border-subtle);
+  box-sizing: border-box;
 }
 
 .money-cell {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -285,39 +297,55 @@
   font-weight: 800;
 }
 
-@media (min-width: 600px) {
-  .earning-hero {
-    padding: 20px;
-  }
-
-  .earning-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
-  }
-
-  .record-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
-    align-items: stretch;
-  }
-
-  .record-money,
-  .wd-actions {
-    margin-top: auto;
-  }
-
-  .record-head + .record-money {
-    margin-top: 14px;
-  }
+.vp-md .earning-hero {
+  padding: 20px;
 }
 
-@media (min-width: 880px) {
-  .earning-total {
-    font-size: 36px;
-  }
+.vp-md .earning-grid {
+  flex-wrap: nowrap;
+  gap: 10px;
+}
 
-  .record-list {
-    gap: 16px;
-  }
+.vp-md .earning-box {
+  width: auto;
+  flex: 1;
+  min-width: 0;
+}
+
+.vp-md .record-list {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: stretch;
+}
+
+.vp-md .wd-card,
+.vp-md .record-card {
+  width: calc(50% - 7px);
+}
+
+.vp-md .record-head {
+  flex: 1;
+}
+
+.vp-md .record-money {
+  margin-top: 14px;
+}
+
+.vp-md .wd-actions {
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+.vp-lg .earning-total {
+  font-size: 36px;
+}
+
+.vp-lg .record-list {
+  gap: 16px;
+}
+
+.vp-lg .wd-card,
+.vp-lg .record-card {
+  width: calc(50% - 8px);
 }

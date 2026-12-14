@@ -1,4 +1,9 @@
 export type AppTheme = "dark" | "light";
+export type SkylineInfoSnapshot = {
+  isSupported: boolean;
+  reason: string;
+  version: string;
+};
 export type ViewportMetrics = {
   foldState: FoldState;
   isCompactHeight: boolean;
@@ -188,6 +193,42 @@ const getPlatform = (): string => {
   }
 
   return "";
+};
+
+const getSkylineInfoSafe = (): SkylineInfoSnapshot => {
+  const getter: unknown = Reflect.get(wx, "getSkylineInfoSync");
+
+  if (typeof getter !== "function") {
+    return {
+      isSupported: false,
+      reason: "api unavailable",
+      version: "",
+    };
+  }
+
+  try {
+    const raw: unknown = Reflect.apply(getter, wx, []);
+
+    if (!isRecord(raw)) {
+      return {
+        isSupported: false,
+        reason: "invalid response",
+        version: "",
+      };
+    }
+
+    return {
+      isSupported: raw.isSupported === true,
+      reason: typeof raw.reason === "string" ? raw.reason : "",
+      version: typeof raw.version === "string" ? raw.version : "",
+    };
+  } catch {
+    return {
+      isSupported: false,
+      reason: "unavailable",
+      version: "",
+    };
+  }
 };
 
 const getSystemTheme = (): AppTheme => {
@@ -676,6 +717,7 @@ export {
   getModalConfirmColor,
   getNavBarMetrics,
   getPlatform,
+  getSkylineInfoSafe,
   getStatusBarHeight,
   getSystemTheme,
   getViewportMetrics,

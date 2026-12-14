@@ -2,6 +2,10 @@ import type {
   AgreementSection,
   UserAgreementDocument,
 } from "../../utils/legal.js";
+import type {
+  SkylineShellBinding,
+  SkylineShellState,
+} from "../../utils/skyline.js";
 
 import { getErrorMessage, requestData } from "../../utils/api.js";
 import { tapFeedback } from "../../utils/format.js";
@@ -11,15 +15,17 @@ import {
   shortContentHash,
 } from "../../utils/legal.js";
 import {
-  getNavBarMetrics,
-  openPrivacyContract,
-} from "../../utils/wx-compat.js";
+  bindSkylineShell,
+  createSkylineShellDefaults,
+} from "../../utils/skyline.js";
+import { openPrivacyContract } from "../../utils/wx-compat.js";
 
 type AgreementViewerRole = "owner" | "sitter";
 
 type UserAgreementPageCustom = {
   copyHash: () => void;
   loadAgreement: () => Promise<void>;
+  onRefresh: () => Promise<void>;
   openPrivacyGuidelines: () => void;
   openServiceAgreement: () => void;
   retryLoad: () => void;
@@ -39,10 +45,15 @@ type UserAgreementPageData = {
   loading: boolean;
   navTitle: string;
   preamble: string[];
+  refreshing: boolean;
   role: AgreementViewerRole;
+  scrollIntoViewId: string;
   sections: AgreementSection[];
   shortHash: string;
+  skyline: SkylineShellState;
 };
+
+const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 
 Page<UserAgreementPageData, UserAgreementPageCustom>({
   copyHash() {
@@ -68,9 +79,12 @@ Page<UserAgreementPageData, UserAgreementPageCustom>({
     loading: true,
     navTitle: "用户协议",
     preamble: [],
+    refreshing: false,
     role: "owner",
+    scrollIntoViewId: "",
     sections: [],
     shortHash: "",
+    skyline: createSkylineShellDefaults(),
   },
 
   async loadAgreement() {
@@ -109,6 +123,8 @@ Page<UserAgreementPageData, UserAgreementPageCustom>({
   },
 
   onLoad(options) {
+    skylineBindings.get(this)?.();
+    skylineBindings.set(this, bindSkylineShell(this));
     const role: AgreementViewerRole =
       options.role === "sitter" ? "sitter" : "owner";
 
@@ -116,10 +132,23 @@ Page<UserAgreementPageData, UserAgreementPageCustom>({
     void this.loadAgreement();
   },
 
-  onPullDownRefresh() {
-    void this.loadAgreement().finally(() => {
-      void wx.stopPullDownRefresh();
-    });
+  async onRefresh() {
+    if (this.data.refreshing) {
+      return;
+    }
+
+    this.setData({ refreshing: true });
+
+    try {
+      await this.loadAgreement();
+    } finally {
+      this.setData({ refreshing: false });
+    }
+  },
+
+  onUnload() {
+    skylineBindings.get(this)?.();
+    skylineBindings.delete(this);
   },
 
   openPrivacyGuidelines() {
@@ -147,12 +176,8 @@ Page<UserAgreementPageData, UserAgreementPageCustom>({
     }
 
     tapFeedback();
-    this.setData({ activeSectionId: sectionId });
-    const navOffset = getNavBarMetrics().totalHeight + 16;
-    void wx.pageScrollTo({
-      duration: 240,
-      offsetTop: -navOffset,
-      selector: `#${sectionId}`,
+    this.setData({ activeSectionId: sectionId, scrollIntoViewId: "" }, () => {
+      this.setData({ scrollIntoViewId: sectionId });
     });
   },
 });

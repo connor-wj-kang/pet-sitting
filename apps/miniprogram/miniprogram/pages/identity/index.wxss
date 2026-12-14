@@ -1,5 +1,6 @@
 .status-card {
   padding: 24px 16px;
+  box-sizing: border-box;
 }
 
 .status-desc {
@@ -21,6 +22,7 @@
 
 .privacy-card {
   display: flex;
+  flex-direction: row;
   align-items: flex-start;
   gap: 8px;
   margin-top: 12px;
@@ -28,6 +30,7 @@
   color: var(--ink-secondary);
   font-size: 13px;
   line-height: 1.65;
+  box-sizing: border-box;
 }
 
 .privacy-svg {
@@ -39,6 +42,7 @@
 
 .rejected-card {
   display: flex;
+  flex-direction: row;
   align-items: flex-start;
   gap: 10px;
   margin-bottom: 12px;
@@ -46,6 +50,7 @@
   border: 1px solid var(--border-danger);
   border-radius: var(--radius-lg);
   background: var(--danger-soft);
+  box-sizing: border-box;
 }
 
 .rejected-svg {
@@ -67,6 +72,7 @@
 
 .form-card {
   padding: 18px 16px;
+  box-sizing: border-box;
 }
 
 .form-head {
@@ -98,20 +104,31 @@
   font-weight: 700;
 }
 
-.consent-box {
-  height: 120px;
+.consent-box-wrap {
   margin-top: 8px;
-  padding: 12px 14px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.consent-box {
+  width: 100%;
+  height: 120px;
+}
+
+.consent-box-inner {
+  padding: 12px 14px;
   color: var(--ink-secondary);
   font-size: 13px;
   line-height: 1.7;
-  background: var(--bg-canvas);
+  box-sizing: border-box;
 }
 
 .consent-row {
   display: flex;
+  flex-direction: row;
   align-items: flex-start;
   gap: 8px;
   margin-top: 12px;
@@ -125,7 +142,8 @@
 }
 
 .provider-pill {
-  display: inline-flex;
+  display: flex;
+  flex-direction: row;
   align-items: center;
   padding: 4px 10px;
   border-radius: var(--radius-pill);
@@ -136,6 +154,7 @@
   background: var(--bg-well);
   white-space: nowrap;
   flex-shrink: 0;
+  box-sizing: border-box;
 }
 
 .provider-pill-live {
@@ -152,6 +171,7 @@
 
 .agreement-link-note {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   min-height: 36px;
@@ -162,16 +182,14 @@
   text-align: center;
 }
 
-@media (min-width: 600px) {
-  .identity-page {
-    max-width: 600px;
-  }
+.vp-md .identity-page {
+  max-width: 600px;
+}
 
-  .form-card {
-    padding: 22px 20px;
-  }
+.vp-md .form-card {
+  padding: 22px 20px;
+}
 
-  .consent-box {
-    height: 148px;
-  }
+.vp-md .consent-box {
+  height: 148px;
 }

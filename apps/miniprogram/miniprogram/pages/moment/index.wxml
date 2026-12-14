@@ -1,80 +1,86 @@
-<nav-bar title="时光纪念卡" back fallback-url="/pages/community/index?role=owner" />
+<view class="skyline-page {{skyline.viewportClass}}">
+    <nav-bar title="时光纪念卡" back fallback-url="/pages/community/index?role=owner" />
 
-<view class="page page-no-tab moment-detail-page">
-    <view wx:if="{{loading}}" class="skeleton-stack">
-        <view class="skeleton-card">
-            <view class="skeleton-line skeleton-line-sm"></view>
-            <view class="skeleton-tile keepsake-skeleton-media"></view>
-            <view class="skeleton-line skeleton-line-lg"></view>
-            <view class="skeleton-line skeleton-line-md"></view>
-        </view>
-    </view>
-
-    <view wx:elif="{{error}}" class="card state-card error-box">
-        <view class="state-icon-box">
-            <image class="state-icon-svg" src="/assets/icons/paw.svg" mode="aspectFit" />
-        </view>
-        <view class="state-title">{{error}}</view>
-        <view class="state-actions">
-            <button class="btn-primary" bindtap="goGallery">逛逛时光册</button>
-        </view>
-    </view>
-
-    <block wx:elif="{{post}}">
-        <!-- 单张完整时光纪念明信片（安静浏览，无评论区） -->
-        <view class="keepsake-outer mood-tone-{{post.mood}}">
-            <view class="keepsake-card">
-                <view class="between keepsake-head">
-                    <view>
-                        <view class="date-en">{{post.dateStamp.monthEn}} {{post.dateStamp.day}}</view>
-                        <view class="tiny tertiary tabular">{{post.dateStamp.full}}</view>
-                    </view>
-                    <view class="row stamp-badge">
-                        <image class="stamp-icon" src="{{post.moodIcon}}" mode="aspectFit" />
-                        <text>{{post.moodStamp}}<text wx:if="{{post.milestoneText}}"> · {{post.milestoneText}}</text></text>
-                    </view>
-                </view>
-
-                <view class="head-divider"></view>
-
-                <view wx:if="{{post.images.length}}" class="keepsake-photos keepsake-photos-{{post.images.length === 1 ? '1' : 'multi'}}">
-                    <image
-                        wx:for="{{post.images}}"
-                        wx:key="path"
-                        class="keepsake-img"
-                        src="{{item.url}}"
-                        mode="aspectFill"
-                        data-src="{{item.url}}"
-                        bindtap="previewPhoto"
-                    />
-                </view>
-
-                <view wx:if="{{!post.images.length}}" class="keepsake-letter">
-                    <text class="quote-mark">“</text>
-                    <text class="letter-body" user-select>{{post.content || post.moodPrompt}}</text>
-                </view>
-                <view wx:else class="keepsake-text-wrap">
-                    <view wx:if="{{post.petName}}" class="keepsake-pet-title">{{post.petName}}<text wx:if="{{post.petBreed}}"> · {{post.petBreed}}</text></view>
-                    <text wx:if="{{post.content}}" class="keepsake-body" user-select>{{post.content}}</text>
-                </view>
-
-                <view class="between keepsake-footer">
-                    <view class="row footer-brand">
-                        <image class="footer-paw" src="/assets/icons/paw.svg" mode="aspectFit" />
-                        <text class="tiny tertiary">喂宠到家 · 毛孩子时光册</text>
-                    </view>
-                    <text class="tiny tertiary">{{post.author.name}}</text>
+    <scroll-view class="skyline-scroll" type="list" scroll-y>
+        <view class="page page-no-tab moment-detail-page" style="{{skyline.pagePaddingStyle}}">
+            <view wx:if="{{loading}}" class="skeleton-stack">
+                <view class="skeleton-card">
+                    <view class="skeleton-line skeleton-line-sm"></view>
+                    <view class="skeleton-tile keepsake-skeleton-media"></view>
+                    <view class="skeleton-line skeleton-line-lg"></view>
+                    <view class="skeleton-line skeleton-line-md"></view>
                 </view>
             </view>
-        </view>
 
-        <view class="quiet-hint">这是一张安静的时光纪念卡，不设评论区，仅留给温柔的陪伴</view>
+            <view wx:elif="{{error}}" class="card state-card error-box">
+                <view class="state-icon-box">
+                    <image class="state-icon-svg" src="/assets/icons/paw.svg" mode="aspectFit" />
+                </view>
+                <view class="state-title">{{error}}</view>
+                <view class="state-actions">
+                    <button class="btn-primary" hover-class="button-hover" bindtap="goGallery">逛逛时光册</button>
+                </view>
+            </view>
 
-        <view class="detail-actions">
-            <button class="btn-ghost action-btn tabular" bindtap="toggleHug">
-                {{post.huggedByMe ? '已送抱抱' : '送一个抱抱'}}{{post.hugCount > 0 ? (' · ' + post.hugCount) : ''}}
-            </button>
-            <button class="btn-primary action-btn" bindtap="goGallery">记录我的毛孩子</button>
+            <block wx:elif="{{post}}">
+                <!-- 单张完整时光纪念明信片（安静浏览，无评论区） -->
+                <view class="keepsake-outer mood-tone-{{post.mood}}">
+                    <view class="keepsake-card">
+                        <view class="between keepsake-head">
+                            <view>
+                                <view class="date-en">{{post.dateStamp.monthEn}} {{post.dateStamp.day}}</view>
+                                <view class="tiny tertiary tabular">{{post.dateStamp.full}}</view>
+                            </view>
+                            <view class="row stamp-badge">
+                                <image class="stamp-icon" src="{{post.moodIcon}}" mode="aspectFit" />
+                                <text>{{post.moodStamp}}<text wx:if="{{post.milestoneText}}"> · {{post.milestoneText}}</text></text>
+                            </view>
+                        </view>
+
+                        <view class="head-divider"></view>
+
+                        <view wx:if="{{post.images.length}}" class="keepsake-photos">
+                            <image
+                                wx:for="{{post.images}}"
+                                wx:key="path"
+                                class="keepsake-img {{post.images.length === 1 ? 'keepsake-img-single' : 'keepsake-img-multi'}}"
+                                src="{{item.url}}"
+                                mode="aspectFill"
+                                data-src="{{item.url}}"
+                                bindtap="previewPhoto"
+                            />
+                        </view>
+
+                        <view wx:if="{{!post.images.length}}" class="keepsake-letter">
+                            <text class="quote-mark">“</text>
+                            <text class="letter-body" user-select>{{post.content || post.moodPrompt}}</text>
+                        </view>
+                        <view wx:else class="keepsake-text-wrap">
+                            <view wx:if="{{post.petName}}" class="keepsake-pet-title">
+                                <text>{{post.petName}}<text wx:if="{{post.petBreed}}"> · {{post.petBreed}}</text></text>
+                            </view>
+                            <text wx:if="{{post.content}}" class="keepsake-body" user-select>{{post.content}}</text>
+                        </view>
+
+                        <view class="between keepsake-footer">
+                            <view class="row footer-brand">
+                                <image class="footer-paw" src="/assets/icons/paw.svg" mode="aspectFit" />
+                                <text class="tiny tertiary">喂宠到家 · 毛孩子时光册</text>
+                            </view>
+                            <text class="tiny tertiary">{{post.author.name}}</text>
+                        </view>
+                    </view>
+                </view>
+
+                <view class="quiet-hint">这是一张安静的时光纪念卡，不设评论区，仅留给温柔的陪伴</view>
+
+                <view class="detail-actions">
+                    <button class="btn-ghost action-btn tabular" hover-class="button-hover" bindtap="toggleHug">
+                        {{post.huggedByMe ? '已送抱抱' : '送一个抱抱'}}{{post.hugCount > 0 ? (' · ' + post.hugCount) : ''}}
+                    </button>
+                    <button class="btn-primary action-btn" hover-class="button-hover" bindtap="goGallery">记录我的毛孩子</button>
+                </view>
+            </block>
         </view>
-    </block>
+    </scroll-view>
 </view>
