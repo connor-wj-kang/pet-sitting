@@ -19,9 +19,17 @@ import {
 
 type AddrField = "addrCommunity" | "addrDetail";
 
+type BadgeTone = "amber" | "danger" | "sage" | "warm";
+
+type MenuIconTone = "neutral" | "sage" | "warm";
+
 type MenuItem = {
   desc: string;
+  icon: string;
+  iconTone: MenuIconTone;
   label: string;
+  trailText?: string;
+  trailTone?: BadgeTone;
 };
 
 type OwnerAddress = {
@@ -35,13 +43,15 @@ type OwnerAddress = {
 type OwnerMeHomeResponse = {
   address?: null | OwnerAddress;
   pets?: OwnerPetItem[];
-  profile?: AuthProfile | null;
+  profile?: null | OwnerProfile;
 };
 
 type OwnerMePageCustom = {
   chooseMapLocation: () => void;
+  clearAddrFocus: () => void;
   closeAddressSheet: () => void;
   executeLogout: () => Promise<void>;
+  focusAddrDetail: () => void;
   goAddPet: () => void;
   goEditPet: (
     event: WechatMiniprogram.TouchEvent<
@@ -79,16 +89,22 @@ type OwnerMePageCustom = {
 type OwnerMePageData = {
   addrCommunity: string;
   addrDetail: string;
+  addrError: string;
   address: null | OwnerAddress;
   addrLatitude: number;
   addrLocationName: string;
   addrLongitude: number;
   error: string;
+  focusAddrDetail: boolean;
+  identityBadgeText: string;
+  identityBadgeTone: BadgeTone;
+  legalMenu: MenuItem[];
   loading: boolean;
-  menu: MenuItem[];
-  pets: OwnerPetItem[];
-  profile: AuthProfile | null;
+  pets: OwnerPetView[];
+  profile: null | OwnerProfile;
   profileInitial: string;
+  profileSubtitle: string;
+  safetyMenu: MenuItem[];
   savingAddress: boolean;
   showAddressSheet: boolean;
 };
@@ -104,21 +120,125 @@ type OwnerPetItem = {
   species?: string;
 };
 
-const MENU: MenuItem[] = [
-  { desc: "18+ 实名核验，保障入户安全", label: "实名认证" },
-  { desc: "接单、签到与完工节点提醒", label: "订阅消息授权" },
-  { desc: "查看隐私保护指引与定位/相册授权", label: "隐私与授权管理" },
-  { desc: "平台规则、权责边界与隐私保障", label: "用户协议" },
-  { desc: "查看三方安心照护确认书", label: "服务协议与退款规则" },
+type OwnerPetView = OwnerPetItem & {
+  cardFlags: string[];
+  singleFlags: string[];
+};
+
+type OwnerProfile = AuthProfile & {
+  completedOrders?: number;
+  phoneMask?: string;
+};
+
+const LEGAL_MENU: MenuItem[] = [
+  {
+    desc: "",
+    icon: "/assets/icons/document.svg",
+    iconTone: "neutral",
+    label: "用户协议",
+  },
+  {
+    desc: "",
+    icon: "/assets/icons/document.svg",
+    iconTone: "neutral",
+    label: "服务协议与退款规则",
+  },
 ];
+
+const resolveIdentityMeta = (
+  profile: OwnerProfile,
+): {
+  badgeText: string;
+  badgeTone: BadgeTone;
+  desc: string;
+  trailText: string;
+  trailTone: BadgeTone;
+} => {
+  const status = profile.identityStatus;
+
+  if (status === "VERIFIED" || profile.verified) {
+    return {
+      badgeText: "✓ 已实名",
+      badgeTone: "sage",
+      desc: `18+ 核验 · ${profile.identityMasked || "已通过"}`,
+      trailText: "已通过",
+      trailTone: "sage",
+    };
+  }
+
+  if (status === "PENDING") {
+    return {
+      badgeText: "实名审核中",
+      badgeTone: "amber",
+      desc: "资料核验中，通常 1 个工作日内完成",
+      trailText: "审核中",
+      trailTone: "amber",
+    };
+  }
+
+  if (status === "REJECTED") {
+    return {
+      badgeText: "实名未通过",
+      badgeTone: "danger",
+      desc: "未通过审核，点此重新提交资料",
+      trailText: "重新提交",
+      trailTone: "danger",
+    };
+  }
+
+  return {
+    badgeText: "未实名",
+    badgeTone: "warm",
+    desc: "交易前须完成 18+ 实名核验",
+    trailText: "去认证",
+    trailTone: "warm",
+  };
+};
+
+const buildSafetyMenu = (profile: OwnerProfile): MenuItem[] => {
+  const identity = resolveIdentityMeta(profile);
+
+  return [
+    {
+      desc: identity.desc,
+      icon: "/assets/icons/shield.svg",
+      iconTone: "sage",
+      label: "实名认证",
+      trailText: identity.trailText,
+      trailTone: identity.trailTone,
+    },
+    {
+      desc: "接单、签到与完工节点提醒",
+      icon: "/assets/icons/bell.svg",
+      iconTone: "warm",
+      label: "订阅消息授权",
+    },
+    {
+      desc: "",
+      icon: "/assets/icons/lock.svg",
+      iconTone: "sage",
+      label: "隐私与授权管理",
+    },
+  ];
+};
 
 const buildAddressDraft = (address: null | OwnerAddress) => ({
   addrCommunity: address?.community || "",
   addrDetail: address?.detail || "",
+  addrError: "",
   addrLatitude: address?.latitude || 0,
   addrLocationName: address?.locationName || address?.community || "",
   addrLongitude: address?.longitude || 0,
+  focusAddrDetail: false,
 });
+
+const buildProfileSubtitle = (profile: OwnerProfile): string => {
+  const identityLabel = profile.phoneMask || "喂宠好友";
+  const completedOrders =
+    typeof profile.completedOrders === "number" ? profile.completedOrders : 0;
+
+  return `${identityLabel} · ${String(completedOrders)} 次安心完单`;
+};
 
 const isAddrField = (value: unknown): value is AddrField =>
   value === "addrCommunity" || value === "addrDetail";
@@ -163,6 +283,7 @@ Page<OwnerMePageData, OwnerMePageCustom>({
         const locationName = pickedName || "已选位置";
         this.setData({
           addrCommunity: pickedName || this.data.addrCommunity || locationName,
+          addrError: "",
           addrLatitude: result.latitude,
           addrLocationName: locationName,
           addrLongitude: result.longitude,
@@ -171,23 +292,37 @@ Page<OwnerMePageData, OwnerMePageCustom>({
     });
   },
 
+  clearAddrFocus() {
+    this.setData({ focusAddrDetail: false });
+  },
+
   closeAddressSheet() {
-    this.setData({ showAddressSheet: false });
+    this.setData({
+      addrError: "",
+      focusAddrDetail: false,
+      showAddressSheet: false,
+    });
   },
 
   data: {
     addrCommunity: "",
     addrDetail: "",
+    addrError: "",
     address: null,
     addrLatitude: 0,
     addrLocationName: "",
     addrLongitude: 0,
     error: "",
+    focusAddrDetail: false,
+    identityBadgeText: "未实名",
+    identityBadgeTone: "warm",
+    legalMenu: LEGAL_MENU,
     loading: true,
-    menu: MENU,
     pets: [],
     profile: null,
     profileInitial: "宠",
+    profileSubtitle: "喂宠好友 · 0 次安心完单",
+    safetyMenu: buildSafetyMenu({}),
     savingAddress: false,
     showAddressSheet: false,
   },
@@ -202,6 +337,10 @@ Page<OwnerMePageData, OwnerMePageCustom>({
     } catch (error) {
       void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     }
+  },
+
+  focusAddrDetail() {
+    this.setData({ focusAddrDetail: true });
   },
 
   goAddPet() {
@@ -238,43 +377,38 @@ Page<OwnerMePageData, OwnerMePageCustom>({
         parseOwnerMeHomeResponse,
       );
       const rawProfile = home.profile || {};
-      const profile: AuthProfile = {
+      const profile: OwnerProfile = {
         ...rawProfile,
         avatar: mediaUrl(rawProfile.avatar),
       };
-      const pets = (home.pets || []).map((pet) => ({
-        ...pet,
-        image: mediaUrl(pet.image),
-      }));
+      const pets: OwnerPetView[] = (home.pets || []).map((pet) => {
+        const flags = Array.isArray(pet.flags) ? pet.flags : [];
+
+        return {
+          ...pet,
+          cardFlags: flags.slice(0, 2),
+          image: mediaUrl(pet.image),
+          singleFlags: flags.slice(0, 3),
+        };
+      });
       const address = home.address || null;
       const openSheet = Boolean(this.pendingOpenAddress);
       this.pendingOpenAddress = false;
       const preserveDraft = this.data.showAddressSheet && !openSheet;
+      const identity = resolveIdentityMeta(profile);
+
       this.setData({
         ...(preserveDraft ? {} : buildAddressDraft(address)),
         address,
         error: "",
+        identityBadgeText: identity.badgeText,
+        identityBadgeTone: identity.badgeTone,
         loading: false,
-        menu: MENU.map((item) => {
-          if (item.label === "实名认证") {
-            const status = profile.identityStatus;
-            const desc =
-              status === "VERIFIED"
-                ? `已认证 · ${profile.identityMasked || "18+ 已通过"}`
-                : status === "PENDING"
-                  ? "资料审核中"
-                  : status === "REJECTED"
-                    ? "未通过，请重新提交"
-                    : "交易前须完成";
-
-            return { ...item, desc };
-          }
-
-          return item;
-        }),
         pets,
         profile,
         profileInitial: (profile.name || "宠").slice(0, 1),
+        profileSubtitle: buildProfileSubtitle(profile),
+        safetyMenu: buildSafetyMenu(profile),
         showAddressSheet: openSheet || this.data.showAddressSheet,
       });
     } catch (error) {
@@ -304,7 +438,10 @@ Page<OwnerMePageData, OwnerMePageCustom>({
     const field = event.currentTarget.dataset.field;
 
     if (isAddrField(field)) {
-      this.setData({ [field]: event.detail.value });
+      this.setData({
+        addrError: "",
+        [field]: event.detail.value,
+      });
     }
   },
 
@@ -395,24 +532,27 @@ Page<OwnerMePageData, OwnerMePageCustom>({
     const detail = this.data.addrDetail.trim();
 
     if (!this.data.addrLatitude || !this.data.addrLongitude) {
-      void wx.showToast({
-        icon: "none",
-        title: "请先选一个地图定位点或使用当前定位",
-      });
+      const message = "请先选一个地图定位点或使用当前定位";
+      this.setData({ addrError: message });
+      void wx.showToast({ icon: "none", title: message });
       return;
     }
 
     if (!community) {
-      void wx.showToast({ icon: "none", title: "请填写小区或位置名称" });
+      const message = "请填写小区或位置名称";
+      this.setData({ addrError: message });
+      void wx.showToast({ icon: "none", title: message });
       return;
     }
 
     if (!detail) {
-      void wx.showToast({ icon: "none", title: "请填写详细门牌号" });
+      const message = "请填写详细门牌号";
+      this.setData({ addrError: message });
+      void wx.showToast({ icon: "none", title: message });
       return;
     }
 
-    this.setData({ savingAddress: true });
+    this.setData({ addrError: "", savingAddress: true });
 
     try {
       const saved = await requestData("/v1/owner/address", parseOwnerAddress, {
@@ -433,10 +573,9 @@ Page<OwnerMePageData, OwnerMePageCustom>({
       });
       void wx.showToast({ icon: "success", title: "服务地址已保存" });
     } catch (error) {
-      void wx.showToast({
-        icon: "none",
-        title: getErrorMessage(error, "保存失败"),
-      });
+      const message = getErrorMessage(error, "保存失败");
+      this.setData({ addrError: message });
+      void wx.showToast({ icon: "none", title: message });
     } finally {
       this.setData({ savingAddress: false });
     }
@@ -454,6 +593,7 @@ Page<OwnerMePageData, OwnerMePageCustom>({
       isHighAccuracy: true,
       success: (res) => {
         this.setData({
+          addrError: "",
           addrLatitude: res.latitude,
           addrLocationName:
             this.data.addrLocationName ||

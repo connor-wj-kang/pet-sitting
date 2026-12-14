@@ -4,16 +4,31 @@
 <view class="page me-page">
     <view wx:if="{{loading}}" class="skeleton-stack">
         <view class="skeleton-card skeleton-row">
-            <view class="skeleton-avatar"></view>
+            <view class="skeleton-avatar me-skeleton-avatar"></view>
             <view class="grow">
                 <view class="skeleton-line skeleton-line-lg"></view>
                 <view class="skeleton-line skeleton-line-md"></view>
             </view>
         </view>
+        <view class="me-skeleton-pets">
+            <view class="skeleton-tile me-skeleton-pet-card"></view>
+            <view class="skeleton-tile me-skeleton-pet-card"></view>
+        </view>
         <view class="skeleton-card">
             <view class="skeleton-line skeleton-line-lg"></view>
             <view class="skeleton-line skeleton-line-md"></view>
-            <view class="skeleton-line skeleton-line-sm"></view>
+        </view>
+        <view class="me-skeleton-settings">
+            <view class="skeleton-card">
+                <view class="skeleton-line skeleton-line-md"></view>
+                <view class="skeleton-line skeleton-line-lg"></view>
+                <view class="skeleton-line skeleton-line-sm"></view>
+            </view>
+            <view class="skeleton-card">
+                <view class="skeleton-line skeleton-line-md"></view>
+                <view class="skeleton-line skeleton-line-lg"></view>
+                <view class="skeleton-line skeleton-line-sm"></view>
+            </view>
         </view>
     </view>
 
@@ -24,203 +39,376 @@
         <view class="state-title">个人主页暂时没连上</view>
         <view class="state-desc">{{error}}</view>
         <view class="state-actions">
-            <button class="btn-primary" bindtap="retry">重新加载</button>
+            <button class="btn-primary" hover-class="button-hover" bindtap="retry">重新加载</button>
         </view>
     </view>
 
     <block wx:elif="{{profile}}">
-        <!-- 个人名片（点击编辑头像与昵称） -->
-        <view class="profile-hero" hover-class="tap-press" bindtap="goProfile">
+        <!-- Apple Account 风格极简个人主卡（点击编辑头像与昵称） -->
+        <view
+            class="profile-card"
+            hover-class="row-hover"
+            bindtap="goProfile"
+            aria-role="button"
+            aria-label="编辑头像与昵称"
+        >
             <image wx:if="{{profile.avatar}}" class="profile-avatar" src="{{profile.avatar}}" mode="aspectFill" />
             <view wx:else class="profile-avatar profile-avatar-fallback">{{profileInitial}}</view>
-            <view class="grow">
+            <view class="grow profile-body">
                 <view class="row name-row">
                     <text class="profile-name">{{profile.name}}</text>
-                    <text wx:if="{{profile.verified}}" class="verified">已实名</text>
+                    <text class="me-pill me-pill-{{identityBadgeTone}}">{{identityBadgeText}}</text>
                 </view>
-                <view class="tiny muted profile-phone">{{profile.phoneMask || '喂宠好友'}} · 编辑头像与昵称 ›</view>
+                <view class="profile-sub tabular">{{profileSubtitle}}</view>
             </view>
-            <view class="profile-stat">
-                <view class="profile-count tabular">{{profile.completedOrders}}</view>
-                <view class="tiny tertiary">安心完单</view>
-            </view>
+            <view class="row-chevron" aria-hidden="true"></view>
         </view>
 
-        <!-- 明显使用教程横幅 Bar（猫爪 + 狗爪 + 贴纸手账风背景） -->
-        <view class="guide-bar guide-bar-owner" hover-class="tap-press" bindtap="goGuide">
-            <view class="guide-bar-bg" aria-hidden="true">
-                <image class="guide-bar-sticker guide-bar-cat-paw" src="/assets/decor/sticker-cat-paw.svg" mode="aspectFit" />
-                <image class="guide-bar-sticker guide-bar-dog-paw" src="/assets/decor/sticker-dog-paw.svg" mode="aspectFit" />
-                <image class="guide-bar-sticker guide-bar-fur" src="/assets/decor/fur-wisps.svg" mode="aspectFit" />
-                <image class="guide-bar-sticker guide-bar-pet" src="/assets/decor/sticker-puppy.svg" mode="aspectFit" />
-            </view>
-            <view class="guide-bar-content">
-                <view class="guide-bar-medallion">
-                    <image class="guide-bar-medallion-img" src="/assets/decor/sticker-cat-paw.svg" mode="aspectFit" />
-                </view>
-                <view class="grow">
-                    <view class="guide-bar-kicker">
-                        <text class="guide-bar-tag guide-bar-tag-owner">新手必看</text>
-                        <text class="guide-bar-time">1 分钟上手</text>
-                    </view>
-                    <view class="guide-bar-title">宠物主使用教程</view>
-                    <view class="guide-bar-desc">服务授权 · 设置位置 · 预约下单与验收</view>
-                </view>
-                <view class="guide-bar-cta guide-bar-cta-owner">去看看 ›</view>
-            </view>
-        </view>
-
-        <!-- 我的毛孩子管理模块 -->
-        <view class="card manage-card">
-            <view class="between manage-head">
-                <view class="row manage-title-row">
-                    <image class="manage-icon" src="/assets/icons/paw.svg" mode="aspectFit" />
-                    <text class="manage-title">我的毛孩子</text>
-                </view>
-                <view class="add-pet-pill" hover-class="tap-press" bindtap="goAddPet">＋ 添加我的宠物</view>
-            </view>
-
-            <view wx:if="{{pets.length}}" class="pet-list">
+        <!-- 我的毛孩子：0 空态 / 1 横版精选卡 / 2 满宽双列 / 3+ 贴边横滑画廊（大屏自动转多列网格） -->
+        <view class="me-section">
+            <view class="sec-head">
+                <text class="sec-title">我的毛孩子{{pets.length ? ' (' + pets.length + ')' : ''}}</text>
                 <view
-                    class="pet-item"
+                    wx:if="{{pets.length}}"
+                    class="sec-action"
+                    hover-class="bar-btn-hover"
+                    bindtap="goAddPet"
+                    aria-role="button"
+                    aria-label="添加毛孩子"
+                >＋ 添加</view>
+            </view>
+
+            <view wx:if="{{pets.length === 0}}" class="ios-group">
+                <view class="empty-pet">
+                    <view class="empty-pet-icon">
+                        <image class="empty-pet-svg" src="/assets/icons/cat.svg" mode="aspectFit" />
+                    </view>
+                    <view class="empty-pet-title">还没建毛孩子名片</view>
+                    <view class="empty-pet-desc">提前填好习惯与性格，预约上门喂养或遛狗时一键勾选即可</view>
+                    <button class="btn-primary empty-pet-cta" hover-class="button-hover" bindtap="goAddPet">＋ 添加我的毛孩子</button>
+                </view>
+            </view>
+
+            <view
+                wx:elif="{{pets.length === 1}}"
+                class="single-pet-card"
+                hover-class="row-hover"
+                data-id="{{pets[0].id}}"
+                bindtap="goEditPet"
+                aria-role="button"
+                aria-label="编辑 {{pets[0].name}} 的名片"
+            >
+                <image wx:if="{{pets[0].image}}" class="single-pet-photo" src="{{pets[0].image}}" mode="aspectFill" />
+                <view wx:else class="single-pet-photo pet-photo-fallback">
+                    <image
+                        class="pet-fallback-svg"
+                        src="{{pets[0].species === '狗' ? '/assets/icons/dog.svg' : '/assets/icons/cat.svg'}}"
+                        mode="aspectFit"
+                    />
+                </view>
+                <view class="grow single-pet-body">
+                    <view class="row pet-card-top">
+                        <text class="pet-card-name">{{pets[0].name}}</text>
+                        <text class="me-pill me-pill-neutral">{{pets[0].species === '狗' ? '汪星人' : '喵星人'}}</text>
+                    </view>
+                    <view class="pet-card-meta">{{pets[0].breed || pets[0].species}} · {{pets[0].age || '年龄未填'}}</view>
+                    <view wx:if="{{pets[0].singleFlags.length}}" class="pet-card-tags">
+                        <text class="pet-tag" wx:for="{{pets[0].singleFlags}}" wx:for-item="f" wx:key="*this">{{f}}</text>
+                    </view>
+                    <view wx:elif="{{pets[0].note}}" class="pet-card-note">{{pets[0].note}}</view>
+                </view>
+                <view class="row-chevron" aria-hidden="true"></view>
+            </view>
+
+            <view wx:elif="{{pets.length === 2}}" class="pet-grid-2">
+                <view
+                    class="pet-card"
                     wx:for="{{pets}}"
                     wx:key="id"
-                    hover-class="row-hover"
+                    hover-class="tap-press"
                     data-id="{{item.id}}"
                     bindtap="goEditPet"
                     aria-role="button"
                     aria-label="编辑 {{item.name}} 的名片"
                 >
-                    <image class="pet-item-img" src="{{item.image}}" mode="aspectFill" />
-                    <view class="grow pet-item-body">
-                        <view class="row pet-item-top">
-                            <text class="small bold pet-item-name">{{item.name}}</text>
-                            <text class="pet-species-tag">{{item.species === '狗' ? '汪星人' : '喵星人'}}</text>
-                        </view>
-                        <view class="tiny muted pet-item-meta">{{item.breed || item.species}} · {{item.age || '年龄未填'}}</view>
-                        <view wx:if="{{item.flags && item.flags.length}}" class="pet-flags">
-                            <text class="pet-flag" wx:for="{{item.flags}}" wx:for-item="f" wx:key="*this">{{f}}</text>
-                        </view>
-                        <view wx:elif="{{item.note}}" class="tiny tertiary pet-item-note">{{item.note}}</view>
+                    <image wx:if="{{item.image}}" class="pet-card-photo" src="{{item.image}}" mode="aspectFill" />
+                    <view wx:else class="pet-card-photo pet-photo-fallback">
+                        <image
+                            class="pet-fallback-svg"
+                            src="{{item.species === '狗' ? '/assets/icons/dog.svg' : '/assets/icons/cat.svg'}}"
+                            mode="aspectFit"
+                        />
                     </view>
-                    <text class="pet-item-arrow">编辑 ›</text>
-                </view>
-            </view>
-
-            <view wx:else class="empty-pet-box" hover-class="row-hover" bindtap="goAddPet">
-                <view class="small bold">还没有添加毛孩子名片</view>
-                <view class="tiny muted empty-pet-desc">建好毛孩子名片，预约上门喂养或遛狗时一键勾选即可</view>
-            </view>
-        </view>
-
-        <!-- 地址管理模块 -->
-        <view class="card manage-card">
-            <view class="between manage-head">
-                <view class="row manage-title-row">
-                    <image class="manage-icon" src="/assets/icons/pin.svg" mode="aspectFit" />
-                    <text class="manage-title">地址管理</text>
-                </view>
-                <text class="edit-link" hover-class="bar-btn-hover" bindtap="openAddressSheet">{{address ? '修改地址 ›' : '去设置 ›'}}</text>
-            </view>
-
-            <view class="drawer-trigger address-preview" hover-class="drawer-trigger-hover" bindtap="openAddressSheet">
-                <view class="drawer-trigger-icon">
-                    <image class="drawer-trigger-svg" src="/assets/icons/pin.svg" mode="aspectFit" />
-                </view>
-                <view class="grow">
-                    <view class="small bold">{{address ? (address.locationName || address.community) : '尚未设置默认服务地址'}}</view>
-                    <view class="tiny muted">
-                        {{address ? (address.detail + ' · 匹配优先 5km，自动扩至 10km') : '设置后系统将按你的地址和距离智能匹配 5 位宠护师'}}
+                    <view class="pet-card-body">
+                        <view class="between pet-card-top">
+                            <text class="pet-card-name">{{item.name}}</text>
+                            <text class="me-pill me-pill-neutral">{{item.species === '狗' ? '汪星人' : '喵星人'}}</text>
+                        </view>
+                        <view class="pet-card-meta">{{item.breed || item.species}} · {{item.age || '年龄未填'}}</view>
+                        <view wx:if="{{item.cardFlags.length}}" class="pet-card-tags">
+                            <text class="pet-tag" wx:for="{{item.cardFlags}}" wx:for-item="f" wx:key="*this">{{f}}</text>
+                        </view>
+                        <view wx:elif="{{item.note}}" class="pet-card-note">{{item.note}}</view>
                     </view>
                 </view>
-                <text class="drawer-trigger-arrow">{{address ? '编辑 ›' : '添加 ›'}}</text>
+            </view>
+
+            <scroll-view wx:else class="pet-scroll" scroll-x enhanced show-scrollbar="{{false}}">
+                <view class="pet-scroll-row {{pets.length === 3 ? 'pet-scroll-row-3' : pets.length === 4 ? 'pet-scroll-row-4' : ''}}">
+                    <view
+                        class="pet-card pet-scroll-card"
+                        wx:for="{{pets}}"
+                        wx:key="id"
+                        hover-class="tap-press"
+                        data-id="{{item.id}}"
+                        bindtap="goEditPet"
+                        aria-role="button"
+                        aria-label="编辑 {{item.name}} 的名片"
+                    >
+                        <image wx:if="{{item.image}}" class="pet-card-photo" src="{{item.image}}" mode="aspectFill" />
+                        <view wx:else class="pet-card-photo pet-photo-fallback">
+                            <image
+                                class="pet-fallback-svg"
+                                src="{{item.species === '狗' ? '/assets/icons/dog.svg' : '/assets/icons/cat.svg'}}"
+                                mode="aspectFit"
+                            />
+                        </view>
+                        <view class="pet-card-body">
+                            <view class="between pet-card-top">
+                                <text class="pet-card-name">{{item.name}}</text>
+                                <text class="me-pill me-pill-neutral">{{item.species === '狗' ? '汪星人' : '喵星人'}}</text>
+                            </view>
+                            <view class="pet-card-meta">{{item.breed || item.species}} · {{item.age || '年龄未填'}}</view>
+                            <view wx:if="{{item.cardFlags.length}}" class="pet-card-tags">
+                                <text class="pet-tag" wx:for="{{item.cardFlags}}" wx:for-item="f" wx:key="*this">{{f}}</text>
+                            </view>
+                            <view wx:elif="{{item.note}}" class="pet-card-note">{{item.note}}</view>
+                        </view>
+                    </view>
+                </view>
+            </scroll-view>
+        </view>
+
+        <!-- 默认服务地址（全页唯一地址入口） -->
+        <view class="me-section">
+            <view class="sec-head">
+                <text class="sec-title">默认服务地址</text>
+            </view>
+            <view class="ios-group">
+                <view
+                    class="ios-row"
+                    hover-class="row-hover"
+                    bindtap="openAddressSheet"
+                    aria-role="button"
+                    aria-label="管理默认服务地址"
+                >
+                    <view class="icon-tile {{address ? 'tile-sage' : 'tile-warm'}}">
+                        <image
+                            class="icon-tile-svg"
+                            src="{{address ? '/assets/icons/pin-sage.svg' : '/assets/icons/pin.svg'}}"
+                            mode="aspectFit"
+                        />
+                    </view>
+                    <view class="grow row-body">
+                        <view class="row row-title-line">
+                            <text class="row-title">{{address ? (address.locationName || address.community) : '设置你的默认服务地址'}}</text>
+                            <text wx:if="{{address}}" class="me-pill me-pill-sage">5km 优先</text>
+                        </view>
+                        <view class="row-sub">
+                            {{address ? (address.detail + ' · 确认预约后才展示门牌') : '按地址智能匹配 5–10km 内 5 位靠谱宠护师'}}
+                        </view>
+                    </view>
+                    <text wx:if="{{!address}}" class="row-trail row-trail-warm">去设置</text>
+                    <view class="row-chevron" aria-hidden="true"></view>
+                </view>
             </view>
         </view>
 
-        <!-- 账户与安全设置 -->
-        <view class="card menu-card">
-            <view
-                wx:for="{{menu}}"
-                wx:key="label"
-                class="menu-item"
-                hover-class="row-hover"
-                data-label="{{item.label}}"
-                bindtap="onMenu"
-            >
-                <view class="menu-dot"></view>
-                <view class="grow">
-                    <view class="menu-label">{{item.label}}</view>
-                    <view wx:if="{{item.desc}}" class="tiny muted menu-desc">{{item.desc}}</view>
+        <!-- 分组设置区（宽屏下自动双列并排） -->
+        <view class="settings-grid">
+            <view class="me-section settings-col">
+                <view class="sec-head">
+                    <text class="sec-title">安全与通知</text>
                 </view>
-                <text class="menu-arrow">›</text>
+                <view class="ios-group">
+                    <view
+                        wx:for="{{safetyMenu}}"
+                        wx:key="label"
+                        class="ios-row {{index > 0 ? 'ios-row-sep' : ''}}"
+                        hover-class="row-hover"
+                        data-label="{{item.label}}"
+                        bindtap="onMenu"
+                        aria-role="button"
+                    >
+                        <view class="icon-tile tile-{{item.iconTone}}">
+                            <image class="icon-tile-svg" src="{{item.icon}}" mode="aspectFit" />
+                        </view>
+                        <view class="grow row-body">
+                            <view class="row-title">{{item.label}}</view>
+                            <view wx:if="{{item.desc}}" class="row-sub">{{item.desc}}</view>
+                        </view>
+                        <text wx:if="{{item.trailText}}" class="row-trail row-trail-{{item.trailTone || 'neutral'}}">{{item.trailText}}</text>
+                        <view class="row-chevron" aria-hidden="true"></view>
+                    </view>
+                </view>
             </view>
-            <button class="menu-item menu-contact-btn" open-type="contact" hover-class="tap-press">
-                <view class="menu-dot"></view>
-                <view class="grow">
-                    <view class="menu-label">联系在线客服</view>
-                    <view class="tiny muted menu-desc">09:00–21:00 微信客服实时协助</view>
+
+            <view class="me-section settings-col">
+                <view class="sec-head">
+                    <text class="sec-title">帮助与支持</text>
                 </view>
-                <text class="menu-arrow">›</text>
-            </button>
+                <view class="ios-group">
+                    <view
+                        class="ios-row"
+                        hover-class="row-hover"
+                        bindtap="goGuide"
+                        aria-role="button"
+                        aria-label="查看宠物主使用教程"
+                    >
+                        <view class="icon-tile tile-cream">
+                            <image class="icon-tile-svg" src="/assets/icons/guide.svg" mode="aspectFit" />
+                        </view>
+                        <view class="grow row-body">
+                            <view class="row row-title-line">
+                                <text class="row-title">宠物主使用教程</text>
+                                <text class="me-pill me-pill-warm">1 分钟</text>
+                            </view>
+                            <view class="row-sub">服务授权 · 定位设置 · 预约与验收</view>
+                        </view>
+                        <view class="row-chevron" aria-hidden="true"></view>
+                    </view>
+
+                    <button class="ios-row ios-row-sep ios-row-btn" open-type="contact" hover-class="row-hover">
+                        <view class="icon-tile tile-warm">
+                            <image class="icon-tile-svg" src="/assets/icons/chat.svg" mode="aspectFit" />
+                        </view>
+                        <view class="grow row-body">
+                            <view class="row-title">联系在线客服</view>
+                        </view>
+                        <text class="row-trail tabular">09:00–21:00</text>
+                        <view class="row-chevron" aria-hidden="true"></view>
+                    </button>
+
+                    <view
+                        wx:for="{{legalMenu}}"
+                        wx:key="label"
+                        class="ios-row ios-row-sep"
+                        hover-class="row-hover"
+                        data-label="{{item.label}}"
+                        bindtap="onMenu"
+                        aria-role="button"
+                    >
+                        <view class="icon-tile tile-{{item.iconTone}}">
+                            <image class="icon-tile-svg" src="{{item.icon}}" mode="aspectFit" />
+                        </view>
+                        <view class="grow row-body">
+                            <view class="row-title">{{item.label}}</view>
+                        </view>
+                        <view class="row-chevron" aria-hidden="true"></view>
+                    </view>
+                </view>
+            </view>
         </view>
 
-        <button class="btn-ghost logout-btn" bindtap="logout">退出登录</button>
+        <button class="logout-row" hover-class="row-hover" bindtap="logout">退出登录</button>
 
         <view class="policy-note">喂宠到家 · 仅提供非医疗类上门喂养与合规遛狗照护</view>
     </block>
 </view>
 
-<!-- 地址管理抽屉 -->
+<!-- 地址管理底部抽屉（宽屏自动转为居中模态对话框） -->
 <view wx:if="{{showAddressSheet}}" class="sheet-mask" bindtap="closeAddressSheet">
     <view class="sheet" catchtap="noop">
         <view class="sheet-grabber"></view>
         <view class="sheet-head">
-            <text class="sheet-title">管理我的服务地址</text>
+            <text class="sheet-title">管理服务地址</text>
             <view class="sheet-close" hover-class="tap-press" bindtap="closeAddressSheet" aria-role="button" aria-label="关闭">×</view>
         </view>
-        <view class="tiny muted sheet-intro">匹配宠护师时会按此地址优先查 5km 内、再扩至 10km；详细门牌仅在确认预约后向宠护师展示。</view>
+        <view class="sheet-intro">系统按此地址优先匹配 5km 内宠护师（不足自动扩至 10km）；详细门牌仅在确认预约后短暂向宠护师开放。</view>
 
-        <view class="location-actions">
-            <view class="drawer-trigger loc-pick-row {{addrLatitude ? 'loc-pick-done' : ''}}" hover-class="drawer-trigger-hover" bindtap="chooseMapLocation">
-                <view class="drawer-trigger-icon">
-                    <image class="drawer-trigger-svg" src="/assets/icons/pin.svg" mode="aspectFit" />
+        <view class="loc-card {{addrLatitude ? 'loc-card-done' : ''}}">
+            <view class="row loc-card-top">
+                <view class="icon-tile loc-card-icon">
+                    <image
+                        class="icon-tile-svg"
+                        src="{{addrLatitude ? '/assets/icons/pin-sage.svg' : '/assets/icons/pin.svg'}}"
+                        mode="aspectFit"
+                    />
                 </view>
-                <view class="grow">
-                    <view class="small bold">{{addrLocationName || '点击在地图上选择小区位置'}}</view>
-                    <view class="tiny muted">{{addrLatitude ? '已获取精确坐标，可按距离精准匹配' : '用于计算与附近宠护师的实际距离'}}</view>
+                <view class="grow row-body">
+                    <view class="row row-title-line">
+                        <text class="loc-card-title">{{addrLocationName || '尚未选择地图定位点'}}</text>
+                        <text wx:if="{{addrLatitude}}" class="me-pill me-pill-sage-solid">✓ 已定位</text>
+                    </view>
+                    <view class="loc-card-desc {{addrLatitude ? 'loc-card-desc-done' : ''}}">
+                        {{addrLatitude ? '已获取精确坐标，可按实际距离精准匹配' : '用于计算与附近宠护师的实际距离'}}
+                    </view>
                 </view>
-                <text class="drawer-trigger-arrow">{{addrLatitude ? '重选 ›' : '选点 ›'}}</text>
             </view>
-            <view class="quick-gps" hover-class="bar-btn-hover" bindtap="useCurrentGPS">或直接使用当前手机定位 ›</view>
+            <view class="loc-actions">
+                <view class="loc-btn" hover-class="tap-press" bindtap="chooseMapLocation" aria-role="button">
+                    <image class="loc-btn-svg" src="/assets/icons/pin.svg" mode="aspectFit" />
+                    <text>{{addrLatitude ? '重选地图点' : '地图选点'}}</text>
+                </view>
+                <view class="loc-btn" hover-class="tap-press" bindtap="useCurrentGPS" aria-role="button">
+                    <image class="loc-btn-svg" src="/assets/icons/gps.svg" mode="aspectFit" />
+                    <text>当前定位</text>
+                </view>
+            </view>
         </view>
 
-        <view class="field-prompt">小区 / 位置名称</view>
-        <input
-            class="soft-field"
-            maxlength="60"
-            confirm-type="next"
-            cursor-spacing="24"
-            placeholder-class="field-placeholder"
-            value="{{addrCommunity}}"
-            data-field="addrCommunity"
-            bindinput="onAddrInput"
-            placeholder="比如：万柳书院 / 融泽嘉园"
-        />
+        <view class="field-group">
+            <view class="between field-head">
+                <text class="field-label">小区 / 位置名称</text>
+                <text class="field-hint">必填</text>
+            </view>
+            <input
+                class="soft-field"
+                maxlength="60"
+                confirm-type="next"
+                cursor-spacing="36"
+                placeholder-class="field-placeholder"
+                value="{{addrCommunity}}"
+                data-field="addrCommunity"
+                bindinput="onAddrInput"
+                bindconfirm="focusAddrDetail"
+                placeholder="比如：万柳书院 / 融泽嘉园"
+            />
+        </view>
 
-        <view class="field-prompt">详细门牌（仅向确认后的宠护师短期开放）</view>
-        <input
-            class="soft-field"
-            maxlength="120"
-            confirm-type="done"
-            cursor-spacing="24"
-            placeholder-class="field-placeholder"
-            value="{{addrDetail}}"
-            data-field="addrDetail"
-            bindinput="onAddrInput"
-            placeholder="比如：3 号楼 2 单元 401"
-        />
+        <view class="field-group">
+            <view class="between field-head">
+                <text class="field-label">详细门牌</text>
+                <text class="field-hint">确认预约后向宠护师展示</text>
+            </view>
+            <input
+                class="soft-field"
+                maxlength="120"
+                focus="{{focusAddrDetail}}"
+                confirm-type="done"
+                cursor-spacing="36"
+                placeholder-class="field-placeholder"
+                value="{{addrDetail}}"
+                data-field="addrDetail"
+                bindinput="onAddrInput"
+                bindblur="clearAddrFocus"
+                bindconfirm="saveAddress"
+                placeholder="比如：3 号楼 2 单元 401"
+            />
+        </view>
 
-        <button class="btn-primary save-addr-btn" loading="{{savingAddress}}" disabled="{{savingAddress}}" bindtap="saveAddress">保存服务地址</button>
+        <view wx:if="{{addrError}}" class="addr-error-banner" aria-live="polite">
+            <image class="addr-error-icon" src="/assets/icons/alert.svg" mode="aspectFit" />
+            <text class="addr-error-text">{{addrError}}</text>
+        </view>
+
+        <button
+            class="btn-primary save-addr-btn"
+            hover-class="button-hover"
+            loading="{{savingAddress}}"
+            disabled="{{savingAddress}}"
+            bindtap="saveAddress"
+        >保存服务地址</button>
     </view>
 </view>
 
