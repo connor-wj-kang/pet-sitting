@@ -23,8 +23,13 @@
     "pages/moment/index"
   ],
   "darkmode": true,
+  "resizable": true,
   "themeLocation": "theme.json",
   "window": {
+    "pageOrientation": "auto",
+    "extendsUnderVerticalBar": true,
+    "verticalBarColor": "#FAF6F0",
+    "verticalBarTextStyle": "black",
     "navigationStyle": "custom",
     "navigationBarBackgroundColor": "@navBgColor",
     "navigationBarTextStyle": "@navTxtStyle",

@@ -1,3 +1,12 @@
+import {
+  getViewportMetrics,
+  subscribeWindowResize,
+} from "../../utils/wx-compat.js";
+
+type TabBarRuntimeState = {
+  unsubscribeResize: (() => void) | null;
+};
+
 type TabDataset = {
   key?: string;
   url?: string;
@@ -9,6 +18,23 @@ type TabItem = {
   key: string;
   label: string;
   url: string;
+};
+
+const runtimeStates = new WeakMap<object, TabBarRuntimeState>();
+
+const getRuntimeState = (instance: object): TabBarRuntimeState => {
+  const existing = runtimeStates.get(instance);
+
+  if (existing) {
+    return existing;
+  }
+
+  const created: TabBarRuntimeState = {
+    unsubscribeResize: null,
+  };
+  runtimeStates.set(instance, created);
+
+  return created;
 };
 
 const OWNER_TABS: TabItem[] = [
@@ -74,12 +100,35 @@ const STUDENT_TABS: TabItem[] = [
 ];
 
 Component({
-  data: { tabs: OWNER_TABS },
+  data: {
+    safeAreaLeft: 0,
+    safeAreaRight: 0,
+    tabs: OWNER_TABS,
+  },
   lifetimes: {
     attached() {
+      const state = getRuntimeState(this);
       this.setData({
         tabs: this.data.role === "student" ? STUDENT_TABS : OWNER_TABS,
       });
+      this.syncViewportInsets();
+      state.unsubscribeResize = subscribeWindowResize((metrics) => {
+        this.setData({
+          safeAreaLeft: metrics.safeAreaLeft,
+          safeAreaRight: metrics.safeAreaRight,
+        });
+      });
+    },
+    detached() {
+      const state = runtimeStates.get(this);
+
+      if (!state) {
+        return;
+      }
+
+      state.unsubscribeResize?.();
+      state.unsubscribeResize = null;
+      runtimeStates.delete(this);
     },
   },
   methods: {
@@ -102,10 +151,34 @@ Component({
 
       void wx.reLaunch({ url });
     },
+    syncViewportInsets(
+      overrideWindowWidth?: number,
+      overrideWindowHeight?: number,
+    ) {
+      const metrics =
+        overrideWindowWidth !== undefined && overrideWindowHeight !== undefined
+          ? getViewportMetrics({
+              windowHeight: overrideWindowHeight,
+              windowWidth: overrideWindowWidth,
+            })
+          : getViewportMetrics();
+      this.setData({
+        safeAreaLeft: metrics.safeAreaLeft,
+        safeAreaRight: metrics.safeAreaRight,
+      });
+    },
   },
   observers: {
     role(value: string) {
       this.setData({ tabs: value === "student" ? STUDENT_TABS : OWNER_TABS });
+    },
+  },
+  pageLifetimes: {
+    resize(size) {
+      this.syncViewportInsets(size.size.windowWidth, size.size.windowHeight);
+    },
+    show() {
+      this.syncViewportInsets();
     },
   },
   properties: {

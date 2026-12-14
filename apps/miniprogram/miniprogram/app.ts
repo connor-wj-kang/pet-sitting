@@ -2,7 +2,12 @@ import type { AppInstance, AuthProfile, AuthSession } from "./utils/api.js";
 
 import { createApiError, getErrorMessage } from "./utils/api.js";
 import { syncSubscribeTemplates } from "./utils/subscribe.js";
-import { getPlatform, getSystemTheme } from "./utils/wx-compat.js";
+import {
+  getPlatform,
+  getSystemTheme,
+  getViewportMetrics,
+  subscribeWindowResize,
+} from "./utils/wx-compat.js";
 
 const DEFAULT_DEV_API_BASE = "http://127.0.0.1:3211";
 const DEFAULT_PROD_API_BASE = "https://site.homepet.cn";
@@ -182,6 +187,7 @@ App<AppInstance>({
     profile: null,
     theme: getSystemTheme(),
     token: "",
+    viewport: getViewportMetrics(),
   },
 
   async login() {
@@ -222,6 +228,10 @@ App<AppInstance>({
 
   onLaunch() {
     this.globalData.theme = getSystemTheme();
+    this.globalData.viewport = getViewportMetrics();
+    subscribeWindowResize((metrics) => {
+      this.globalData.viewport = metrics;
+    });
     this.globalData.token = readStoredString(TOKEN_KEY);
     this.globalData.profile = readStoredProfile();
     this.globalData.authReady = this.ensureAuth()

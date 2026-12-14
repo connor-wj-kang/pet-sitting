@@ -1,4 +1,18 @@
 export type AppTheme = "dark" | "light";
+export type ViewportMetrics = {
+  foldState: FoldState;
+  isCompactHeight: boolean;
+  isFoldable: boolean;
+  isPad: boolean;
+  orientation: ViewportOrientation;
+  safeAreaBottom: number;
+  safeAreaLeft: number;
+  safeAreaRight: number;
+  safeAreaTop: number;
+  sizeClass: ViewportSizeClass;
+  windowHeight: number;
+  windowWidth: number;
+};
 
 type ChooseCompressedImagesOptions = {
   count: number;
@@ -6,6 +20,8 @@ type ChooseCompressedImagesOptions = {
   onUnsupported?: () => void;
   sourceType: Array<"album" | "camera">;
 };
+
+type FoldState = "folded" | "partiallyFolded" | "unfolded" | "unknown";
 
 type MapThemeColors = {
   homeCalloutBg: string;
@@ -44,11 +60,54 @@ type NavBarMetrics = {
   totalHeight: number;
 };
 
+type ViewportOrientation = "landscape" | "portrait";
+type ViewportSizeClass = "compact" | "expanded" | "medium";
+
 const DEFAULT_CAPSULE_HEIGHT = 32;
 const DEFAULT_CAPSULE_RIGHT_INSET = 104;
+const DEFAULT_CAPSULE_WIDTH = 87;
 const DEFAULT_NAV_BAR_HEIGHT = 44;
 const DEFAULT_NAV_BOTTOM_PADDING = 8;
+const DEFAULT_WINDOW_HEIGHT = 667;
 const DEFAULT_WINDOW_WIDTH = 375;
+const COMPACT_HEIGHT_MAX = 680;
+const MEDIUM_WIDTH_MIN = 600;
+const EXPANDED_WIDTH_MIN = 880;
+const PAD_SHORT_SIDE_MIN = 700;
+
+type FoldStateChangeCallback = (result: { foldState?: string }) => void;
+
+type WindowResizeOverride = {
+  windowHeight: number;
+  windowWidth: number;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const normalizeFoldState = (value?: null | string): FoldState => {
+  if (
+    value === "folded" ||
+    value === "partiallyFolded" ||
+    value === "unfolded"
+  ) {
+    return value;
+  }
+
+  return "unknown";
+};
+
+const classifyViewportSize = (windowWidth: number): ViewportSizeClass => {
+  if (windowWidth >= EXPANDED_WIDTH_MIN) {
+    return "expanded";
+  }
+
+  if (windowWidth >= MEDIUM_WIDTH_MIN) {
+    return "medium";
+  }
+
+  return "compact";
+};
 
 const DARK_MODAL_COLORS: Record<ModalAccentTone, string> = {
   danger: "#F2857D",
@@ -203,9 +262,266 @@ const getWindowWidth = (fallback = DEFAULT_WINDOW_WIDTH): number => {
   return fallback;
 };
 
-const getNavBarMetrics = (fallbackStatusBarHeight = 20): NavBarMetrics => {
+const readWindowSnapshot = (): {
+  foldState: FoldState;
+  safeArea: null | { bottom: number; left: number; right: number; top: number };
+  screenHeight: number;
+  screenWidth: number;
+  windowHeight: number;
+  windowWidth: number;
+} => {
+  const raw: unknown =
+    typeof wx.getWindowInfo === "function"
+      ? wx.getWindowInfo()
+      : typeof wx.getSystemInfoSync === "function"
+        ? wx.getSystemInfoSync()
+        : null;
+
+  if (!isRecord(raw)) {
+    return {
+      foldState: "unknown",
+      safeArea: null,
+      screenHeight: DEFAULT_WINDOW_HEIGHT,
+      screenWidth: DEFAULT_WINDOW_WIDTH,
+      windowHeight: DEFAULT_WINDOW_HEIGHT,
+      windowWidth: DEFAULT_WINDOW_WIDTH,
+    };
+  }
+
+  const windowWidth =
+    typeof raw.windowWidth === "number" && raw.windowWidth > 0
+      ? raw.windowWidth
+      : DEFAULT_WINDOW_WIDTH;
+  const windowHeight =
+    typeof raw.windowHeight === "number" && raw.windowHeight > 0
+      ? raw.windowHeight
+      : DEFAULT_WINDOW_HEIGHT;
+  const screenWidth =
+    typeof raw.screenWidth === "number" && raw.screenWidth > 0
+      ? raw.screenWidth
+      : windowWidth;
+  const screenHeight =
+    typeof raw.screenHeight === "number" && raw.screenHeight > 0
+      ? raw.screenHeight
+      : windowHeight;
+  const rawSafeArea = isRecord(raw.safeArea) ? raw.safeArea : null;
+  const safeArea =
+    rawSafeArea &&
+    typeof rawSafeArea.left === "number" &&
+    typeof rawSafeArea.right === "number" &&
+    typeof rawSafeArea.bottom === "number"
+      ? {
+          bottom: rawSafeArea.bottom,
+          left: rawSafeArea.left,
+          right: rawSafeArea.right,
+          top: typeof rawSafeArea.top === "number" ? rawSafeArea.top : 0,
+        }
+      : null;
+
+  return {
+    foldState: normalizeFoldState(
+      typeof raw.foldState === "string" ? raw.foldState : undefined,
+    ),
+    safeArea,
+    screenHeight,
+    screenWidth,
+    windowHeight,
+    windowWidth,
+  };
+};
+
+const readDeviceFormFactor = (): { isFoldable: boolean; model: string } => {
+  const raw: unknown =
+    typeof wx.getDeviceInfo === "function"
+      ? wx.getDeviceInfo()
+      : typeof wx.getSystemInfoSync === "function"
+        ? wx.getSystemInfoSync()
+        : null;
+
+  if (!isRecord(raw)) {
+    return { isFoldable: false, model: "" };
+  }
+
+  const model = typeof raw.model === "string" ? raw.model : "";
+  const lowerModel = model.toLowerCase();
+  const isFoldable =
+    raw.isFoldable === true ||
+    lowerModel.includes("duo") ||
+    lowerModel.includes("fold");
+
+  return { isFoldable, model };
+};
+
+const getViewportMetrics = (
+  overrideSize?: WindowResizeOverride,
+): ViewportMetrics => {
+  const snapshot = readWindowSnapshot();
+  const device = readDeviceFormFactor();
+  const windowWidth =
+    overrideSize && overrideSize.windowWidth > 0
+      ? overrideSize.windowWidth
+      : snapshot.windowWidth;
+  const windowHeight =
+    overrideSize && overrideSize.windowHeight > 0
+      ? overrideSize.windowHeight
+      : snapshot.windowHeight;
+  const orientation: ViewportOrientation =
+    windowWidth > windowHeight ? "landscape" : "portrait";
+  const shortSide = Math.min(snapshot.screenWidth, snapshot.screenHeight);
+  const isPad =
+    device.model.toLowerCase().includes("ipad") ||
+    (!device.isFoldable && shortSide >= PAD_SHORT_SIDE_MIN);
+  const safeArea = snapshot.safeArea;
+  const safeAreaValid =
+    safeArea !== null &&
+    safeArea.right <= windowWidth + 2 &&
+    safeArea.bottom <= windowHeight + 2;
+  const safeAreaLeft =
+    safeArea !== null && safeAreaValid
+      ? Math.max(0, Math.round(safeArea.left))
+      : 0;
+  const safeAreaRight =
+    safeArea !== null && safeAreaValid
+      ? Math.max(0, Math.round(windowWidth - safeArea.right))
+      : 0;
+  const safeAreaBottom =
+    safeArea !== null && safeAreaValid
+      ? Math.max(0, Math.round(windowHeight - safeArea.bottom))
+      : 0;
+  const safeAreaTop =
+    safeArea !== null && safeAreaValid
+      ? Math.max(0, Math.round(safeArea.top))
+      : 0;
+
+  return {
+    foldState: snapshot.foldState,
+    isCompactHeight: windowHeight <= COMPACT_HEIGHT_MAX,
+    isFoldable: device.isFoldable || snapshot.foldState !== "unknown",
+    isPad,
+    orientation,
+    safeAreaBottom,
+    safeAreaLeft,
+    safeAreaRight,
+    safeAreaTop,
+    sizeClass: classifyViewportSize(windowWidth),
+    windowHeight,
+    windowWidth,
+  };
+};
+
+const subscribeMenuButtonChange = (listener: () => void): (() => void) => {
+  const onMenuButtonChange: unknown = Reflect.get(
+    wx,
+    "onMenuButtonBoundingClientRectWeightChange",
+  );
+
+  if (typeof onMenuButtonChange !== "function") {
+    return () => undefined;
+  }
+
+  const handler = () => {
+    listener();
+  };
+  Reflect.apply(onMenuButtonChange, wx, [handler]);
+
+  return () => {
+    const offMenuButtonChange: unknown = Reflect.get(
+      wx,
+      "offMenuButtonBoundingClientRectWeightChange",
+    );
+
+    if (typeof offMenuButtonChange === "function") {
+      Reflect.apply(offMenuButtonChange, wx, [handler]);
+    }
+  };
+};
+
+const syncVerticalBarTheme = (theme: AppTheme = getSystemTheme()): void => {
+  const setNavigationBarColor: unknown = Reflect.get(
+    wx,
+    "setNavigationBarColor",
+  );
+
+  if (typeof setNavigationBarColor !== "function") {
+    return;
+  }
+
+  const backgroundColor = theme === "dark" ? "#14110F" : "#FAF6F0";
+  const frontColor = theme === "dark" ? "#ffffff" : "#000000";
+
+  try {
+    Reflect.apply(setNavigationBarColor, wx, [
+      {
+        backgroundColor,
+        fail: () => undefined,
+        frontColor,
+        verticalBarColor: backgroundColor,
+        verticalBarFrontColor: frontColor,
+      },
+    ]);
+  } catch {
+    // WHY: Older runtimes or pre-mount calls can throw when invoking wx.setNavigationBarColor with verticalBar fields.
+  }
+};
+
+const subscribeWindowResize = (
+  listener: (metrics: ViewportMetrics) => void,
+): (() => void) => {
+  const cleanups: Array<() => void> = [];
+
+  if (typeof wx.onWindowResize === "function") {
+    const resizeHandler: WechatMiniprogram.OnWindowResizeCallback = (
+      result,
+    ) => {
+      listener(getViewportMetrics(result.size));
+    };
+    wx.onWindowResize(resizeHandler);
+    cleanups.push(() => {
+      if (typeof wx.offWindowResize === "function") {
+        wx.offWindowResize(resizeHandler);
+      }
+    });
+  }
+
+  const onFoldStateChange: unknown = Reflect.get(wx, "onFoldStateChange");
+
+  if (typeof onFoldStateChange === "function") {
+    const foldHandler: FoldStateChangeCallback = (result) => {
+      const metrics = getViewportMetrics();
+      const nextFoldState = normalizeFoldState(result.foldState);
+      listener({
+        ...metrics,
+        foldState:
+          nextFoldState !== "unknown" ? nextFoldState : metrics.foldState,
+        isFoldable: true,
+      });
+    };
+    Reflect.apply(onFoldStateChange, wx, [foldHandler]);
+    cleanups.push(() => {
+      const offFoldStateChange: unknown = Reflect.get(wx, "offFoldStateChange");
+
+      if (typeof offFoldStateChange === "function") {
+        Reflect.apply(offFoldStateChange, wx, [foldHandler]);
+      }
+    });
+  }
+
+  return () => {
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+  };
+};
+
+const getNavBarMetrics = (
+  fallbackStatusBarHeight = 20,
+  overrideWindowWidth?: number,
+): NavBarMetrics => {
   const statusBarHeight = getStatusBarHeight(fallbackStatusBarHeight);
-  const windowWidth = getWindowWidth();
+  const windowWidth =
+    overrideWindowWidth !== undefined && overrideWindowWidth > 0
+      ? overrideWindowWidth
+      : getWindowWidth();
 
   if (typeof wx.getMenuButtonBoundingClientRect === "function") {
     try {
@@ -224,10 +540,14 @@ const getNavBarMetrics = (fallbackStatusBarHeight = 20): NavBarMetrics => {
           capsuleHeight + navBottomPadding,
           totalHeight - statusBarHeight,
         );
-        const capsuleRightInset = Math.max(
-          96,
-          Math.round(windowWidth - capsule.left + 12),
-        );
+        const rawRightInset = Math.round(windowWidth - capsule.left + 12);
+        const maxPlausibleInset = Math.max(180, Math.round(windowWidth * 0.42));
+        const capsuleWidth =
+          capsule.width > 0 ? Math.round(capsule.width) : DEFAULT_CAPSULE_WIDTH;
+        const capsuleRightInset =
+          rawRightInset > maxPlausibleInset
+            ? Math.max(96, capsuleWidth + 20)
+            : Math.max(96, rawRightInset);
 
         return {
           capsuleHeight,
@@ -358,8 +678,12 @@ export {
   getPlatform,
   getStatusBarHeight,
   getSystemTheme,
+  getViewportMetrics,
   openPrivacyContract,
   openPrivacyManagement,
   requestMerchantTransfer,
+  subscribeMenuButtonChange,
   subscribeThemeChange,
+  subscribeWindowResize,
+  syncVerticalBarTheme,
 };

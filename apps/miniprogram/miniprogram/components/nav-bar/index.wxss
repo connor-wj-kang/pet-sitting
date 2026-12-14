@@ -6,16 +6,16 @@
   z-index: 70;
   box-sizing: border-box;
   background: var(--bg-glass, rgba(250, 246, 240, 0.92));
-  border-bottom: 1rpx solid transparent;
-  backdrop-filter: blur(24rpx);
-  -webkit-backdrop-filter: blur(24rpx);
+  border-bottom: 1px solid transparent;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 .nav-inner {
   position: relative;
   display: flex;
   align-items: center;
-  padding-left: 32rpx;
+  width: 100%;
   box-sizing: border-box;
 }
 
@@ -23,10 +23,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 64rpx;
+  width: 36px;
   height: 100%;
-  margin-left: -12rpx;
-  border-radius: 999rpx;
+  margin-left: -8px;
+  border-radius: 999px;
   box-sizing: border-box;
   transition:
     background 0.12s cubic-bezier(0.23, 1, 0.32, 1),
@@ -39,8 +39,8 @@
 }
 
 .nav-back-icon {
-  width: 42rpx;
-  height: 42rpx;
+  width: 22px;
+  height: 22px;
 }
 
 .nav-back-icon-dark {
@@ -52,10 +52,10 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 34rpx;
+  font-size: 17px;
   font-weight: 700;
   color: var(--ink-primary, #2e2622);
-  letter-spacing: -0.3rpx;
+  letter-spacing: -0.2px;
   line-height: 1.2;
 }
 
@@ -64,8 +64,8 @@
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  max-width: calc(100% - 224px);
-  font-size: 32rpx;
+  max-width: calc(100% - 216px);
+  font-size: 16px;
   font-weight: 700;
   color: var(--ink-primary, #2e2622);
   text-align: center;
@@ -75,7 +75,7 @@
   display: flex;
   align-items: center;
   height: 100%;
-  gap: 8rpx;
+  gap: 4px;
   margin-left: auto;
   flex-shrink: 0;
   transition: opacity 0.12s cubic-bezier(0.23, 1, 0.32, 1);
@@ -86,7 +86,7 @@
 }
 
 .nav-right-icon {
-  font-size: 32rpx;
+  font-size: 16px;
   color: var(--ink-primary, #2e2622);
 }
 
@@ -95,16 +95,31 @@
   align-items: center;
   justify-content: center;
   height: 100%;
-  padding: 0 22rpx;
-  border: 1rpx solid var(--border-sage, rgba(67, 125, 98, 0.16));
-  border-radius: 999rpx;
+  padding: 0 12px;
+  border: 1px solid var(--border-sage, rgba(67, 125, 98, 0.16));
+  border-radius: 999px;
   box-sizing: border-box;
-  font-size: 24rpx;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1;
   color: var(--brand-sage-dark, #34634c);
   background: var(--brand-sage-soft, #edf5f0);
   white-space: nowrap;
+}
+
+@media (min-width: 600px) {
+  .nav-title {
+    font-size: 18px;
+  }
+
+  .nav-title-center {
+    font-size: 17px;
+  }
+
+  .nav-right-text {
+    padding: 0 14px;
+    font-size: 13px;
+  }
 }
 
 @media (prefers-color-scheme: dark) {

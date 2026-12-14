@@ -10,7 +10,10 @@ import {
   parseUserAgreementResponse,
   shortContentHash,
 } from "../../utils/legal.js";
-import { openPrivacyContract } from "../../utils/wx-compat.js";
+import {
+  getNavBarMetrics,
+  openPrivacyContract,
+} from "../../utils/wx-compat.js";
 
 type AgreementViewerRole = "owner" | "sitter";
 
@@ -145,9 +148,10 @@ Page<UserAgreementPageData, UserAgreementPageCustom>({
 
     tapFeedback();
     this.setData({ activeSectionId: sectionId });
+    const navOffset = getNavBarMetrics().totalHeight + 16;
     void wx.pageScrollTo({
       duration: 240,
-      offsetTop: -120,
+      offsetTop: -navOffset,
       selector: `#${sectionId}`,
     });
   },
