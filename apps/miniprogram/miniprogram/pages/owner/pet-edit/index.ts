@@ -27,6 +27,7 @@ import {
   chooseCompressedImages,
   disableAlertBeforeUnload,
   enableAlertBeforeUnload,
+  getModalConfirmColor,
 } from "../../../utils/wx-compat.js";
 
 type FocusField = "" | "age" | "breed";
@@ -360,7 +361,7 @@ Page<PetEditPageData, PetEditPageCustom>({
 
     wx.showModal({
       cancelText: "继续编辑",
-      confirmColor: "#D46939",
+      confirmColor: getModalConfirmColor("warm"),
       confirmText: "放弃离开",
       content: "当前填写的修改尚未保存，确定放弃并返回吗？",
       success: (result) => {

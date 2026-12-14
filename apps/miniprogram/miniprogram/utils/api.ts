@@ -1,3 +1,5 @@
+import type { AppTheme } from "./wx-compat.js";
+
 export type AppInstance = {
   authPromise?: null | Promise<string>;
   clearSession: () => void;
@@ -45,6 +47,7 @@ type AppGlobalData = {
   authReady: null | Promise<string>;
   ownerOverride: boolean;
   profile: AuthProfile | null;
+  theme: AppTheme;
   token: string;
 };
 

@@ -11,6 +11,7 @@ import {
 } from "../../../utils/api.js";
 import { money, tapFeedback } from "../../../utils/format.js";
 import { requestSubscribe } from "../../../utils/subscribe.js";
+import { getModalConfirmColor } from "../../../utils/wx-compat.js";
 
 type AgreementInfo = {
   title?: string;
@@ -934,7 +935,7 @@ Page<PublishPageData, PublishPageCustom>({
 
     if (!this.data.identityVerified) {
       wx.showModal({
-        confirmColor: "#D46939",
+        confirmColor: getModalConfirmColor("warm"),
         confirmText: "去核验",
         content: "为保障毛孩子和邻居双方入户安全，发布前需先实名核验一次。",
         success: (result) => {

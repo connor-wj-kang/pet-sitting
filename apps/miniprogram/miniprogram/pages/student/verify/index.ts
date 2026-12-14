@@ -14,7 +14,10 @@ import {
   requestSubscribe,
   syncSubscribeTemplates,
 } from "../../../utils/subscribe.js";
-import { openPrivacyManagement } from "../../../utils/wx-compat.js";
+import {
+  getModalConfirmColor,
+  openPrivacyManagement,
+} from "../../../utils/wx-compat.js";
 
 type EarningsSummaryResponse = {
   availableFen?: number;
@@ -259,7 +262,7 @@ Page<VerifyPageData, VerifyPageCustom>({
   clearCache() {
     tapFeedback();
     wx.showModal({
-      confirmColor: "#437D62",
+      confirmColor: getModalConfirmColor("sage"),
       confirmText: "清理缓存",
       content:
         "将清除本机登录态与本地缓存并重新登录，不会删除云端订单与收益记录。",
@@ -685,7 +688,7 @@ Page<VerifyPageData, VerifyPageCustom>({
 
   showVerificationHelp() {
     wx.showModal({
-      confirmColor: "#437D62",
+      confirmColor: getModalConfirmColor("sage"),
       confirmText: "复制网址",
       content:
         "登录学信网，申请《教育部学籍在线验证报告》。打开报告后，填写报告中的在线验证码，并确保报告在审核期间有效。",

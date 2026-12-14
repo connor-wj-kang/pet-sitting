@@ -127,6 +127,98 @@ const assertInsideRoot = (
   }
 };
 
+const validateThemeConfig = (
+  resolvedRoot: string,
+  app: Record<string, unknown>,
+): null | { dark: Record<string, string>; light: Record<string, string> } => {
+  if (app.darkmode !== true) {
+    return null;
+  }
+
+  const rawLocation = app.themeLocation ?? "theme.json";
+
+  if (typeof rawLocation !== "string" || !rawLocation.trim()) {
+    throw new Error(
+      'app.json with "darkmode": true must declare a non-empty string themeLocation',
+    );
+  }
+
+  const themePath = path.resolve(resolvedRoot, rawLocation.replace(/^\/+/, ""));
+  assertInsideRoot(
+    resolvedRoot,
+    themePath,
+    `app.json: themeLocation ("${rawLocation}")`,
+  );
+
+  if (!fs.existsSync(themePath) || !fs.statSync(themePath).isFile()) {
+    throw new Error(
+      `Missing theme config file referenced by app.json themeLocation: ${rawLocation}`,
+    );
+  }
+
+  const themeConfig = readJsonFile(themePath);
+  const parseThemeEntries = (
+    mode: "dark" | "light",
+  ): Record<string, string> => {
+    const rawMode = themeConfig[mode];
+
+    if (!isRecord(rawMode)) {
+      throw new Error(
+        `${rawLocation}: must declare a "${mode}" object for WeChat darkmode`,
+      );
+    }
+
+    const entries: Record<string, string> = {};
+
+    for (const [key, value] of Object.entries(rawMode)) {
+      if (typeof value !== "string" || !value.trim()) {
+        throw new Error(
+          `${rawLocation}: ${mode}.${key} must be a non-empty string`,
+        );
+      }
+
+      entries[key] = value;
+    }
+
+    return entries;
+  };
+
+  return {
+    dark: parseThemeEntries("dark"),
+    light: parseThemeEntries("light"),
+  };
+};
+
+const validateThemeReferences = (
+  themeTokens: null | {
+    dark: Record<string, string>;
+    light: Record<string, string>;
+  },
+  configObj: unknown,
+  context: string,
+): void => {
+  if (!themeTokens || !isRecord(configObj)) {
+    return;
+  }
+
+  for (const [key, value] of Object.entries(configObj)) {
+    if (typeof value !== "string" || !value.startsWith("@")) {
+      continue;
+    }
+
+    const varName = value.slice(1);
+
+    if (
+      !Object.prototype.hasOwnProperty.call(themeTokens.light, varName) ||
+      !Object.prototype.hasOwnProperty.call(themeTokens.dark, varName)
+    ) {
+      throw new Error(
+        `${context}: "${key}" references theme variable "${value}" missing from light or dark in theme config`,
+      );
+    }
+  }
+};
+
 const validateUsingComponents = (
   resolvedRoot: string,
   ownerFilePath: string,
@@ -629,6 +721,9 @@ export const validateMiniprogram = (
     );
   }
 
+  const themeTokens = validateThemeConfig(resolvedRoot, app);
+  validateThemeReferences(themeTokens, app.window, "app.json window");
+
   const declaredPages = collectDeclaredPages(app);
   const missing: string[] = [];
 
@@ -644,6 +739,11 @@ export const validateMiniprogram = (
           resolvedRoot,
           fullPath,
           pageConfig.usingComponents,
+        );
+        validateThemeReferences(
+          themeTokens,
+          pageConfig,
+          path.relative(resolvedRoot, fullPath),
         );
       }
     }

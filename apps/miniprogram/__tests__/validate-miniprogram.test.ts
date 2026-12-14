@@ -356,4 +356,87 @@ describe("scripts/validate-miniprogram.ts", () => {
     );
     expect(() => runValidator(missingUnusedFlagDir)).toThrow();
   });
+
+  it("validates darkmode themeLocation config and @theme variable references", () => {
+    const validDarkDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(validDarkDir, "app.json"),
+      JSON.stringify({
+        darkmode: true,
+        pages: ["pages/home/index"],
+        themeLocation: "theme.json",
+        usingComponents: { badge: "/components/badge/index" },
+        window: {
+          backgroundColor: "@bgColor",
+          backgroundTextStyle: "@bgTxtStyle",
+        },
+      }),
+    );
+    fs.writeFileSync(
+      path.join(validDarkDir, "theme.json"),
+      JSON.stringify({
+        dark: { bgColor: "#14110F", bgTxtStyle: "light" },
+        light: { bgColor: "#FAF6F0", bgTxtStyle: "dark" },
+      }),
+    );
+    fs.writeFileSync(
+      path.join(validDarkDir, "pages", "home", "index.json"),
+      JSON.stringify({ backgroundColor: "@bgColor" }),
+    );
+    expect(runValidator(validDarkDir)).toContain("Mini program checks OK:");
+
+    const missingThemeFileDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(missingThemeFileDir, "app.json"),
+      JSON.stringify({
+        darkmode: true,
+        pages: ["pages/home/index"],
+        themeLocation: "theme.json",
+      }),
+    );
+    expect(() => runValidator(missingThemeFileDir)).toThrow(
+      /Missing theme config file/,
+    );
+
+    const missingVarDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(missingVarDir, "app.json"),
+      JSON.stringify({
+        darkmode: true,
+        pages: ["pages/home/index"],
+        themeLocation: "theme.json",
+        window: { backgroundColor: "@missingColor" },
+      }),
+    );
+    fs.writeFileSync(
+      path.join(missingVarDir, "theme.json"),
+      JSON.stringify({
+        dark: { bgColor: "#14110F" },
+        light: { bgColor: "#FAF6F0" },
+      }),
+    );
+    expect(() => runValidator(missingVarDir)).toThrow(/@missingColor/);
+
+    const missingPageVarDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(missingPageVarDir, "app.json"),
+      JSON.stringify({
+        darkmode: true,
+        pages: ["pages/home/index"],
+        themeLocation: "theme.json",
+      }),
+    );
+    fs.writeFileSync(
+      path.join(missingPageVarDir, "theme.json"),
+      JSON.stringify({
+        dark: { bgColor: "#14110F" },
+        light: { bgColor: "#FAF6F0" },
+      }),
+    );
+    fs.writeFileSync(
+      path.join(missingPageVarDir, "pages", "home", "index.json"),
+      JSON.stringify({ backgroundColor: "@pageMissing" }),
+    );
+    expect(() => runValidator(missingPageVarDir)).toThrow(/@pageMissing/);
+  });
 });

@@ -22,14 +22,14 @@
 
     <block wx:elif="{{post}}">
         <!-- 单张完整时光纪念明信片（安静浏览，无评论区） -->
-        <view class="keepsake-outer" style="background: {{post.moodBg}};">
+        <view class="keepsake-outer mood-tone-{{post.mood}}">
             <view class="keepsake-card">
                 <view class="between keepsake-head">
                     <view>
-                        <view class="date-en" style="color: {{post.moodAccent}};">{{post.dateStamp.monthEn}} {{post.dateStamp.day}}</view>
+                        <view class="date-en">{{post.dateStamp.monthEn}} {{post.dateStamp.day}}</view>
                         <view class="tiny tertiary tabular">{{post.dateStamp.full}}</view>
                     </view>
-                    <view class="row stamp-badge" style="background: {{post.moodAccentSoft}}; color: {{post.moodAccent}};">
+                    <view class="row stamp-badge">
                         <image class="stamp-icon" src="{{post.moodIcon}}" mode="aspectFit" />
                         <text>{{post.moodStamp}}<text wx:if="{{post.milestoneText}}"> · {{post.milestoneText}}</text></text>
                     </view>
@@ -49,8 +49,8 @@
                     />
                 </view>
 
-                <view wx:if="{{!post.images.length}}" class="keepsake-letter" style="background: {{post.moodBg}};">
-                    <text class="quote-mark" style="color: {{post.moodAccent}};">“</text>
+                <view wx:if="{{!post.images.length}}" class="keepsake-letter">
+                    <text class="quote-mark">“</text>
                     <text class="letter-body" user-select>{{post.content || post.moodPrompt}}</text>
                 </view>
                 <view wx:else class="keepsake-text-wrap">

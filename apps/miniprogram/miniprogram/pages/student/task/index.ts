@@ -17,6 +17,7 @@ import {
   tapFeedback,
 } from "../../../utils/format.js";
 import { requestSubscribe } from "../../../utils/subscribe.js";
+import { getModalConfirmColor } from "../../../utils/wx-compat.js";
 
 type AgreementInfo = {
   title?: string;
@@ -167,7 +168,7 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
 
     tapFeedback();
     wx.showModal({
-      confirmColor: "#B8423B",
+      confirmColor: getModalConfirmColor("danger"),
       confirmText: "暂不接单",
       content: "婉拒后该直约邀请会取消并通知主人，主人可重新选择其他宠护师。",
       success: (result) => {
@@ -354,7 +355,7 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
 
     if (!this.data.identityVerified) {
       wx.showModal({
-        confirmColor: "#437D62",
+        confirmColor: getModalConfirmColor("sage"),
         confirmText: "去认证",
         content: "报价前需要核验真实身份。实名资料审核通过后即可报价。",
         success: (result) => {

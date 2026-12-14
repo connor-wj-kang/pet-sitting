@@ -22,10 +22,16 @@
     "pages/community/index",
     "pages/moment/index"
   ],
+  "darkmode": true,
+  "themeLocation": "theme.json",
   "window": {
     "navigationStyle": "custom",
-    "backgroundColor": "#FAF6F0",
-    "backgroundTextStyle": "dark"
+    "navigationBarBackgroundColor": "@navBgColor",
+    "navigationBarTextStyle": "@navTxtStyle",
+    "backgroundColor": "@bgColor",
+    "backgroundColorTop": "@bgColorTop",
+    "backgroundColorBottom": "@bgColorBottom",
+    "backgroundTextStyle": "@bgTxtStyle"
   },
   "usingComponents": {
     "nav-bar": "/components/nav-bar/index",

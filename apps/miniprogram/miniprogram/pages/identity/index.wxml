@@ -121,7 +121,7 @@
             </scroll-view>
             <checkbox-group bindchange="onAgreementChange">
                 <label class="consent-row">
-                    <checkbox value="agreed" checked="{{agreed}}" color="#437d62" />
+                    <checkbox value="agreed" checked="{{agreed}}" color="{{checkboxColor}}" />
                     <text class="grow">我已阅读并同意上述实名核验授权说明</text>
                 </label>
             </checkbox-group>

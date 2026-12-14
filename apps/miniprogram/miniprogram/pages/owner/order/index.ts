@@ -18,6 +18,7 @@ import {
   tapFeedback,
 } from "../../../utils/format.js";
 import { requestSubscribe } from "../../../utils/subscribe.js";
+import { getModalConfirmColor } from "../../../utils/wx-compat.js";
 
 type ChatMessage = {
   content?: string;
@@ -271,7 +272,7 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
     }
 
     wx.showModal({
-      confirmColor: "#4E8A6E",
+      confirmColor: getModalConfirmColor("sage"),
       confirmText: "确认验收",
       content: "确认服务已完成且凭证无误？验收后托管资金将解锁并结算给宠护师。",
       success: (result) => {
@@ -508,7 +509,7 @@ Page<OwnerOrderPageData, OwnerOrderPageCustom>({
 
     void requestSubscribe(["ORDER_STATUS"]).then(() => {
       wx.showModal({
-        confirmColor: "#D46939",
+        confirmColor: getModalConfirmColor("warm"),
         confirmText: "提交退款",
         content: "退款审核通过后，费用将从托管通道原路退回微信支付账户。",
         editable: true,

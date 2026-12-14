@@ -1,6 +1,6 @@
 .fulfill-hero {
   padding: 28rpx;
-  border: 1rpx solid rgba(67, 125, 98, 0.16);
+  border: 1rpx solid var(--border-sage);
   border-radius: var(--radius-lg);
   background: linear-gradient(
     155deg,
@@ -92,7 +92,7 @@
 .dispute-banner {
   margin-top: 22rpx;
   padding: 24rpx 26rpx;
-  border: 1rpx solid rgba(184, 66, 59, 0.2);
+  border: 1rpx solid var(--border-danger);
   background: var(--danger-soft);
 }
 
@@ -154,17 +154,17 @@
 
 .visit-day-pill-done {
   background: var(--brand-sage-soft);
-  border-color: rgba(67, 125, 98, 0.22);
+  border-color: var(--border-sage);
 }
 
 .visit-day-pill-live {
   background: var(--brand-warm-soft);
-  border-color: rgba(212, 105, 57, 0.28);
+  border-color: var(--border-warm);
 }
 
 .visit-day-pill-active {
   border-color: var(--brand-sage);
-  box-shadow: 0 0 0 4rpx rgba(67, 125, 98, 0.14);
+  box-shadow: 0 0 0 4rpx var(--ring-sage);
 }
 
 .visit-day-top {
@@ -360,7 +360,7 @@
 
 .check-circle-done {
   background: var(--brand-sage);
-  color: var(--bg-surface);
+  color: var(--ink-on-accent);
 }
 
 .check-label {
@@ -433,7 +433,7 @@
   justify-content: center;
   gap: 10rpx;
   height: 280rpx;
-  border: 2rpx dashed rgba(67, 125, 98, 0.42);
+  border: 2rpx dashed var(--border-sage-strong);
   border-radius: var(--radius-md);
   background: var(--brand-sage-soft);
   transition:
@@ -442,7 +442,7 @@
 }
 
 .single-shot-add-sage {
-  border-color: rgba(67, 125, 98, 0.42);
+  border-color: var(--border-sage-strong);
   background: var(--brand-sage-soft);
 }
 
@@ -454,12 +454,12 @@
   border-radius: var(--radius-pill);
   font-size: 22rpx;
   font-weight: 600;
-  color: var(--bg-surface);
-  background: rgba(46, 38, 34, 0.74);
+  color: var(--ink-on-dark);
+  background: var(--bg-photo-chip);
 }
 
 .shot-tag-sage {
-  background: rgba(52, 99, 76, 0.9);
+  background: var(--bg-photo-chip-sage);
 }
 
 .checkin-button {
@@ -501,8 +501,8 @@
   width: 56rpx;
   height: 56rpx;
   border-radius: 50%;
-  color: var(--bg-surface);
-  background: rgba(46, 38, 34, 0.7);
+  color: var(--ink-on-dark);
+  background: var(--bg-photo-chip);
   font-size: 30rpx;
 }
 
@@ -513,7 +513,7 @@
   justify-content: center;
   gap: 12rpx;
   height: 248rpx;
-  border: 2rpx dashed rgba(67, 125, 98, 0.42);
+  border: 2rpx dashed var(--border-sage-strong);
   border-radius: var(--radius-md);
   background: var(--brand-sage-soft);
   transition:
@@ -597,7 +597,7 @@
 }
 
 .waiting-box-disputed {
-  background: #fceeeb;
+  background: var(--danger-soft);
 }
 
 .waiting-title {
@@ -658,7 +658,7 @@
 
 .chat-bubble-mine {
   background: var(--brand-sage);
-  color: var(--bg-surface);
+  color: var(--ink-on-accent);
 }
 
 .chat-composer {

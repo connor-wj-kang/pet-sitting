@@ -1,4 +1,4 @@
 {
   "enablePullDownRefresh": true,
-  "backgroundColor": "#FAF6F0"
+  "backgroundColor": "@bgColor"
 }

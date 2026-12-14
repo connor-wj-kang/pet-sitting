@@ -1,8 +1,18 @@
+export type AppTheme = "dark" | "light";
+
 type ChooseCompressedImagesOptions = {
   count: number;
   onSelect: (paths: string[]) => void;
   onUnsupported?: () => void;
   sourceType: Array<"album" | "camera">;
+};
+
+type MapThemeColors = {
+  homeCalloutBg: string;
+  homeCalloutColor: string;
+  polylineColor: string;
+  sitterCalloutBg: string;
+  sitterCalloutColor: string;
 };
 
 type MerchantTransferClaimOptions = {
@@ -22,6 +32,8 @@ type MerchantTransferClaimResult =
       ok: true;
     };
 
+type ModalAccentTone = "danger" | "sage" | "warm";
+
 type NavBarMetrics = {
   capsuleHeight: number;
   capsuleRightInset: number;
@@ -37,6 +49,37 @@ const DEFAULT_CAPSULE_RIGHT_INSET = 104;
 const DEFAULT_NAV_BAR_HEIGHT = 44;
 const DEFAULT_NAV_BOTTOM_PADDING = 8;
 const DEFAULT_WINDOW_WIDTH = 375;
+
+const DARK_MODAL_COLORS: Record<ModalAccentTone, string> = {
+  danger: "#F2857D",
+  sage: "#89CCA9",
+  warm: "#F2A078",
+};
+
+const LIGHT_MODAL_COLORS: Record<ModalAccentTone, string> = {
+  danger: "#B8423B",
+  sage: "#437D62",
+  warm: "#D46939",
+};
+
+const DARK_MAP_COLORS: MapThemeColors = {
+  homeCalloutBg: "#1F1B18",
+  homeCalloutColor: "#F3EDE6",
+  polylineColor: "#65AE8B",
+  sitterCalloutBg: "#E07D4F",
+  sitterCalloutColor: "#181310",
+};
+
+const LIGHT_MAP_COLORS: MapThemeColors = {
+  homeCalloutBg: "#FFFDF9",
+  homeCalloutColor: "#2E2622",
+  polylineColor: "#437D62",
+  sitterCalloutBg: "#D46939",
+  sitterCalloutColor: "#FFFDF9",
+};
+
+const normalizeTheme = (value?: null | string): AppTheme =>
+  value === "dark" ? "dark" : "light";
 
 const chooseCompressedImages = ({
   count,
@@ -87,6 +130,54 @@ const getPlatform = (): string => {
 
   return "";
 };
+
+const getSystemTheme = (): AppTheme => {
+  if (typeof wx.getAppBaseInfo === "function") {
+    const info = wx.getAppBaseInfo();
+
+    if (info.theme === "dark" || info.theme === "light") {
+      return info.theme;
+    }
+  }
+
+  if (typeof wx.getSystemInfoSync === "function") {
+    return normalizeTheme(wx.getSystemInfoSync().theme);
+  }
+
+  return "light";
+};
+
+const subscribeThemeChange = (
+  listener: (theme: AppTheme) => void,
+): (() => void) => {
+  if (typeof wx.onThemeChange !== "function") {
+    return () => undefined;
+  }
+
+  const handler: WechatMiniprogram.OnThemeChangeCallback = (result) => {
+    listener(normalizeTheme(result.theme));
+  };
+  wx.onThemeChange(handler);
+
+  return () => {
+    if (typeof wx.offThemeChange === "function") {
+      wx.offThemeChange(handler);
+    }
+  };
+};
+
+const getModalConfirmColor = (
+  tone: ModalAccentTone = "warm",
+  theme: AppTheme = getSystemTheme(),
+): string =>
+  theme === "dark" ? DARK_MODAL_COLORS[tone] : LIGHT_MODAL_COLORS[tone];
+
+const getCheckboxAccentColor = (theme: AppTheme = getSystemTheme()): string =>
+  theme === "dark" ? "#65AE8B" : "#437D62";
+
+const getMapThemeColors = (
+  theme: AppTheme = getSystemTheme(),
+): MapThemeColors => (theme === "dark" ? DARK_MAP_COLORS : LIGHT_MAP_COLORS);
 
 const getStatusBarHeight = (fallback = 20): number => {
   if (typeof wx.getWindowInfo === "function") {
@@ -260,10 +351,15 @@ export {
   chooseCompressedImages,
   disableAlertBeforeUnload,
   enableAlertBeforeUnload,
+  getCheckboxAccentColor,
+  getMapThemeColors,
+  getModalConfirmColor,
   getNavBarMetrics,
   getPlatform,
   getStatusBarHeight,
+  getSystemTheme,
   openPrivacyContract,
   openPrivacyManagement,
   requestMerchantTransfer,
+  subscribeThemeChange,
 };

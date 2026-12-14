@@ -9,11 +9,13 @@ type AppInstance = {
     authError: string;
     authReady: null | Promise<string>;
     profile: null | Record<string, unknown>;
+    theme: "dark" | "light";
     token: string;
   };
   login: () => Promise<string>;
   logout: () => Promise<void>;
   onLaunch: () => void;
+  onThemeChange: (result: { theme: "dark" | "light" }) => void;
   setProfile: (profile: Record<string, unknown>) => void;
   setSession: (session: {
     profile?: null | Record<string, unknown>;
@@ -42,6 +44,7 @@ const loadAppModule = async ({
   loginFail = false,
   platform = "ios",
   storage = {},
+  theme = "light",
   wxRequest = vi.fn<(options: WxRequestOptions) => void>(),
 }: {
   envVersion?: string;
@@ -49,6 +52,7 @@ const loadAppModule = async ({
   loginFail?: boolean;
   platform?: string;
   storage?: Record<string, unknown>;
+  theme?: "dark" | "light";
   wxRequest?: ReturnType<typeof vi.fn<(options: WxRequestOptions) => void>>;
 } = {}) => {
   vi.resetModules();
@@ -63,6 +67,7 @@ const loadAppModule = async ({
     wx: {
       getAccountInfoSync:
         getAccountInfoSync ?? (() => ({ miniProgram: { envVersion } })),
+      getAppBaseInfo: () => ({ theme }),
       getDeviceInfo: () => ({ platform }),
       getStorageSync: (key: string) => store.get(key) ?? "",
       login: (options: WxLoginOptions) => {
@@ -284,5 +289,16 @@ describe("miniprogram app.ts", () => {
       message: "缺少令牌",
       statusCode: 200,
     });
+  });
+
+  it("tracks initial system theme and updates globalData.theme on onThemeChange", async () => {
+    const darkApp = await loadAppModule({ theme: "dark" });
+    expect(darkApp.app.globalData.theme).toBe("dark");
+
+    darkApp.app.onThemeChange({ theme: "light" });
+    expect(darkApp.app.globalData.theme).toBe("light");
+
+    darkApp.app.onThemeChange({ theme: "dark" });
+    expect(darkApp.app.globalData.theme).toBe("dark");
   });
 });
