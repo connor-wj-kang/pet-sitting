@@ -155,14 +155,23 @@
   font-size: 18px;
 }
 
-.menu-contact-btn {
+.menu-card button.menu-item.menu-contact-btn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
   width: 100%;
+  min-height: 50px;
   margin: 0;
+  padding: 10px 12px;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-md);
   background: transparent;
+  color: inherit;
   text-align: left;
   line-height: inherit;
+  font-size: inherit;
   font-weight: normal;
   box-sizing: border-box;
 }

@@ -275,7 +275,8 @@
   display: block;
 }
 
-.confirm-btn {
+button.confirm-btn {
+  width: auto;
   min-width: 132px;
   flex-shrink: 0;
 }

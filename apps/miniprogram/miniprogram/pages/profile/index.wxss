@@ -14,10 +14,12 @@
   box-sizing: border-box;
 }
 
-.avatar-button {
+.avatar-hero button.avatar-button {
   position: relative;
   width: 88px;
   height: 88px;
+  min-height: 88px;
+  margin: 0;
   padding: 0;
   overflow: visible;
   border-radius: 50%;
@@ -72,15 +74,23 @@
 }
 
 .avatar-title {
+  align-self: stretch;
+  width: 100%;
   margin-top: 12px;
   color: var(--ink-primary);
   font-size: 16px;
   font-weight: 700;
+  text-align: center;
+  box-sizing: border-box;
 }
 
 .avatar-desc {
+  align-self: stretch;
+  width: 100%;
   margin-top: 4px;
+  padding: 0 12px;
   text-align: center;
+  box-sizing: border-box;
 }
 
 .form-card {

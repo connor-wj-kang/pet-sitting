@@ -425,8 +425,10 @@
   line-height: 1.15;
 }
 
-.submit-btn {
+button.submit-btn {
   flex: 1;
+  width: auto;
+  min-width: 0;
   max-width: 224px;
 }
 
