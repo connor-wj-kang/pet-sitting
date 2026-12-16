@@ -3,7 +3,6 @@ import { describe, expect, test } from "vitest";
 import {
   formatShanghaiDateOption,
   formatShanghaiDateTime,
-  formatShanghaiMonthDay,
   getShanghaiDateParts,
   getShanghaiDateString,
   parseShanghaiDateStartMs,
@@ -29,7 +28,6 @@ describe("lib/time", () => {
     });
     expect(getShanghaiDateString(utcMs)).toBe("2026-12-11");
     expect(formatShanghaiDateTime(utcMs)).toBe("2026-12-11 00:30");
-    expect(formatShanghaiMonthDay(utcMs)).toBe("12月11日");
     expect(formatShanghaiDateOption(utcMs)).toEqual({
       date: "2026-12-11",
       label: "12-11",

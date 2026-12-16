@@ -2,6 +2,7 @@
 
 import { v } from "convex/values";
 
+import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import type {
   InFlightWithdrawalTransfer,
@@ -10,10 +11,12 @@ import type {
   WithdrawalTransferAttempt,
 } from "../marketplace/model";
 import type {
+  ExpiredPendingPayment,
   PaymentAttempt,
   PaymentChallenge,
   PaymentParams,
-  PaymentSyncOrderView,
+  PaymentSyncResult,
+  ProcessingRefundCandidate,
   RefundView,
 } from "./model";
 import type {
@@ -29,10 +32,15 @@ import type {
 import { internal } from "../_generated/api";
 import { internalAction } from "../_generated/server";
 import { createAppError } from "../lib/errors";
-import { withdrawalRecordViewValidator } from "../marketplace/model";
 import {
+  inFlightWithdrawalTransferValidator,
+  withdrawalRecordViewValidator,
+} from "../marketplace/model";
+import {
+  expiredPendingPaymentValidator,
   paymentChallengeValidator,
-  paymentSyncOrderViewValidator,
+  paymentSyncResultValidator,
+  processingRefundCandidateValidator,
   refundViewValidator,
 } from "./model";
 import {
@@ -58,6 +66,8 @@ import {
   wechatWebhookHeadersValidator,
 } from "./node/types";
 
+const MISSING_WECHAT_TRANSFER_FAIL_REASON =
+  "微信侧未查到该笔转账单，金额已退回可提现余额";
 const WECHAT_TRADE_FAILED_STATES = new Set(["CLOSED", "PAYERROR", "REVOKED"]);
 
 export {
@@ -74,6 +84,351 @@ export {
   resolveWeChatPayConfigFromEnv,
   WeChatPayApiError,
   wechatWebhookHeadersValidator,
+};
+
+const buildTransferResultArgs = (
+  notice: WeChatTransferNotice,
+  options: {
+    fallbackFailReason?: string;
+    fallbackOutBillNo?: string;
+    now: number;
+    state: string;
+    withdrawalId?: Id<"withdrawalRequests">;
+  },
+) => {
+  const failReason =
+    notice.failReason.trim() || (options.fallbackFailReason ?? "").trim();
+  const outBillNo = notice.outBillNo || (options.fallbackOutBillNo ?? "");
+
+  return {
+    ...(failReason.length > 0 ? { failReason } : {}),
+    now: options.now,
+    ...(outBillNo.length > 0 ? { outBillNo } : {}),
+    ...(notice.packageInfo.length > 0
+      ? { packageInfo: notice.packageInfo }
+      : {}),
+    state: options.state,
+    ...(notice.transferBillNo.length > 0
+      ? { transferBillNo: notice.transferBillNo }
+      : {}),
+    ...(options.withdrawalId !== undefined
+      ? { withdrawalId: options.withdrawalId }
+      : {}),
+  };
+};
+
+const reconcileTransfer = async (
+  ctx: ActionCtx,
+  client: WeChatPayClient,
+  params: {
+    operationLabel?: string;
+    outBillNo: string;
+    status: string;
+    throwOnError: boolean;
+    withdrawalId: Id<"withdrawalRequests">;
+  },
+): Promise<null | WithdrawalRecordView> => {
+  let notice: WeChatTransferNotice;
+
+  try {
+    notice = await client.queryTransfer(params.outBillNo);
+  } catch (error) {
+    if (
+      isWeChatTransferNotExistError(error) &&
+      params.status === "PROCESSING"
+    ) {
+      try {
+        return await ctx.runMutation(
+          internal.marketplace.ops.applyWithdrawalTransferResult,
+          {
+            failReason: MISSING_WECHAT_TRANSFER_FAIL_REASON,
+            now: Date.now(),
+            outBillNo: params.outBillNo,
+            state: "FAIL",
+            withdrawalId: params.withdrawalId,
+          },
+        );
+      } catch (failError) {
+        if (params.throwOnError) {
+          throw failError;
+        }
+
+        console.error(
+          "fail missing withdrawal transfer failed:",
+          params.withdrawalId,
+          failError,
+        );
+
+        return null;
+      }
+    }
+
+    if (params.throwOnError) {
+      return wrapWeChatError(error, params.operationLabel ?? "syncWithdrawal");
+    }
+
+    console.warn(
+      "query in-flight withdrawal transfer failed:",
+      params.withdrawalId,
+      error,
+    );
+
+    return null;
+  }
+
+  const state = notice.state.trim().toUpperCase();
+
+  if (state.length === 0) {
+    return null;
+  }
+
+  try {
+    return await ctx.runMutation(
+      internal.marketplace.ops.applyWithdrawalTransferResult,
+      buildTransferResultArgs(notice, {
+        fallbackOutBillNo: params.outBillNo,
+        now: Date.now(),
+        state,
+        withdrawalId: params.withdrawalId,
+      }),
+    );
+  } catch (applyError) {
+    if (params.throwOnError) {
+      throw applyError;
+    }
+
+    console.error(
+      "apply queried withdrawal transfer failed:",
+      params.withdrawalId,
+      state,
+      applyError,
+    );
+
+    return null;
+  }
+};
+
+const closePaymentOnWeChat = async (
+  ctx: ActionCtx,
+  client: WeChatPayClient,
+  outTradeNo: string,
+  options: { queryOnCloseError?: "always" | "order_paid" } = {},
+): Promise<{
+  closed: boolean;
+  latePaymentApplied: boolean;
+  safeToExpire: boolean;
+}> => {
+  try {
+    await client.closePayment(outTradeNo);
+
+    return { closed: true, latePaymentApplied: false, safeToExpire: true };
+  } catch (closeError) {
+    const shouldQuery =
+      options.queryOnCloseError === "always" ||
+      isWeChatOrderPaidError(closeError);
+
+    if (shouldQuery) {
+      let notice: null | WeChatPaymentNotice = null;
+      let queryFailed = false;
+
+      try {
+        notice = await client.queryPayment(outTradeNo);
+      } catch (queryError) {
+        queryFailed = true;
+
+        if (options.queryOnCloseError !== "always") {
+          console.error(
+            "apply payment discovered while closing order:",
+            outTradeNo,
+            queryError,
+          );
+        }
+      }
+
+      if (notice !== null && notice.tradeState === "SUCCESS") {
+        try {
+          await ctx.runMutation(internal.payments.ops.applyPaymentNotice, {
+            amountFen: notice.amountFen,
+            now: Date.now(),
+            outTradeNo: notice.outTradeNo,
+            successAt: notice.successAt,
+            tradeState: notice.tradeState,
+            transactionId: notice.transactionId,
+          });
+
+          return {
+            closed: false,
+            latePaymentApplied: true,
+            safeToExpire: false,
+          };
+        } catch (applyError) {
+          console.error(
+            "apply payment discovered while closing order:",
+            outTradeNo,
+            applyError,
+          );
+
+          return {
+            closed: false,
+            latePaymentApplied: false,
+            safeToExpire: false,
+          };
+        }
+      }
+
+      if (queryFailed && !isWeChatOrderNotExistError(closeError)) {
+        console.warn(
+          "close wechat payment order failed:",
+          outTradeNo,
+          closeError,
+        );
+
+        return {
+          closed: false,
+          latePaymentApplied: false,
+          safeToExpire: false,
+        };
+      }
+
+      return { closed: false, latePaymentApplied: false, safeToExpire: true };
+    }
+
+    console.warn("close wechat payment order failed:", outTradeNo, closeError);
+
+    return { closed: false, latePaymentApplied: false, safeToExpire: false };
+  }
+};
+
+const reconcileExpiredPaymentItem = async (
+  ctx: ActionCtx,
+  client: null | WeChatPayClient,
+  candidate: ExpiredPendingPayment,
+): Promise<{ expired: boolean; latePaymentApplied: boolean }> => {
+  let shouldExpire = true;
+  let latePaymentApplied = false;
+
+  if (client !== null && candidate.outTradeNo.length > 0) {
+    const closeResult = await closePaymentOnWeChat(
+      ctx,
+      client,
+      candidate.outTradeNo,
+      { queryOnCloseError: "always" },
+    );
+
+    shouldExpire = closeResult.safeToExpire;
+    latePaymentApplied = closeResult.latePaymentApplied;
+  }
+
+  if (!shouldExpire) {
+    return { expired: false, latePaymentApplied };
+  }
+
+  try {
+    const expired = await ctx.runMutation(
+      internal.payments.ops.expirePendingPayment,
+      {
+        now: Date.now(),
+        orderId: candidate.orderId,
+      },
+    );
+
+    return { expired, latePaymentApplied };
+  } catch (expireError) {
+    console.error(
+      "expire pending payment failed:",
+      candidate.orderId,
+      expireError,
+    );
+
+    return { expired: false, latePaymentApplied };
+  }
+};
+
+const reconcileProcessingRefundItem = async (
+  ctx: ActionCtx,
+  client: null | WeChatPayClient,
+  refund: ProcessingRefundCandidate,
+): Promise<{ reconciled: boolean }> => {
+  if (client === null) {
+    return { reconciled: false };
+  }
+
+  let notice: null | WeChatRefundNotice = null;
+
+  try {
+    notice = await client.queryRefund(refund.outRefundNo);
+  } catch (queryError) {
+    if (isWeChatRefundNotExistError(queryError)) {
+      try {
+        notice = await client.createRefund({
+          outRefundNo: refund.outRefundNo,
+          outTradeNo: refund.outTradeNo,
+          reason: refund.reason,
+          refundFen: refund.amountFen,
+          totalFen: refund.totalFen,
+        });
+      } catch (createError) {
+        console.warn(
+          "re-create missing processing refund failed:",
+          refund.refundId,
+          createError,
+        );
+      }
+    } else {
+      console.warn(
+        "query processing refund failed:",
+        refund.refundId,
+        queryError,
+      );
+    }
+  }
+
+  if (notice === null || notice.status.trim().length === 0) {
+    return { reconciled: false };
+  }
+
+  const amountFen = notice.amountFen > 0 ? notice.amountFen : refund.amountFen;
+
+  try {
+    await ctx.runMutation(internal.payments.ops.applyRefundResult, {
+      amountFen,
+      now: Date.now(),
+      refundId: refund.refundId,
+      status: notice.status,
+      successAt: notice.successAt,
+      wechatRefundId: notice.wechatRefundId,
+    });
+
+    return { reconciled: true };
+  } catch (applyError) {
+    console.error(
+      "apply queried refund failed:",
+      refund.refundId,
+      notice.status,
+      applyError,
+    );
+
+    return { reconciled: false };
+  }
+};
+
+const reconcileInFlightTransferItem = async (
+  ctx: ActionCtx,
+  client: null | WeChatPayClient,
+  transfer: InFlightWithdrawalTransfer,
+): Promise<{ reconciled: boolean }> => {
+  if (client === null) {
+    return { reconciled: false };
+  }
+
+  const updated = await reconcileTransfer(ctx, client, {
+    outBillNo: transfer.outBillNo,
+    status: transfer.status,
+    throwOnError: false,
+    withdrawalId: transfer.withdrawalId,
+  });
+
+  return { reconciled: updated !== null };
 };
 
 export const createChallenge = internalAction({
@@ -133,13 +488,14 @@ export const syncPayment = internalAction({
     ownerId: v.id("users"),
     paymentId: v.string(),
   },
-  handler: async (ctx, args): Promise<PaymentSyncOrderView> => {
+  handler: async (ctx, args): Promise<PaymentSyncResult> => {
     const client = requireConfiguredWeChatClient();
     const ref = await ctx.runQuery(internal.payments.ops.getPaymentForOwner, {
       orderId: args.orderId,
       ownerId: args.ownerId,
       paymentId: args.paymentId,
     });
+    let status = ref.status;
 
     if (
       ref.status !== "PAID" &&
@@ -155,31 +511,43 @@ export const syncPayment = internalAction({
       }
 
       if (notice.tradeState === "SUCCESS") {
-        await ctx.runMutation(internal.payments.ops.applyPaymentNotice, {
-          amountFen: notice.amountFen,
-          now: Date.now(),
-          outTradeNo: notice.outTradeNo,
-          successAt: notice.successAt,
-          tradeState: notice.tradeState,
-          transactionId: notice.transactionId,
-        });
+        const applied = await ctx.runMutation(
+          internal.payments.ops.applyPaymentNotice,
+          {
+            amountFen: notice.amountFen,
+            now: Date.now(),
+            outTradeNo: notice.outTradeNo,
+            successAt: notice.successAt,
+            tradeState: notice.tradeState,
+            transactionId: notice.transactionId,
+          },
+        );
+
+        status = applied.late ? "PAID_LATE" : "PAID";
       } else if (WECHAT_TRADE_FAILED_STATES.has(notice.tradeState)) {
-        await ctx.runMutation(internal.payments.ops.markPaymentFailed, {
-          allowPrepared: true,
-          message: `微信支付状态：${notice.tradeState}`,
-          now: Date.now(),
-          paymentId: ref.paymentId,
-        });
+        const markedFailed = await ctx.runMutation(
+          internal.payments.ops.markPaymentFailed,
+          {
+            allowPrepared: true,
+            message: `微信支付状态：${notice.tradeState}`,
+            now: Date.now(),
+            paymentId: ref.paymentId,
+          },
+        );
+
+        if (markedFailed) {
+          status = "FAILED";
+        }
       }
     }
 
-    return await ctx.runQuery(internal.payments.ops.getPaymentSyncView, {
+    return {
       orderId: ref.orderId,
-      ownerId: args.ownerId,
       paymentId: ref.paymentId,
-    });
+      status,
+    };
   },
-  returns: paymentSyncOrderViewValidator,
+  returns: paymentSyncResultValidator,
 });
 
 export const approveRefund = internalAction({
@@ -295,21 +663,12 @@ export const approveWithdrawal = internalAction({
 
     return await ctx.runMutation(
       internal.marketplace.ops.applyWithdrawalTransferResult,
-      {
-        ...(notice.failReason.length > 0
-          ? { failReason: notice.failReason }
-          : {}),
+      buildTransferResultArgs(notice, {
+        fallbackOutBillNo: attempt.outBillNo,
         now: Date.now(),
-        outBillNo: notice.outBillNo || attempt.outBillNo,
-        ...(notice.packageInfo.length > 0
-          ? { packageInfo: notice.packageInfo }
-          : {}),
         state,
-        ...(notice.transferBillNo.length > 0
-          ? { transferBillNo: notice.transferBillNo }
-          : {}),
         withdrawalId: args.withdrawalId,
-      },
+      }),
     );
   },
   returns: withdrawalRecordViewValidator,
@@ -345,20 +704,16 @@ export const cancelWithdrawal = internalAction({
     }
 
     const state = notice.state.trim().toUpperCase() || "CANCELING";
-    const failReason = notice.failReason.trim() || (args.reason ?? "").trim();
 
     return await ctx.runMutation(
       internal.marketplace.ops.applyWithdrawalTransferResult,
-      {
-        ...(failReason.length > 0 ? { failReason } : {}),
+      buildTransferResultArgs(notice, {
+        fallbackFailReason: args.reason,
+        fallbackOutBillNo: ref.outBillNo,
         now: Date.now(),
-        outBillNo: notice.outBillNo || ref.outBillNo,
         state,
-        ...(notice.transferBillNo.length > 0
-          ? { transferBillNo: notice.transferBillNo }
-          : {}),
         withdrawalId: args.withdrawalId,
-      },
+      }),
     );
   },
   returns: withdrawalRecordViewValidator,
@@ -385,54 +740,15 @@ export const syncWithdrawal = internalAction({
     }
 
     const client = requireConfiguredWeChatClient();
-    let notice: WeChatTransferNotice;
+    const updated = await reconcileTransfer(ctx, client, {
+      operationLabel: "syncWithdrawal",
+      outBillNo: current.outBillNo,
+      status: current.status,
+      throwOnError: true,
+      withdrawalId: args.withdrawalId,
+    });
 
-    try {
-      notice = await client.queryTransfer(current.outBillNo);
-    } catch (error) {
-      if (
-        isWeChatTransferNotExistError(error) &&
-        current.status === "PROCESSING"
-      ) {
-        return await ctx.runMutation(
-          internal.marketplace.ops.applyWithdrawalTransferResult,
-          {
-            failReason: "微信侧未查到该笔转账单，金额已退回可提现余额",
-            now: Date.now(),
-            outBillNo: current.outBillNo,
-            state: "FAIL",
-            withdrawalId: args.withdrawalId,
-          },
-        );
-      }
-
-      return wrapWeChatError(error, "syncWithdrawal");
-    }
-
-    const state = notice.state.trim().toUpperCase();
-
-    if (state.length === 0) {
-      return current;
-    }
-
-    return await ctx.runMutation(
-      internal.marketplace.ops.applyWithdrawalTransferResult,
-      {
-        ...(notice.failReason.length > 0
-          ? { failReason: notice.failReason }
-          : {}),
-        now: Date.now(),
-        outBillNo: notice.outBillNo || current.outBillNo,
-        ...(notice.packageInfo.length > 0
-          ? { packageInfo: notice.packageInfo }
-          : {}),
-        state,
-        ...(notice.transferBillNo.length > 0
-          ? { transferBillNo: notice.transferBillNo }
-          : {}),
-        withdrawalId: args.withdrawalId,
-      },
-    );
+    return updated ?? current;
   },
   returns: withdrawalRecordViewValidator,
 });
@@ -458,51 +774,16 @@ export const syncWithdrawalForSitter = internalAction({
       const client = getOptionalWeChatClient();
 
       if (client !== null) {
-        let notice: WeChatTransferNotice;
+        const updated = await reconcileTransfer(ctx, client, {
+          operationLabel: "syncWithdrawalForSitter",
+          outBillNo: ref.outBillNo,
+          status: ref.status,
+          throwOnError: true,
+          withdrawalId: ref.withdrawalId,
+        });
 
-        try {
-          notice = await client.queryTransfer(ref.outBillNo);
-        } catch (error) {
-          if (
-            isWeChatTransferNotExistError(error) &&
-            ref.status === "PROCESSING"
-          ) {
-            return await ctx.runMutation(
-              internal.marketplace.ops.applyWithdrawalTransferResult,
-              {
-                failReason: "微信侧未查到该笔转账单，金额已退回可提现余额",
-                now: Date.now(),
-                outBillNo: ref.outBillNo,
-                state: "FAIL",
-                withdrawalId: ref.withdrawalId,
-              },
-            );
-          }
-
-          return wrapWeChatError(error, "syncWithdrawalForSitter");
-        }
-
-        const state = notice.state.trim().toUpperCase();
-
-        if (state.length > 0) {
-          return await ctx.runMutation(
-            internal.marketplace.ops.applyWithdrawalTransferResult,
-            {
-              ...(notice.failReason.length > 0
-                ? { failReason: notice.failReason }
-                : {}),
-              now: Date.now(),
-              outBillNo: notice.outBillNo || ref.outBillNo,
-              ...(notice.packageInfo.length > 0
-                ? { packageInfo: notice.packageInfo }
-                : {}),
-              state,
-              ...(notice.transferBillNo.length > 0
-                ? { transferBillNo: notice.transferBillNo }
-                : {}),
-              withdrawalId: ref.withdrawalId,
-            },
-          );
+        if (updated !== null) {
+          return updated;
         }
       }
     }
@@ -545,20 +826,10 @@ export const handleTransferNotification = internalAction({
     try {
       await ctx.runMutation(
         internal.marketplace.ops.applyWithdrawalTransferResult,
-        {
-          ...(event.notice.failReason.length > 0
-            ? { failReason: event.notice.failReason }
-            : {}),
+        buildTransferResultArgs(event.notice, {
           now: Date.now(),
-          outBillNo: event.notice.outBillNo,
-          ...(event.notice.packageInfo.length > 0
-            ? { packageInfo: event.notice.packageInfo }
-            : {}),
           state: normalizedState,
-          ...(event.notice.transferBillNo.length > 0
-            ? { transferBillNo: event.notice.transferBillNo }
-            : {}),
-        },
+        }),
       );
 
       return { handled: true };
@@ -686,47 +957,6 @@ export const handleRefundNotification = internalAction({
   }),
 });
 
-const closePaymentOnWeChat = async (
-  ctx: ActionCtx,
-  client: WeChatPayClient,
-  outTradeNo: string,
-): Promise<{ closed: boolean; latePaymentApplied: boolean }> => {
-  try {
-    await client.closePayment(outTradeNo);
-
-    return { closed: true, latePaymentApplied: false };
-  } catch (closeError) {
-    if (isWeChatOrderPaidError(closeError)) {
-      try {
-        const notice = await client.queryPayment(outTradeNo);
-
-        if (notice.tradeState === "SUCCESS") {
-          await ctx.runMutation(internal.payments.ops.applyPaymentNotice, {
-            amountFen: notice.amountFen,
-            now: Date.now(),
-            outTradeNo: notice.outTradeNo,
-            successAt: notice.successAt,
-            tradeState: notice.tradeState,
-            transactionId: notice.transactionId,
-          });
-
-          return { closed: false, latePaymentApplied: true };
-        }
-      } catch (applyError) {
-        console.error(
-          "apply payment discovered while closing order:",
-          outTradeNo,
-          applyError,
-        );
-      }
-    }
-
-    console.warn("close wechat payment order failed:", outTradeNo, closeError);
-
-    return { closed: false, latePaymentApplied: false };
-  }
-};
-
 export const closeOrderPayment = internalAction({
   args: {
     orderId: v.id("orders"),
@@ -753,11 +983,56 @@ export const closeOrderPayment = internalAction({
       return { closed: false, latePaymentApplied: false };
     }
 
-    return await closePaymentOnWeChat(ctx, client, outTradeNo);
+    const result = await closePaymentOnWeChat(ctx, client, outTradeNo);
+
+    return {
+      closed: result.closed,
+      latePaymentApplied: result.latePaymentApplied,
+    };
   },
   returns: v.object({
     closed: v.boolean(),
     latePaymentApplied: v.boolean(),
+  }),
+});
+
+export const reconcileExpiredPendingPayment = internalAction({
+  args: expiredPendingPaymentValidator,
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ expired: boolean; latePaymentApplied: boolean }> => {
+    const client = getOptionalWeChatClient();
+
+    return await reconcileExpiredPaymentItem(ctx, client, args);
+  },
+  returns: v.object({
+    expired: v.boolean(),
+    latePaymentApplied: v.boolean(),
+  }),
+});
+
+export const reconcileProcessingRefund = internalAction({
+  args: processingRefundCandidateValidator,
+  handler: async (ctx, args): Promise<{ reconciled: boolean }> => {
+    const client = getOptionalWeChatClient();
+
+    return await reconcileProcessingRefundItem(ctx, client, args);
+  },
+  returns: v.object({
+    reconciled: v.boolean(),
+  }),
+});
+
+export const reconcileInFlightTransfer = internalAction({
+  args: inFlightWithdrawalTransferValidator,
+  handler: async (ctx, args): Promise<{ reconciled: boolean }> => {
+    const client = getOptionalWeChatClient();
+
+    return await reconcileInFlightTransferItem(ctx, client, args);
+  },
+  returns: v.object({
+    reconciled: v.boolean(),
   }),
 });
 
@@ -791,216 +1066,44 @@ export const runMaintenance = internalAction({
     );
 
     for (const candidate of expiredCandidates) {
-      let shouldExpire = true;
+      const result = await reconcileExpiredPaymentItem(ctx, client, candidate);
 
-      if (client !== null && candidate.outTradeNo.length > 0) {
-        try {
-          await client.closePayment(candidate.outTradeNo);
-        } catch (closeError) {
-          let notice: null | WeChatPaymentNotice = null;
-          let queryFailed = false;
-
-          try {
-            notice = await client.queryPayment(candidate.outTradeNo);
-          } catch {
-            queryFailed = true;
-          }
-
-          if (notice !== null && notice.tradeState === "SUCCESS") {
-            shouldExpire = false;
-
-            try {
-              await ctx.runMutation(internal.payments.ops.applyPaymentNotice, {
-                amountFen: notice.amountFen,
-                now: Date.now(),
-                outTradeNo: notice.outTradeNo,
-                successAt: notice.successAt,
-                tradeState: notice.tradeState,
-                transactionId: notice.transactionId,
-              });
-              latePaymentsApplied += 1;
-            } catch (applyError) {
-              console.error(
-                "apply late payment during expiry failed:",
-                candidate.orderId,
-                applyError,
-              );
-            }
-          } else if (queryFailed && !isWeChatOrderNotExistError(closeError)) {
-            console.warn(
-              "skip expiring payment because close result is uncertain:",
-              candidate.orderId,
-              closeError,
-            );
-            shouldExpire = false;
-          }
-        }
+      if (result.expired) {
+        expiredCount += 1;
       }
 
-      if (shouldExpire) {
-        try {
-          const expired = await ctx.runMutation(
-            internal.payments.ops.expirePendingPayment,
-            {
-              now: Date.now(),
-              orderId: candidate.orderId,
-            },
-          );
-
-          if (expired) {
-            expiredCount += 1;
-          }
-        } catch (expireError) {
-          console.error(
-            "expire pending payment failed:",
-            candidate.orderId,
-            expireError,
-          );
-        }
+      if (result.latePaymentApplied) {
+        latePaymentsApplied += 1;
       }
     }
 
     if (client !== null) {
-      const processingRefunds = await ctx.runQuery(
-        internal.payments.ops.listProcessingRefunds,
-        {
+      const [processingRefunds, inFlightTransfers] = await Promise.all([
+        ctx.runQuery(internal.payments.ops.listProcessingRefunds, {
           limit,
-        },
-      );
+        }),
+        ctx.runQuery(internal.marketplace.ops.listInFlightWithdrawalTransfers, {
+          limit,
+        }),
+      ]);
 
       for (const refund of processingRefunds) {
-        let notice: null | WeChatRefundNotice = null;
+        const result = await reconcileProcessingRefundItem(ctx, client, refund);
 
-        try {
-          notice = await client.queryRefund(refund.outRefundNo);
-        } catch (queryError) {
-          if (isWeChatRefundNotExistError(queryError)) {
-            try {
-              notice = await client.createRefund({
-                outRefundNo: refund.outRefundNo,
-                outTradeNo: refund.outTradeNo,
-                reason: refund.reason,
-                refundFen: refund.amountFen,
-                totalFen: refund.totalFen,
-              });
-            } catch (createError) {
-              console.warn(
-                "re-create missing processing refund failed:",
-                refund.refundId,
-                createError,
-              );
-            }
-          } else {
-            console.warn(
-              "query processing refund failed:",
-              refund.refundId,
-              queryError,
-            );
-          }
-        }
-
-        if (notice !== null && notice.status.trim().length > 0) {
-          const amountFen =
-            notice.amountFen > 0 ? notice.amountFen : refund.amountFen;
-
-          try {
-            await ctx.runMutation(internal.payments.ops.applyRefundResult, {
-              amountFen,
-              now: Date.now(),
-              refundId: refund.refundId,
-              status: notice.status,
-              successAt: notice.successAt,
-              wechatRefundId: notice.wechatRefundId,
-            });
-            reconciledRefunds += 1;
-          } catch (applyError) {
-            console.error(
-              "apply queried refund failed:",
-              refund.refundId,
-              notice.status,
-              applyError,
-            );
-          }
+        if (result.reconciled) {
+          reconciledRefunds += 1;
         }
       }
 
-      const inFlightTransfers: InFlightWithdrawalTransfer[] =
-        await ctx.runQuery(
-          internal.marketplace.ops.listInFlightWithdrawalTransfers,
-          {
-            limit,
-          },
+      for (const transfer of inFlightTransfers) {
+        const result = await reconcileInFlightTransferItem(
+          ctx,
+          client,
+          transfer,
         );
 
-      for (const transfer of inFlightTransfers) {
-        let notice: null | WeChatTransferNotice = null;
-
-        try {
-          notice = await client.queryTransfer(transfer.outBillNo);
-        } catch (queryError) {
-          if (
-            isWeChatTransferNotExistError(queryError) &&
-            transfer.status === "PROCESSING"
-          ) {
-            try {
-              await ctx.runMutation(
-                internal.marketplace.ops.applyWithdrawalTransferResult,
-                {
-                  failReason: "微信侧未查到该笔转账单，金额已退回可提现余额",
-                  now: Date.now(),
-                  outBillNo: transfer.outBillNo,
-                  state: "FAIL",
-                  withdrawalId: transfer.withdrawalId,
-                },
-              );
-              reconciledTransfers += 1;
-            } catch (failError) {
-              console.error(
-                "fail missing withdrawal transfer failed:",
-                transfer.withdrawalId,
-                failError,
-              );
-            }
-          } else {
-            console.warn(
-              "query in-flight withdrawal transfer failed:",
-              transfer.withdrawalId,
-              queryError,
-            );
-          }
-        }
-
-        const state = notice?.state.trim().toUpperCase() ?? "";
-
-        if (notice !== null && state.length > 0) {
-          try {
-            await ctx.runMutation(
-              internal.marketplace.ops.applyWithdrawalTransferResult,
-              {
-                ...(notice.failReason.length > 0
-                  ? { failReason: notice.failReason }
-                  : {}),
-                now: Date.now(),
-                outBillNo: notice.outBillNo || transfer.outBillNo,
-                ...(notice.packageInfo.length > 0
-                  ? { packageInfo: notice.packageInfo }
-                  : {}),
-                state,
-                ...(notice.transferBillNo.length > 0
-                  ? { transferBillNo: notice.transferBillNo }
-                  : {}),
-                withdrawalId: transfer.withdrawalId,
-              },
-            );
-            reconciledTransfers += 1;
-          } catch (applyError) {
-            console.error(
-              "apply queried withdrawal transfer failed:",
-              transfer.withdrawalId,
-              state,
-              applyError,
-            );
-          }
+        if (result.reconciled) {
+          reconciledTransfers += 1;
         }
       }
     }

@@ -2,13 +2,10 @@ import { describe, expect, test } from "vitest";
 
 import {
   DEFAULT_DISPATCH_RADIUS_KM,
-  DEFAULT_GEOHASH_PRECISION,
   EARTH_RADIUS_KM,
   encodeGeohash,
-  getGeohashNeighbors,
   getGeohashSearchPrefixes,
   haversineDistanceKm,
-  haversineDistanceM,
   isValidCoord,
   MAX_DISPATCH_RADIUS_KM,
   roundKm,
@@ -50,7 +47,6 @@ describe("lib/geo", () => {
     expect(EARTH_RADIUS_KM).toBe(6371.0088);
     expect(DEFAULT_DISPATCH_RADIUS_KM).toBe(5);
     expect(MAX_DISPATCH_RADIUS_KM).toBe(20);
-    expect(DEFAULT_GEOHASH_PRECISION).toBe(7);
 
     expect(isValidCoord(39.9929, 116.3059)).toBe(true);
     expect(isValidCoord(0, 116.3)).toBe(true);
@@ -69,18 +65,13 @@ describe("lib/geo", () => {
     const km = haversineDistanceKm(39.9929, 116.3059, 40.001, 116.326);
     expect(km).toBeGreaterThan(1.5);
     expect(km).toBeLessThan(2.5);
-    expect(haversineDistanceM(39.9929, 116.3059, 40.001, 116.326)).toBe(
-      Math.round(km * 1000),
-    );
     expect(roundKm(1.94)).toBe(1.9);
     expect(roundKm(1.96)).toBe(2);
   });
 
   test("encodes standard base32 geohashes accurately and validates inputs", () => {
     expect(encodeGeohash(57.64911, 10.40744, 11)).toBe("u4pruydqqvj");
-    expect(encodeGeohash(39.9929, 116.3059)).toHaveLength(
-      DEFAULT_GEOHASH_PRECISION,
-    );
+    expect(encodeGeohash(39.9929, 116.3059)).toHaveLength(7);
     expect(encodeGeohash(39.9929, 116.3059, 5)).toBe("wx4ew");
     expect(encodeGeohash(-90, -180, 4)).toBe("0000");
     expect(encodeGeohash(90, 180, 4)).toBe("zzzz");
@@ -93,32 +84,6 @@ describe("lib/geo", () => {
     expect(() => encodeGeohash(0, 0, 0)).toThrow(RangeError);
     expect(() => encodeGeohash(0, 0, 13)).toThrow(RangeError);
     expect(() => encodeGeohash(0, 0, 5.5)).toThrow(RangeError);
-  });
-
-  test("computes 8 neighbors normally, wraps across the antimeridian, and clips at poles", () => {
-    const beijingNeighbors = getGeohashNeighbors("wx4eq");
-    expect(beijingNeighbors).toHaveLength(8);
-    expect(beijingNeighbors).not.toContain("wx4eq");
-    expect(beijingNeighbors).toEqual([...beijingNeighbors].sort());
-
-    const upperCaseNeighbors = getGeohashNeighbors("  WX4EQ  ");
-    expect(upperCaseNeighbors).toEqual(beijingNeighbors);
-
-    const antimeridianHash = encodeGeohash(10, 179.99, 5);
-    const antimeridianNeighbors = getGeohashNeighbors(antimeridianHash);
-    expect(antimeridianNeighbors).toHaveLength(8);
-    const acrossDatelineHash = encodeGeohash(10, -179.99, 5);
-    expect(antimeridianNeighbors).toContain(acrossDatelineHash);
-
-    const northPoleNeighbors = getGeohashNeighbors("zzzz");
-    expect(northPoleNeighbors).toHaveLength(5);
-
-    const southPoleNeighbors = getGeohashNeighbors("0000");
-    expect(southPoleNeighbors).toHaveLength(5);
-
-    expect(() => getGeohashNeighbors("")).toThrow(RangeError);
-    expect(() => getGeohashNeighbors("a".repeat(13))).toThrow(RangeError);
-    expect(() => getGeohashNeighbors("wx4a!")).toThrow(RangeError);
   });
 
   test("covers 100% of points within 1km, 5km, 10km, and 30km radii across latitudes and antimeridian", () => {
@@ -164,7 +129,32 @@ describe("lib/geo", () => {
       }
     }
 
+    const explicitPrecision5 = getGeohashSearchPrefixes(
+      39.9929,
+      116.3059,
+      1,
+      5,
+    );
+    expect(explicitPrecision5.every((prefix) => prefix.length === 5)).toBe(
+      true,
+    );
+    expect(explicitPrecision5).toContain(encodeGeohash(39.9929, 116.3059, 5));
+
+    const explicitPrecision4 = getGeohashSearchPrefixes(
+      39.9929,
+      116.3059,
+      10,
+      4,
+    );
+    expect(explicitPrecision4.every((prefix) => prefix.length === 4)).toBe(
+      true,
+    );
+    expect(explicitPrecision4).toContain(encodeGeohash(39.9929, 116.3059, 4));
+
     expect(getGeohashSearchPrefixes(39.9929, 116.3059, 0)).toEqual(["wx4ew8"]);
+    expect(getGeohashSearchPrefixes(39.9929, 116.3059, 0, 5)).toEqual([
+      "wx4ew",
+    ]);
 
     const nearNorthPole = getGeohashSearchPrefixes(89.8, 0, 50);
     expect(nearNorthPole.length).toBeGreaterThan(0);
@@ -179,5 +169,8 @@ describe("lib/geo", () => {
     expect(() =>
       getGeohashSearchPrefixes(39.99, 116.31, Number.POSITIVE_INFINITY),
     ).toThrow(RangeError);
+    expect(() => getGeohashSearchPrefixes(39.99, 116.31, 5, 0)).toThrow(
+      RangeError,
+    );
   });
 });

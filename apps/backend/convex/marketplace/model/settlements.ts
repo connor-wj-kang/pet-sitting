@@ -1,41 +1,44 @@
-import type { QueryStream } from "convex-helpers/server/stream";
 import type { Infer } from "convex/values";
-
-import { stream } from "convex-helpers/server/stream";
 
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
-import type {
-  adminSettlementItemValidator,
-  SettlementStatus,
-} from "./validators";
+import type { adminSettlementItemValidator } from "./validators";
 
 import { recordAuditLog } from "../../lib/audit";
+import { batchGetById, clampInt } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { normalizeTrimmed } from "../../lib/text";
-import schema from "../../schema";
 import { hasOpenDisputeForOrder } from "./disputes";
 import {
   assertSettlementAccountingInvariants,
   validateOptionalNote,
 } from "./validators";
 
-export const buildSettlementsStream = (
-  ctx: QueryCtx,
-  filters: { status?: SettlementStatus },
-): QueryStream<Doc<"settlementRecords">> => {
-  const db = stream(ctx.db, schema);
+export const markOrderSettledTx = async (
+  ctx: MutationCtx,
+  orderId: Id<"orders">,
+  taskId: Id<"tasks">,
+): Promise<Doc<"orders"> | null> => {
+  const [order, task] = await Promise.all([
+    ctx.db.get("orders", orderId),
+    ctx.db.get("tasks", taskId),
+  ]);
 
-  if (filters.status !== undefined) {
-    const { status } = filters;
+  let nextOrder = order;
 
-    return db
-      .query("settlementRecords")
-      .withIndex("by_status", (q) => q.eq("status", status))
-      .order("desc");
+  if (order !== null && order.status === "COMPLETED") {
+    await ctx.db.patch("orders", order._id, { status: "SETTLED" });
+    nextOrder = {
+      ...order,
+      status: "SETTLED",
+    };
   }
 
-  return db.query("settlementRecords").order("desc");
+  if (task !== null && task.status === "COMPLETED") {
+    await ctx.db.patch("tasks", task._id, { status: "SETTLED" });
+  }
+
+  return nextOrder;
 };
 
 export const hydrateSettlement = async (
@@ -121,24 +124,11 @@ export const settleRecordTx = async (
 
   await ctx.db.patch("settlementRecords", record._id, patch);
 
-  const [order, task] = await Promise.all([
-    ctx.db.get("orders", record.orderId),
-    ctx.db.get("tasks", record.taskId),
-  ]);
-
-  let nextOrder = order;
-
-  if (order && order.status === "COMPLETED") {
-    await ctx.db.patch("orders", order._id, { status: "SETTLED" });
-    nextOrder = {
-      ...order,
-      status: "SETTLED",
-    };
-  }
-
-  if (task && task.status === "COMPLETED") {
-    await ctx.db.patch("tasks", task._id, { status: "SETTLED" });
-  }
+  const nextOrder = await markOrderSettledTx(
+    ctx,
+    record.orderId,
+    record.taskId,
+  );
 
   await recordAuditLog(ctx, {
     action: "SETTLEMENT_COMPLETED",
@@ -321,12 +311,21 @@ export const releaseEligibleSettlementsTx = async (
   held: number;
   released: number;
 }> => {
-  const clampedBatch = Math.max(1, Math.min(params.batchSize, 100));
+  const clampedBatch = clampInt(params.batchSize, {
+    defaultValue: 50,
+    max: 100,
+    min: 1,
+  });
   const candidates = await ctx.db
     .query("settlementRecords")
     .withIndex("by_status", (q) => q.eq("status", "NOT_READY"))
     .order("asc")
     .take(clampedBatch);
+  const ordersById = await batchGetById(
+    ctx.db,
+    "orders",
+    candidates.map((record) => record.orderId),
+  );
 
   let checked = 0;
   let held = 0;
@@ -335,9 +334,9 @@ export const releaseEligibleSettlementsTx = async (
   for (const record of candidates) {
     checked += 1;
 
-    const order = await ctx.db.get("orders", record.orderId);
+    const order = ordersById.get(record.orderId);
 
-    if (order === null || order.status !== "COMPLETED") {
+    if (order === undefined || order.status !== "COMPLETED") {
       continue;
     }
 

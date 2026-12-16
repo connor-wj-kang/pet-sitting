@@ -7,10 +7,9 @@ import { v } from "convex/values";
 import type { AdminWithdrawalItem } from "./model";
 
 import { internal } from "../_generated/api";
-import { action, env } from "../_generated/server";
-import { requireAdmin } from "../lib/auth";
+import { env } from "../_generated/server";
 import { createAppError } from "../lib/errors";
-import { adminMutation, adminQuery } from "../lib/functions";
+import { adminAction, adminMutation, adminQuery } from "../lib/functions";
 import { serviceCategoryValidator } from "../lib/validators";
 import { dispatchSubscribeNotification } from "../notifications/dispatch";
 import { buildAuditResultPayload } from "../notifications/model";
@@ -19,9 +18,6 @@ import {
   adminDisputeItemValidator,
   adminSettlementItemValidator,
   adminWithdrawalItemValidator,
-  buildDisputesStream,
-  buildSettlementsStream,
-  buildWithdrawalsStream,
   disputeResolutionActionValidator,
   ensureDefaultFeeRulesTx,
   feeRuleDocValidator,
@@ -89,9 +85,15 @@ export const listDisputes = adminQuery({
     status: v.optional(disputeStatusValidator),
   },
   handler: async (ctx, args) => {
-    const result = await buildDisputesStream(ctx, {
-      status: args.status,
-    }).paginate(args.paginationOpts);
+    const { status } = args;
+    const result = await (
+      status !== undefined
+        ? ctx.db
+            .query("disputes")
+            .withIndex("by_status", (q) => q.eq("status", status))
+            .order("desc")
+        : ctx.db.query("disputes").order("desc")
+    ).paginate(args.paginationOpts);
 
     return {
       ...result,
@@ -154,9 +156,15 @@ export const listSettlements = adminQuery({
     status: v.optional(settlementStatusValidator),
   },
   handler: async (ctx, args) => {
-    const result = await buildSettlementsStream(ctx, {
-      status: args.status,
-    }).paginate(args.paginationOpts);
+    const { status } = args;
+    const result = await (
+      status !== undefined
+        ? ctx.db
+            .query("settlementRecords")
+            .withIndex("by_status", (q) => q.eq("status", status))
+            .order("desc")
+        : ctx.db.query("settlementRecords").order("desc")
+    ).paginate(args.paginationOpts);
 
     return {
       ...result,
@@ -197,9 +205,15 @@ export const listWithdrawals = adminQuery({
     status: v.optional(withdrawalStatusValidator),
   },
   handler: async (ctx, args) => {
-    const result = await buildWithdrawalsStream(ctx, {
-      status: args.status,
-    }).paginate(args.paginationOpts);
+    const { status } = args;
+    const result = await (
+      status !== undefined
+        ? ctx.db
+            .query("withdrawalRequests")
+            .withIndex("by_status", (q) => q.eq("status", status))
+            .order("desc")
+        : ctx.db.query("withdrawalRequests").order("desc")
+    ).paginate(args.paginationOpts);
 
     return {
       ...result,
@@ -213,17 +227,15 @@ export const listWithdrawals = adminQuery({
   returns: paginationResultValidator(adminWithdrawalItemValidator),
 });
 
-export const approveWithdrawal = action({
+export const approveWithdrawal = adminAction({
   args: {
     id: v.id("withdrawalRequests"),
     note: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<AdminWithdrawalItem> => {
-    const admin = await requireAdmin(ctx);
-
     if (isWeChatPayEnvConfigured()) {
       await ctx.runAction(internal.payments.node.approveWithdrawal, {
-        actor: admin.actor,
+        actor: ctx.admin.actor,
         note: args.note,
         withdrawalId: args.id,
       });
@@ -237,7 +249,7 @@ export const approveWithdrawal = action({
       return await ctx.runMutation(
         internal.marketplace.ops.approveWithdrawalInTestMode,
         {
-          actor: admin.actor,
+          actor: ctx.admin.actor,
           note: args.note,
           now: Date.now(),
           withdrawalId: args.id,
@@ -286,16 +298,14 @@ export const rejectWithdrawal = adminMutation({
   returns: adminWithdrawalItemValidator,
 });
 
-export const cancelWithdrawal = action({
+export const cancelWithdrawal = adminAction({
   args: {
     id: v.id("withdrawalRequests"),
     reason: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<AdminWithdrawalItem> => {
-    const admin = await requireAdmin(ctx);
-
     await ctx.runAction(internal.payments.node.cancelWithdrawal, {
-      actor: admin.actor,
+      actor: ctx.admin.actor,
       reason: args.reason,
       withdrawalId: args.id,
     });
@@ -307,12 +317,11 @@ export const cancelWithdrawal = action({
   returns: adminWithdrawalItemValidator,
 });
 
-export const syncWithdrawal = action({
+export const syncWithdrawal = adminAction({
   args: {
     id: v.id("withdrawalRequests"),
   },
   handler: async (ctx, args): Promise<AdminWithdrawalItem> => {
-    await requireAdmin(ctx);
     await ctx.runAction(internal.payments.node.syncWithdrawal, {
       withdrawalId: args.id,
     });

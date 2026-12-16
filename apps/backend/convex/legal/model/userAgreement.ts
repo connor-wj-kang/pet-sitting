@@ -5,9 +5,10 @@ import { v } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 
 import { recordAuditLog } from "../../lib/audit";
+import { sha256Hex } from "../../lib/crypto";
 import { createAppError } from "../../lib/errors";
-import { sha256Hex } from "../../lib/session";
 import { charLength, normalizeTrimmed } from "../../lib/text";
+import { parseShanghaiDateStartMs } from "../../lib/time";
 import { legalDocumentKeyValidator } from "../schema";
 
 export type UserAgreementInput = {
@@ -22,19 +23,21 @@ export type UserAgreementInput = {
 
 export type UserAgreementView = Infer<typeof userAgreementViewValidator>;
 
-const EFFECTIVE_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-const MAX_CONTACT_CHARS = 200;
-const MAX_CONTENT_CHARS = 50_000;
-const MAX_OPERATOR_CHARS = 100;
-const MAX_SUMMARY_CHARS = 1000;
-const MAX_TITLE_CHARS = 80;
-const MAX_VERSION_CHARS = 40;
-const MIN_CONTACT_CHARS = 2;
-const MIN_CONTENT_CHARS = 100;
-const MIN_OPERATOR_CHARS = 2;
-const MIN_SUMMARY_CHARS = 10;
-const MIN_TITLE_CHARS = 2;
-const MIN_VERSION_CHARS = 1;
+type UserAgreementLengthRule = {
+  field: Exclude<keyof UserAgreementInput, "effectiveDate">;
+  label: string;
+  max: number;
+  min: number;
+};
+
+const USER_AGREEMENT_LENGTH_RULES: readonly UserAgreementLengthRule[] = [
+  { field: "title", label: "协议标题", max: 80, min: 2 },
+  { field: "version", label: "协议版本号", max: 40, min: 1 },
+  { field: "operatorName", label: "运营主体名称", max: 100, min: 2 },
+  { field: "serviceContact", label: "客服联系方式", max: 200, min: 2 },
+  { field: "summary", label: "重点提示摘要", max: 1000, min: 10 },
+  { field: "content", label: "协议正文", max: 50_000, min: 100 },
+];
 
 export const USER_AGREEMENT_DOC_KEY = "USER_AGREEMENT" as const;
 
@@ -48,7 +51,7 @@ export const userAgreementViewValidator = v.object({
   serviceContact: v.string(),
   summary: v.string(),
   title: v.string(),
-  updatedAt: v.union(v.number(), v.null()),
+  updatedAt: v.nullable(v.number()),
   updatedBy: v.string(),
   version: v.string(),
 });
@@ -151,99 +154,65 @@ const normalizeContentText = (raw: string): string => {
   return raw.replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
 };
 
-const isValidEffectiveDate = (value: string): boolean => {
-  const match = EFFECTIVE_DATE_PATTERN.exec(value);
-
-  if (!match) {
-    return false;
-  }
-
-  const year = Number.parseInt(match[1] ?? "", 10);
-  const month = Number.parseInt(match[2] ?? "", 10);
-  const day = Number.parseInt(match[3] ?? "", 10);
-
-  if (month < 1 || month > 12 || day < 1 || day > 31) {
-    return false;
-  }
-
-  const parsed = new Date(Date.UTC(year, month - 1, day));
-
-  return (
-    parsed.getUTCFullYear() === year &&
-    parsed.getUTCMonth() === month - 1 &&
-    parsed.getUTCDate() === day
-  );
+const toUserAgreementView = (
+  fields: Omit<UserAgreementView, "docKey" | "isCustomized"> & {
+    docKey?: UserAgreementView["docKey"];
+    isCustomized: boolean;
+  },
+): UserAgreementView => {
+  return {
+    content: fields.content,
+    contentHash: fields.contentHash,
+    docKey: fields.docKey ?? USER_AGREEMENT_DOC_KEY,
+    effectiveDate: fields.effectiveDate,
+    isCustomized: fields.isCustomized,
+    operatorName: fields.operatorName,
+    serviceContact: fields.serviceContact,
+    summary: fields.summary,
+    title: fields.title,
+    updatedAt: fields.updatedAt,
+    updatedBy: fields.updatedBy,
+    version: fields.version,
+  };
 };
+
+let defaultUserAgreementHashPromise: null | Promise<string> = null;
 
 export const validateUserAgreementInput = (
   input: UserAgreementInput,
 ): UserAgreementInput => {
-  const title = normalizeTrimmed(input.title);
-  const version = normalizeTrimmed(input.version);
-  const effectiveDate = normalizeTrimmed(input.effectiveDate);
-  const operatorName = normalizeTrimmed(input.operatorName);
-  const serviceContact = normalizeTrimmed(input.serviceContact);
-  const summary = normalizeContentText(input.summary);
-  const content = normalizeContentText(input.content);
-
-  if (
-    charLength(title) < MIN_TITLE_CHARS ||
-    charLength(title) > MAX_TITLE_CHARS
-  ) {
-    throw createAppError("VALIDATION_ERROR", "协议标题需在 2–80 字之间");
-  }
-
-  if (
-    charLength(version) < MIN_VERSION_CHARS ||
-    charLength(version) > MAX_VERSION_CHARS
-  ) {
-    throw createAppError("VALIDATION_ERROR", "协议版本号需在 1–40 字之间");
-  }
-
-  if (!isValidEffectiveDate(effectiveDate)) {
-    throw createAppError(
-      "VALIDATION_ERROR",
-      "生效日期格式不正确，请使用 YYYY-MM-DD 格式",
-    );
-  }
-
-  if (
-    charLength(operatorName) < MIN_OPERATOR_CHARS ||
-    charLength(operatorName) > MAX_OPERATOR_CHARS
-  ) {
-    throw createAppError("VALIDATION_ERROR", "运营主体名称需在 2–100 字之间");
-  }
-
-  if (
-    charLength(serviceContact) < MIN_CONTACT_CHARS ||
-    charLength(serviceContact) > MAX_CONTACT_CHARS
-  ) {
-    throw createAppError("VALIDATION_ERROR", "客服联系方式需在 2–200 字之间");
-  }
-
-  if (
-    charLength(summary) < MIN_SUMMARY_CHARS ||
-    charLength(summary) > MAX_SUMMARY_CHARS
-  ) {
-    throw createAppError("VALIDATION_ERROR", "重点提示摘要需在 10–1000 字之间");
-  }
-
-  if (
-    charLength(content) < MIN_CONTENT_CHARS ||
-    charLength(content) > MAX_CONTENT_CHARS
-  ) {
-    throw createAppError("VALIDATION_ERROR", "协议正文需在 100–50000 字之间");
-  }
-
-  return {
-    content,
-    effectiveDate,
-    operatorName,
-    serviceContact,
-    summary,
-    title,
-    version,
+  const normalized: UserAgreementInput = {
+    content: normalizeContentText(input.content),
+    effectiveDate: normalizeTrimmed(input.effectiveDate),
+    operatorName: normalizeTrimmed(input.operatorName),
+    serviceContact: normalizeTrimmed(input.serviceContact),
+    summary: normalizeContentText(input.summary),
+    title: normalizeTrimmed(input.title),
+    version: normalizeTrimmed(input.version),
   };
+
+  for (const rule of USER_AGREEMENT_LENGTH_RULES) {
+    const length = charLength(normalized[rule.field]);
+
+    if (length < rule.min || length > rule.max) {
+      throw createAppError(
+        "VALIDATION_ERROR",
+        `${rule.label}需在 ${String(rule.min)}–${String(rule.max)} 字之间`,
+      );
+    }
+
+    if (
+      rule.field === "version" &&
+      parseShanghaiDateStartMs(normalized.effectiveDate) === null
+    ) {
+      throw createAppError(
+        "VALIDATION_ERROR",
+        "生效日期格式不正确，请使用 YYYY-MM-DD 格式",
+      );
+    }
+  }
+
+  return normalized;
 };
 
 export const computeUserAgreementHash = async (
@@ -263,23 +232,29 @@ export const computeUserAgreementHash = async (
   return await sha256Hex(payload);
 };
 
-const buildDefaultUserAgreementView = async (): Promise<UserAgreementView> => {
-  const contentHash = await computeUserAgreementHash(DEFAULT_USER_AGREEMENT);
+const getDefaultUserAgreementHash = async (): Promise<string> => {
+  if (defaultUserAgreementHashPromise === null) {
+    defaultUserAgreementHashPromise = computeUserAgreementHash(
+      DEFAULT_USER_AGREEMENT,
+    ).catch((error: unknown) => {
+      defaultUserAgreementHashPromise = null;
+      throw error;
+    });
+  }
 
-  return {
-    content: DEFAULT_USER_AGREEMENT.content,
+  return await defaultUserAgreementHashPromise;
+};
+
+const buildDefaultUserAgreementView = async (): Promise<UserAgreementView> => {
+  const contentHash = await getDefaultUserAgreementHash();
+
+  return toUserAgreementView({
+    ...DEFAULT_USER_AGREEMENT,
     contentHash,
-    docKey: USER_AGREEMENT_DOC_KEY,
-    effectiveDate: DEFAULT_USER_AGREEMENT.effectiveDate,
     isCustomized: false,
-    operatorName: DEFAULT_USER_AGREEMENT.operatorName,
-    serviceContact: DEFAULT_USER_AGREEMENT.serviceContact,
-    summary: DEFAULT_USER_AGREEMENT.summary,
-    title: DEFAULT_USER_AGREEMENT.title,
     updatedAt: null,
     updatedBy: "",
-    version: DEFAULT_USER_AGREEMENT.version,
-  };
+  });
 };
 
 export const getUserAgreementData = async (
@@ -294,20 +269,10 @@ export const getUserAgreementData = async (
     return await buildDefaultUserAgreementView();
   }
 
-  return {
-    content: doc.content,
-    contentHash: doc.contentHash,
-    docKey: doc.docKey,
-    effectiveDate: doc.effectiveDate,
+  return toUserAgreementView({
+    ...doc,
     isCustomized: true,
-    operatorName: doc.operatorName,
-    serviceContact: doc.serviceContact,
-    summary: doc.summary,
-    title: doc.title,
-    updatedAt: doc.updatedAt,
-    updatedBy: doc.updatedBy,
-    version: doc.version,
-  };
+  });
 };
 
 export const saveUserAgreementTx = async (
@@ -337,33 +302,17 @@ export const saveUserAgreementTx = async (
       existing.content === validated.content;
 
     if (unchanged) {
-      return {
-        content: existing.content,
-        contentHash: existing.contentHash,
-        docKey: existing.docKey,
-        effectiveDate: existing.effectiveDate,
+      return toUserAgreementView({
+        ...existing,
         isCustomized: true,
-        operatorName: existing.operatorName,
-        serviceContact: existing.serviceContact,
-        summary: existing.summary,
-        title: existing.title,
-        updatedAt: existing.updatedAt,
-        updatedBy: existing.updatedBy,
-        version: existing.version,
-      };
+      });
     }
 
     await ctx.db.patch("legalDocuments", existing._id, {
-      content: validated.content,
+      ...validated,
       contentHash,
-      effectiveDate: validated.effectiveDate,
-      operatorName: validated.operatorName,
-      serviceContact: validated.serviceContact,
-      summary: validated.summary,
-      title: validated.title,
       updatedAt: params.now,
       updatedBy: params.actor,
-      version: validated.version,
     });
 
     await recordAuditLog(ctx, {
@@ -374,34 +323,21 @@ export const saveUserAgreementTx = async (
       resourceType: "legalDocument",
     });
 
-    return {
-      content: validated.content,
+    return toUserAgreementView({
+      ...validated,
       contentHash,
-      docKey: USER_AGREEMENT_DOC_KEY,
-      effectiveDate: validated.effectiveDate,
       isCustomized: true,
-      operatorName: validated.operatorName,
-      serviceContact: validated.serviceContact,
-      summary: validated.summary,
-      title: validated.title,
       updatedAt: params.now,
       updatedBy: params.actor,
-      version: validated.version,
-    };
+    });
   }
 
   const insertedId = await ctx.db.insert("legalDocuments", {
-    content: validated.content,
+    ...validated,
     contentHash,
     docKey: USER_AGREEMENT_DOC_KEY,
-    effectiveDate: validated.effectiveDate,
-    operatorName: validated.operatorName,
-    serviceContact: validated.serviceContact,
-    summary: validated.summary,
-    title: validated.title,
     updatedAt: params.now,
     updatedBy: params.actor,
-    version: validated.version,
   });
 
   await recordAuditLog(ctx, {
@@ -412,20 +348,13 @@ export const saveUserAgreementTx = async (
     resourceType: "legalDocument",
   });
 
-  return {
-    content: validated.content,
+  return toUserAgreementView({
+    ...validated,
     contentHash,
-    docKey: USER_AGREEMENT_DOC_KEY,
-    effectiveDate: validated.effectiveDate,
     isCustomized: true,
-    operatorName: validated.operatorName,
-    serviceContact: validated.serviceContact,
-    summary: validated.summary,
-    title: validated.title,
     updatedAt: params.now,
     updatedBy: params.actor,
-    version: validated.version,
-  };
+  });
 };
 
 export const resetUserAgreementTx = async (

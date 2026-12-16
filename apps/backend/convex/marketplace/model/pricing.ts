@@ -299,12 +299,17 @@ export const computeOrderPricing = async (
     sitterId?: Id<"users">;
   },
 ): Promise<PricingBreakdown> => {
-  const configuredRule = await ctx.db
-    .query("feeRules")
-    .withIndex("by_service_category", (q) =>
-      q.eq("serviceCategory", params.serviceCategory),
-    )
-    .unique();
+  const [configuredRule, sitter] = await Promise.all([
+    ctx.db
+      .query("feeRules")
+      .withIndex("by_service_category", (q) =>
+        q.eq("serviceCategory", params.serviceCategory),
+      )
+      .unique(),
+    params.sitterId !== undefined
+      ? ctx.db.get("users", params.sitterId)
+      : Promise.resolve(null),
+  ]);
 
   if (configuredRule !== null && !configuredRule.active) {
     throw createAppError("VALIDATION_ERROR", "当前服务品类未配置有效费率规则");
@@ -317,41 +322,43 @@ export const computeOrderPricing = async (
       : params.serviceCategory === "WALKING"
         ? "fee_walking"
         : "fee_feeding";
-
+  const repeatCap = Math.max(
+    rule.repeatTier2MinOrders,
+    rule.repeatTier3MinOrders,
+  );
   let repeatCompletedOrders = 0;
 
-  if (params.ownerId !== undefined && params.sitterId !== undefined) {
+  if (
+    repeatCap > 0 &&
+    params.ownerId !== undefined &&
+    params.sitterId !== undefined
+  ) {
     const { ownerId, sitterId } = params;
+    const repeatBatches = await Promise.all(
+      COMPLETED_REPEAT_ORDER_STATUSES.map(
+        async (status) =>
+          await ctx.db
+            .query("orders")
+            .withIndex("by_owner_and_student_and_status", (q) =>
+              q
+                .eq("ownerId", ownerId)
+                .eq("studentId", sitterId)
+                .eq("status", status),
+            )
+            .take(repeatCap),
+      ),
+    );
 
-    for (const status of COMPLETED_REPEAT_ORDER_STATUSES) {
-      for await (const order of ctx.db
-        .query("orders")
-        .withIndex("by_owner_and_student_and_status", (q) =>
-          q
-            .eq("ownerId", ownerId)
-            .eq("studentId", sitterId)
-            .eq("status", status),
-        )) {
-        if (order.status === status) {
-          repeatCompletedOrders += 1;
-        }
-      }
-    }
+    repeatCompletedOrders = repeatBatches.reduce(
+      (total, batch) => total + batch.length,
+      0,
+    );
   }
 
-  let earlyBirdEligible = false;
-
-  if (params.sitterId !== undefined) {
-    const sitter = await ctx.db.get("users", params.sitterId);
-
-    if (
-      sitter !== null &&
-      sitter.earlyBird &&
-      sitter.earlyBirdUsed < sitter.earlyBirdQuota
-    ) {
-      earlyBirdEligible = true;
-    }
-  }
+  const earlyBirdEligible =
+    sitter !== null &&
+    sitter.earlyBird &&
+    sitter.earlyBirdUsed < sitter.earlyBirdQuota;
 
   const preview = calculatePricingPreview({
     baseAmountFen: params.baseAmountFen,

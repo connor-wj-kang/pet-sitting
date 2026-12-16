@@ -1,3 +1,9 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -34,11 +40,7 @@ services:
       start_period: 10s
     cpu_shares: ${POSTGRES_CPU_SHARES:-768}
     oom_score_adj: -700
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *default-logging
     deploy:
       resources:
         limits:
@@ -68,11 +70,7 @@ services:
       - pet_sitting_edge
     cpu_shares: ${CADDY_CPU_SHARES:-256}
     oom_score_adj: -400
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *default-logging
     deploy:
       resources:
         limits:

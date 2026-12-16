@@ -1,6 +1,12 @@
 import { describe, expect, test } from "vitest";
 
-import { createTestConvex, createTestUserSession } from "../test.setup";
+import {
+  createTestConvex,
+  createTestUserSession,
+  expectConvexError,
+  makeOrderDoc,
+  makeTaskDoc,
+} from "../test.setup";
 import {
   computeOrderPricing,
   createFrozenSettlementTx,
@@ -11,7 +17,7 @@ import {
 describe("marketplace shared model helpers", () => {
   test("computes pricing across default rules, configured rules, repeat tiers, and early-bird", async () => {
     const t = createTestConvex();
-    const now = Date.UTC(2026, 11, 10, 10, 0, 0);
+    const now = Date.now();
     const owner = await createTestUserSession(t, {
       now,
       user: { name: "宠主" },
@@ -45,7 +51,7 @@ describe("marketplace shared model helpers", () => {
 
     const earlyBirdPricing = await t.run(async (ctx) => {
       return await computeOrderPricing(ctx, {
-        baseAmountFen: 10000,
+        baseAmountFen: 10_000,
         ownerId: owner.userId,
         serviceCategory: "FEEDING",
         sitterId: sitter.userId,
@@ -53,63 +59,46 @@ describe("marketplace shared model helpers", () => {
     });
     expect(earlyBirdPricing.earlyBirdApplied).toBe(true);
     expect(earlyBirdPricing.sitterFeeFen).toBe(0);
-    expect(earlyBirdPricing.sitterPayoutFen).toBe(10000);
+    expect(earlyBirdPricing.sitterPayoutFen).toBe(10_000);
     expect(earlyBirdPricing.ownerFeeFen).toBe(600);
 
     await t.run(async (ctx) => {
-      const taskId = await ctx.db.insert("tasks", {
-        addressMasked: "海淀区***",
-        bidDeadlineAt: now,
-        budgetFen: 10000,
-        community: "朗润园",
-        dogWeightKg: null,
-        latitude: 39.99,
-        longitude: 116.31,
-        mode: "fixed",
-        note: "",
-        orderId: null,
-        ownerId: owner.userId,
-        petId: null,
-        petSnapshot: "糯米",
-        priceFen: 10000,
-        serviceCategory: "FEEDING",
-        serviceDate: "2026-12-01",
-        startAt: now,
-        status: "COMPLETED",
-        timeWindow: "10:00-12:00",
-        visitDays: 1,
-        walkDurationMin: null,
-      });
+      const taskId = await ctx.db.insert(
+        "tasks",
+        makeTaskDoc(owner.userId, {
+          bidDeadlineAt: now,
+          budgetFen: 10_000,
+          community: "朗润园",
+          mode: "fixed",
+          petSnapshot: "糯米",
+          priceFen: 10_000,
+          startAt: now,
+          status: "COMPLETED",
+          timeWindow: "10:00-12:00",
+        }),
+      );
 
       for (const status of ["COMPLETED", "SETTLED", "SETTLED"] as const) {
-        await ctx.db.insert("orders", {
-          amountFen: 10600,
-          baseAmountFen: 10000,
-          checkInAt: now,
-          community: "朗润园",
-          completedAt: now,
-          confirmedAt: now,
-          feeFen: 2100,
-          ownerFeeFen: 600,
-          ownerId: owner.userId,
-          paidAt: now,
-          petId: null,
-          ratingStars: 5,
-          serviceCategory: "FEEDING",
-          serviceDate: "2026-12-01",
-          sitterFeeFen: 1500,
-          status,
-          studentFen: 8500,
-          studentId: regularSitter.userId,
-          taskId,
-          timeWindow: "10:00-12:00",
-        });
+        await ctx.db.insert(
+          "orders",
+          makeOrderDoc(taskId, owner.userId, regularSitter.userId, {
+            baseAmountFen: 10_000,
+            checkInAt: now,
+            community: "朗润园",
+            completedAt: now,
+            confirmedAt: now,
+            paidAt: now,
+            ratingStars: 5,
+            status,
+            timeWindow: "10:00-12:00",
+          }),
+        );
       }
     });
 
     const tier3 = await t.run(async (ctx) => {
       return await computeOrderPricing(ctx, {
-        baseAmountFen: 10000,
+        baseAmountFen: 10_000,
         ownerId: owner.userId,
         serviceCategory: "FEEDING",
         sitterId: regularSitter.userId,
@@ -127,19 +116,20 @@ describe("marketplace shared model helpers", () => {
       });
     });
 
-    await expect(
+    await expectConvexError(
       t.run(async (ctx) => {
         return await computeOrderPricing(ctx, {
-          baseAmountFen: 10000,
+          baseAmountFen: 10_000,
           serviceCategory: "FEEDING",
         });
       }),
-    ).rejects.toThrow();
+      "VALIDATION_ERROR",
+    );
   });
 
   test("creates frozen settlement idempotently and transitions to ELIGIBLE or ON_HOLD", async () => {
     const t = createTestConvex();
-    const now = Date.UTC(2026, 11, 10, 10, 0, 0);
+    const now = Date.now();
     const owner = await createTestUserSession(t, { now });
     const sitter = await createTestUserSession(t, {
       now,
@@ -151,58 +141,42 @@ describe("marketplace shared model helpers", () => {
     });
 
     const { orderId, taskId } = await t.run(async (ctx) => {
-      const tid = await ctx.db.insert("tasks", {
-        addressMasked: "海淀区***",
-        bidDeadlineAt: now,
-        budgetFen: 10000,
-        community: "燕园",
-        dogWeightKg: null,
-        latitude: 39.99,
-        longitude: 116.31,
-        mode: "fixed",
-        note: "",
-        orderId: null,
-        ownerId: owner.userId,
-        petId: null,
-        petSnapshot: "糯米",
-        priceFen: 10000,
-        serviceCategory: "FEEDING",
-        serviceDate: "2026-12-10",
-        startAt: now,
-        status: "BOOKED",
-        timeWindow: "10:00-12:00",
-        visitDays: 1,
-        walkDurationMin: null,
-      });
+      const tid = await ctx.db.insert(
+        "tasks",
+        makeTaskDoc(owner.userId, {
+          bidDeadlineAt: now,
+          budgetFen: 10_000,
+          community: "燕园",
+          mode: "fixed",
+          petSnapshot: "糯米",
+          priceFen: 10_000,
+          startAt: now,
+          status: "BOOKED",
+          timeWindow: "10:00-12:00",
+        }),
+      );
       const pricing = await computeOrderPricing(ctx, {
-        baseAmountFen: 10000,
+        baseAmountFen: 10_000,
         ownerId: owner.userId,
         serviceCategory: "FEEDING",
         sitterId: sitter.userId,
       });
-      const oid = await ctx.db.insert("orders", {
-        amountFen: pricing.ownerPayFen,
-        baseAmountFen: pricing.baseAmountFen,
-        checkInAt: null,
-        community: "燕园",
-        completedAt: null,
-        confirmedAt: null,
-        feeFen: pricing.platformRevenueFen,
-        ownerFeeFen: pricing.ownerFeeFen,
-        ownerId: owner.userId,
-        paidAt: now,
-        petId: null,
-        pricingSnapshot: pricing,
-        ratingStars: null,
-        serviceCategory: "FEEDING",
-        serviceDate: "2026-12-10",
-        sitterFeeFen: pricing.sitterFeeFen,
-        status: "PAID",
-        studentFen: pricing.sitterPayoutFen,
-        studentId: sitter.userId,
-        taskId: tid,
-        timeWindow: "10:00-12:00",
-      });
+      const oid = await ctx.db.insert(
+        "orders",
+        makeOrderDoc(tid, owner.userId, sitter.userId, {
+          amountFen: pricing.ownerPayFen,
+          baseAmountFen: pricing.baseAmountFen,
+          community: "燕园",
+          feeFen: pricing.platformRevenueFen,
+          ownerFeeFen: pricing.ownerFeeFen,
+          paidAt: now,
+          pricingSnapshot: pricing,
+          sitterFeeFen: pricing.sitterFeeFen,
+          status: "PAID",
+          studentFen: pricing.sitterPayoutFen,
+          timeWindow: "10:00-12:00",
+        }),
+      );
 
       return { orderId: oid, taskId: tid };
     });
@@ -276,7 +250,7 @@ describe("marketplace shared model helpers", () => {
     });
     expect(heldAgain.status).toBe("ON_HOLD");
 
-    await expect(
+    await expectConvexError(
       t.run(async (ctx) => {
         await ctx.db.delete("orders", orderId);
         for await (const doc of ctx.db
@@ -287,6 +261,7 @@ describe("marketplace shared model helpers", () => {
 
         return await createFrozenSettlementTx(ctx, { now, orderId });
       }),
-    ).rejects.toThrow();
+      "NOT_FOUND",
+    );
   });
 });

@@ -1,70 +1,45 @@
 import { ConvexError } from "convex/values";
 
-export type AppErrorCode =
-  | "ADDRESS_REQUIRED"
-  | "AMAP_NOT_CONFIGURED"
-  | "AMAP_REQUEST_FAILED"
-  | "AUTH_NOT_CONFIGURED"
-  | "CONFLICT"
-  | "DEVICE_ID_REQUIRED"
-  | "FACEID_NOT_CONFIGURED"
-  | "FACEID_QUERY_FAILED"
-  | "FACEID_START_FAILED"
-  | "FORBIDDEN"
-  | "INTERNAL_ERROR"
-  | "INVALID_JSON"
-  | "INVALID_NOTIFICATION"
-  | "LOCATION_REQUIRED"
-  | "NOT_FOUND"
-  | "NOTIFICATION_FAILED"
-  | "PAYMENT_NOT_CONFIGURED"
-  | "RATE_LIMITED"
-  | "STATE_CONFLICT"
-  | "UNAUTHORIZED"
-  | "UPLOAD_ERROR"
-  | "VALIDATION_ERROR"
-  | "WECHAT_CODE_REQUIRED"
-  | "WECHAT_LOGIN_FAILED"
-  | "WECHAT_PAY_FAILED";
+export type AppHttpStatus =
+  400 | 401 | 403 | 404 | 409 | 422 | 429 | 500 | 502 | 503;
+
+const APP_ERROR_STATUS = {
+  ADDRESS_REQUIRED: 400,
+  AMAP_NOT_CONFIGURED: 503,
+  AMAP_REQUEST_FAILED: 502,
+  AUTH_NOT_CONFIGURED: 503,
+  CONFLICT: 409,
+  DEVICE_ID_REQUIRED: 400,
+  FACEID_NOT_CONFIGURED: 503,
+  FACEID_QUERY_FAILED: 502,
+  FACEID_START_FAILED: 502,
+  FORBIDDEN: 403,
+  INTERNAL_ERROR: 500,
+  INVALID_JSON: 400,
+  INVALID_NOTIFICATION: 401,
+  LOCATION_REQUIRED: 422,
+  NOT_FOUND: 404,
+  NOTIFICATION_FAILED: 500,
+  PAYMENT_NOT_CONFIGURED: 503,
+  RATE_LIMITED: 429,
+  STATE_CONFLICT: 409,
+  UNAUTHORIZED: 401,
+  UPLOAD_ERROR: 400,
+  VALIDATION_ERROR: 400,
+  WECHAT_CODE_REQUIRED: 400,
+  WECHAT_LOGIN_FAILED: 502,
+  WECHAT_PAY_FAILED: 502,
+} as const satisfies Record<string, AppHttpStatus>;
+
+export type AppErrorCode = keyof typeof APP_ERROR_STATUS;
 
 export type AppErrorData = {
   code: AppErrorCode;
   message: string;
 };
 
-export type AppHttpStatus =
-  400 | 401 | 403 | 404 | 409 | 422 | 429 | 500 | 502 | 503;
-
-const APP_ERROR_CODES = new Set<string>([
-  "ADDRESS_REQUIRED",
-  "AMAP_NOT_CONFIGURED",
-  "AMAP_REQUEST_FAILED",
-  "AUTH_NOT_CONFIGURED",
-  "CONFLICT",
-  "DEVICE_ID_REQUIRED",
-  "FACEID_NOT_CONFIGURED",
-  "FACEID_QUERY_FAILED",
-  "FACEID_START_FAILED",
-  "FORBIDDEN",
-  "INTERNAL_ERROR",
-  "INVALID_JSON",
-  "INVALID_NOTIFICATION",
-  "LOCATION_REQUIRED",
-  "NOT_FOUND",
-  "NOTIFICATION_FAILED",
-  "PAYMENT_NOT_CONFIGURED",
-  "RATE_LIMITED",
-  "STATE_CONFLICT",
-  "UNAUTHORIZED",
-  "UPLOAD_ERROR",
-  "VALIDATION_ERROR",
-  "WECHAT_CODE_REQUIRED",
-  "WECHAT_LOGIN_FAILED",
-  "WECHAT_PAY_FAILED",
-]);
-
 const isAppErrorCode = (value: unknown): value is AppErrorCode => {
-  return typeof value === "string" && APP_ERROR_CODES.has(value);
+  return typeof value === "string" && Object.hasOwn(APP_ERROR_STATUS, value);
 };
 
 export const createAppError = (
@@ -105,51 +80,5 @@ export const parseAppError = (error: unknown): AppErrorData | null => {
 };
 
 export const getAppErrorHttpStatus = (code: AppErrorCode): AppHttpStatus => {
-  switch (code) {
-    case "ADDRESS_REQUIRED":
-    case "DEVICE_ID_REQUIRED":
-    case "INVALID_JSON":
-    case "UPLOAD_ERROR":
-    case "VALIDATION_ERROR":
-    case "WECHAT_CODE_REQUIRED": {
-      return 400;
-    }
-    case "AMAP_NOT_CONFIGURED":
-    case "AUTH_NOT_CONFIGURED":
-    case "FACEID_NOT_CONFIGURED":
-    case "PAYMENT_NOT_CONFIGURED": {
-      return 503;
-    }
-    case "AMAP_REQUEST_FAILED":
-    case "FACEID_QUERY_FAILED":
-    case "FACEID_START_FAILED":
-    case "WECHAT_LOGIN_FAILED":
-    case "WECHAT_PAY_FAILED": {
-      return 502;
-    }
-    case "CONFLICT":
-    case "STATE_CONFLICT": {
-      return 409;
-    }
-    case "FORBIDDEN": {
-      return 403;
-    }
-    case "INTERNAL_ERROR":
-    case "NOTIFICATION_FAILED": {
-      return 500;
-    }
-    case "INVALID_NOTIFICATION":
-    case "UNAUTHORIZED": {
-      return 401;
-    }
-    case "LOCATION_REQUIRED": {
-      return 422;
-    }
-    case "NOT_FOUND": {
-      return 404;
-    }
-    case "RATE_LIMITED": {
-      return 429;
-    }
-  }
+  return APP_ERROR_STATUS[code];
 };

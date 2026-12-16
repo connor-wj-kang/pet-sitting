@@ -12,14 +12,11 @@ import {
   approveWithdrawalInTestModeTx,
   disputeViewValidator,
   formatWithdrawalRecordView,
-  getDisputeDetailQuery,
   getStudentEarningsQuery,
   getWithdrawalForSitterSyncQuery,
   hydrateWithdrawal,
   inFlightWithdrawalTransferValidator,
-  listDisputesForUserQuery,
   listInFlightWithdrawalTransfersQuery,
-  listSitterWithdrawalsQuery,
   markWithdrawalCancelRequestedTx,
   openDisputeTx,
   previewPricingQuery,
@@ -68,33 +65,6 @@ export const openDispute = internalMutation({
   returns: disputeViewValidator,
 });
 
-export const listDisputes = internalQuery({
-  args: {
-    limit: v.optional(v.number()),
-    orderId: v.optional(v.string()),
-    userId: v.id("users"),
-  },
-  handler: async (ctx, args) => {
-    return await listDisputesForUserQuery(ctx, {
-      limit: args.limit ?? 20,
-      orderId: args.orderId,
-      userId: args.userId,
-    });
-  },
-  returns: v.array(disputeViewValidator),
-});
-
-export const getDispute = internalQuery({
-  args: {
-    disputeId: v.string(),
-    viewerId: v.id("users"),
-  },
-  handler: async (ctx, args) => {
-    return await getDisputeDetailQuery(ctx, args);
-  },
-  returns: disputeViewValidator,
-});
-
 export const getStudentEarnings = internalQuery({
   args: {
     now: v.number(),
@@ -120,20 +90,6 @@ export const requestWithdrawal = internalMutation({
     });
   },
   returns: withdrawalRecordViewValidator,
-});
-
-export const listSitterWithdrawals = internalQuery({
-  args: {
-    limit: v.optional(v.number()),
-    sitterId: v.id("users"),
-  },
-  handler: async (ctx, args) => {
-    return await listSitterWithdrawalsQuery(ctx, {
-      limit: args.limit ?? 20,
-      sitterId: args.sitterId,
-    });
-  },
-  returns: v.array(withdrawalRecordViewValidator),
 });
 
 export const startWithdrawalTransfer = internalMutation({

@@ -1,30 +1,20 @@
-import { ConvexError } from "convex/values";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import type { Doc, Id } from "../_generated/dataModel";
 
 import { api } from "../_generated/api";
 import { clearAllAggregates, triggers } from "../lib/triggers";
-import { createTestConvex, signUpTestAdmin } from "../test.setup";
-
-const expectConvexError = async (
-  promise: Promise<unknown>,
-  expected: { code: string; message: string },
-): Promise<void> => {
-  try {
-    await promise;
-    expect.unreachable("Expected ConvexError to be thrown");
-  } catch (error) {
-    expect(error).toBeInstanceOf(ConvexError);
-    expect((error as ConvexError<typeof expected>).data).toEqual(expected);
-  }
-};
+import {
+  createTestConvex,
+  expectConvexError,
+  makeOrderDoc,
+  makeSettlementDoc,
+  makeTaskDoc,
+  makeUserDoc,
+  signUpTestAdmin,
+} from "../test.setup";
 
 describe("overview", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   test("requires admin authentication for overview.admin.get", async () => {
     const t = createTestConvex();
 
@@ -75,7 +65,6 @@ describe("overview", () => {
   });
 
   test("computes all 18 aggregate KPIs, todayOrders boundary, and trigger updates accurately", async () => {
-    vi.useFakeTimers();
     const dayStartMs = Date.UTC(2026, 11, 8, 16, 0, 0);
     vi.setSystemTime(dayStartMs - 3_600_000);
 
@@ -93,34 +82,30 @@ describe("overview", () => {
         studentStatus: Doc<"users">["studentStatus"];
         studentVerified: boolean;
       }): Promise<Id<"users">> => {
-        return await db.insert("users", {
-          acceptedCategories: ["FEEDING"],
-          accountStatus: overrides.accountStatus,
-          avatarStorageId: null,
-          avatarUrl: "",
-          disabledAt: overrides.accountStatus === "DISABLED" ? now : null,
-          disabledReason: overrides.accountStatus === "DISABLED" ? "违规" : "",
-          doneCount: 5,
-          earlyBird: false,
-          earlyBirdQuota: 10,
-          earlyBirdUsed: 0,
-          intro: "",
-          locationUpdatedAt: now,
-          maxDogWeightKg: 20,
-          name: overrides.name,
-          openId: overrides.openId,
-          ownerVerified: true,
-          phoneMask: "138****0000",
-          rating: 4.9,
-          school: "清华大学",
-          serviceLatitude: 40,
-          serviceLongitude: 116.3,
-          serviceRadiusKm: 5,
-          studentStatus: overrides.studentStatus,
-          studentVerified: overrides.studentVerified,
-          updatedAt: now,
-          verificationExpiresAt: null,
-        });
+        return await db.insert(
+          "users",
+          makeUserDoc({
+            acceptedCategories: ["FEEDING"],
+            accountStatus: overrides.accountStatus,
+            disabledAt: overrides.accountStatus === "DISABLED" ? now : null,
+            disabledReason:
+              overrides.accountStatus === "DISABLED" ? "违规" : "",
+            doneCount: 5,
+            locationUpdatedAt: now,
+            maxDogWeightKg: 20,
+            name: overrides.name,
+            openId: overrides.openId,
+            ownerVerified: true,
+            phoneMask: "138****0000",
+            rating: 4.9,
+            school: "清华大学",
+            serviceLatitude: 40,
+            serviceLongitude: 116.3,
+            studentStatus: overrides.studentStatus,
+            studentVerified: overrides.studentVerified,
+            updatedAt: now,
+          }),
+        );
       };
 
       const activeVerifiedId = await insertUser({
@@ -158,57 +143,40 @@ describe("overview", () => {
         accountStatus: "DISABLED",
       });
 
-      const taskId = await db.insert("tasks", {
-        addressMasked: "海淀区***",
-        bidDeadlineAt: dayStartMs + 86_400_000,
-        budgetFen: 8000,
-        community: "朗润园",
-        dogWeightKg: null,
-        latitude: 40,
-        longitude: 116.3,
-        mode: "bid",
-        note: "",
-        orderId: null,
-        ownerId: activeOwnerId,
-        petId: null,
-        petSnapshot: "英短",
-        priceFen: 8000,
-        serviceCategory: "FEEDING",
-        serviceDate: "2026-12-09",
-        startAt: dayStartMs + 43_200_000,
-        status: "BOOKED",
-        timeWindow: "10:00-11:00",
-        visitDays: 1,
-        walkDurationMin: null,
-      });
+      const taskId = await db.insert(
+        "tasks",
+        makeTaskDoc(activeOwnerId, {
+          addressMasked: "海淀区***",
+          bidDeadlineAt: dayStartMs + 86_400_000,
+          latitude: 40,
+          longitude: 116.3,
+          mode: "bid",
+          petSnapshot: "英短",
+          serviceDate: "2026-12-09",
+          startAt: dayStartMs + 43_200_000,
+          status: "BOOKED",
+        }),
+      );
 
       const insertOrder = async (
         status: Doc<"orders">["status"],
         amountFen: number,
         feeFen: number,
       ): Promise<Id<"orders">> => {
-        return await db.insert("orders", {
-          amountFen,
-          baseAmountFen: amountFen - feeFen,
-          checkInAt: null,
-          community: "朗润园",
-          completedAt: null,
-          confirmedAt: null,
-          feeFen,
-          ownerFeeFen: feeFen,
-          ownerId: activeOwnerId,
-          paidAt: null,
-          petId: null,
-          ratingStars: null,
-          serviceCategory: "FEEDING",
-          serviceDate: "2026-12-09",
-          sitterFeeFen: 0,
-          status,
-          studentFen: amountFen - feeFen,
-          studentId: activeVerifiedId,
-          taskId,
-          timeWindow: "10:00-11:00",
-        });
+        return await db.insert(
+          "orders",
+          makeOrderDoc(taskId, activeOwnerId, activeVerifiedId, {
+            amountFen,
+            baseAmountFen: amountFen - feeFen,
+            feeFen,
+            ownerFeeFen: feeFen,
+            paidAt: null,
+            serviceDate: "2026-12-09",
+            sitterFeeFen: 0,
+            status,
+            studentFen: amountFen - feeFen,
+          }),
+        );
       };
 
       const cancelledOrderId = await insertOrder("CANCELLED", 5000, 500);
@@ -496,28 +464,25 @@ describe("overview", () => {
         ownerPayFen: number,
         outOrderNo: string,
       ) => {
-        return await db.insert("settlementRecords", {
-          baseAmountFen: ownerPayFen,
-          channel: "WECHAT_PAY",
-          channelOrderId: "",
-          earlyBirdApplied: false,
-          eligibleAt: now,
-          holdReason: "",
-          lastError: "",
-          orderId: completedYesterdayId,
-          outOrderNo,
-          ownerFeeFen: 0,
-          ownerPayFen,
-          platformRevenueFen: 0,
-          settledAt: null,
-          sitterFeeFen: 0,
-          sitterId: activeVerifiedId,
-          sitterPayoutFen: ownerPayFen,
-          status,
-          taskId,
-          updatedAt: now,
-          withdrawalId: null,
-        });
+        return await db.insert(
+          "settlementRecords",
+          makeSettlementDoc(completedYesterdayId, activeVerifiedId, {
+            baseAmountFen: ownerPayFen,
+            channel: "WECHAT_PAY",
+            eligibleAt: now,
+            holdReason: "",
+            outOrderNo,
+            ownerFeeFen: 0,
+            ownerPayFen,
+            platformRevenueFen: 0,
+            settledAt: null,
+            sitterFeeFen: 0,
+            sitterPayoutFen: ownerPayFen,
+            status,
+            taskId,
+            updatedAt: now,
+          }),
+        );
       };
 
       const settlementNotReady = await insertSettlement(
@@ -603,28 +568,20 @@ describe("overview", () => {
     vi.setSystemTime(dayStartMs);
     await t.run(async (ctx) => {
       const { db } = triggers.wrapDB(ctx);
-      await db.insert("orders", {
-        amountFen: 4000,
-        baseAmountFen: 3600,
-        checkInAt: null,
-        community: "朗润园",
-        completedAt: null,
-        confirmedAt: null,
-        feeFen: 400,
-        ownerFeeFen: 400,
-        ownerId: ids.activeOwnerId,
-        paidAt: null,
-        petId: null,
-        ratingStars: null,
-        serviceCategory: "FEEDING",
-        serviceDate: "2026-12-09",
-        sitterFeeFen: 0,
-        status: "UNPAID",
-        studentFen: 3600,
-        studentId: ids.activeVerifiedId,
-        taskId: ids.taskId,
-        timeWindow: "10:00-11:00",
-      });
+      await db.insert(
+        "orders",
+        makeOrderDoc(ids.taskId, ids.activeOwnerId, ids.activeVerifiedId, {
+          amountFen: 4000,
+          baseAmountFen: 3600,
+          feeFen: 400,
+          ownerFeeFen: 400,
+          paidAt: null,
+          serviceDate: "2026-12-09",
+          sitterFeeFen: 0,
+          status: "UNPAID",
+          studentFen: 3600,
+        }),
+      );
     });
 
     vi.setSystemTime(dayStartMs + 60_000);
@@ -640,28 +597,20 @@ describe("overview", () => {
       ];
 
       for (const [status, amountFen, feeFen] of todaySpecs) {
-        await db.insert("orders", {
-          amountFen,
-          baseAmountFen: amountFen - feeFen,
-          checkInAt: null,
-          community: "朗润园",
-          completedAt: null,
-          confirmedAt: null,
-          feeFen,
-          ownerFeeFen: feeFen,
-          ownerId: ids.activeOwnerId,
-          paidAt: dayStartMs + 60_000,
-          petId: null,
-          ratingStars: null,
-          serviceCategory: "FEEDING",
-          serviceDate: "2026-12-09",
-          sitterFeeFen: 0,
-          status,
-          studentFen: amountFen - feeFen,
-          studentId: ids.activeVerifiedId,
-          taskId: ids.taskId,
-          timeWindow: "10:00-11:00",
-        });
+        await db.insert(
+          "orders",
+          makeOrderDoc(ids.taskId, ids.activeOwnerId, ids.activeVerifiedId, {
+            amountFen,
+            baseAmountFen: amountFen - feeFen,
+            feeFen,
+            ownerFeeFen: feeFen,
+            paidAt: dayStartMs + 60_000,
+            serviceDate: "2026-12-09",
+            sitterFeeFen: 0,
+            status,
+            studentFen: amountFen - feeFen,
+          }),
+        );
       }
     });
 

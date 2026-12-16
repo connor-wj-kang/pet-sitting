@@ -10,6 +10,7 @@ import type {
   StudentView,
 } from "./validators";
 
+import { batchGetById } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import {
   DEFAULT_DISPATCH_RADIUS_KM,
@@ -24,14 +25,11 @@ import { getShanghaiDateParts, toIsoString } from "../../lib/time";
 import { resolveMediaUrl } from "../../uploads/model";
 import { getOwnerAddressForUser } from "./addresses";
 import {
+  buildStudentView,
   computeSitterBadges,
-  getEffectiveStudentFields,
+  effectiveAcceptedCategories,
   getUserOrThrow,
-  isStudentVerificationActive,
-  resolveEffectiveIsSitter,
-  resolveEffectivePrimaryRole,
 } from "./profile";
-import { MAX_WALK_DOG_WEIGHT_KG } from "./validators";
 
 export type SitterLocationIndexFields = {
   serviceGeohash4: string;
@@ -40,7 +38,6 @@ export type SitterLocationIndexFields = {
 };
 
 type NearbyCandidate = {
-  acceptedCategories: ServiceCategory[];
   distanceKm: number;
   user: Doc<"users">;
 };
@@ -167,54 +164,29 @@ const buildRecommendReason = (
   return `系统推荐：${parts.join(" · ")}`;
 };
 
-const queryIndexedSittersByGeohash5 = async (
+const queryIndexedSittersByGeohash = async (
   ctx: QueryCtx,
   lat: number,
   lng: number,
   radiusKm: number,
+  precision: 4 | 5,
 ): Promise<Doc<"users">[]> => {
-  const prefixes = [
-    ...new Set(
-      getGeohashSearchPrefixes(lat, lng, radiusKm).map((prefix) =>
-        prefix.slice(0, 5),
-      ),
-    ),
-  ];
+  const prefixes = getGeohashSearchPrefixes(lat, lng, radiusKm, precision);
   const buckets = await Promise.all(
     prefixes.map((prefix) =>
-      ctx.db
-        .query("users")
-        .withIndex("by_sitter_active_and_geohash5", (q) =>
-          q.eq("sitterLocationActive", true).eq("serviceGeohash5", prefix),
-        )
-        .take(MAX_SITTERS_PER_GEOHASH_CELL),
-    ),
-  );
-
-  return buckets.flat();
-};
-
-const queryIndexedSittersByGeohash4 = async (
-  ctx: QueryCtx,
-  lat: number,
-  lng: number,
-  radiusKm: number,
-): Promise<Doc<"users">[]> => {
-  const prefixes = [
-    ...new Set(
-      getGeohashSearchPrefixes(lat, lng, radiusKm).map((prefix) =>
-        prefix.slice(0, 4),
-      ),
-    ),
-  ];
-  const buckets = await Promise.all(
-    prefixes.map((prefix) =>
-      ctx.db
-        .query("users")
-        .withIndex("by_sitter_active_and_geohash4", (q) =>
-          q.eq("sitterLocationActive", true).eq("serviceGeohash4", prefix),
-        )
-        .take(MAX_SITTERS_PER_GEOHASH_CELL),
+      precision === 5
+        ? ctx.db
+            .query("users")
+            .withIndex("by_sitter_active_and_geohash5", (q) =>
+              q.eq("sitterLocationActive", true).eq("serviceGeohash5", prefix),
+            )
+            .take(MAX_SITTERS_PER_GEOHASH_CELL)
+        : ctx.db
+            .query("users")
+            .withIndex("by_sitter_active_and_geohash4", (q) =>
+              q.eq("sitterLocationActive", true).eq("serviceGeohash4", prefix),
+            )
+            .take(MAX_SITTERS_PER_GEOHASH_CELL),
     ),
   );
 
@@ -306,21 +278,16 @@ export const findNearbySitters = async (
       ? DEFAULT_DISPATCH_RADIUS_KM
       : rawRadius;
   const category = normalizeOptionalCategory(params.category);
+  const precision: 4 | 5 =
+    effectiveSearchRadius <= DEFAULT_DISPATCH_RADIUS_KM ? 5 : 4;
 
-  let pool =
-    effectiveSearchRadius <= DEFAULT_DISPATCH_RADIUS_KM
-      ? await queryIndexedSittersByGeohash5(
-          ctx,
-          params.lat,
-          params.lng,
-          effectiveSearchRadius,
-        )
-      : await queryIndexedSittersByGeohash4(
-          ctx,
-          params.lat,
-          params.lng,
-          effectiveSearchRadius,
-        );
+  let pool = await queryIndexedSittersByGeohash(
+    ctx,
+    params.lat,
+    params.lng,
+    effectiveSearchRadius,
+    precision,
+  );
 
   if (pool.length === 0) {
     pool = await queryLegacyUnindexedSitters(ctx);
@@ -351,17 +318,13 @@ export const findNearbySitters = async (
       continue;
     }
 
-    const acceptedCategories: ServiceCategory[] =
-      user.acceptedCategories.length > 0
-        ? user.acceptedCategories
-        : ["FEEDING", "WALKING"];
+    const acceptedCategories = effectiveAcceptedCategories(user);
 
     if (category !== null && !acceptedCategories.includes(category)) {
       continue;
     }
 
     candidates.push({
-      acceptedCategories,
       distanceKm: roundKm(dist),
       user,
     });
@@ -380,46 +343,13 @@ export const findNearbySitters = async (
   });
 
   return await Promise.all(
-    candidates.map(async ({ acceptedCategories, distanceKm, user }) => {
-      const avatar = await resolveMediaUrl(
-        ctx,
-        user.avatarStorageId,
-        user.avatarUrl,
-      );
-      const activeBadge = isStudentVerificationActive(user, params.now);
-      const effectiveStudent = getEffectiveStudentFields(user, params.now);
-      const earlyBirdRemaining =
-        user.earlyBird && user.earlyBirdQuota > user.earlyBirdUsed
-          ? user.earlyBirdQuota - user.earlyBirdUsed
-          : 0;
-
-      return {
-        acceptedCategories,
-        avatar,
-        badges: computeSitterBadges(user, params.now),
-        distanceKm,
-        doneCount: user.doneCount,
-        earlyBird: user.earlyBird,
-        earlyBirdRemaining,
-        id: user._id,
-        intro: user.intro,
-        isSitter: resolveEffectiveIsSitter(user),
-        locationEnabled: true,
-        maxDogWeightKg:
-          user.maxDogWeightKg > 0
-            ? user.maxDogWeightKg
-            : MAX_WALK_DOG_WEIGHT_KG,
-        name: user.name,
-        primaryRole: resolveEffectivePrimaryRole(user),
-        rating: user.rating,
-        school: user.school,
-        serviceRadiusKm: user.serviceRadiusKm,
-        verification: activeBadge ? "实名+高校学籍徽章" : "实名核验",
-        verificationNote: "",
-        verificationStatus: effectiveStudent.studentStatus,
-        verified: true,
-      };
-    }),
+    candidates.map(
+      async ({ distanceKm, user }) =>
+        await buildStudentView(ctx, user, params.now, {
+          distanceKm,
+          includeVerificationNote: false,
+        }),
+    ),
   );
 };
 
@@ -436,33 +366,43 @@ const loadSitterReviewSnippets = async (
     .order("desc")
     .take(limit * 3);
 
-  const snippets: SitterReviewSnippet[] = [];
+  const selected: { comment: string; review: Doc<"reviews"> }[] = [];
 
   for (const review of recent) {
-    if (snippets.length >= limit) {
+    if (selected.length >= limit) {
       break;
     }
 
-    const trimmedComment = review.comment.trim();
+    const comment = review.comment.trim();
 
-    if (trimmedComment.length === 0) {
-      continue;
+    if (comment.length > 0) {
+      selected.push({ comment, review });
     }
+  }
 
-    const reviewer = await ctx.db.get("users", review.reviewerId);
+  if (selected.length === 0) {
+    return [];
+  }
+
+  const reviewersById = await batchGetById(
+    ctx.db,
+    "users",
+    selected.map((entry) => entry.review.reviewerId),
+  );
+
+  return selected.map(({ comment, review }) => {
+    const reviewer = reviewersById.get(review.reviewerId);
     const parts = getShanghaiDateParts(review._creationTime);
     const month = String(parts.month).padStart(2, "0");
     const day = String(parts.day).padStart(2, "0");
 
-    snippets.push({
-      comment: trimmedComment,
+    return {
+      comment,
       dateText: `${month}-${day}`,
       reviewerName: maskReviewerName(reviewer?.name ?? ""),
       stars: review.stars,
-    });
-  }
-
-  return snippets;
+    };
+  });
 };
 
 const sortMatchCandidates = (list: RawMatchCandidate[]): void => {
@@ -479,7 +419,7 @@ const sortMatchCandidates = (list: RawMatchCandidate[]): void => {
   });
 };
 
-export const matchSittersForOrigin = async (
+const matchSittersForOrigin = async (
   ctx: QueryCtx,
   params: {
     category?: string;
@@ -514,10 +454,7 @@ export const matchSittersForOrigin = async (
         continue;
       }
 
-      const acceptedCategories: ServiceCategory[] =
-        user.acceptedCategories.length > 0
-          ? user.acceptedCategories
-          : ["FEEDING", "WALKING"];
+      const acceptedCategories = effectiveAcceptedCategories(user);
 
       if (category !== null && !acceptedCategories.includes(category)) {
         continue;
@@ -561,20 +498,22 @@ export const matchSittersForOrigin = async (
     }
   };
 
-  const primaryDocs = await queryIndexedSittersByGeohash5(
+  const primaryDocs = await queryIndexedSittersByGeohash(
     ctx,
     params.lat,
     params.lng,
     MATCH_PRIMARY_RADIUS_KM,
+    5,
   );
   collectUsers(primaryDocs);
 
   if (within5.length < MATCH_TARGET_COUNT) {
-    const expandedDocs = await queryIndexedSittersByGeohash4(
+    const expandedDocs = await queryIndexedSittersByGeohash(
       ctx,
       params.lat,
       params.lng,
       MATCH_EXPANDED_RADIUS_KM,
+      4,
     );
     collectUsers(expandedDocs);
 
@@ -695,11 +634,12 @@ export const listReviewsForUser = async (
     limit: number;
     role: string;
     targetId: string;
+    viewerId: Id<"users">;
   },
 ): Promise<ReviewView[]> => {
   const userId = ctx.db.normalizeId("users", params.targetId.trim());
 
-  if (userId === null) {
+  if (userId === null || userId === params.viewerId) {
     return [];
   }
 

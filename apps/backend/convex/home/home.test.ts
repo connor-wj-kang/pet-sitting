@@ -1,52 +1,15 @@
-import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import type { TestConvexInstance } from "../test.setup";
-
 import { internal } from "../_generated/api";
-import { createApiRouter } from "../lib/http";
 import { triggers } from "../lib/triggers";
-import { createTestConvex, createTestUserSession } from "../test.setup";
-import { homeHttp } from "./http";
-
-const callHomeHttp = async (
-  t: TestConvexInstance,
-  options: {
-    path?: string;
-    token?: string;
-  } = {},
-): Promise<{
-  body: Record<string, unknown>;
-  status: number;
-}> => {
-  const app = createApiRouter();
-
-  app.route("/v1", homeHttp);
-
-  const headers: Record<string, string> = {};
-
-  if (options.token !== undefined) {
-    headers.Authorization = `Bearer ${options.token}`;
-  }
-
-  return await t.action(async (ctx) => {
-    const request = new Request(
-      `https://api.test${options.path ?? "/v1/owner/home"}`,
-      {
-        headers,
-        method: "GET",
-      },
-    );
-    const response = await app.fetch(request, ctx);
-    const text = await response.text();
-    const parsed: Record<string, unknown> =
-      text.trim().length > 0
-        ? (JSON.parse(text) as Record<string, unknown>)
-        : {};
-
-    return { body: parsed, status: response.status };
-  });
-};
+import {
+  createTestConvex,
+  createTestHttpClient,
+  createTestUserSession,
+  expectConvexError,
+  makeOrderDoc,
+  makeTaskDoc,
+} from "../test.setup";
 
 describe("home domain", () => {
   afterEach(() => {
@@ -58,6 +21,7 @@ describe("home domain", () => {
     const now = Date.UTC(2026, 11, 10, 2, 0, 0);
     vi.setSystemTime(now);
     const t = createTestConvex();
+    const http = createTestHttpClient(t);
 
     const owner = await createTestUserSession(t, {
       now,
@@ -77,12 +41,12 @@ describe("home domain", () => {
       },
     });
 
-    const unauthResp = await callHomeHttp(t);
+    const unauthResp = await http.get("/v1/owner/home");
     expect(unauthResp.status).toBe(401);
 
-    const emptyResp = await callHomeHttp(t, { token: owner.token });
+    const emptyResp = await http.get("/v1/owner/home", { token: owner.token });
     expect(emptyResp.status).toBe(200);
-    expect(emptyResp.body.data).toMatchObject({
+    expect((emptyResp.json as { data: unknown }).data).toMatchObject({
       area: { district: "", enabled: true, name: "" },
       community: { latest: [], total: 0 },
       pets: [],
@@ -165,40 +129,37 @@ describe("home domain", () => {
         userId: owner.userId,
       });
 
-      const taskId = await ctx.db.insert("tasks", {
-        addressMasked: "燕园社区 · 门牌成交后可见",
-        bidDeadlineAt: now + 3_600_000,
-        budgetFen: 8000,
-        community: "燕园社区",
-        dogWeightKg: null,
-        latitude: 39.991,
-        longitude: 116.305,
-        mode: "bid",
-        note: "喂食换水",
-        orderId: null,
-        ownerId: owner.userId,
-        petId,
-        petSnapshot: "汤圆",
-        petSnapshotObj: {
-          age: "2岁",
-          breed: "英短",
-          flags: ["怕生"],
-          id: petId,
-          imageStorageId: null,
-          imageUrl: "https://cdn.example/tangyuan.jpg",
-          name: "汤圆",
-          note: "爱吃罐头",
-          species: "猫",
-        },
-        priceFen: 8000,
-        serviceCategory: "FEEDING",
-        serviceDate: "2026-12-11",
-        startAt: now + 86_400_000,
-        status: "IN_SERVICE",
-        timeWindow: "09:00-10:00",
-        visitDays: 1,
-        walkDurationMin: null,
-      });
+      const taskId = await ctx.db.insert(
+        "tasks",
+        makeTaskDoc(owner.userId, {
+          addressMasked: "燕园社区 · 门牌成交后可见",
+          bidDeadlineAt: now + 3_600_000,
+          budgetFen: 8000,
+          community: "燕园社区",
+          latitude: 39.991,
+          longitude: 116.305,
+          note: "喂食换水",
+          petId,
+          petSnapshot: "汤圆",
+          petSnapshotObj: {
+            age: "2岁",
+            breed: "英短",
+            flags: ["怕生"],
+            id: petId,
+            imageStorageId: null,
+            imageUrl: "https://cdn.example/tangyuan.jpg",
+            name: "汤圆",
+            note: "爱吃罐头",
+            species: "猫",
+          },
+          priceFen: 8000,
+          serviceCategory: "FEEDING",
+          serviceDate: "2026-12-11",
+          startAt: now + 86_400_000,
+          status: "IN_SERVICE",
+          timeWindow: "09:00-10:00",
+        }),
+      );
 
       const bidId = await ctx.db.insert("bids", {
         message: "准时上门",
@@ -210,29 +171,21 @@ describe("home domain", () => {
         updatedAt: now,
       });
 
-      const orderId = await ctx.db.insert("orders", {
-        amountFen: 8480,
-        baseAmountFen: 8000,
-        bidId,
-        checkInAt: now,
-        community: "燕园社区",
-        completedAt: null,
-        confirmedAt: null,
-        feeFen: 1680,
-        ownerFeeFen: 480,
-        ownerId: owner.userId,
-        paidAt: now - 3600_000,
-        petId,
-        ratingStars: null,
-        serviceCategory: "FEEDING",
-        serviceDate: "2026-12-11",
-        sitterFeeFen: 1200,
-        status: "IN_SERVICE",
-        studentFen: 6800,
-        studentId: sitter.userId,
-        taskId,
-        timeWindow: "09:00-10:00",
-      });
+      const orderId = await ctx.db.insert(
+        "orders",
+        makeOrderDoc(taskId, owner.userId, sitter.userId, {
+          baseAmountFen: 8000,
+          bidId,
+          checkInAt: now,
+          community: "燕园社区",
+          paidAt: now - 3_600_000,
+          petId,
+          serviceCategory: "FEEDING",
+          serviceDate: "2026-12-11",
+          status: "IN_SERVICE",
+          timeWindow: "09:00-10:00",
+        }),
+      );
 
       await ctx.db.patch("tasks", taskId, {
         orderId,
@@ -334,9 +287,11 @@ describe("home domain", () => {
       }
     });
 
-    const pendingConfirmResp = await callHomeHttp(t, { token: owner.token });
+    const pendingConfirmResp = await http.get("/v1/owner/home", {
+      token: owner.token,
+    });
     expect(pendingConfirmResp.status).toBe(200);
-    expect(pendingConfirmResp.body.data).toMatchObject({
+    expect((pendingConfirmResp.json as { data: unknown }).data).toMatchObject({
       activeTrack: {
         categoryLabel: "上门遛狗",
         homeLatitude: 39.991,
@@ -354,17 +309,12 @@ describe("home domain", () => {
       await ctx.db.delete("users", ghost.userId);
     });
 
-    try {
-      await t.query(internal.home.ops.getOwnerHome, {
+    await expectConvexError(
+      t.query(internal.home.ops.getOwnerHome, {
         now,
         ownerId: ghost.userId,
-      });
-      expect.unreachable("Expected NOT_FOUND");
-    } catch (error) {
-      expect(error).toBeInstanceOf(ConvexError);
-      expect(
-        (error as ConvexError<{ code: string; message: string }>).data.code,
-      ).toBe("NOT_FOUND");
-    }
+      }),
+      "NOT_FOUND",
+    );
   });
 });

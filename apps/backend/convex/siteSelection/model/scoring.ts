@@ -1,3 +1,5 @@
+import type { Infer } from "convex/values";
+
 import { v } from "convex/values";
 
 import type { Doc } from "../../_generated/dataModel";
@@ -11,36 +13,29 @@ import {
   roundKm,
 } from "../../lib/geo";
 import { truncateChars } from "../../lib/text";
+import schema from "../../schema";
 import {
-  siteSelectionPoiSampleValidator,
-  siteSelectionPoiSourceValidator,
-} from "../schema";
-import {
+  BEIJING_PROMOTION_ZONES,
   BEIJING_UNIVERSITY_CAMPUSES,
   BEIJING_ZONE_BY_CODE,
   BEIJING_ZONE_BY_NAME,
 } from "./beijingCatalog";
 
-export type SiteSelectionDistrictStat = {
-  avgScore: number;
-  district: string;
-  priorityLaunchCount: number;
-  syncedCount: number;
-  topZoneName: string;
-  zoneCount: number;
-};
+export type SiteSelectionDashboard = Infer<
+  typeof siteSelectionDashboardValidator
+>;
 
-export type SiteSelectionNearbyCampus = {
-  campus: string;
-  distanceKm: number;
-  distanceTier: "SUBWAY_5KM" | "WALK_BIKE";
-  estimatedStudents: number;
-  id: string;
-  name: string;
-};
+export type SiteSelectionDistrictStat = Infer<
+  typeof siteSelectionDistrictStatValidator
+>;
 
-export type SiteSelectionQuadrant =
-  "CAMPUS_RECRUITMENT" | "HOLD" | "PRIORITY_LAUNCH" | "SUBWAY_EXPANSION";
+export type SiteSelectionNearbyCampus = Infer<
+  typeof siteSelectionNearbyCampusValidator
+>;
+
+export type SiteSelectionQuadrant = Infer<
+  typeof siteSelectionQuadrantValidator
+>;
 
 export type SiteSelectionScenario = "BALANCED" | "FEEDING" | "WALKING";
 
@@ -52,61 +47,25 @@ export type SiteSelectionWeights = {
   studentSupply: number;
 };
 
-export type SiteSelectionZoneMerged = {
-  amapSyncedAt: null | number;
-  campusesWithin3kmCount: number;
-  campusesWithin5kmCount: number;
-  competitorAvgPriceYuan: null | number;
-  district: string;
-  estimatedStudentsWithin5km: number;
-  geohash: string;
-  groundPromoEaseScore: null | number;
-  landmarkSummary: string;
-  lat: number;
-  lng: number;
-  name: string;
-  nearbyCampuses: SiteSelectionNearbyCampus[];
-  officeCount: number;
-  opsNote: string;
-  opsUpdatedAt: null | number;
-  opsUpdatedBy: string;
-  parkCount: number;
-  petHospitalCount: number;
-  petShopCount: number;
-  poiSource: "AMAP" | "BASELINE";
-  rawStudentSupply3km: number;
-  rawStudentSupply5km: number;
-  rentAffordabilityIndex: number;
-  residentialCount: number;
-  sampleCommunities: { address: string; distanceM: number; name: string }[];
-  sampleParks: { address: string; distanceM: number; name: string }[];
-  samplePetHospitals: { address: string; distanceM: number; name: string }[];
-  samplePetShops: { address: string; distanceM: number; name: string }[];
-  socialHeatScore: null | number;
-  subwayStationCount: number;
-  youngPopulationIndex: number;
-  zoneCode: string;
-};
+export type SiteSelectionZoneMerged = Infer<
+  typeof siteSelectionZoneMergedValidator
+>;
 
-export type SiteSelectionZoneScored = SiteSelectionZoneMerged & {
-  consumerPowerScore: number;
-  demandAxisScore: number;
-  fulfillmentScore: number;
-  petDemandScore: number;
-  promoEfficiencyScore: number;
-  quadrant: SiteSelectionQuadrant;
-  rank: number;
-  recommendedAction: string;
-  studentSupplyScore: number;
-  supplyAxisScore: number;
-  totalScore: number;
-};
+export type SiteSelectionZoneScored = Infer<
+  typeof siteSelectionZoneScoredValidator
+>;
 
 export type ValidatedOpsOverride = {
   competitorAvgPriceYuan: null | number;
   groundPromoEaseScore: null | number;
   opsNote: string;
   socialHeatScore: null | number;
+};
+
+type StaticZoneGeoMetrics = ReturnType<typeof computeNearbyCampuses> & {
+  geohash: string;
+  lat: number;
+  lng: number;
 };
 
 export const MAX_OPS_NOTE_CHARS = 500;
@@ -164,52 +123,39 @@ export const siteSelectionDistrictStatValidator = v.object({
   zoneCount: v.number(),
 });
 
-export const siteSelectionZoneScoredValidator = v.object({
-  amapSyncedAt: v.union(v.number(), v.null()),
-  campusesWithin3kmCount: v.number(),
-  campusesWithin5kmCount: v.number(),
-  competitorAvgPriceYuan: v.union(v.number(), v.null()),
-  consumerPowerScore: v.number(),
-  demandAxisScore: v.number(),
-  district: v.string(),
-  estimatedStudentsWithin5km: v.number(),
-  fulfillmentScore: v.number(),
-  geohash: v.string(),
-  groundPromoEaseScore: v.union(v.number(), v.null()),
-  landmarkSummary: v.string(),
-  lat: v.number(),
-  lng: v.number(),
-  name: v.string(),
-  nearbyCampuses: v.array(siteSelectionNearbyCampusValidator),
-  officeCount: v.number(),
-  opsNote: v.string(),
-  opsUpdatedAt: v.union(v.number(), v.null()),
-  opsUpdatedBy: v.string(),
-  parkCount: v.number(),
-  petDemandScore: v.number(),
-  petHospitalCount: v.number(),
-  petShopCount: v.number(),
-  poiSource: siteSelectionPoiSourceValidator,
-  promoEfficiencyScore: v.number(),
-  quadrant: siteSelectionQuadrantValidator,
-  rank: v.number(),
-  rawStudentSupply3km: v.number(),
-  rawStudentSupply5km: v.number(),
-  recommendedAction: v.string(),
-  rentAffordabilityIndex: v.number(),
-  residentialCount: v.number(),
-  sampleCommunities: v.array(siteSelectionPoiSampleValidator),
-  sampleParks: v.array(siteSelectionPoiSampleValidator),
-  samplePetHospitals: v.array(siteSelectionPoiSampleValidator),
-  samplePetShops: v.array(siteSelectionPoiSampleValidator),
-  socialHeatScore: v.union(v.number(), v.null()),
-  studentSupplyScore: v.number(),
-  subwayStationCount: v.number(),
-  supplyAxisScore: v.number(),
-  totalScore: v.number(),
-  youngPopulationIndex: v.number(),
-  zoneCode: v.string(),
-});
+const siteSelectionZoneMergedValidator = schema
+  .doc("siteSelectionSnapshots")
+  .omit("_creationTime", "_id", "updatedAt")
+  .extend({
+    campusesWithin3kmCount: v.number(),
+    campusesWithin5kmCount: v.number(),
+    estimatedStudentsWithin5km: v.number(),
+    geohash: v.string(),
+    landmarkSummary: v.string(),
+    lat: v.number(),
+    lng: v.number(),
+    name: v.string(),
+    nearbyCampuses: v.array(siteSelectionNearbyCampusValidator),
+    rawStudentSupply3km: v.number(),
+    rawStudentSupply5km: v.number(),
+    rentAffordabilityIndex: v.number(),
+    youngPopulationIndex: v.number(),
+  });
+
+export const siteSelectionZoneScoredValidator =
+  siteSelectionZoneMergedValidator.extend({
+    consumerPowerScore: v.number(),
+    demandAxisScore: v.number(),
+    fulfillmentScore: v.number(),
+    petDemandScore: v.number(),
+    promoEfficiencyScore: v.number(),
+    quadrant: siteSelectionQuadrantValidator,
+    rank: v.number(),
+    recommendedAction: v.string(),
+    studentSupplyScore: v.number(),
+    supplyAxisScore: v.number(),
+    totalScore: v.number(),
+  });
 
 export const siteSelectionDashboardValidator = v.object({
   amapConfigured: v.boolean(),
@@ -221,7 +167,7 @@ export const siteSelectionDashboardValidator = v.object({
   summary: v.object({
     amapSyncedZones: v.number(),
     campusRecruitmentCount: v.number(),
-    lastAmapSyncedAt: v.union(v.number(), v.null()),
+    lastAmapSyncedAt: v.nullable(v.number()),
     opsEnrichedZones: v.number(),
     priorityLaunchCount: v.number(),
     topZoneCode: v.string(),
@@ -350,26 +296,50 @@ export const computeNearbyCampuses = (
   };
 };
 
+const computeStaticZoneGeoMetrics = (
+  catalogZone: BeijingZoneCatalogItem,
+): StaticZoneGeoMetrics => {
+  return {
+    ...computeNearbyCampuses(catalogZone.lat, catalogZone.lng),
+    geohash: encodeGeohash(catalogZone.lat, catalogZone.lng, 6),
+    lat: catalogZone.lat,
+    lng: catalogZone.lng,
+  };
+};
+
+const STATIC_ZONE_GEO_METRICS = new Map<string, StaticZoneGeoMetrics>(
+  BEIJING_PROMOTION_ZONES.map((zone) => [
+    zone.code,
+    computeStaticZoneGeoMetrics(zone),
+  ]),
+);
+
 export const mergeZoneWithSnapshot = (
   catalogZone: BeijingZoneCatalogItem,
   snapshot: Doc<"siteSelectionSnapshots"> | null,
 ): SiteSelectionZoneMerged => {
-  const campusMetrics = computeNearbyCampuses(catalogZone.lat, catalogZone.lng);
+  const cached = STATIC_ZONE_GEO_METRICS.get(catalogZone.code);
+  const geoMetrics =
+    cached !== undefined &&
+    cached.lat === catalogZone.lat &&
+    cached.lng === catalogZone.lng
+      ? cached
+      : computeStaticZoneGeoMetrics(catalogZone);
 
   return {
     amapSyncedAt: snapshot?.amapSyncedAt ?? null,
-    campusesWithin3kmCount: campusMetrics.campusesWithin3kmCount,
-    campusesWithin5kmCount: campusMetrics.campusesWithin5kmCount,
+    campusesWithin3kmCount: geoMetrics.campusesWithin3kmCount,
+    campusesWithin5kmCount: geoMetrics.campusesWithin5kmCount,
     competitorAvgPriceYuan: snapshot?.competitorAvgPriceYuan ?? null,
     district: catalogZone.district,
-    estimatedStudentsWithin5km: campusMetrics.estimatedStudentsWithin5km,
-    geohash: encodeGeohash(catalogZone.lat, catalogZone.lng, 6),
+    estimatedStudentsWithin5km: geoMetrics.estimatedStudentsWithin5km,
+    geohash: geoMetrics.geohash,
     groundPromoEaseScore: snapshot?.groundPromoEaseScore ?? null,
     landmarkSummary: catalogZone.landmarkSummary,
     lat: catalogZone.lat,
     lng: catalogZone.lng,
     name: catalogZone.name,
-    nearbyCampuses: campusMetrics.nearbyCampuses,
+    nearbyCampuses: geoMetrics.nearbyCampuses.slice(),
     officeCount: snapshot?.officeCount ?? catalogZone.baselineOfficeCount,
     opsNote: snapshot?.opsNote ?? "",
     opsUpdatedAt: snapshot?.opsUpdatedAt ?? null,
@@ -379,8 +349,8 @@ export const mergeZoneWithSnapshot = (
       snapshot?.petHospitalCount ?? catalogZone.baselinePetHospitalCount,
     petShopCount: snapshot?.petShopCount ?? catalogZone.baselinePetShopCount,
     poiSource: snapshot?.poiSource ?? "BASELINE",
-    rawStudentSupply3km: campusMetrics.rawStudentSupply3km,
-    rawStudentSupply5km: campusMetrics.rawStudentSupply5km,
+    rawStudentSupply3km: geoMetrics.rawStudentSupply3km,
+    rawStudentSupply5km: geoMetrics.rawStudentSupply5km,
     rentAffordabilityIndex: catalogZone.rentAffordabilityIndex,
     residentialCount:
       snapshot?.residentialCount ?? catalogZone.baselineResidentialCount,

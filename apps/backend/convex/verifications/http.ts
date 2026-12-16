@@ -5,7 +5,6 @@ import { createAppError } from "../lib/errors";
 import {
   createDomainRouter,
   getClientMetadata,
-  getCurrentUser,
   okData,
   parseJsonBody,
   parseOptionalJsonBody,
@@ -44,7 +43,7 @@ verificationsHttp.post(
   "/student/verification",
   requireUserMiddleware,
   async (c) => {
-    const user = getCurrentUser(c);
+    const user = c.var.currentUser;
     const body = await parseJsonBody(c, submitStudentVerificationSchema);
     const student = await c.env.runMutation(
       internal.verifications.ops.submitStudentVerification,
@@ -68,7 +67,7 @@ verificationsHttp.get(
   "/identity/verification",
   requireUserMiddleware,
   async (c) => {
-    const user = getCurrentUser(c);
+    const user = c.var.currentUser;
     const payload = await c.env.runQuery(
       internal.verifications.ops.getIdentityVerification,
       { userId: user._id },
@@ -98,7 +97,7 @@ verificationsHttp.post(
   "/identity/verification",
   requireUserMiddleware,
   async (c) => {
-    const user = getCurrentUser(c);
+    const user = c.var.currentUser;
     const body = await parseJsonBody(c, submitIdentityVerificationSchema);
     const meta = getClientMetadata(c);
     const verification = await c.env.runMutation(
@@ -132,7 +131,7 @@ verificationsHttp.post(
       );
     }
 
-    const user = getCurrentUser(c);
+    const user = c.var.currentUser;
     const body = await parseJsonBody(c, submitIdentityVerificationSchema);
     const meta = getClientMetadata(c);
     const now = Date.now();
@@ -194,7 +193,7 @@ verificationsHttp.post(
       throw createAppError("FACEID_NOT_CONFIGURED", "人脸核身服务暂未配置");
     }
 
-    const user = getCurrentUser(c);
+    const user = c.var.currentUser;
     const body = await parseOptionalJsonBody(c, completeFaceIdSchema);
     const session = await c.env.runQuery(
       internal.verifications.ops.resolveOwnedFaceIdSession,

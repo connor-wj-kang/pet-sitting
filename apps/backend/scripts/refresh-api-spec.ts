@@ -1,20 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 import { generateApiSpec } from "./generate-api-spec.ts";
 import {
-  ALL_EPHEMERAL_CONVEX_ENV_KEYS,
-  buildBinPath,
-  buildCleanConvexEnv,
-  createEphemeralConvexWorkspace,
+  buildLocalToolEnv,
   formatErrorExitCode,
   isExecutedDirectly,
-  prependEnvPath,
-  resolveBin,
   resolveMonorepoRoot,
-  resolveNodeModulesContext,
-  runCommandChecked,
+  runWithEphemeralConvexBackend,
 } from "./lib/workspace.ts";
 
 const SELF_PATH = fileURLToPath(import.meta.url);
@@ -41,14 +36,10 @@ const runRefresh = (): void => {
   const monorepoRoot =
     process.env.PET_SITTING_MONOREPO_ROOT || resolveMonorepoRoot(BACKEND_DIR);
   const generatedApiSpec = path.join(workDir, "api-spec.ts");
-  const binPath = buildBinPath(BACKEND_DIR, monorepoRoot);
-  const extraNodePath = process.env.PET_SITTING_EXTRA_NODE_PATH ?? "";
-
-  const env = buildCleanConvexEnv(process.env, undefined, {
-    ...(extraNodePath.length > 0
-      ? { NODE_PATH: prependEnvPath(extraNodePath, process.env.NODE_PATH) }
-      : {}),
-    PATH: prependEnvPath(binPath, process.env.PATH),
+  const env = buildLocalToolEnv({
+    backendDir: BACKEND_DIR,
+    extraNodePath: process.env.PET_SITTING_EXTRA_NODE_PATH ?? "",
+    monorepoRoot,
   });
 
   generateApiSpec({
@@ -73,94 +64,47 @@ const runRefresh = (): void => {
   );
 };
 
-const runOrchestrator = (): void => {
+const runOrchestrator = async (): Promise<void> => {
   const refreshPort = process.env.REFRESH_PORT ?? "3225";
   const refreshSiteProxyPort = process.env.REFRESH_SITE_PROXY_PORT ?? "3226";
-  const monorepoRoot = resolveMonorepoRoot(BACKEND_DIR);
-  const convexBin = resolveBin("convex", BACKEND_DIR, monorepoRoot);
 
-  if (!convexBin) {
-    throw new Error(
-      `Local Convex CLI not found under ${BACKEND_DIR}/node_modules/.bin/convex or ${monorepoRoot ?? "<monorepo-root>"}/node_modules/.bin/convex. Run 'npm ci' at the monorepo root first.`,
-    );
-  }
-
-  const { extraNodePath, rootNodeModules } = resolveNodeModulesContext(
-    BACKEND_DIR,
-    monorepoRoot,
-  );
-  const workDir = createEphemeralConvexWorkspace(
-    BACKEND_DIR,
-    rootNodeModules,
-    "pet-sitting-refresh-convex.",
-  );
-
-  try {
-    const env = buildCleanConvexEnv(
-      process.env,
-      ALL_EPHEMERAL_CONVEX_ENV_KEYS,
-      {
-        CONVEX_AGENT_MODE: "anonymous",
-        ...(extraNodePath.length > 0
-          ? { NODE_PATH: prependEnvPath(extraNodePath, process.env.NODE_PATH) }
-          : {}),
-        PET_SITTING_EXTRA_NODE_PATH: extraNodePath,
-        PET_SITTING_MONOREPO_ROOT: monorepoRoot ?? "",
-        PET_SITTING_NODE_BIN: process.execPath,
-        PET_SITTING_REFRESH_WORK_DIR: workDir,
-        PET_SITTING_SELF_PATH: SELF_PATH,
-      },
-    );
-
-    process.stdout.write(
-      `Refreshing convex/_generated/ and api-spec/api.ts via ephemeral Convex backend on http://127.0.0.1:${refreshPort}...\n`,
-    );
-
-    runCommandChecked(
-      convexBin,
-      [
-        "dev",
-        "--once",
-        "--typecheck",
-        "disable",
-        "--local-cloud-port",
-        refreshPort,
-        "--local-site-port",
-        refreshSiteProxyPort,
-        "--tail-logs",
-        "disable",
-        "--start",
-        '"$PET_SITTING_NODE_BIN" "$PET_SITTING_SELF_PATH" --internal-run',
-      ],
-      {
-        cwd: workDir,
-        env,
-        label: "convex dev --once",
-      },
-    );
-  } finally {
-    fs.rmSync(workDir, { force: true, recursive: true });
-  }
+  await runWithEphemeralConvexBackend({
+    backendDir: BACKEND_DIR,
+    cloudPort: refreshPort,
+    extraEnv: ({ workDir }) => ({
+      PET_SITTING_REFRESH_WORK_DIR: workDir,
+    }),
+    label: "convex dev --once",
+    selfPath: SELF_PATH,
+    sitePort: refreshSiteProxyPort,
+    startupMessage: `Refreshing convex/_generated/ and api-spec/api.ts via ephemeral Convex backend on http://127.0.0.1:${refreshPort}...`,
+    typecheck: "disable",
+    workspacePrefix: "pet-sitting-refresh-convex.",
+  });
 };
 
-const main = (): void => {
+const main = async (): Promise<void> => {
   try {
-    const argv = process.argv.slice(2);
-    if (argv[0] === "--internal-run") {
+    const { values } = parseArgs({
+      allowPositionals: false,
+      args: process.argv.slice(2),
+      options: {
+        help: { short: "h", type: "boolean" },
+        "internal-run": { type: "boolean" },
+      },
+    });
+
+    if (values["internal-run"]) {
       runRefresh();
       return;
     }
 
-    if (argv[0] === "-h" || argv[0] === "--help") {
+    if (values.help) {
       process.stdout.write(USAGE);
       return;
     }
 
-    if (argv.length > 0) {
-      throw new Error(`Unknown option: ${argv[0] ?? ""}`);
-    }
-
-    runOrchestrator();
+    await runOrchestrator();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     process.stderr.write(`ERROR: ${message}\n`);
@@ -169,5 +113,5 @@ const main = (): void => {
 };
 
 if (isExecutedDirectly(import.meta.url)) {
-  main();
+  await main();
 }

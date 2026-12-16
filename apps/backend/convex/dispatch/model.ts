@@ -1,7 +1,9 @@
 import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
 
+import { clampInt } from "../lib/db";
 import {
   DEFAULT_DISPATCH_RADIUS_KM,
   haversineDistanceKm,
@@ -110,6 +112,18 @@ const clamp = (value: number, min: number, max: number): number => {
   return Math.min(max, Math.max(min, value));
 };
 
+const readAt = (values: readonly number[], index: number): number => {
+  const value = values[index];
+
+  if (value === undefined) {
+    throw new RangeError(
+      `Hungarian matrix index out of bounds: ${String(index)}`,
+    );
+  }
+
+  return value;
+};
+
 const compareLex = (left: string, right: string): number => {
   if (left < right) {
     return -1;
@@ -131,16 +145,11 @@ export const round1 = (value: number): number => {
 };
 
 export const normalizeDispatchLimit = (limit: number | undefined): number => {
-  if (
-    limit === undefined ||
-    !Number.isInteger(limit) ||
-    limit <= 0 ||
-    limit > MAX_DISPATCH_LIMIT
-  ) {
-    return DEFAULT_DISPATCH_LIMIT;
-  }
-
-  return limit;
+  return clampInt(limit, {
+    defaultValue: DEFAULT_DISPATCH_LIMIT,
+    max: MAX_DISPATCH_LIMIT,
+    min: 1,
+  });
 };
 
 export const computeEdgeScore = (
@@ -316,7 +325,7 @@ const solveHungarian = (cost: readonly number[], size: number): number[] => {
 
     do {
       used[j0] = true;
-      const i0 = Number(p[j0]);
+      const i0 = readAt(p, j0);
       let delta = HUNGARIAN_INF;
       let j1 = 0;
 
@@ -326,37 +335,39 @@ const solveHungarian = (cost: readonly number[], size: number): number[] => {
         }
 
         const cur =
-          Number(cost[(i0 - 1) * size + (col - 1)]) -
-          Number(u[i0]) -
-          Number(v[col]);
+          readAt(cost, (i0 - 1) * size + (col - 1)) -
+          readAt(u, i0) -
+          readAt(v, col);
 
-        if (cur < Number(minv[col])) {
+        if (cur < readAt(minv, col)) {
           minv[col] = cur;
           way[col] = j0;
         }
 
-        if (Number(minv[col]) < delta) {
-          delta = Number(minv[col]);
+        const colMin = readAt(minv, col);
+
+        if (colMin < delta) {
+          delta = colMin;
           j1 = col;
         }
       }
 
       for (let col = 0; col <= size; col += 1) {
         if (used[col]) {
-          const matchedRow = Number(p[col]);
-          u[matchedRow] = Number(u[matchedRow]) + delta;
-          v[col] = Number(v[col]) - delta;
+          const matchedRow = readAt(p, col);
+          u[matchedRow] = readAt(u, matchedRow) + delta;
+          v[col] = readAt(v, col) - delta;
         } else {
-          minv[col] = Number(minv[col]) - delta;
+          minv[col] = readAt(minv, col) - delta;
         }
       }
 
       j0 = j1;
-    } while (Number(p[j0]) !== 0);
+    } while (readAt(p, j0) !== 0);
 
     do {
-      const j1 = Number(way[j0]);
-      p[j0] = Number(p[j1]);
+      const j1 = readAt(way, j0);
+      p[j0] = readAt(p, j1);
       j0 = j1;
     } while (j0 !== 0);
   }
@@ -364,7 +375,7 @@ const solveHungarian = (cost: readonly number[], size: number): number[] => {
   const assignment = new Array<number>(size).fill(-1);
 
   for (let col = 1; col <= size; col += 1) {
-    const matchedRow = Number(p[col]);
+    const matchedRow = readAt(p, col);
 
     if (matchedRow > 0) {
       assignment[matchedRow - 1] = col - 1;
@@ -422,7 +433,7 @@ export const runHungarianDispatch = <
   const selected: DispatchCandidate<TDemandId, TSupplyId>[] = [];
 
   for (const [row, demandId] of demandIds.entries()) {
-    const col = Number(assignment[row]);
+    const col = readAt(assignment, row);
     const supplyId = supplyIds[col];
 
     if (supplyId === undefined) {
@@ -489,5 +500,98 @@ export const enrichDispatchStrategy = (
     strategy: result.strategy,
     totalDistanceKm: result.totalDistanceKm,
     totalScore: result.totalScore,
+  };
+};
+
+export const compareAdminDispatch = async (
+  ctx: QueryCtx,
+  args: {
+    asOfMs: number;
+    limit?: number;
+  },
+) => {
+  const limit = normalizeDispatchLimit(args.limit);
+  const [rawTasks, rawStudents] = await Promise.all([
+    ctx.db
+      .query("tasks")
+      .withIndex("by_status_and_start_at", (q) => q.eq("status", "BIDDING"))
+      .order("asc")
+      .take(limit),
+    ctx.db
+      .query("users")
+      .withIndex("by_student_verified_and_account_and_student_status", (q) =>
+        q
+          .eq("studentVerified", true)
+          .eq("accountStatus", "ACTIVE")
+          .eq("studentStatus", "VERIFIED"),
+      )
+      .order("desc")
+      .take(limit * 2),
+  ]);
+
+  const demands: DispatchDemand<Id<"tasks">>[] = [];
+  const taskCommunities = new Map<Id<"tasks">, string>();
+
+  for (const task of rawTasks) {
+    if (
+      task.bidDeadlineAt <= args.asOfMs ||
+      task.latitude === null ||
+      task.longitude === null ||
+      !isValidCoord(task.latitude, task.longitude)
+    ) {
+      continue;
+    }
+
+    demands.push({
+      id: task._id,
+      latitude: task.latitude,
+      longitude: task.longitude,
+    });
+    taskCommunities.set(task._id, task.community);
+  }
+
+  const supplies: DispatchSupply<Id<"users">>[] = [];
+  const studentNames = new Map<Id<"users">, string>();
+
+  for (const student of rawStudents) {
+    if (
+      (student.verificationExpiresAt !== null &&
+        student.verificationExpiresAt <= args.asOfMs) ||
+      student.serviceLatitude === null ||
+      student.serviceLongitude === null ||
+      !isValidCoord(student.serviceLatitude, student.serviceLongitude)
+    ) {
+      continue;
+    }
+
+    supplies.push({
+      doneCount: student.doneCount,
+      id: student._id,
+      latitude: student.serviceLatitude,
+      longitude: student.serviceLongitude,
+      rating: student.rating,
+    });
+    studentNames.set(student._id, student.name);
+  }
+
+  const comparison = compareDispatchStrategies({
+    demands,
+    radiusKm: DEFAULT_DISPATCH_RADIUS_KM,
+    supplies,
+  });
+
+  return {
+    candidateEdges: comparison.candidateEdges,
+    greedy: enrichDispatchStrategy(
+      comparison.greedy,
+      taskCommunities,
+      studentNames,
+    ),
+    km: enrichDispatchStrategy(comparison.km, taskCommunities, studentNames),
+    radiusKm: comparison.radiusKm,
+    readOnly: comparison.readOnly,
+    scoreGap: comparison.scoreGap,
+    studentCount: comparison.studentCount,
+    taskCount: comparison.taskCount,
   };
 };

@@ -8,13 +8,6 @@ import {
   readZhipuStringField,
 } from "./zhipu";
 
-const jsonResponse = (body: unknown, status = 200): Response => {
-  return new Response(JSON.stringify(body), {
-    headers: { "Content-Type": "application/json" },
-    status,
-  });
-};
-
 describe("lib/zhipu", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -85,7 +78,7 @@ describe("lib/zhipu", () => {
       config,
       { model: "glm-4-flash" },
       async () =>
-        jsonResponse({
+        Response.json({
           choices: [{ message: { content: '  {"decision":"APPROVE"}  ' } }],
         }),
     );
@@ -100,24 +93,31 @@ describe("lib/zhipu", () => {
       ),
     ).rejects.toThrow(/invalid JSON/);
     await expect(
-      callZhipuChat(config, {}, async () => jsonResponse("scalar", 200)),
+      callZhipuChat(config, {}, async () =>
+        Response.json("scalar", { status: 200 }),
+      ),
     ).rejects.toThrow(/invalid payload/);
     await expect(
       callZhipuChat(config, {}, async () =>
-        jsonResponse({ error: { message: "rate limited" } }, 429),
+        Response.json({ error: { message: "rate limited" } }, { status: 429 }),
       ),
     ).rejects.toThrow(/rate limited/);
     await expect(
       callZhipuChat(config, {}, async () =>
-        jsonResponse({ detail: "bad" }, 502),
+        Response.json({ detail: "bad" }, { status: 502 }),
       ),
     ).rejects.toThrow(/zhipu API error \(502\)/);
     await expect(
-      callZhipuChat(config, {}, async () => jsonResponse({ choices: [] }, 200)),
+      callZhipuChat(config, {}, async () =>
+        Response.json({ choices: [] }, { status: 200 }),
+      ),
     ).rejects.toThrow(/no choices/);
     await expect(
       callZhipuChat(config, {}, async () =>
-        jsonResponse({ choices: [{ message: { content: "   " } }] }, 200),
+        Response.json(
+          { choices: [{ message: { content: "   " } }] },
+          { status: 200 },
+        ),
       ),
     ).rejects.toThrow(/empty message content/);
 

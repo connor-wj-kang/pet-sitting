@@ -2,6 +2,11 @@ import type { Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { ExpiredPendingPayment } from "./validators";
 
+import { batchGetById, clampInt } from "../../lib/db";
+import {
+  releaseStudentSlotsTx,
+  transitionOrderBidsTx,
+} from "../../orders/model/constants";
 import { closePaymentsForOrderTx } from "./payments";
 
 const REOPEN_BID_EXTENSION_MS = 30 * 60 * 1000;
@@ -14,8 +19,11 @@ export const listExpiredPendingPaymentsQuery = async (
     now: number;
   },
 ): Promise<ExpiredPendingPayment[]> => {
-  const clampedLimit =
-    params.limit <= 0 ? 50 : Math.max(1, Math.min(params.limit, 100));
+  const clampedLimit = clampInt(params.limit <= 0 ? undefined : params.limit, {
+    defaultValue: 50,
+    max: 100,
+    min: 1,
+  });
   const tasks = await ctx.db
     .query("tasks")
     .withIndex("by_status_and_pay_deadline_at", (q) =>
@@ -27,50 +35,50 @@ export const listExpiredPendingPaymentsQuery = async (
     .order("asc")
     .take(clampedLimit);
 
-  const items: ExpiredPendingPayment[] = [];
+  const tasksWithOrders = tasks.flatMap((task) =>
+    task.orderId !== null ? [{ orderId: task.orderId, task }] : [],
+  );
+  const ordersById = await batchGetById(
+    ctx.db,
+    "orders",
+    tasksWithOrders.map((entry) => entry.orderId),
+  );
+  const unpaidCandidates = tasksWithOrders.flatMap(({ orderId, task }) => {
+    const order = ordersById.get(orderId);
 
-  for (const task of tasks) {
-    if (task.orderId === null) {
-      continue;
-    }
+    return order !== undefined && order.status === "UNPAID"
+      ? [{ orderId: order._id, taskId: task._id }]
+      : [];
+  });
+  const latestPayments = await Promise.all(
+    unpaidCandidates.map(
+      async ({ orderId }) =>
+        await ctx.db
+          .query("payments")
+          .withIndex("by_order_id", (q) => q.eq("orderId", orderId))
+          .order("desc")
+          .first(),
+    ),
+  );
 
-    const order = await ctx.db.get("orders", task.orderId);
-
-    if (order === null || order.status !== "UNPAID") {
-      continue;
-    }
-
-    const payment = await ctx.db
-      .query("payments")
-      .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
-      .order("desc")
-      .first();
-
-    items.push({
-      orderId: order._id,
-      outTradeNo: payment?.outTradeNo ?? "",
-      taskId: task._id,
-    });
-  }
-
-  return items;
+  return unpaidCandidates.map((candidate, index) => ({
+    orderId: candidate.orderId,
+    outTradeNo: latestPayments[index]?.outTradeNo ?? "",
+    taskId: candidate.taskId,
+  }));
 };
 
-export const expirePendingPaymentResultTx = async (
+export const expirePendingPaymentTx = async (
   ctx: MutationCtx,
   params: {
     now: number;
     orderId: Id<"orders">;
   },
-): Promise<{
-  expired: boolean;
-  outTradeNo: null | string;
-  reopened: boolean;
-}> => {
+): Promise<boolean> => {
   const order = await ctx.db.get("orders", params.orderId);
 
   if (order === null || order.status !== "UNPAID") {
-    return { expired: false, outTradeNo: null, reopened: false };
+    return false;
   }
 
   const task = await ctx.db.get("tasks", order.taskId);
@@ -80,13 +88,13 @@ export const expirePendingPaymentResultTx = async (
     task.status !== "PENDING_PAYMENT" ||
     task.orderId !== order._id
   ) {
-    return { expired: false, outTradeNo: null, reopened: false };
+    return false;
   }
 
   const payDeadline = task.payDeadlineAt ?? null;
 
   if (payDeadline === null || params.now < payDeadline) {
-    return { expired: false, outTradeNo: null, reopened: false };
+    return false;
   }
 
   await ctx.db.patch("orders", order._id, {
@@ -94,17 +102,8 @@ export const expirePendingPaymentResultTx = async (
     status: "CANCELLED",
   });
 
-  const closedOutTradeNo = await closePaymentsForOrderTx(
-    ctx,
-    order._id,
-    params.now,
-  );
-
-  for await (const slot of ctx.db
-    .query("studentSlots")
-    .withIndex("by_order_id", (q) => q.eq("orderId", order._id))) {
-    await ctx.db.delete("studentSlots", slot._id);
-  }
+  await closePaymentsForOrderTx(ctx, order._id, params.now);
+  await releaseStudentSlotsTx(ctx, order._id);
 
   for await (const visit of ctx.db
     .query("taskVisits")
@@ -125,21 +124,15 @@ export const expirePendingPaymentResultTx = async (
       status: "BIDDING",
       winnerBidId: null,
     });
+    await transitionOrderBidsTx(
+      ctx,
+      task._id,
+      ["WON", "INVALIDATED"],
+      "ACTIVE",
+      params.now,
+    );
 
-    for (const status of ["WON", "INVALIDATED"] as const) {
-      for await (const bid of ctx.db
-        .query("bids")
-        .withIndex("by_task_id_and_status", (q) =>
-          q.eq("taskId", task._id).eq("status", status),
-        )) {
-        await ctx.db.patch("bids", bid._id, {
-          status: "ACTIVE",
-          updatedAt: params.now,
-        });
-      }
-    }
-
-    return { expired: true, outTradeNo: closedOutTradeNo, reopened: true };
+    return true;
   }
 
   await ctx.db.patch("tasks", task._id, {
@@ -160,72 +153,5 @@ export const expirePendingPaymentResultTx = async (
     }
   }
 
-  return { expired: true, outTradeNo: closedOutTradeNo, reopened: false };
-};
-
-export const expirePendingPaymentTx = async (
-  ctx: MutationCtx,
-  params: {
-    now: number;
-    orderId: Id<"orders">;
-  },
-): Promise<boolean> => {
-  const result = await expirePendingPaymentResultTx(ctx, params);
-
-  return result.expired;
-};
-
-export const expireOverduePendingPaymentsBatchTx = async (
-  ctx: MutationCtx,
-  now: number,
-  batchSize = 50,
-): Promise<{ expired: number; hasMore: boolean; outTradeNos: string[] }> => {
-  const dueTasks = await ctx.db
-    .query("tasks")
-    .withIndex("by_status_and_pay_deadline_at", (q) =>
-      q
-        .eq("status", "PENDING_PAYMENT")
-        .gt("payDeadlineAt", 0)
-        .lte("payDeadlineAt", now),
-    )
-    .take(batchSize + 1);
-
-  const hasMore = dueTasks.length > batchSize;
-  const batch = dueTasks.slice(0, batchSize);
-  let expired = 0;
-  const outTradeNos: string[] = [];
-
-  for (const task of batch) {
-    if (task.orderId === null) {
-      await ctx.db.patch("tasks", task._id, {
-        payDeadlineAt: null,
-        status: "EXPIRED",
-      });
-      continue;
-    }
-
-    const result = await expirePendingPaymentResultTx(ctx, {
-      now,
-      orderId: task.orderId,
-    });
-
-    if (result.expired) {
-      expired += 1;
-
-      if (result.outTradeNo !== null) {
-        outTradeNos.push(result.outTradeNo);
-      }
-    } else {
-      const linkedOrder = await ctx.db.get("orders", task.orderId);
-
-      await ctx.db.patch("tasks", task._id, {
-        payDeadlineAt: null,
-        ...(linkedOrder === null
-          ? { orderId: null, status: "EXPIRED" as const, winnerBidId: null }
-          : {}),
-      });
-    }
-  }
-
-  return { expired, hasMore, outTradeNos };
+  return true;
 };

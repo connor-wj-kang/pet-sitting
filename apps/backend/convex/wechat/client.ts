@@ -1,6 +1,9 @@
+import { z } from "zod";
+
 import type { ActionCtx } from "../_generated/server";
 
 import { internal } from "../_generated/api";
+import { env } from "../_generated/server";
 
 export type FetchLike = (
   input: string | URL,
@@ -19,52 +22,72 @@ export const WECHAT_HTTP_TIMEOUT_MS = 8_000;
 
 const DEFAULT_TOKEN_EXPIRES_IN_SEC = 7_200;
 
-export const isWeChatRecord = (
-  value: unknown,
-): value is Record<string, unknown> => {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-};
+export const weChatJsonRecordSchema = z.record(z.string(), z.unknown());
 
-export const readWeChatStringField = (
-  record: Record<string, unknown>,
-  keys: readonly string[],
-): string => {
-  for (const key of keys) {
-    const raw = record[key];
+export const weChatStringSchema = z
+  .union([z.string(), z.number().finite()])
+  .transform((value) => String(value).trim())
+  .catch("");
 
-    if (typeof raw === "string") {
-      return raw.trim();
-    }
+export const weChatIntSchema = z
+  .union([
+    z
+      .number()
+      .finite()
+      .transform((value) => Math.trunc(value)),
+    z
+      .string()
+      .transform((value) => Number.parseInt(value.trim(), 10))
+      .refine((value) => Number.isFinite(value)),
+  ])
+  .catch(0);
 
-    if (typeof raw === "number" && Number.isFinite(raw)) {
-      return String(raw);
-    }
+export const weChatApiStatusSchema = z.object({
+  errcode: weChatIntSchema,
+  errmsg: weChatStringSchema,
+});
+
+const weChatAccessTokenResponseSchema = z.object({
+  access_token: weChatStringSchema,
+  errcode: weChatIntSchema,
+  errmsg: weChatStringSchema,
+  expires_in: weChatIntSchema,
+});
+
+export const parseWeChatClientConfig = (source: {
+  apiBaseUrl?: string;
+  appId?: string;
+  appSecret?: string;
+}): null | WeChatClientConfig => {
+  const appId = (source.appId ?? "").trim();
+  const appSecret = (source.appSecret ?? "").trim();
+
+  if (appId.length === 0 || appSecret.length === 0) {
+    return null;
   }
 
-  return "";
+  const rawBaseUrl = (source.apiBaseUrl ?? "").trim().replace(/\/+$/u, "");
+
+  return {
+    apiBaseUrl:
+      rawBaseUrl.length > 0 ? rawBaseUrl : DEFAULT_WECHAT_API_BASE_URL,
+    appId,
+    appSecret,
+  };
 };
 
-export const readWeChatIntField = (
-  record: Record<string, unknown>,
-  keys: readonly string[],
-): number => {
-  for (const key of keys) {
-    const raw = record[key];
+export const readWeChatAppConfigFromEnv = (
+  ...preferredBaseUrls: (string | undefined)[]
+): null | WeChatClientConfig => {
+  const apiBaseUrl = preferredBaseUrls.find(
+    (candidate) => (candidate ?? "").trim().length > 0,
+  );
 
-    if (typeof raw === "number" && Number.isFinite(raw)) {
-      return Math.trunc(raw);
-    }
-
-    if (typeof raw === "string" && raw.trim().length > 0) {
-      const parsed = Number.parseInt(raw.trim(), 10);
-
-      if (Number.isFinite(parsed)) {
-        return parsed;
-      }
-    }
-  }
-
-  return 0;
+  return parseWeChatClientConfig({
+    apiBaseUrl,
+    appId: env.WECHAT_APP_ID,
+    appSecret: env.WECHAT_APP_SECRET,
+  });
 };
 
 export const isInvalidWeChatTokenErrcode = (errcode: number): boolean => {
@@ -77,19 +100,10 @@ export const fetchWeChatWithTimeout = async (
   init: RequestInit,
   timeoutMs = WECHAT_HTTP_TIMEOUT_MS,
 ): Promise<Response> => {
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, timeoutMs);
-
-  try {
-    return await fetchFn(url, {
-      ...init,
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timer);
-  }
+  return await fetchFn(url, {
+    ...init,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
 };
 
 export const getWeChatAccessToken = async (
@@ -128,33 +142,31 @@ export const getWeChatAccessToken = async (
     );
   }
 
-  const parsed: unknown = await response.json();
+  const rawRecord = weChatJsonRecordSchema.safeParse(await response.json());
 
-  if (!isWeChatRecord(parsed)) {
+  if (!rawRecord.success) {
     throw new Error("decode wechat access token: response is not an object");
   }
 
-  const accessToken = readWeChatStringField(parsed, ["access_token"]);
+  const parsed = weChatAccessTokenResponseSchema.parse(rawRecord.data);
 
-  if (accessToken.length === 0) {
-    const errcode = readWeChatIntField(parsed, ["errcode"]);
-    const errmsg = readWeChatStringField(parsed, ["errmsg"]);
-
-    throw new Error(`wechat access token failed: ${String(errcode)} ${errmsg}`);
+  if (parsed.access_token.length === 0) {
+    throw new Error(
+      `wechat access token failed: ${String(parsed.errcode)} ${parsed.errmsg}`,
+    );
   }
 
-  const rawExpiresIn = readWeChatIntField(parsed, ["expires_in"]);
   const expiresInSec =
-    rawExpiresIn > 0 ? rawExpiresIn : DEFAULT_TOKEN_EXPIRES_IN_SEC;
+    parsed.expires_in > 0 ? parsed.expires_in : DEFAULT_TOKEN_EXPIRES_IN_SEC;
 
   await ctx.runMutation(internal.wechat.ops.upsertWeChatToken, {
-    accessToken,
+    accessToken: parsed.access_token,
     expiresAt: nowMs + expiresInSec * 1000,
     key: WECHAT_TOKEN_CACHE_KEY,
     now: nowMs,
   });
 
-  return accessToken;
+  return parsed.access_token;
 };
 
 export const callWeChatApiWithTokenRetry = async (
@@ -194,15 +206,15 @@ export const callWeChatApiWithTokenRetry = async (
       );
     }
 
-    const parsed: unknown = await response.json();
+    const parsed = weChatJsonRecordSchema.safeParse(await response.json());
 
-    if (!isWeChatRecord(parsed)) {
+    if (!parsed.success) {
       throw new Error(
         `decode ${options.errorLabel} response: payload is not an object`,
       );
     }
 
-    return parsed;
+    return parsed.data;
   };
 
   const firstToken = await getWeChatAccessToken(
@@ -213,7 +225,7 @@ export const callWeChatApiWithTokenRetry = async (
     timeoutMs,
   );
   const firstResponse = await postOnce(firstToken);
-  const errcode = readWeChatIntField(firstResponse, ["errcode"]);
+  const { errcode } = weChatApiStatusSchema.parse(firstResponse);
 
   if (isInvalidWeChatTokenErrcode(errcode)) {
     await ctx.runMutation(internal.wechat.ops.invalidateWeChatToken, {

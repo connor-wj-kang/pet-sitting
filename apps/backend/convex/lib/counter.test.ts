@@ -4,7 +4,6 @@ import { createTestConvex, createTestUserSession } from "../test.setup";
 import {
   clearAllCommunityHugCounters,
   communityHugCounterKey,
-  resetCommunityHugCounter,
   shardedCounter,
 } from "./counter";
 
@@ -73,7 +72,7 @@ describe("lib/counter", () => {
       await shardedCounter.dec(ctx, keyA);
       expect(await shardedCounter.count(ctx, keyA)).toBe(4);
 
-      await resetCommunityHugCounter(ctx, postA);
+      await shardedCounter.reset(ctx, keyA);
       expect(await shardedCounter.count(ctx, keyA)).toBe(0);
 
       await shardedCounter.add(ctx, keyA, 2);

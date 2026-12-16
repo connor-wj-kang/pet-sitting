@@ -1,11 +1,16 @@
-import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { TestConvexInstance } from "../test.setup";
 
 import { api, internal } from "../_generated/api";
-import { createTestConvex, signUpTestAdmin } from "../test.setup";
+import { createPiiKeySet, encryptPii } from "../lib/piiCrypto";
+import {
+  createTestConvex,
+  expectConvexError,
+  seedUser as seedBaseUser,
+  signUpTestAdmin,
+} from "../test.setup";
 
 type SeedIdentityOverrides = Partial<
   Omit<Doc<"identityVerifications">, "_creationTime" | "_id">
@@ -15,60 +20,26 @@ type SeedStudentOverrides = Partial<
   Omit<Doc<"studentVerifications">, "_creationTime" | "_id">
 >;
 
-type SeedUserOverrides = Partial<Omit<Doc<"users">, "_creationTime" | "_id">>;
+type SeedUserOverrides = Parameters<typeof seedBaseUser>[1];
 
 const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
-
-const expectConvexError = async (
-  promise: Promise<unknown>,
-  expected: { code: string; message: string },
-): Promise<void> => {
-  try {
-    await promise;
-    expect.unreachable("Expected ConvexError to be thrown");
-  } catch (error) {
-    expect(error).toBeInstanceOf(ConvexError);
-    expect((error as ConvexError<typeof expected>).data).toEqual(expected);
-  }
-};
 
 const seedUser = async (
   t: TestConvexInstance,
   overrides: SeedUserOverrides = {},
 ): Promise<Id<"users">> => {
-  return await t.run(async (ctx) => {
-    const now = Date.now();
-
-    return await ctx.db.insert("users", {
-      acceptedCategories: ["FEEDING"],
-      accountStatus: "ACTIVE",
-      avatarStorageId: null,
-      avatarUrl: "",
-      disabledAt: null,
-      disabledReason: "",
-      doneCount: 0,
-      earlyBird: false,
-      earlyBirdQuota: 10,
-      earlyBirdUsed: 0,
-      intro: "",
-      locationUpdatedAt: null,
+  return await seedBaseUser(
+    t,
+    {
       maxDogWeightKg: 25,
-      name: "测试用户",
-      openId: `openid_${Math.random().toString(36).slice(2, 10)}`,
-      ownerVerified: false,
       phoneMask: "138****8000",
       rating: 5,
       school: "原始高校",
-      serviceLatitude: null,
-      serviceLongitude: null,
-      serviceRadiusKm: 5,
       studentStatus: "PENDING",
-      studentVerified: false,
-      updatedAt: now,
-      verificationExpiresAt: null,
       ...overrides,
-    });
-  });
+    },
+    { useTriggers: false },
+  );
 };
 
 const seedStudentVerification = async (
@@ -130,6 +101,7 @@ const seedIdentityVerification = async (
 
 describe("verifications admin and ops", () => {
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 
@@ -142,7 +114,7 @@ describe("verifications admin and ops", () => {
     const unauthorized = {
       code: "UNAUTHORIZED",
       message: "请先登录管理后台",
-    };
+    } as const;
 
     await expectConvexError(
       t.query(api.verifications.admin.listStudentVerifications, {
@@ -995,6 +967,68 @@ describe("verifications admin and ops", () => {
     expect(snapshot.futureUser).toMatchObject({
       studentStatus: "VERIFIED",
       studentVerified: true,
+    });
+  });
+
+  test("skips decrypting idNumber during list and review when idNumberMask is already stored", async () => {
+    const encryptionKey =
+      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    vi.stubEnv("PII_ENCRYPTION_KEY", encryptionKey);
+
+    const t = createTestConvex();
+    const { asAdmin } = await signUpTestAdmin(t);
+    const keySet = await createPiiKeySet(encryptionKey);
+    const encryptedName = await encryptPii(
+      "identity_verifications.real_name",
+      "林晓芸",
+      keySet,
+    );
+
+    const userApprove = await seedUser(t, { name: "免解密主人甲" });
+    const userReject = await seedUser(t, { name: "免解密主人乙" });
+
+    const approveId = await seedIdentityVerification(t, userApprove, {
+      idNumber: "enc:v1:corrupted_ciphertext_must_not_be_decrypted",
+      idNumberMask: "110***********002X",
+      realName: encryptedName,
+    });
+    const rejectId = await seedIdentityVerification(t, userReject, {
+      idNumber: "enc:v1:corrupted_ciphertext_must_not_be_decrypted",
+      idNumberMask: "310***********6789",
+      realName: encryptedName,
+    });
+
+    const list = await asAdmin.query(
+      api.verifications.admin.listIdentityVerifications,
+      { paginationOpts: { cursor: null, numItems: 10 }, status: "PENDING" },
+    );
+    expect(list.page).toHaveLength(2);
+    expect(list.page[0]).toMatchObject({
+      idNumberMask: "110***********002X",
+      realNameMasked: "林*芸",
+      userName: "免解密主人甲",
+    });
+
+    const approved = await asAdmin.mutation(
+      api.verifications.admin.approveIdentityVerification,
+      { id: approveId },
+    );
+    expect(approved).toMatchObject({
+      idNumberMask: "110***********002X",
+      realNameMasked: "林*芸",
+      status: "VERIFIED",
+      userName: "免解密主人甲",
+    });
+
+    const rejected = await asAdmin.mutation(
+      api.verifications.admin.rejectIdentityVerification,
+      { id: rejectId, reason: "资料不清" },
+    );
+    expect(rejected).toMatchObject({
+      idNumberMask: "310***********6789",
+      realNameMasked: "林*芸",
+      status: "REJECTED",
+      userName: "免解密主人乙",
     });
   });
 });

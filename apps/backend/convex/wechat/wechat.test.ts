@@ -1,7 +1,7 @@
 import type { FunctionReference } from "convex/server";
 
 import { getFunctionName } from "convex/server";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { ActionCtx } from "../_generated/server";
 import type { FetchLike } from "./client";
@@ -13,17 +13,13 @@ import {
   fetchWeChatWithTimeout,
   getWeChatAccessToken,
   isInvalidWeChatTokenErrcode,
-  isWeChatRecord,
-  readWeChatIntField,
-  readWeChatStringField,
+  parseWeChatClientConfig,
+  readWeChatAppConfigFromEnv,
+  weChatApiStatusSchema,
+  weChatIntSchema,
+  weChatJsonRecordSchema,
+  weChatStringSchema,
 } from "./client";
-
-const jsonResponse = (body: unknown, status = 200): Response => {
-  return new Response(JSON.stringify(body), {
-    headers: { "Content-Type": "application/json" },
-    status,
-  });
-};
 
 const BASE_CONFIG = {
   apiBaseUrl: "https://wx.test",
@@ -107,19 +103,52 @@ describe("wechat/ops token cache mutations and queries", () => {
 });
 
 describe("wechat/client shared V8 access-token and API retry helpers", () => {
-  test("parses record fields, token error codes, and aborts timed-out requests", async () => {
-    expect(isWeChatRecord({ ok: true })).toBe(true);
-    expect(isWeChatRecord([])).toBe(false);
-    expect(isWeChatRecord(null)).toBe(false);
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
 
-    expect(readWeChatStringField({ a: "  hi ", b: 123 }, ["a"])).toBe("hi");
-    expect(readWeChatStringField({ b: 123 }, ["a", "b"])).toBe("123");
-    expect(readWeChatStringField({ c: false }, ["c"])).toBe("");
+  test("parses Zod schemas, client config, token error codes, and aborts timed-out requests", async () => {
+    expect(weChatJsonRecordSchema.safeParse({ ok: true }).success).toBe(true);
+    expect(weChatJsonRecordSchema.safeParse([]).success).toBe(false);
+    expect(weChatJsonRecordSchema.safeParse(null).success).toBe(false);
 
-    expect(readWeChatIntField({ code: 42.9 }, ["code"])).toBe(42);
-    expect(readWeChatIntField({ code: " 40001 " }, ["code"])).toBe(40001);
-    expect(readWeChatIntField({ code: "not-int" }, ["code"])).toBe(0);
-    expect(readWeChatIntField({}, ["code"])).toBe(0);
+    expect(weChatStringSchema.parse("  hi ")).toBe("hi");
+    expect(weChatStringSchema.parse(123)).toBe("123");
+    expect(weChatStringSchema.parse(false)).toBe("");
+
+    expect(weChatIntSchema.parse(42.9)).toBe(42);
+    expect(weChatIntSchema.parse(" 40001 ")).toBe(40001);
+    expect(weChatIntSchema.parse("not-int")).toBe(0);
+    expect(weChatIntSchema.parse(undefined)).toBe(0);
+
+    expect(
+      weChatApiStatusSchema.parse({ errcode: "40001", errmsg: "x" }),
+    ).toEqual({ errcode: 40001, errmsg: "x" });
+
+    expect(parseWeChatClientConfig({})).toBeNull();
+    expect(
+      parseWeChatClientConfig({
+        apiBaseUrl: "https://proxy.wx.test///",
+        appId: " wx1 ",
+        appSecret: " sec1 ",
+      }),
+    ).toEqual({
+      apiBaseUrl: "https://proxy.wx.test",
+      appId: "wx1",
+      appSecret: "sec1",
+    });
+
+    vi.stubEnv("WECHAT_APP_ID", "");
+    vi.stubEnv("WECHAT_APP_SECRET", "");
+    expect(readWeChatAppConfigFromEnv()).toBeNull();
+
+    vi.stubEnv("WECHAT_APP_ID", "wx-env");
+    vi.stubEnv("WECHAT_APP_SECRET", "sec-env");
+    expect(readWeChatAppConfigFromEnv("   ", "https://alt.wx.test/")).toEqual({
+      apiBaseUrl: "https://alt.wx.test",
+      appId: "wx-env",
+      appSecret: "sec-env",
+    });
 
     expect(isInvalidWeChatTokenErrcode(40001)).toBe(true);
     expect(isInvalidWeChatTokenErrcode(42001)).toBe(true);
@@ -162,7 +191,7 @@ describe("wechat/client shared V8 access-token and API retry helpers", () => {
       if (target.includes("/cgi-bin/token")) {
         tokenCalls += 1;
 
-        return jsonResponse({
+        return Response.json({
           access_token: `live-tok-${String(tokenCalls)}`,
           expires_in: tokenCalls === 1 ? 0 : 7200,
         });
@@ -171,10 +200,10 @@ describe("wechat/client shared V8 access-token and API retry helpers", () => {
       apiCalls += 1;
 
       if (apiCalls === 1) {
-        return jsonResponse({ errcode: 40001, errmsg: "expired token" });
+        return Response.json({ errcode: 40001, errmsg: "expired token" });
       }
 
-      return jsonResponse({ errcode: 0, errmsg: "ok", trace_id: "tr-1" });
+      return Response.json({ errcode: 0, errmsg: "ok", trace_id: "tr-1" });
     };
 
     const firstResult = await callWeChatApiWithTokenRetry(
@@ -263,13 +292,13 @@ describe("wechat/client shared V8 access-token and API retry helpers", () => {
 
     await expect(
       getWeChatAccessToken(mockCtx, BASE_CONFIG, now, async () =>
-        jsonResponse("not-object"),
+        Response.json("not-object"),
       ),
     ).rejects.toThrow(/not an object/);
 
     await expect(
       getWeChatAccessToken(mockCtx, BASE_CONFIG, now, async () =>
-        jsonResponse({ errcode: 40013, errmsg: "invalid appid" }),
+        Response.json({ errcode: 40013, errmsg: "invalid appid" }),
       ),
     ).rejects.toThrow(/40013 invalid appid/);
 
@@ -300,7 +329,7 @@ describe("wechat/client shared V8 access-token and API retry helpers", () => {
           payload: {},
         },
         now,
-        async () => jsonResponse([]),
+        async () => Response.json([]),
       ),
     ).rejects.toThrow(
       /decode wechat subscribe response: payload is not an object/,
@@ -317,10 +346,10 @@ describe("wechat/client shared V8 access-token and API retry helpers", () => {
       now,
       async (url) => {
         if (String(url).includes("/cgi-bin/token")) {
-          return jsonResponse({ access_token: "refreshed", expires_in: 7200 });
+          return Response.json({ access_token: "refreshed", expires_in: 7200 });
         }
 
-        return jsonResponse({ errcode: 42001, errmsg: "expired" });
+        return Response.json({ errcode: 42001, errmsg: "expired" });
       },
     );
 

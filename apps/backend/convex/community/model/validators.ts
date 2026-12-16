@@ -1,11 +1,15 @@
 import type { Infer } from "convex/values";
 
+import { literals } from "convex-helpers/validators";
 import { v } from "convex/values";
+import { z } from "zod";
 
 import type { Doc } from "../../_generated/dataModel";
 
+import { clampInt } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { charLength } from "../../lib/text";
+import schema from "../../schema";
 import {
   communityModerationStatusValidator,
   communityRiskLevelValidator,
@@ -63,31 +67,31 @@ export const RISK_PRIORITY: Record<CommunityRiskLevel, number> = {
   MEDIUM: 1,
 };
 
-export const communityMoodValidator = v.union(
-  v.literal("ANNIVERSARY"),
-  v.literal("BIRTHDAY"),
-  v.literal("DAILY"),
-  v.literal("HAPPY"),
-  v.literal("LOW"),
-  v.literal("SAD"),
-  v.literal("SICK"),
+export const communityMoodValidator = literals(
+  "ANNIVERSARY",
+  "BIRTHDAY",
+  "DAILY",
+  "HAPPY",
+  "LOW",
+  "SAD",
+  "SICK",
 );
 
 export type CommunityMood = Infer<typeof communityMoodValidator>;
 
-export const machineVerdictValidator = v.union(
-  v.literal("PASS"),
-  v.literal("REVIEW"),
-  v.literal("RISKY"),
-  v.literal("UNKNOWN"),
+export const machineVerdictValidator = literals(
+  "PASS",
+  "REVIEW",
+  "RISKY",
+  "UNKNOWN",
 );
 
 export type MachineVerdict = Infer<typeof machineVerdictValidator>;
 
-export const aiModerationDecisionValidator = v.union(
-  v.literal("APPROVE"),
-  v.literal("MANUAL_REVIEW"),
-  v.literal("REJECT"),
+export const aiModerationDecisionValidator = literals(
+  "APPROVE",
+  "MANUAL_REVIEW",
+  "REJECT",
 );
 
 export type AiModerationDecision = Infer<typeof aiModerationDecisionValidator>;
@@ -145,28 +149,14 @@ export const submissionImageInfoValidator = v.object({
 
 export type SubmissionImageInfo = Infer<typeof submissionImageInfoValidator>;
 
-export const adminCommunityPostItemValidator = v.object({
-  _creationTime: v.number(),
-  _id: v.id("communityPosts"),
-  authorAvatarUrl: v.union(v.string(), v.null()),
-  authorId: v.id("users"),
-  authorName: v.string(),
-  content: v.string(),
-  hugCount: v.number(),
-  milestoneText: v.string(),
-  moderationReason: v.string(),
-  moderationRisk: communityRiskLevelValidator,
-  moderationStatus: communityModerationStatusValidator,
-  mood: v.string(),
-  petBreed: v.string(),
-  petName: v.string(),
-  resolvedImageUrls: v.array(v.string()),
-  reviewedAt: v.union(v.number(), v.null()),
-  reviewedBy: v.string(),
-  reviewNote: v.string(),
-  riskPriority: v.number(),
-  visibility: communityVisibilityValidator,
-});
+export const adminCommunityPostItemValidator = schema
+  .doc("communityPosts")
+  .omit("aiReviewStatus", "imageStorageIds", "imageUrls", "petId")
+  .extend({
+    authorAvatarUrl: v.union(v.string(), v.null()),
+    authorName: v.string(),
+    resolvedImageUrls: v.array(v.string()),
+  });
 
 export type AdminCommunityPostItem = Infer<
   typeof adminCommunityPostItemValidator
@@ -189,11 +179,17 @@ export const postForMachineReviewValidator = v.object({
   postId: v.id("communityPosts"),
 });
 
+export type PostForMachineReview = Infer<typeof postForMachineReviewValidator>;
+
 export const applyMachineTextReviewResultValidator = v.object({
   needsImages: v.boolean(),
   post: communityPostViewValidator,
   submissionImages: v.array(submissionImageInfoValidator),
 });
+
+export type ApplyMachineTextReviewResult = Infer<
+  typeof applyMachineTextReviewResultValidator
+>;
 
 export const handleMachineMediaResultValidator = v.object({
   postStatus: v.union(communityModerationStatusValidator, v.null()),
@@ -214,14 +210,48 @@ export const postForAiModerationValidator = v.object({
   postId: v.id("communityPosts"),
 });
 
+export type PostForAiModeration = Infer<typeof postForAiModerationValidator>;
+
 export const applyAiModerationResultValidator = v.object({
   applied: v.boolean(),
 });
+
+export type ApplyAiModerationResult = Infer<
+  typeof applyAiModerationResultValidator
+>;
 
 export const enqueuePendingMomentsForAiResultValidator = v.object({
   enqueuedCount: v.number(),
   skippedUnconfigured: v.boolean(),
 });
+
+const COMMUNITY_MOOD_MAP = new Map<string, CommunityMood>([
+  ["ANNIVERSARY", "ANNIVERSARY"],
+  ["BIRTHDAY", "BIRTHDAY"],
+  ["DAILY", "DAILY"],
+  ["HAPPY", "HAPPY"],
+  ["LOW", "LOW"],
+  ["SAD", "SAD"],
+  ["SICK", "SICK"],
+]);
+
+const WECHAT_SUGGEST_MAP = new Map<string, WeChatSuggest>([
+  ["pass", "pass"],
+  ["review", "review"],
+  ["risky", "risky"],
+]);
+
+const SUGGEST_TO_MACHINE_VERDICT: Record<WeChatSuggest, MachineVerdict> = {
+  pass: "PASS",
+  review: "REVIEW",
+  risky: "RISKY",
+  unknown: "UNKNOWN",
+};
+
+const streamCursorSchema = z.union([
+  z.tuple([]),
+  z.tuple([z.number().finite(), z.string().min(1)]),
+]);
 
 export const getRiskPriority = (risk: CommunityRiskLevel): number => {
   return RISK_PRIORITY[risk];
@@ -237,29 +267,7 @@ export const higherRisk = (
 };
 
 export const normalizeMood = (value: string | undefined): CommunityMood => {
-  switch ((value ?? "").trim().toUpperCase()) {
-    case "ANNIVERSARY": {
-      return "ANNIVERSARY";
-    }
-    case "BIRTHDAY": {
-      return "BIRTHDAY";
-    }
-    case "HAPPY": {
-      return "HAPPY";
-    }
-    case "LOW": {
-      return "LOW";
-    }
-    case "SAD": {
-      return "SAD";
-    }
-    case "SICK": {
-      return "SICK";
-    }
-    default: {
-      return "DAILY";
-    }
-  }
+  return COMMUNITY_MOOD_MAP.get((value ?? "").trim().toUpperCase()) ?? "DAILY";
 };
 
 export const normalizeOptionalMoodFilter = (
@@ -283,39 +291,15 @@ export const normalizeVisibility = (
 };
 
 export const normalizeSuggest = (value: string | undefined): WeChatSuggest => {
-  switch ((value ?? "").trim().toLowerCase()) {
-    case "pass": {
-      return "pass";
-    }
-    case "review": {
-      return "review";
-    }
-    case "risky": {
-      return "risky";
-    }
-    default: {
-      return "unknown";
-    }
-  }
+  return (
+    WECHAT_SUGGEST_MAP.get((value ?? "").trim().toLowerCase()) ?? "unknown"
+  );
 };
 
 export const suggestToMachineVerdict = (
   suggest: WeChatSuggest,
 ): MachineVerdict => {
-  switch (suggest) {
-    case "pass": {
-      return "PASS";
-    }
-    case "review": {
-      return "REVIEW";
-    }
-    case "risky": {
-      return "RISKY";
-    }
-    case "unknown": {
-      return "UNKNOWN";
-    }
-  }
+  return SUGGEST_TO_MACHINE_VERDICT[suggest];
 };
 
 export const clampBatchSize = (
@@ -323,11 +307,11 @@ export const clampBatchSize = (
   fallback: number,
   max: number,
 ): number => {
-  if (raw === undefined || !Number.isFinite(raw) || raw < 1) {
-    return fallback;
-  }
-
-  return Math.min(Math.floor(raw), max);
+  return clampInt(raw !== undefined && raw >= 1 ? raw : undefined, {
+    defaultValue: fallback,
+    max,
+    min: 1,
+  });
 };
 
 export const validatePostRejectReason = (reason: string): string => {
@@ -356,21 +340,7 @@ export const validateStreamCursor = (cursor: null | string): void => {
     throw createAppError("VALIDATION_ERROR", "分页游标无效");
   }
 
-  if (!Array.isArray(parsed)) {
-    throw createAppError("VALIDATION_ERROR", "分页游标无效");
-  }
-
-  if (parsed.length === 0) {
-    return;
-  }
-
-  if (
-    parsed.length !== 2 ||
-    typeof parsed[0] !== "number" ||
-    !Number.isFinite(parsed[0]) ||
-    typeof parsed[1] !== "string" ||
-    parsed[1].length === 0
-  ) {
+  if (!streamCursorSchema.safeParse(parsed).success) {
     throw createAppError("VALIDATION_ERROR", "分页游标无效");
   }
 };

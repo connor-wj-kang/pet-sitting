@@ -1,7 +1,6 @@
 export const EARTH_RADIUS_KM = 6371.0088;
 export const DEFAULT_DISPATCH_RADIUS_KM = 5;
 export const MAX_DISPATCH_RADIUS_KM = 20;
-export const DEFAULT_GEOHASH_PRECISION = 7;
 
 type GeohashBounds = {
   latCenter: number;
@@ -12,6 +11,7 @@ type GeohashBounds = {
   lngMin: number;
 };
 
+const DEFAULT_GEOHASH_PRECISION = 7;
 const GEOHASH_BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz";
 const GEOHASH_BASE32_MAP = new Map<string, number>(
   [...GEOHASH_BASE32].map((char, index) => [char, index]),
@@ -40,27 +40,14 @@ const selectGeohashSearchPrecision = (radiusKm: number): number => {
 };
 
 const decodeGeohashBounds = (geohash: string): GeohashBounds => {
-  const normalized = geohash.trim().toLowerCase();
-
-  if (
-    normalized.length < MIN_GEOHASH_PRECISION ||
-    normalized.length > MAX_GEOHASH_PRECISION
-  ) {
-    throw new RangeError("Invalid geohash length");
-  }
-
   let latMin = -90;
   let latMax = 90;
   let lngMin = -180;
   let lngMax = 180;
   let isLngBit = true;
 
-  for (const char of normalized) {
-    const charValue = GEOHASH_BASE32_MAP.get(char);
-
-    if (charValue === undefined) {
-      throw new RangeError(`Invalid geohash character: ${char}`);
-    }
+  for (const char of geohash) {
+    const charValue = GEOHASH_BASE32_MAP.get(char) ?? 0;
 
     for (let mask = 16; mask > 0; mask >>= 1) {
       const bit = (charValue & mask) !== 0;
@@ -127,15 +114,6 @@ export const haversineDistanceKm = (
   const a = Math.min(1, Math.max(0, rawA));
 
   return EARTH_RADIUS_KM * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-};
-
-export const haversineDistanceM = (
-  lat1: number,
-  lng1: number,
-  lat2: number,
-  lng2: number,
-): number => {
-  return Math.round(haversineDistanceKm(lat1, lng1, lat2, lng2) * 1000);
 };
 
 export const roundKm = (km: number): number => {
@@ -213,46 +191,18 @@ export const encodeGeohash = (
   return hash;
 };
 
-export const getGeohashNeighbors = (geohash: string): string[] => {
-  const normalized = geohash.trim().toLowerCase();
-  const bounds = decodeGeohashBounds(normalized);
-  const precision = normalized.length;
-  const latStep = bounds.latMax - bounds.latMin;
-  const lngStep = bounds.lngMax - bounds.lngMin;
-  const neighbors = new Set<string>();
-
-  for (let dLat = -1; dLat <= 1; dLat += 1) {
-    const neighborLat = bounds.latCenter + dLat * latStep;
-
-    if (neighborLat < -90 || neighborLat > 90) {
-      continue;
-    }
-
-    for (let dLng = -1; dLng <= 1; dLng += 1) {
-      if (dLat === 0 && dLng === 0) {
-        continue;
-      }
-
-      const neighborLng = wrapLongitude(bounds.lngCenter + dLng * lngStep);
-
-      neighbors.add(encodeGeohash(neighborLat, neighborLng, precision));
-    }
-  }
-
-  return [...neighbors].sort();
-};
-
 export const getGeohashSearchPrefixes = (
   lat: number,
   lng: number,
   radiusKm: number,
+  precision?: number,
 ): string[] => {
   if (!Number.isFinite(radiusKm) || radiusKm < 0) {
     throw new RangeError("Search radius must be a finite non-negative number");
   }
 
-  const precision = selectGeohashSearchPrecision(radiusKm);
-  const centerHash = encodeGeohash(lat, lng, precision);
+  const resolvedPrecision = precision ?? selectGeohashSearchPrecision(radiusKm);
+  const centerHash = encodeGeohash(lat, lng, resolvedPrecision);
 
   if (radiusKm === 0) {
     return [centerHash];
@@ -302,7 +252,7 @@ export const getGeohashSearchPrefixes = (
     for (let dLng = -stepsWest; dLng <= stepsEast; dLng += 1) {
       const cellLng = wrapLongitude(bounds.lngCenter + dLng * lngStep);
 
-      prefixes.add(encodeGeohash(cellLat, cellLng, precision));
+      prefixes.add(encodeGeohash(cellLat, cellLng, resolvedPrecision));
     }
   }
 

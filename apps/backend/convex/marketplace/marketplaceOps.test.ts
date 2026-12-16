@@ -2,42 +2,27 @@ import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Id } from "../_generated/dataModel";
-import type { ActionCtx } from "../_generated/server";
 import type { TestConvexInstance } from "../test.setup";
 
 import { api, internal } from "../_generated/api";
-import { createApiRouter } from "../lib/http";
 import { triggers } from "../lib/triggers";
 import {
+  createDomainRouterClient,
   createTestConvex,
   createTestUserSession,
+  expectConvexError,
+  makeOrderDoc,
+  makeSettlementDoc,
+  makeTaskDoc,
   signUpTestAdmin,
 } from "../test.setup";
 import { marketplaceHttp } from "./http";
 import {
   DEFAULT_FEE_RULES,
+  formatDisputeView,
   getWithdrawalPolicyLimits,
   normalizeServiceCategoryInput,
 } from "./model";
-
-const expectConvexError = async (
-  promise: Promise<unknown>,
-  expected: { code: string; message?: string },
-): Promise<void> => {
-  try {
-    await promise;
-    expect.unreachable("Expected ConvexError to be thrown");
-  } catch (error) {
-    expect(error).toBeInstanceOf(ConvexError);
-    const data = (error as ConvexError<{ code: string; message: string }>).data;
-
-    expect(data.code).toBe(expected.code);
-
-    if (expected.message !== undefined) {
-      expect(data.message).toBe(expected.message);
-    }
-  }
-};
 
 const seedOrderWithSettlement = async (
   t: TestConvexInstance,
@@ -95,94 +80,78 @@ const seedOrderWithSettlement = async (
 
   return await t.run(async (rawCtx) => {
     const ctx = triggers.wrapDB(rawCtx);
-    const taskId = await ctx.db.insert("tasks", {
-      addressMasked: "海淀区朗润园",
-      bidDeadlineAt: options.now + 3_600_000,
-      budgetFen: baseAmountFen,
-      community: "朗润园",
-      dogWeightKg: null,
-      latitude: 39.99,
-      longitude: 116.31,
-      mode: "fixed",
-      note: "",
-      orderId: null,
-      ownerId: options.ownerId,
-      petId: null,
-      petSnapshot: options.petSnapshot ?? JSON.stringify({ name: "团子" }),
-      priceFen: baseAmountFen,
-      serviceCategory: options.serviceCategory ?? "FEEDING",
-      serviceDate: "2026-12-10",
-      serviceDateText: "12月10日",
-      startAt: options.now + 7_200_000,
-      status: taskStatus,
-      timeWindow: "09:00-10:00",
-      version: 1,
-      visitDays: 1,
-      walkDurationMin: null,
-    });
+    const taskId = await ctx.db.insert(
+      "tasks",
+      makeTaskDoc(options.ownerId, {
+        bidDeadlineAt: options.now + 3_600_000,
+        budgetFen: baseAmountFen,
+        community: "朗润园",
+        mode: "fixed",
+        petSnapshot: options.petSnapshot ?? JSON.stringify({ name: "团子" }),
+        priceFen: baseAmountFen,
+        serviceCategory: options.serviceCategory ?? "FEEDING",
+        serviceDateText: "12月10日",
+        startAt: options.now + 7_200_000,
+        status: taskStatus,
+        timeWindow: "09:00-10:00",
+        version: 1,
+      }),
+    );
 
-    const orderId = await ctx.db.insert("orders", {
-      amountFen,
-      autoConfirmAt:
-        orderStatus === "PENDING_CONFIRM" ? options.now + 86_400_000 : null,
-      baseAmountFen,
-      checkInAt: options.now,
-      community: "朗润园",
-      completedAt:
-        orderStatus === "COMPLETED" || orderStatus === "SETTLED"
-          ? options.now
-          : null,
-      confirmedAt:
-        orderStatus === "COMPLETED" || orderStatus === "SETTLED"
-          ? options.now
-          : null,
-      feeFen,
-      ownerFeeFen,
-      ownerId: options.ownerId,
-      paidAt: options.now,
-      petId: null,
-      ratingStars: null,
-      serviceCategory: options.serviceCategory ?? "FEEDING",
-      serviceDate: "2026-12-10",
-      sitterFeeFen,
-      status: orderStatus,
-      studentFen: sitterPayoutFen,
-      studentId: options.sitterId,
-      taskId,
-      timeWindow: "09:00-10:00",
-      version: 1,
-    });
+    const orderId = await ctx.db.insert(
+      "orders",
+      makeOrderDoc(taskId, options.ownerId, options.sitterId, {
+        amountFen,
+        autoConfirmAt:
+          orderStatus === "PENDING_CONFIRM" ? options.now + 86_400_000 : null,
+        baseAmountFen,
+        checkInAt: options.now,
+        community: "朗润园",
+        completedAt:
+          orderStatus === "COMPLETED" || orderStatus === "SETTLED"
+            ? options.now
+            : null,
+        confirmedAt:
+          orderStatus === "COMPLETED" || orderStatus === "SETTLED"
+            ? options.now
+            : null,
+        feeFen,
+        ownerFeeFen,
+        paidAt: options.now,
+        serviceCategory: options.serviceCategory ?? "FEEDING",
+        sitterFeeFen,
+        status: orderStatus,
+        studentFen: sitterPayoutFen,
+        timeWindow: "09:00-10:00",
+        version: 1,
+      }),
+    );
 
     await ctx.db.patch("tasks", taskId, { orderId });
 
-    const settlementId = await ctx.db.insert("settlementRecords", {
-      baseAmountFen,
-      channel: "WECHAT_PARTNER_PENDING",
-      channelOrderId: "",
-      earlyBirdApplied: false,
-      eligibleAt:
-        options.eligibleAt !== undefined
-          ? options.eligibleAt
-          : settlementStatus === "ELIGIBLE"
-            ? options.now
-            : null,
-      holdReason: settlementStatus === "ON_HOLD" ? "争议冻结" : "",
-      lastError: "",
-      orderId,
-      outOrderNo: `zooS_${orderId}`,
-      ownerFeeFen,
-      ownerPayFen: amountFen,
-      platformRevenueFen: feeFen,
-      settledAt: settlementStatus === "SETTLED" ? options.now : null,
-      sitterFeeFen,
-      sitterId: options.sitterId,
-      sitterPayoutFen,
-      status: settlementStatus,
-      taskId,
-      updatedAt: options.now,
-      version: 1,
-      withdrawalId: null,
-    });
+    const settlementId = await ctx.db.insert(
+      "settlementRecords",
+      makeSettlementDoc(orderId, options.sitterId, {
+        baseAmountFen,
+        eligibleAt:
+          options.eligibleAt !== undefined
+            ? options.eligibleAt
+            : settlementStatus === "ELIGIBLE"
+              ? options.now
+              : null,
+        holdReason: settlementStatus === "ON_HOLD" ? "争议冻结" : "",
+        ownerFeeFen,
+        ownerPayFen: amountFen,
+        platformRevenueFen: feeFen,
+        settledAt: settlementStatus === "SETTLED" ? options.now : null,
+        sitterFeeFen,
+        sitterPayoutFen,
+        status: settlementStatus,
+        taskId,
+        updatedAt: options.now,
+        version: 1,
+      }),
+    );
 
     return { orderId, settlementId, taskId };
   });
@@ -287,7 +256,7 @@ describe("marketplace non-admin ops and http routes", () => {
     expect(emptySitterPreview.ownerFeeBps).toBe(600);
   });
 
-  test("opens disputes with evidence ownership check, freezes settlements, and serves list/detail", async () => {
+  test("opens disputes with evidence ownership check and freezes settlements", async () => {
     const t = createTestConvex();
     const now = Date.now();
     const owner = await createTestUserSession(t, {
@@ -406,50 +375,6 @@ describe("marketplace non-admin ops and http routes", () => {
       { code: "CONFLICT" },
     );
 
-    const ownerList = await t.query(internal.marketplace.ops.listDisputes, {
-      userId: owner.userId,
-    });
-    expect(ownerList.map((item) => item.id)).toEqual([opened.id]);
-
-    const sitterList = await t.query(internal.marketplace.ops.listDisputes, {
-      userId: sitter.userId,
-    });
-    expect(sitterList.map((item) => item.id)).toEqual([opened.id]);
-
-    const orderList = await t.query(internal.marketplace.ops.listDisputes, {
-      orderId,
-      userId: sitter.userId,
-    });
-    expect(orderList.map((item) => item.id)).toEqual([opened.id]);
-
-    const detail = await t.query(internal.marketplace.ops.getDispute, {
-      disputeId: opened.id,
-      viewerId: sitter.userId,
-    });
-    expect(detail.id).toBe(opened.id);
-
-    await expectConvexError(
-      t.query(internal.marketplace.ops.listDisputes, {
-        orderId,
-        userId: stranger.userId,
-      }),
-      { code: "FORBIDDEN" },
-    );
-    await expectConvexError(
-      t.query(internal.marketplace.ops.getDispute, {
-        disputeId: opened.id,
-        viewerId: stranger.userId,
-      }),
-      { code: "FORBIDDEN" },
-    );
-    await expectConvexError(
-      t.query(internal.marketplace.ops.getDispute, {
-        disputeId: "invalid",
-        viewerId: owner.userId,
-      }),
-      { code: "NOT_FOUND" },
-    );
-
     const settledOrder = await seedOrderWithSettlement(t, {
       now,
       orderStatus: "SETTLED",
@@ -529,10 +454,7 @@ describe("marketplace non-admin ops and http routes", () => {
   });
 
   test("computes student earnings, enforces cooling/min/daily/weekly withdrawal rules, and releases settlements", async () => {
-    vi.useFakeTimers();
-    const baseNow = Date.UTC(2026, 11, 1, 10, 0, 0);
-    vi.setSystemTime(baseNow);
-
+    const baseNow = Date.now();
     const t = createTestConvex();
     const { asAdmin } = await signUpTestAdmin(t);
     const owner = await createTestUserSession(t, {
@@ -659,12 +581,6 @@ describe("marketplace non-admin ops and http routes", () => {
     expect(wd1.settlementIds).toHaveLength(2);
     expect(wd1.note).toBe("首次提现");
 
-    const listedWithdrawals = await t.query(
-      internal.marketplace.ops.listSitterWithdrawals,
-      { sitterId: sitter.userId },
-    );
-    expect(listedWithdrawals.map((item) => item.id)).toEqual([wd1.id]);
-
     const whileWithdrawing = await t.query(
       internal.marketplace.ops.getStudentEarnings,
       {
@@ -672,6 +588,9 @@ describe("marketplace non-admin ops and http routes", () => {
         studentId: sitter.userId,
       },
     );
+    expect(whileWithdrawing.withdrawals.map((item) => item.id)).toEqual([
+      wd1.id,
+    ]);
     expect(whileWithdrawing.availableFen).toBe(0);
     expect(whileWithdrawing.withdrawingFen).toBe(8800);
     expect(whileWithdrawing.policy.weeklyUsed).toBe(1);
@@ -795,11 +714,9 @@ describe("marketplace non-admin ops and http routes", () => {
         await ctx.db.get("settlementRecords", notReadyCompleted.settlementId),
     );
     expect(releasedDoc?.status).toBe("ELIGIBLE");
-
-    vi.useRealTimers();
   });
 
-  test("mounts all 4 marketplace HTTP routes with strict auth and Zod validation", async () => {
+  test("mounts all 5 marketplace HTTP routes with strict auth and Zod validation", async () => {
     vi.stubEnv("WITHDRAWAL_COOLING_HOURS", "0");
 
     const t = createTestConvex();
@@ -840,102 +757,56 @@ describe("marketplace non-admin ops and http routes", () => {
       settlementIds: [],
       sitterId: sitter.userId,
       status: "WAIT_USER_CONFIRM",
-    })) as ActionCtx["runAction"];
+    }));
+    const client = createDomainRouterClient(t, marketplaceHttp, { runAction });
 
-    const actionCtx = {
-      runAction,
-      runMutation: t.mutation,
-      runQuery: t.query,
-    } as ActionCtx;
-
-    const app = createApiRouter();
-    app.route("/v1", marketplaceHttp);
-
-    const unauth = await app.fetch(
-      new Request("https://example.test/v1/student/earnings"),
-      actionCtx,
-    );
+    const unauth = await client.get("/v1/student/earnings");
     expect(unauth.status).toBe(401);
 
-    const previewResp = await app.fetch(
-      new Request("https://example.test/v1/pricing/preview", {
-        body: JSON.stringify({
-          baseAmountFen: 5000,
-          serviceCategory: "FEEDING",
-          sitterId: "",
-        }),
-        headers: {
-          Authorization: `Bearer ${owner.token}`,
-          "Content-Type": "application/json",
-        },
-        method: "POST",
-      }),
-      actionCtx,
-    );
+    const previewResp = await client.post("/v1/pricing/preview", {
+      body: {
+        baseAmountFen: 5000,
+        serviceCategory: "FEEDING",
+        sitterId: "",
+      },
+      token: owner.token,
+    });
     expect(previewResp.status).toBe(200);
-    const previewBody = (await previewResp.json()) as {
-      data: { ownerFeeFen: number; ownerPayFen: number };
-    };
-    expect(previewBody.data.ownerFeeFen).toBe(300);
-    expect(previewBody.data.ownerPayFen).toBe(5300);
+    expect(previewResp.json).toMatchObject({
+      data: { ownerFeeFen: 300, ownerPayFen: 5300 },
+    });
 
-    const strictReject = await app.fetch(
-      new Request("https://example.test/v1/pricing/preview", {
-        body: JSON.stringify({
-          baseAmountFen: 5000,
-          extraField: true,
-        }),
-        headers: {
-          Authorization: `Bearer ${owner.token}`,
-          "Content-Type": "application/json",
-        },
-        method: "POST",
-      }),
-      actionCtx,
-    );
+    const strictReject = await client.post("/v1/pricing/preview", {
+      body: {
+        baseAmountFen: 5000,
+        extraField: true,
+      },
+      token: owner.token,
+    });
     expect(strictReject.status).toBe(400);
 
-    const earningsResp = await app.fetch(
-      new Request("https://example.test/v1/student/earnings", {
-        headers: { Authorization: `Bearer ${sitter.token}` },
-      }),
-      actionCtx,
-    );
+    const earningsResp = await client.get("/v1/student/earnings", {
+      token: sitter.token,
+    });
     expect(earningsResp.status).toBe(200);
-    const earningsBody = (await earningsResp.json()) as {
-      data: { availableFen: number };
-    };
-    expect(earningsBody.data.availableFen).toBe(5400);
+    expect(earningsResp.json).toMatchObject({
+      data: { availableFen: 5400 },
+    });
 
-    const withdrawResp = await app.fetch(
-      new Request("https://example.test/v1/student/withdrawals", {
-        body: JSON.stringify({}),
-        headers: {
-          Authorization: `Bearer ${sitter.token}`,
-          "Content-Type": "application/json",
-        },
-        method: "POST",
-      }),
-      actionCtx,
-    );
+    const withdrawResp = await client.post("/v1/student/withdrawals", {
+      body: {},
+      token: sitter.token,
+    });
     expect(withdrawResp.status).toBe(200);
-    const withdrawBody = (await withdrawResp.json()) as {
-      data: { amountFen: number; status: string };
-    };
-    expect(withdrawBody.data.amountFen).toBe(5400);
-    expect(withdrawBody.data.status).toBe("PENDING");
+    expect(withdrawResp.json).toMatchObject({
+      data: { amountFen: 5400, status: "PENDING" },
+    });
 
-    const syncWithdrawResp = await app.fetch(
-      new Request(
-        "https://example.test/v1/student/withdrawals/wd_sync_1/sync",
-        {
-          headers: {
-            Authorization: `Bearer ${sitter.token}`,
-          },
-          method: "POST",
-        },
-      ),
-      actionCtx,
+    const syncWithdrawResp = await client.post(
+      "/v1/student/withdrawals/wd_sync_1/sync",
+      {
+        token: sitter.token,
+      },
     );
     expect(syncWithdrawResp.status).toBe(200);
     expect(runAction).toHaveBeenCalledTimes(1);
@@ -949,38 +820,26 @@ describe("marketplace non-admin ops and http routes", () => {
       taskStatus: "BOOKED",
     });
 
-    const disputeResp = await app.fetch(
-      new Request(
-        `https://example.test/v1/orders/${disputable.orderId}/disputes`,
-        {
-          body: JSON.stringify({
-            category: "SERVICE_ISSUE",
-            description: "现场服务异常",
-          }),
-          headers: {
-            Authorization: `Bearer ${owner.token}`,
-            "Content-Type": "application/json",
-          },
-          method: "POST",
+    const disputeResp = await client.post(
+      `/v1/orders/${disputable.orderId}/disputes`,
+      {
+        body: {
+          category: "SERVICE_ISSUE",
+          description: "现场服务异常",
         },
-      ),
-      actionCtx,
+        token: owner.token,
+      },
     );
     expect(disputeResp.status).toBe(201);
-    const disputeBody = (await disputeResp.json()) as {
-      data: { orderId: string; status: string };
-    };
-    expect(disputeBody.data.orderId).toBe(disputable.orderId);
-    expect(disputeBody.data.status).toBe("OPEN");
+    expect(disputeResp.json).toMatchObject({
+      data: { orderId: disputable.orderId, status: "OPEN" },
+    });
 
     expect(orderId).toBeTruthy();
   });
 
   test("covers remaining marketplace edge cases, earnings buckets, and daily withdrawal caps", async () => {
-    vi.useFakeTimers();
-    const baseNow = Date.UTC(2026, 11, 10, 10, 0, 0);
-    vi.setSystemTime(baseNow);
-
+    const baseNow = Date.now();
     const t = createTestConvex();
     const { asAdmin } = await signUpTestAdmin(t);
     const owner = await createTestUserSession(t, {
@@ -1013,13 +872,6 @@ describe("marketplace non-admin ops and http routes", () => {
       }),
       { code: "NOT_FOUND" },
     );
-    await expectConvexError(
-      t.query(internal.marketplace.ops.listDisputes, {
-        orderId: "bad_order_id",
-        userId: owner.userId,
-      }),
-      { code: "NOT_FOUND" },
-    );
 
     const disputeForResolve = await seedOrderWithSettlement(t, {
       now: baseNow,
@@ -1041,13 +893,14 @@ describe("marketplace non-admin ops and http routes", () => {
       id: opened.id,
       resolution: "已协商放款",
     });
-    const resolvedDetail = await t.query(internal.marketplace.ops.getDispute, {
-      disputeId: opened.id,
-      viewerId: owner.userId,
+    const resolvedDetail = await t.run(async (ctx) => {
+      const doc = await ctx.db.get("disputes", opened.id);
+
+      return doc !== null ? await formatDisputeView(ctx, doc) : null;
     });
-    expect(resolvedDetail.resolution).toBe("已协商放款");
-    expect(resolvedDetail.resolvedBy).toBe("admin");
-    expect(resolvedDetail.resolvedAt).toBeTruthy();
+    expect(resolvedDetail?.resolution).toBe("已协商放款");
+    expect(resolvedDetail?.resolvedBy).toBe("admin");
+    expect(resolvedDetail?.resolvedAt).toBeTruthy();
 
     const dupDisputeOrder = await seedOrderWithSettlement(t, {
       now: baseNow,
@@ -1258,7 +1111,5 @@ describe("marketplace non-admin ops and http routes", () => {
     expect(disputedEarnings.pendingFen).toBe(4250);
     expect(disputedEarnings.totalFen).toBe(4250);
     expect(disputedEarnings.availableFen).toBe(0);
-
-    vi.useRealTimers();
   });
 });

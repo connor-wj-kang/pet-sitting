@@ -1,3 +1,4 @@
+import { vOnCompleteArgs } from "@convex-dev/workpool";
 import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
@@ -6,33 +7,41 @@ import { getShanghaiDateString } from "../lib/time";
 import { aiWorkpool } from "../lib/workpool";
 import { isZhipuAiConfigured } from "../lib/zhipu";
 import {
+  buildFallbackTipUpsertArgs,
   clampDailyTipsBatchSize,
+  dailyPetTipFallbackContextValidator,
+  dailyPetTipUpsertArgsValidator,
   prepareDailyPetTipsBatchTx,
   upsertDailyPetTipTx,
 } from "./model";
 
 export const upsertDailyPetTip = internalMutation({
-  args: {
-    humidityPct: v.number(),
-    model: v.string(),
-    now: v.number(),
-    ownerId: v.id("users"),
-    petId: v.id("pets"),
-    petName: v.string(),
-    species: v.string(),
-    tags: v.array(v.string()),
-    temperatureC: v.number(),
-    tip: v.string(),
-    tipDate: v.string(),
-    title: v.string(),
-    weather: v.string(),
-  },
+  args: dailyPetTipUpsertArgsValidator.fields,
   handler: async (ctx, args) => {
     return await upsertDailyPetTipTx(ctx, args);
   },
   returns: v.object({
     tipId: v.id("petDailyTips"),
   }),
+});
+
+export const onDailyPetTipComplete = internalMutation({
+  args: vOnCompleteArgs(dailyPetTipFallbackContextValidator),
+  handler: async (ctx, args) => {
+    if (args.result.kind !== "failed") {
+      return null;
+    }
+
+    console.warn(
+      "ZhipuAI daily pet tip failed after retries, using fallback:",
+      args.result.error,
+    );
+
+    await upsertDailyPetTipTx(ctx, buildFallbackTipUpsertArgs(args.context));
+
+    return null;
+  },
+  returns: v.null(),
 });
 
 export const enqueueDailyPetTips = internalMutation({
@@ -74,13 +83,32 @@ export const enqueueDailyPetTips = internalMutation({
       tipDate,
     });
 
-    for (const item of batch.items) {
-      await aiWorkpool.enqueueAction(
-        ctx,
-        internal.dailyTips.actions.generateDailyPetTipForPet,
-        item,
-      );
-    }
+    await Promise.all(
+      batch.items.map(
+        async (item) =>
+          await aiWorkpool.enqueueAction(
+            ctx,
+            internal.dailyTips.actions.generateDailyPetTipForPet,
+            item,
+            {
+              context: {
+                humidityPct: item.humidityPct,
+                latitude: item.latitude,
+                longitude: item.longitude,
+                now: item.now,
+                ownerId: item.ownerId,
+                petId: item.petId,
+                petName: item.petName,
+                species: item.species,
+                temperatureC: item.temperatureC,
+                tipDate: item.tipDate,
+                weather: item.weather,
+              },
+              onComplete: internal.dailyTips.ops.onDailyPetTipComplete,
+            },
+          ),
+      ),
+    );
 
     if (batch.hasMore) {
       await ctx.scheduler.runAfter(

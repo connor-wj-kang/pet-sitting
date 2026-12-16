@@ -7,7 +7,11 @@ import { internal } from "../_generated/api";
 import { createAppError } from "../lib/errors";
 import { createApiRouter } from "../lib/http";
 import { MAX_UPLOAD_BYTES } from "../lib/media";
-import { createTestConvex, createTestUserSession } from "../test.setup";
+import {
+  createTestConvex,
+  createTestUserSession,
+  expectConvexError,
+} from "../test.setup";
 import { uploadsHttp } from "./http";
 import {
   resolveMediaUrl,
@@ -132,27 +136,32 @@ describe("uploads domain", () => {
       const emptyRef = await resolveOwnedStorageId(ctx, "   ", userId);
       expect(emptyRef).toEqual({ fallbackUrl: "", storageId: null });
 
-      await expect(
+      await expectConvexError(
         resolveOwnedStorageId(ctx, "https://example.com/avatar.jpg", userId),
-      ).rejects.toThrow();
-      await expect(
+        "VALIDATION_ERROR",
+      );
+      await expectConvexError(
         resolveOwnedStorageId(ctx, "http://example.com/avatar.jpg", userId, {
           allowHttpsUrls: true,
         }),
-      ).rejects.toThrow();
-      await expect(
+        "VALIDATION_ERROR",
+      );
+      await expectConvexError(
         resolveOwnedStorageId(ctx, "/assets/pets/cat.jpg", userId),
-      ).rejects.toThrow();
-      await expect(
+        "VALIDATION_ERROR",
+      );
+      await expectConvexError(
         resolveOwnedStorageId(ctx, "/assets/../secret.jpg", userId, {
           allowAssetPaths: true,
         }),
-      ).rejects.toThrow();
-      await expect(
+        "VALIDATION_ERROR",
+      );
+      await expectConvexError(
         resolveOwnedStorageId(ctx, "/assets/pets\\cat.jpg", userId, {
           allowAssetPaths: true,
         }),
-      ).rejects.toThrow();
+        "VALIDATION_ERROR",
+      );
 
       const allowedHttps = await resolveOwnedStorageId(
         ctx,
@@ -176,18 +185,22 @@ describe("uploads domain", () => {
         storageId: null,
       });
 
-      await expect(
+      await expectConvexError(
         resolveOwnedStorageId(ctx, okPayload.data.path, other.userId),
-      ).rejects.toThrow();
-      await expect(
+        "FORBIDDEN",
+      );
+      await expectConvexError(
         resolveOwnedStorageId(ctx, okPayload.data.storageId, other.userId),
-      ).rejects.toThrow();
-      await expect(
+        "FORBIDDEN",
+      );
+      await expectConvexError(
         resolveOwnedStorageId(ctx, "storage:invalid_id", userId),
-      ).rejects.toThrow();
-      await expect(
+        "VALIDATION_ERROR",
+      );
+      await expectConvexError(
         resolveOwnedStorageId(ctx, "javascript:alert(1)", userId),
-      ).rejects.toThrow();
+        "VALIDATION_ERROR",
+      );
 
       const strictBatch = await resolveOwnedStorageIds(
         ctx,
@@ -317,7 +330,7 @@ describe("uploads domain", () => {
       return await ctx.storage.store(new Blob([JPEG_BYTES]));
     });
 
-    await expect(
+    await expectConvexError(
       t.mutation(internal.uploads.ops.recordUpload, {
         mimeType: "image/jpeg",
         now: Date.now(),
@@ -326,7 +339,8 @@ describe("uploads domain", () => {
         sizeBytes: JPEG_BYTES.byteLength,
         storageId: fakeStorageId,
       }),
-    ).rejects.toThrow();
+      "FORBIDDEN",
+    );
 
     const now = Date.UTC(2026, 11, 10, 4, 0, 0);
 
@@ -347,7 +361,7 @@ describe("uploads domain", () => {
     });
     expect(quotaAfter.ok).toBe(false);
 
-    await expect(
+    await expectConvexError(
       t.mutation(internal.uploads.ops.recordUpload, {
         mimeType: "image/jpeg",
         now,
@@ -356,7 +370,8 @@ describe("uploads domain", () => {
         sizeBytes: JPEG_BYTES.byteLength,
         storageId: fakeStorageId,
       }),
-    ).rejects.toThrow();
+      "RATE_LIMITED",
+    );
 
     const todayNow = Date.now();
     const todayUser = await createTestUserSession(t);

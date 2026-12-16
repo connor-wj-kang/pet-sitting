@@ -1,3 +1,4 @@
+import { literals } from "convex-helpers/validators";
 import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
@@ -39,6 +40,8 @@ import {
   updateVisitChecklistTx,
 } from "./model";
 
+const viewerRoleValidator = literals("owner", "student");
+
 export const getMeta = internalQuery({
   args: {
     now: v.number(),
@@ -64,7 +67,7 @@ export const listOwnerTasks = internalQuery({
 export const getTask = internalQuery({
   args: {
     now: v.number(),
-    role: v.union(v.literal("owner"), v.literal("student")),
+    role: viewerRoleValidator,
     taskId: v.string(),
     viewerId: v.id("users"),
   },
@@ -84,7 +87,7 @@ export const getOrder = internalQuery({
   args: {
     now: v.number(),
     orderId: v.string(),
-    role: v.union(v.literal("owner"), v.literal("student")),
+    role: viewerRoleValidator,
     viewerId: v.id("users"),
   },
   handler: async (ctx, args) => {
@@ -331,8 +334,8 @@ export const reopenTask = internalMutation({
     return result;
   },
   returns: v.object({
-    closedOrderId: v.union(v.id("orders"), v.null()),
-    closedOutTradeNo: v.union(v.string(), v.null()),
+    closedOrderId: v.nullable(v.id("orders")),
+    closedOutTradeNo: v.nullable(v.string()),
     task: taskViewValidator,
   }),
 });
@@ -385,8 +388,8 @@ export const cancelTask = internalMutation({
     return result;
   },
   returns: v.object({
-    closedOrderId: v.union(v.id("orders"), v.null()),
-    closedOutTradeNo: v.union(v.string(), v.null()),
+    closedOrderId: v.nullable(v.id("orders")),
+    closedOutTradeNo: v.nullable(v.string()),
     task: taskViewValidator,
   }),
 });

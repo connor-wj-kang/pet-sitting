@@ -4,31 +4,23 @@ import type { Id } from "../_generated/dataModel";
 import type { TestConvexInstance } from "../test.setup";
 
 import { internal } from "../_generated/api";
-import { homeHttp } from "../home/http";
 import {
   AGREEMENT_VERSION,
   OWNER_REQUIRED_ITEMS,
   SITTER_REQUIRED_ITEMS,
 } from "../legal/model";
-import { createApiRouter } from "../lib/http";
 import { createFrozenSettlementTx } from "../marketplace/model";
-import { createTestConvex, createTestUserSession } from "../test.setup";
-import { ordersHttp } from "./http";
+import {
+  createTestConvex,
+  createTestHttpClient,
+  createTestUserSession,
+} from "../test.setup";
 
 const TEST_PII_KEY =
   "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 const OWNER_AGREEMENT_ITEMS = OWNER_REQUIRED_ITEMS.map((item) => item.code);
 const SITTER_AGREEMENT_ITEMS = SITTER_REQUIRED_ITEMS.map((item) => item.code);
-
-const createOrdersApp = () => {
-  const app = createApiRouter();
-
-  app.route("/v1", homeHttp);
-  app.route("/v1", ordersHttp);
-
-  return app;
-};
 
 type HttpCallResult = {
   body: Record<string, unknown>;
@@ -47,50 +39,26 @@ const callOrdersHttp = async (
     token?: string;
   },
 ): Promise<HttpCallResult> => {
-  const app = createOrdersApp();
-  const headers: Record<string, string> = {
-    ...options.headers,
-  };
-
-  if (options.token !== undefined) {
-    headers.Authorization = `Bearer ${options.token}`;
-  }
-
-  let payload: string | undefined;
-
-  if (options.rawBody !== undefined) {
-    payload = options.rawBody;
-    headers["Content-Type"] = headers["Content-Type"] ?? "application/json";
-  } else if (options.body !== undefined) {
-    payload = JSON.stringify(options.body);
-    headers["Content-Type"] = headers["Content-Type"] ?? "application/json";
-  }
-
-  return await t.action(async (ctx) => {
-    const request = new Request(`https://api.test${options.path}`, {
-      body: payload,
-      headers,
-      method: options.method ?? "GET",
-    });
-    const response = await app.fetch(request, ctx);
-    const text = await response.text();
-    const parsed: Record<string, unknown> =
-      text.trim().length > 0
-        ? (JSON.parse(text) as Record<string, unknown>)
-        : {};
-
-    const responseHeaders: Record<string, string> = {};
-
-    response.headers.forEach((value, key) => {
-      responseHeaders[key] = value;
-    });
-
-    return {
-      body: parsed,
-      headers: responseHeaders,
-      status: response.status,
-    };
+  const http = createTestHttpClient(t);
+  const headers =
+    options.rawBody !== undefined
+      ? { "Content-Type": "application/json", ...options.headers }
+      : options.headers;
+  const response = await http.request(options.method ?? "GET", options.path, {
+    ...(options.body !== undefined ? { body: options.body } : {}),
+    ...(headers !== undefined ? { headers } : {}),
+    ...(options.rawBody !== undefined ? { rawBody: options.rawBody } : {}),
+    ...(options.token !== undefined ? { token: options.token } : {}),
   });
+
+  return {
+    body:
+      typeof response.json === "object" && response.json !== null
+        ? (response.json as Record<string, unknown>)
+        : {},
+    headers: response.headers,
+    status: response.status,
+  };
 };
 
 const createOwnedUpload = async (

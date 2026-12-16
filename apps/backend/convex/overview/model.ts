@@ -120,10 +120,12 @@ export const getAdminOverview = async (ctx: QueryCtx, dayStartMs: number) => {
     getLeadStats(ctx),
   ]);
 
-  const activeVerified = Number(userCounts[0]);
-  const activeOther = Number(userCounts[1]);
-  const disabledVerified = Number(userCounts[2]);
-  const disabledOther = Number(userCounts[3]);
+  const [
+    activeVerified = 0,
+    activeOther = 0,
+    disabledVerified = 0,
+    disabledOther = 0,
+  ] = userCounts;
 
   return {
     activeOrders: sumNumbers(activeOrderCounts),

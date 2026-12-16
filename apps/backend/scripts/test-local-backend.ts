@@ -2,25 +2,22 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 import { generateApiSpec } from "./generate-api-spec.ts";
 import {
-  ALL_EPHEMERAL_CONVEX_ENV_KEYS,
-  buildBinPath,
-  buildCleanConvexEnv,
-  createEphemeralConvexWorkspace,
+  buildLocalToolEnv,
   formatErrorExitCode,
   isExecutedDirectly,
-  prependEnvPath,
   readLocalConvexConfig,
   readLocalDashboardPort,
   resolveBin,
   resolveMonorepoRoot,
-  resolveNodeModulesContext,
   runCommandChecked,
+  runWithEphemeralConvexBackend,
 } from "./lib/workspace.ts";
 
-export type TestLocalBackendOptions = {
+type TestLocalBackendOptions = {
   checkApiSpec: boolean;
   execCommand: string;
   help: boolean;
@@ -44,7 +41,7 @@ and cleans up on exit.
 
 Options:
   --keep            Keep the local test backend running after tests pass (Ctrl+C to stop)
-  --no-smoke        Skip npm run test:smoke after backend integration tests
+  --no-smoke        Skip read-only smoke tests after backend integration tests
   --check-api-spec  Regenerate TypeScript API spec and verify api-spec/api.ts is up to date
   --exec <command>  Run a custom command in the caller's cwd against the ephemeral backend
                     instead of the default backend Vitest/smoke suites (exports
@@ -62,104 +59,72 @@ export const parseTestLocalBackendArgs = (
   argv: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
 ): TestLocalBackendOptions => {
-  const options: TestLocalBackendOptions = {
-    checkApiSpec: env.CHECK_API_SPEC === "true",
-    execCommand: env.EXEC_COMMAND ?? "",
-    help: false,
-    internalRun: false,
-    keepBackend: env.KEEP_BACKEND === "true",
-    runSmoke: (env.RUN_SMOKE ?? "true") === "true",
+  const { values } = parseArgs({
+    allowPositionals: false,
+    args: [...argv],
+    options: {
+      "check-api-spec": { type: "boolean" },
+      exec: { type: "string" },
+      help: { short: "h", type: "boolean" },
+      "internal-run": { type: "boolean" },
+      keep: { type: "boolean" },
+      "no-smoke": { type: "boolean" },
+    },
+  });
+
+  if (values.exec !== undefined && values.exec.length === 0) {
+    throw new Error("--exec requires a non-empty command argument.");
+  }
+
+  return {
+    checkApiSpec:
+      values["check-api-spec"] === true || env.CHECK_API_SPEC === "true",
+    execCommand: values.exec ?? env.EXEC_COMMAND ?? "",
+    help: values.help ?? false,
+    internalRun: values["internal-run"] ?? false,
+    keepBackend: values.keep === true || env.KEEP_BACKEND === "true",
+    runSmoke:
+      values["no-smoke"] === true
+        ? false
+        : (env.RUN_SMOKE ?? "true") === "true",
     testPort: env.TEST_PORT ?? "3220",
     testSiteProxyPort: env.TEST_SITE_PROXY_PORT ?? "3221",
   };
-
-  if (argv[0] === "--internal-run") {
-    options.internalRun = true;
-    return options;
-  }
-
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === undefined) {
-      continue;
-    }
-
-    if (arg === "--keep") {
-      options.keepBackend = true;
-    } else if (arg === "--no-smoke") {
-      options.runSmoke = false;
-    } else if (arg === "--check-api-spec") {
-      options.checkApiSpec = true;
-    } else if (arg === "--exec") {
-      const next = argv[index + 1];
-      if (!next) {
-        throw new Error("--exec requires a non-empty command argument.");
-      }
-      options.execCommand = next;
-      index += 1;
-    } else if (arg.startsWith("--exec=")) {
-      const value = arg.slice("--exec=".length);
-      if (value.length === 0) {
-        throw new Error("--exec requires a non-empty command argument.");
-      }
-      options.execCommand = value;
-    } else if (arg === "-h" || arg === "--help") {
-      options.help = true;
-    } else {
-      throw new Error(`Unknown option: ${arg}`);
-    }
-  }
-
-  return options;
 };
 
-const formatFirstMismatch = (
+const formatApiSpecDiff = (
   committedPath: string,
-  committed: string,
   generatedPath: string,
-  generated: string,
 ): string => {
-  const committedLines = committed.split("\n");
-  const generatedLines = generated.split("\n");
-  const maxLines = Math.max(committedLines.length, generatedLines.length);
+  const result = spawnSync(
+    "git",
+    [
+      "diff",
+      "--no-index",
+      "--no-color",
+      "--no-ext-diff",
+      "--",
+      committedPath,
+      generatedPath,
+    ],
+    {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
 
-  let firstDiffIndex = 0;
-  while (
-    firstDiffIndex < maxLines &&
-    committedLines[firstDiffIndex] === generatedLines[firstDiffIndex]
+  if (
+    result.error === undefined &&
+    (result.status === 0 || result.status === 1) &&
+    result.stdout.length > 0
   ) {
-    firstDiffIndex += 1;
+    return result.stdout.endsWith("\n") ? result.stdout : `${result.stdout}\n`;
   }
 
-  const start = Math.max(0, firstDiffIndex - 2);
-  const end = Math.min(maxLines, firstDiffIndex + 8);
-  const output: string[] = [
-    `--- ${committedPath}`,
-    `+++ ${generatedPath}`,
-    `@@ line ${String(firstDiffIndex + 1)} @@`,
-  ];
-
-  for (let index = start; index < end; index += 1) {
-    const left = committedLines[index];
-    const right = generatedLines[index];
-    if (left === right) {
-      if (left !== undefined) {
-        output.push(` ${left}`);
-      }
-    } else {
-      if (left !== undefined) {
-        output.push(`-${left}`);
-      }
-      if (right !== undefined) {
-        output.push(`+${right}`);
-      }
-    }
-  }
-
-  return `${output.join("\n")}\n`;
+  return `Files differ: ${committedPath} !== ${generatedPath}\n`;
 };
 
-const verifyApiSpecMatches = (
+export const verifyApiSpecMatches = (
   committedPath: string,
   generatedPath: string,
 ): void => {
@@ -170,9 +135,7 @@ const verifyApiSpecMatches = (
     return;
   }
 
-  process.stderr.write(
-    formatFirstMismatch(committedPath, committed, generatedPath, generated),
-  );
+  process.stderr.write(formatApiSpecDiff(committedPath, generatedPath));
   throw new Error(
     "Committed apps/backend/api-spec/api.ts is out of date. Run 'npm run api-spec:refresh' and commit the result.",
   );
@@ -209,16 +172,13 @@ const runSuite = (): void => {
     );
   }
 
-  const binPath = buildBinPath(BACKEND_DIR, monorepoRoot);
   const backendUrl = `http://127.0.0.1:${String(cloudPort)}`;
   const siteUrl =
     sitePort !== undefined ? `http://127.0.0.1:${String(sitePort)}` : undefined;
-
-  const localToolEnv = buildCleanConvexEnv(process.env, undefined, {
-    ...(extraNodePath.length > 0
-      ? { NODE_PATH: prependEnvPath(extraNodePath, process.env.NODE_PATH) }
-      : {}),
-    PATH: prependEnvPath(binPath, process.env.PATH),
+  const localToolEnv = buildLocalToolEnv({
+    backendDir: BACKEND_DIR,
+    extraNodePath,
+    monorepoRoot,
   });
 
   process.stdout.write(
@@ -256,24 +216,12 @@ const runSuite = (): void => {
 
   if (execCommand.length > 0) {
     process.stdout.write(`Running custom command against ${backendUrl}...\n`);
-    const result = spawnSync(execCommand, {
+    runCommandChecked(execCommand, [], {
       cwd: callerPwd,
       env: targetEnv,
+      label: "custom exec",
       shell: true,
-      stdio: "inherit",
     });
-    if (result.error) {
-      throw new Error(
-        `[custom exec] Failed to execute command: ${result.error.message}`,
-      );
-    }
-    if (result.status !== 0) {
-      const exitCode = result.status ?? 1;
-      const error = new Error(
-        `[custom exec] Exited with code ${String(exitCode)}.`,
-      );
-      throw Object.assign(error, { exitCode });
-    }
   } else {
     const vitestBin = resolveBin("vitest", BACKEND_DIR, monorepoRoot);
     if (!vitestBin) {
@@ -296,15 +244,18 @@ const runSuite = (): void => {
     );
 
     if (runSmoke) {
-      const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
       process.stdout.write(
         `Running read-only smoke tests against ${backendUrl}...\n`,
       );
-      runCommandChecked(npmCmd, ["run", "test:smoke"], {
-        cwd: BACKEND_DIR,
-        env: targetEnv,
-        label: "backend smoke tests",
-      });
+      runCommandChecked(
+        vitestBin,
+        ["run", "--config", "vitest.smoke.config.mts"],
+        {
+          cwd: BACKEND_DIR,
+          env: targetEnv,
+          label: "backend smoke tests",
+        },
+      );
     }
   }
 
@@ -331,78 +282,33 @@ const runSuite = (): void => {
   }
 };
 
-const runOrchestrator = (options: TestLocalBackendOptions): void => {
+const runOrchestrator = async (
+  options: TestLocalBackendOptions,
+): Promise<void> => {
   const callerPwd = process.cwd();
-  const monorepoRoot = resolveMonorepoRoot(BACKEND_DIR);
-  const convexBin = resolveBin("convex", BACKEND_DIR, monorepoRoot);
 
-  if (!convexBin) {
-    throw new Error(
-      `Local Convex CLI not found under ${BACKEND_DIR}/node_modules/.bin/convex or ${monorepoRoot ?? "<monorepo-root>"}/node_modules/.bin/convex. Run 'npm ci' at the monorepo root first.`,
-    );
-  }
-
-  const { extraNodePath, rootNodeModules } = resolveNodeModulesContext(
-    BACKEND_DIR,
-    monorepoRoot,
-  );
-  const testWorkDir = createEphemeralConvexWorkspace(
-    BACKEND_DIR,
-    rootNodeModules,
-    "pet-sitting-test-convex.",
-  );
-
-  try {
-    const env = buildCleanConvexEnv(
-      process.env,
-      ALL_EPHEMERAL_CONVEX_ENV_KEYS,
-      {
-        CONVEX_AGENT_MODE: "anonymous",
-        ...(extraNodePath.length > 0
-          ? { NODE_PATH: prependEnvPath(extraNodePath, process.env.NODE_PATH) }
-          : {}),
-        PET_SITTING_CALLER_PWD: callerPwd,
-        PET_SITTING_CHECK_API_SPEC: String(options.checkApiSpec),
-        PET_SITTING_EXEC_COMMAND: options.execCommand,
-        PET_SITTING_EXTRA_NODE_PATH: extraNodePath,
-        PET_SITTING_KEEP_BACKEND: String(options.keepBackend),
-        PET_SITTING_MONOREPO_ROOT: monorepoRoot ?? "",
-        PET_SITTING_NODE_BIN: process.execPath,
-        PET_SITTING_RUN_SMOKE: String(options.runSmoke),
-        PET_SITTING_SELF_PATH: SELF_PATH,
-        PET_SITTING_TEST_WORK_DIR: testWorkDir,
-      },
-    );
-
-    const devArgs = [
-      "dev",
-      ...(options.keepBackend ? [] : ["--once"]),
-      "--typecheck",
-      "enable",
-      "--local-cloud-port",
-      options.testPort,
-      "--local-site-port",
-      options.testSiteProxyPort,
-      "--tail-logs",
-      "disable",
-      "--start",
-      '"$PET_SITTING_NODE_BIN" "$PET_SITTING_SELF_PATH" --internal-run',
-    ];
-
-    process.stdout.write(
-      `Starting fresh ephemeral Convex CLI local test backend on http://127.0.0.1:${options.testPort}...\n`,
-    );
-    runCommandChecked(convexBin, devArgs, {
-      cwd: testWorkDir,
-      env,
-      label: "convex dev",
-    });
-  } finally {
-    fs.rmSync(testWorkDir, { force: true, recursive: true });
-  }
+  await runWithEphemeralConvexBackend({
+    backendDir: BACKEND_DIR,
+    cloudPort: options.testPort,
+    extraEnv: ({ workDir }) => ({
+      PET_SITTING_CALLER_PWD: callerPwd,
+      PET_SITTING_CHECK_API_SPEC: String(options.checkApiSpec),
+      PET_SITTING_EXEC_COMMAND: options.execCommand,
+      PET_SITTING_KEEP_BACKEND: String(options.keepBackend),
+      PET_SITTING_RUN_SMOKE: String(options.runSmoke),
+      PET_SITTING_TEST_WORK_DIR: workDir,
+    }),
+    keepBackend: options.keepBackend,
+    label: "convex dev",
+    selfPath: SELF_PATH,
+    sitePort: options.testSiteProxyPort,
+    startupMessage: `Starting fresh ephemeral Convex CLI local test backend on http://127.0.0.1:${options.testPort}...`,
+    typecheck: "enable",
+    workspacePrefix: "pet-sitting-test-convex.",
+  });
 };
 
-const main = (): void => {
+const main = async (): Promise<void> => {
   try {
     const options = parseTestLocalBackendArgs(process.argv.slice(2));
     if (options.internalRun) {
@@ -415,7 +321,7 @@ const main = (): void => {
       return;
     }
 
-    runOrchestrator(options);
+    await runOrchestrator(options);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     process.stderr.write(`ERROR: ${message}\n`);
@@ -424,5 +330,5 @@ const main = (): void => {
 };
 
 if (isExecutedDirectly(import.meta.url)) {
-  main();
+  await main();
 }

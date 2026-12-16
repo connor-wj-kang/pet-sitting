@@ -1,11 +1,12 @@
 import { ConvexTestingHelper } from "convex-helpers/testing";
 import { ConvexHttpClient } from "convex/browser";
+import { afterEach, beforeEach } from "vitest";
 
 import { api } from "@/convex/_generated/api";
 
 import { getLocalTestBackendUrl } from "./urlGuard";
 
-export const createBackendTestHelper = (): ConvexTestingHelper => {
+const createBackendTestHelper = (): ConvexTestingHelper => {
   const adminKey = process.env.CONVEX_SELF_HOSTED_ADMIN_KEY;
   const backendUrl = getLocalTestBackendUrl();
   const helper = new ConvexTestingHelper({
@@ -24,6 +25,37 @@ export const createBackendTestHelper = (): ConvexTestingHelper => {
   };
 
   return helper;
+};
+
+export const useBackendTestHelper = (): (() => ConvexTestingHelper) => {
+  let helper: ConvexTestingHelper | undefined;
+
+  beforeEach(async () => {
+    helper = createBackendTestHelper();
+    await helper.mutation(api.testingFunctions.clearAll, {});
+  });
+
+  afterEach(async () => {
+    const current = helper;
+    helper = undefined;
+    if (!current) {
+      return;
+    }
+    try {
+      await current.mutation(api.testingFunctions.clearAll, {});
+    } finally {
+      await current.close();
+    }
+  });
+
+  return () => {
+    if (!helper) {
+      throw new Error(
+        "Backend test helper is only available inside an active test.",
+      );
+    }
+    return helper;
+  };
 };
 
 export const createAuthenticatedAdminClient = async (

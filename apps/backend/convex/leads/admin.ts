@@ -4,15 +4,14 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 
-import { recordAuditLog } from "../lib/audit";
 import { adminMutation, adminQuery } from "../lib/functions";
 import {
   buildLeadsStream,
-  getLeadOrThrow,
   getLeadStats,
   leadDocValidator,
   leadStatsValidator,
-  validateAdminNote,
+  removeLeadAdminTx,
+  updateLeadAdminTx,
 } from "./model";
 import { leadRoleValidator, leadStatusValidator } from "./schema";
 
@@ -23,7 +22,7 @@ export const get = adminQuery({
   handler: async (ctx, args) => {
     return await ctx.db.get("leads", args.id);
   },
-  returns: v.union(leadDocValidator, v.null()),
+  returns: v.nullable(leadDocValidator),
 });
 
 export const list = adminQuery({
@@ -58,50 +57,11 @@ export const update = adminMutation({
     status: v.optional(leadStatusValidator),
   },
   handler: async (ctx, args) => {
-    const existing = await getLeadOrThrow(ctx, args.id);
-    const nextAdminNote =
-      args.adminNote !== undefined
-        ? validateAdminNote(args.adminNote)
-        : existing.adminNote;
-    const nextStatus = args.status ?? existing.status;
-
-    if (
-      nextAdminNote === existing.adminNote &&
-      nextStatus === existing.status
-    ) {
-      return existing;
-    }
-
-    const now = Date.now();
-    const patch = {
-      adminNote: nextAdminNote,
-      contactedAt:
-        nextStatus === "CONTACTED" && existing.contactedAt === null
-          ? now
-          : existing.contactedAt,
-      status: nextStatus,
-      updatedAt: now,
-    };
-
-    await ctx.db.patch("leads", existing._id, patch);
-
-    const detail =
-      nextAdminNote.length > 0
-        ? `状态 ${existing.status} -> ${nextStatus}；备注：${nextAdminNote}`
-        : `状态 ${existing.status} -> ${nextStatus}`;
-
-    await recordAuditLog(ctx, {
-      action: "LEAD_UPDATED",
+    return await updateLeadAdminTx(ctx, {
+      ...args,
       actor: ctx.admin.actor,
-      detail,
-      resourceId: existing._id,
-      resourceType: "lead",
+      now: Date.now(),
     });
-
-    return {
-      ...existing,
-      ...patch,
-    };
   },
   returns: leadDocValidator,
 });
@@ -111,22 +71,10 @@ export const remove = adminMutation({
     id: v.id("leads"),
   },
   handler: async (ctx, args) => {
-    const existing = await getLeadOrThrow(ctx, args.id);
-
-    await ctx.db.delete("leads", existing._id);
-
-    await recordAuditLog(ctx, {
-      action: "LEAD_REMOVED",
+    return await removeLeadAdminTx(ctx, {
       actor: ctx.admin.actor,
-      detail: `删除线索 ${existing.name}（${existing.role}）`,
-      resourceId: existing._id,
-      resourceType: "lead",
+      id: args.id,
     });
-
-    return {
-      deleted: true as const,
-      id: existing._id,
-    };
   },
   returns: v.object({
     deleted: v.literal(true),

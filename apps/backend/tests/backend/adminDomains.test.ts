@@ -1,33 +1,19 @@
-import type { ConvexTestingHelper } from "convex-helpers/testing";
-
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 
 import { api as externalApi } from "@/api-spec/api";
 import { api } from "@/convex/_generated/api";
 
 import {
   createAuthenticatedAdminClient,
-  createBackendTestHelper,
+  useBackendTestHelper,
 } from "./helpers";
 import { getLocalTestSiteUrl } from "./urlGuard";
 
 describe("migrated admin domains (local backend)", () => {
-  let t: ConvexTestingHelper;
-
-  beforeEach(async () => {
-    t = createBackendTestHelper();
-    await t.mutation(api.testingFunctions.clearAll, {});
-  });
-
-  afterEach(async () => {
-    try {
-      await t.mutation(api.testingFunctions.clearAll, {});
-    } finally {
-      await t.close();
-    }
-  });
+  const getHelper = useBackendTestHelper();
 
   test("exercises overview, dispatch, verifications, PII reveal, orders, refunds, community, marketplace, and audits end-to-end", async () => {
+    const t = getHelper();
     const seeded = await t.mutation(api.testingFunctions.seedAdminScenario, {});
     const admin = await createAuthenticatedAdminClient();
 

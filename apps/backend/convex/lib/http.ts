@@ -26,6 +26,13 @@ export type ApiVariables = {
   currentUser?: AuthenticatedUser;
 };
 
+export type AuthenticatedApiEnv = {
+  Bindings: ApiEnv["Bindings"];
+  Variables: {
+    currentUser: AuthenticatedUser;
+  };
+};
+
 export type AuthenticatedUser = {
   _id: Id<"users">;
   accountStatus: Doc<"users">["accountStatus"];
@@ -43,6 +50,7 @@ export type ClientMetadata = {
 
 export type DomainHttpRouter = HonoWithConvex<ActionCtx, ApiVariables>;
 
+const BEARER_HEADER_PATTERN = /^Bearer\s+(.+)$/i;
 const MAX_HEADER_LENGTH = 512;
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
 const TEXT_ENCODER = new TextEncoder();
@@ -57,25 +65,24 @@ export const createDomainRouter = (): DomainHttpRouter => {
   return new Hono<ApiEnv>();
 };
 
-export const okData = <T>(
-  c: ApiContext,
+export const okData = <T, E extends ApiEnv = ApiEnv>(
+  c: Context<E>,
   data: T,
   status: ContentfulStatusCode = 200,
 ): Response => {
   return c.json({ data }, status);
 };
 
-export const extractBearerToken = (c: ApiContext): string => {
+export const extractBearerToken = <E extends ApiEnv>(c: Context<E>): string => {
   const header = (c.req.header("Authorization") ?? "").trim();
+  const match = BEARER_HEADER_PATTERN.exec(header);
 
-  if (!header.startsWith("Bearer ")) {
-    return "";
-  }
-
-  return header.slice("Bearer ".length).trim();
+  return match?.[1]?.trim() ?? "";
 };
 
-export const getClientMetadata = (c: ApiContext): ClientMetadata => {
+export const getClientMetadata = <E extends ApiEnv>(
+  c: Context<E>,
+): ClientMetadata => {
   const cfIp = (c.req.header("cf-connecting-ip") ?? "").trim();
   const forwarded = (c.req.header("x-forwarded-for") ?? "").trim();
   const firstForwarded = forwarded.split(",")[0]?.trim() ?? "";
@@ -137,41 +144,18 @@ export const parseLimitQuery = (
   return truncated;
 };
 
-export const parseJsonBody = async <T>(
-  c: ApiContext,
+export const parseJsonBody = async <T, E extends ApiEnv = ApiEnv>(
+  c: Context<E>,
   schema: z.ZodType<T>,
+  options?: { allowEmpty?: boolean },
 ): Promise<T> => {
   const rawText = await c.req.text();
   assertJsonBodySize(rawText);
   let parsedJson: unknown;
 
-  try {
-    parsedJson = JSON.parse(rawText);
-  } catch {
-    throw createAppError("INVALID_JSON", "请求内容格式不正确");
-  }
-
-  const result = schema.safeParse(parsedJson);
-
-  if (!result.success) {
-    throw createAppError(
-      "VALIDATION_ERROR",
-      result.error.issues[0]?.message ?? "请求参数无效",
-    );
-  }
-
-  return result.data;
-};
-
-export const parseOptionalJsonBody = async <T>(
-  c: ApiContext,
-  schema: z.ZodType<T>,
-): Promise<T> => {
-  const rawText = await c.req.text();
-  assertJsonBodySize(rawText);
-  let parsedJson: unknown = {};
-
-  if (rawText.trim().length > 0) {
+  if (options?.allowEmpty && rawText.trim().length === 0) {
+    parsedJson = {};
+  } else {
     try {
       parsedJson = JSON.parse(rawText);
     } catch {
@@ -191,7 +175,14 @@ export const parseOptionalJsonBody = async <T>(
   return result.data;
 };
 
-export const requireUserMiddleware = createMiddleware<ApiEnv>(
+export const parseOptionalJsonBody = async <T, E extends ApiEnv = ApiEnv>(
+  c: Context<E>,
+  schema: z.ZodType<T>,
+): Promise<T> => {
+  return await parseJsonBody(c, schema, { allowEmpty: true });
+};
+
+export const requireUserMiddleware = createMiddleware<AuthenticatedApiEnv>(
   async (c, next) => {
     const token = extractBearerToken(c);
 
@@ -216,41 +207,6 @@ export const requireUserMiddleware = createMiddleware<ApiEnv>(
     await next();
   },
 );
-
-export const optionalUserMiddleware = createMiddleware<ApiEnv>(
-  async (c, next) => {
-    const token = extractBearerToken(c);
-
-    if (token.length > 0) {
-      const user = await c.env.runQuery(internal.users.ops.authenticate, {
-        now: Date.now(),
-        token,
-      });
-
-      if (user !== null && user.accountStatus === "ACTIVE") {
-        c.set("currentUser", user);
-      }
-    }
-
-    await next();
-  },
-);
-
-export const getCurrentUser = (c: ApiContext): AuthenticatedUser => {
-  const user = c.get("currentUser");
-
-  if (user === undefined) {
-    throw createAppError("UNAUTHORIZED", "请先登录");
-  }
-
-  return user;
-};
-
-export const getOptionalUser = (
-  c: ApiContext,
-): AuthenticatedUser | undefined => {
-  return c.get("currentUser");
-};
 
 export const createApiRouter = (): DomainHttpRouter => {
   const app: DomainHttpRouter = new Hono<ApiEnv>();

@@ -7,11 +7,10 @@ import { v } from "convex/values";
 import type { AdminRefundItem } from "../payments/model";
 
 import { internal } from "../_generated/api";
-import { action, env } from "../_generated/server";
+import { env } from "../_generated/server";
 import { recordAuditLog } from "../lib/audit";
-import { requireAdmin } from "../lib/auth";
 import { createAppError } from "../lib/errors";
-import { adminMutation, adminQuery } from "../lib/functions";
+import { adminAction, adminMutation, adminQuery } from "../lib/functions";
 import { orderStatusValidator } from "../lib/validators";
 import { dispatchSubscribeNotification } from "../notifications/dispatch";
 import {
@@ -20,7 +19,7 @@ import {
 } from "../notifications/model";
 import {
   adminRefundItemValidator,
-  buildRefundsStream,
+  buildRefundCompletedNotificationArgs,
   completeRefundTx,
   failRefundTx,
   hydrateAdminRefund,
@@ -34,8 +33,8 @@ import {
   adminOrderItemValidator,
   buildOrdersStream,
   cancelOrderByAdminTx,
-  hydrateAdminOrder,
   hydrateAdminOrderDetail,
+  hydrateAdminOrders,
 } from "./model";
 
 export const listOrders = adminQuery({
@@ -50,9 +49,7 @@ export const listOrders = adminQuery({
       status: args.status,
     }).paginate(args.paginationOpts);
 
-    const page = await Promise.all(
-      result.page.map(async (order) => await hydrateAdminOrder(ctx, order)),
-    );
+    const page = await hydrateAdminOrders(ctx, result.page);
 
     return {
       ...result,
@@ -75,7 +72,7 @@ export const getOrder = adminQuery({
 
     return await hydrateAdminOrderDetail(ctx, order);
   },
-  returns: v.union(adminOrderDetailValidator, v.null()),
+  returns: v.nullable(adminOrderDetailValidator),
 });
 
 export const cancelOrder = adminMutation({
@@ -151,9 +148,15 @@ export const listRefunds = adminQuery({
     status: v.optional(refundStatusValidator),
   },
   handler: async (ctx, args) => {
-    const result = await buildRefundsStream(ctx, {
-      status: args.status,
-    }).paginate(args.paginationOpts);
+    const { status } = args;
+    const result = await (
+      status !== undefined
+        ? ctx.db
+            .query("refunds")
+            .withIndex("by_status", (q) => q.eq("status", status))
+            .order("asc")
+        : ctx.db.query("refunds").order("asc")
+    ).paginate(args.paginationOpts);
 
     const page = await Promise.all(
       result.page.map(async (refund) => await hydrateAdminRefund(ctx, refund)),
@@ -167,18 +170,16 @@ export const listRefunds = adminQuery({
   returns: paginationResultValidator(adminRefundItemValidator),
 });
 
-export const approveRefund = action({
+export const approveRefund = adminAction({
   args: {
     completeImmediately: v.optional(v.boolean()),
     id: v.id("refunds"),
   },
   handler: async (ctx, args): Promise<AdminRefundItem> => {
-    const admin = await requireAdmin(ctx);
-
     if (isWeChatPayEnvConfigured()) {
       await ctx.runAction(internal.payments.node.approveRefund, {
         refundId: args.id,
-        reviewer: admin.actor,
+        reviewer: ctx.admin.actor,
       });
 
       return await ctx.runQuery(internal.payments.ops.getAdminRefund, {
@@ -190,7 +191,7 @@ export const approveRefund = action({
       return await ctx.runMutation(
         internal.payments.ops.approveRefundInTestMode,
         {
-          actor: admin.actor,
+          actor: ctx.admin.actor,
           completeImmediately: args.completeImmediately,
           id: args.id,
         },
@@ -225,22 +226,10 @@ export const completeRefund = adminMutation({
         resourceType: "refund",
       });
 
-      await dispatchSubscribeNotification(ctx, {
-        eventType: "REFUND_COMPLETED",
-        now,
-        page: `pages/owner/order/index?id=${result.order._id}`,
-        payload: buildOrderStatusPayload({
-          hint: "退款已原路退回，请注意查收",
-          now,
-          serviceName: formatServiceLabel(
-            result.order.serviceCategory,
-            result.order.community,
-          ),
-          status: "退款已完成",
-        }),
-        templateKey: "ORDER_STATUS",
-        userId: result.order.ownerId,
-      });
+      await dispatchSubscribeNotification(
+        ctx,
+        buildRefundCompletedNotificationArgs(result.order, now),
+      );
     }
 
     return await hydrateAdminRefund(ctx, result.refund, {

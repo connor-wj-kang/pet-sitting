@@ -3,7 +3,6 @@ import { z } from "zod";
 import { internal } from "../_generated/api";
 import {
   createDomainRouter,
-  getCurrentUser,
   okData,
   parseJsonBody,
   parseOptionalJsonBody,
@@ -36,7 +35,7 @@ const createWithdrawalSchema = z
 export const marketplaceHttp = createDomainRouter();
 
 marketplaceHttp.post("/pricing/preview", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
+  const user = c.var.currentUser;
   const body = await parseJsonBody(c, pricingPreviewSchema);
   const breakdown = await c.env.runQuery(
     internal.marketplace.ops.previewPricing,
@@ -56,7 +55,7 @@ marketplaceHttp.post(
   "/orders/:id/disputes",
   requireUserMiddleware,
   async (c) => {
-    const user = getCurrentUser(c);
+    const user = c.var.currentUser;
     const body = await parseJsonBody(c, openDisputeSchema);
     const dispute = await c.env.runMutation(
       internal.marketplace.ops.openDispute,
@@ -75,7 +74,7 @@ marketplaceHttp.post(
 );
 
 marketplaceHttp.get("/student/earnings", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
+  const user = c.var.currentUser;
   const earnings = await c.env.runQuery(
     internal.marketplace.ops.getStudentEarnings,
     {
@@ -91,7 +90,7 @@ marketplaceHttp.post(
   "/student/withdrawals",
   requireUserMiddleware,
   async (c) => {
-    const user = getCurrentUser(c);
+    const user = c.var.currentUser;
     const body = await parseOptionalJsonBody(c, createWithdrawalSchema);
     const withdrawal = await c.env.runMutation(
       internal.marketplace.ops.requestWithdrawal,
@@ -110,7 +109,7 @@ marketplaceHttp.post(
   "/student/withdrawals/:id/sync",
   requireUserMiddleware,
   async (c) => {
-    const user = getCurrentUser(c);
+    const user = c.var.currentUser;
     const withdrawal = await c.env.runAction(
       internal.payments.node.syncWithdrawalForSitter,
       {

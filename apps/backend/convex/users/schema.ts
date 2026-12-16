@@ -1,32 +1,27 @@
+import { literals } from "convex-helpers/validators";
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
 import { serviceCategoryValidator } from "../lib/validators";
 
-export const userAccountStatusValidator = v.union(
-  v.literal("ACTIVE"),
-  v.literal("DISABLED"),
-);
+export const userAccountStatusValidator = literals("ACTIVE", "DISABLED");
 
-export const userPrimaryRoleValidator = v.union(
-  v.literal("OWNER"),
-  v.literal("SITTER"),
-);
+export const userPrimaryRoleValidator = literals("OWNER", "SITTER");
 
-export const studentStatusValidator = v.union(
-  v.literal("EXPIRED"),
-  v.literal("PENDING"),
-  v.literal("REJECTED"),
-  v.literal("UNVERIFIED"),
-  v.literal("VERIFIED"),
+export const studentStatusValidator = literals(
+  "EXPIRED",
+  "PENDING",
+  "REJECTED",
+  "UNVERIFIED",
+  "VERIFIED",
 );
 
 export const usersTable = defineTable({
   acceptedCategories: v.array(serviceCategoryValidator),
   accountStatus: userAccountStatusValidator,
-  avatarStorageId: v.union(v.id("_storage"), v.null()),
+  avatarStorageId: v.nullable(v.id("_storage")),
   avatarUrl: v.string(),
-  disabledAt: v.union(v.number(), v.null()),
+  disabledAt: v.nullable(v.number()),
   disabledReason: v.string(),
   doneCount: v.number(),
   earlyBird: v.boolean(),
@@ -34,7 +29,7 @@ export const usersTable = defineTable({
   earlyBirdUsed: v.number(),
   intro: v.string(),
   isSitter: v.optional(v.boolean()),
-  locationUpdatedAt: v.union(v.number(), v.null()),
+  locationUpdatedAt: v.nullable(v.number()),
   maxDogWeightKg: v.number(),
   name: v.string(),
   openId: v.string(),
@@ -45,15 +40,15 @@ export const usersTable = defineTable({
   school: v.string(),
   serviceGeohash4: v.optional(v.string()),
   serviceGeohash5: v.optional(v.string()),
-  serviceLatitude: v.union(v.number(), v.null()),
-  serviceLongitude: v.union(v.number(), v.null()),
+  serviceLatitude: v.nullable(v.number()),
+  serviceLongitude: v.nullable(v.number()),
   serviceRadiusKm: v.number(),
   sitterLocationActive: v.optional(v.boolean()),
   sitterRegisteredAt: v.optional(v.number()),
   studentStatus: studentStatusValidator,
   studentVerified: v.boolean(),
   updatedAt: v.number(),
-  verificationExpiresAt: v.union(v.number(), v.null()),
+  verificationExpiresAt: v.nullable(v.number()),
 })
   .index("by_open_id", ["openId"])
   .index("by_account_status", ["accountStatus"])
@@ -104,7 +99,7 @@ export const petsTable = defineTable({
   age: v.string(),
   breed: v.string(),
   flags: v.optional(v.array(v.string())),
-  imageStorageId: v.optional(v.union(v.id("_storage"), v.null())),
+  imageStorageId: v.optional(v.nullable(v.id("_storage"))),
   imageUrl: v.optional(v.string()),
   name: v.string(),
   note: v.string(),

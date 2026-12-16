@@ -6,12 +6,11 @@ import { createAppError } from "../../lib/errors";
 import { charLength, normalizeTrimmed } from "../../lib/text";
 import { toIsoString } from "../../lib/time";
 import { resolveMediaUrl, resolveOwnedStorageId } from "../../uploads/model";
+import { getUserOrThrow } from "../../users/model";
 import {
   getOrderByRawIdOrThrow,
-  getUserOrThrow,
   MAX_MESSAGE_CHARS,
   MAX_ORDER_MESSAGES_LIMIT,
-  setIfNonEmpty,
 } from "./constants";
 
 export const listOrderMessagesData = async (
@@ -50,20 +49,18 @@ export const listOrderMessagesData = async (
         msg.imageStorageId,
         msg.imageUrl,
       );
-      const item: OrderMessageView = {
+
+      return {
         content: msg.content,
         createdAt: toIsoString(msg._creationTime),
         id: msg._id,
+        ...(image.length > 0 ? { image } : {}),
         orderId: msg.orderId,
         senderId: msg.senderId,
         senderName: nameByUserId.get(msg.senderId) ?? "",
         senderRole: msg.senderRole,
         taskId: msg.taskId,
       };
-
-      setIfNonEmpty(item, "image", image);
-
-      return item;
     }),
   );
 };
@@ -124,18 +121,15 @@ export const sendOrderMessageTx = async (
     throw createAppError("INTERNAL_ERROR", "发送消息失败");
   }
 
-  const view: OrderMessageView = {
+  return {
     content: created.content,
     createdAt: toIsoString(created._creationTime),
     id: created._id,
+    ...(resolvedImage.length > 0 ? { image: resolvedImage } : {}),
     orderId: created.orderId,
     senderId: created.senderId,
     senderName: sender.name,
     senderRole: created.senderRole,
     taskId: created.taskId,
   };
-
-  setIfNonEmpty(view, "image", resolvedImage);
-
-  return view;
 };

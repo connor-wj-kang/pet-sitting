@@ -8,13 +8,6 @@ import {
   isAmapConfigured,
 } from "./amap";
 
-const jsonResponse = (body: unknown, status = 200): Response => {
-  return new Response(JSON.stringify(body), {
-    headers: { "Content-Type": "application/json" },
-    status,
-  });
-};
-
 describe("lib/amap", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -53,7 +46,7 @@ describe("lib/amap", () => {
       const types = parsedUrl.searchParams.get("types") ?? "";
 
       if (types === "090701|090702") {
-        return jsonResponse({
+        return Response.json({
           count: "32",
           info: "OK",
           infocode: "10000",
@@ -86,7 +79,7 @@ describe("lib/amap", () => {
 
       if (types === "061211|060503|070000") {
         expect(parsedUrl.searchParams.get("keywords")).toBe("宠物");
-        return jsonResponse({
+        return Response.json({
           count: "18",
           info: "OK",
           infocode: "10000",
@@ -103,7 +96,7 @@ describe("lib/amap", () => {
       }
 
       if (types === "110101|110105") {
-        return jsonResponse({
+        return Response.json({
           count: "6",
           info: "OK",
           infocode: "10000",
@@ -120,7 +113,7 @@ describe("lib/amap", () => {
       }
 
       if (types === "120302|120300") {
-        return jsonResponse({
+        return Response.json({
           count: "88",
           info: "OK",
           infocode: "10000",
@@ -137,7 +130,7 @@ describe("lib/amap", () => {
       }
 
       if (types === "120201|120203") {
-        return jsonResponse({
+        return Response.json({
           count: "45",
           info: "OK",
           infocode: "10000",
@@ -146,7 +139,7 @@ describe("lib/amap", () => {
         });
       }
 
-      return jsonResponse({
+      return Response.json({
         count: "4",
         info: "OK",
         infocode: "10000",
@@ -226,14 +219,14 @@ describe("lib/amap", () => {
         hospitalPage1Attempts += 1;
 
         if (hospitalPage1Attempts === 1) {
-          return jsonResponse({
+          return Response.json({
             info: "CUQPS_HAS_EXCEEDED_THE_LIMIT",
             infocode: "10021",
             status: "0",
           });
         }
 
-        return jsonResponse({
+        return Response.json({
           count: "25",
           info: "OK",
           infocode: "10000",
@@ -243,7 +236,7 @@ describe("lib/amap", () => {
       }
 
       if (types === "090701|090702" && pageNum === "2") {
-        return jsonResponse({
+        return Response.json({
           count: "10",
           info: "OK",
           infocode: "10000",
@@ -252,7 +245,7 @@ describe("lib/amap", () => {
         });
       }
 
-      return jsonResponse({
+      return Response.json({
         count: "invalid",
         info: "OK",
         infocode: "10000",
@@ -299,7 +292,7 @@ describe("lib/amap", () => {
         config,
         { lat: 39.99, lng: 116.47 },
         {
-          fetchFn: async () => jsonResponse(["unexpected"], 200),
+          fetchFn: async () => Response.json(["unexpected"], { status: 200 }),
           requestDelayMs: 0,
           retryDelayMs: 0,
         },
@@ -312,7 +305,7 @@ describe("lib/amap", () => {
         { lat: 39.99, lng: 116.47 },
         {
           fetchFn: async () =>
-            jsonResponse({
+            Response.json({
               info: "INVALID_USER_KEY",
               infocode: "10001",
               status: "0",
@@ -329,7 +322,7 @@ describe("lib/amap", () => {
         { lat: 39.99, lng: 116.47 },
         {
           fetchFn: async () =>
-            jsonResponse({
+            Response.json({
               info: "CUQPS_HAS_EXCEEDED_THE_LIMIT",
               infocode: "10021",
               status: "0",

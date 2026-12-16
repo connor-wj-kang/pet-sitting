@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Id } from "../_generated/dataModel";
+import type { AppErrorCode } from "../lib/errors";
 import type { TestConvexInstance } from "../test.setup";
 
 import { internal } from "../_generated/api";
@@ -11,9 +12,14 @@ import {
   SITTER_REQUIRED_ITEMS,
 } from "../legal/model";
 import { createFrozenSettlementTx } from "../marketplace/model";
-import { createTestConvex, createTestUserSession } from "../test.setup";
+import {
+  createTestConvex,
+  createTestUserSession,
+  expectConvexError,
+} from "../test.setup";
 import {
   computeReservationSlots,
+  extractPetName,
   getMinServiceDurationSeconds,
   isStrictFulfillment,
   queryAvailableTaskCandidates,
@@ -25,20 +31,13 @@ const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 
 const expectAppError = async (
   promise: Promise<unknown>,
-  code: string,
+  code: AppErrorCode,
   messageSubstring?: string,
 ): Promise<void> => {
-  try {
-    await promise;
-    expect.unreachable(`Expected ConvexError(${code}) to be thrown`);
-  } catch (error) {
-    expect(error).toBeInstanceOf(ConvexError);
-    const data = (error as ConvexError<{ code: string; message: string }>).data;
-    expect(data.code).toBe(code);
+  const data = await expectConvexError(promise, code);
 
-    if (messageSubstring !== undefined) {
-      expect(data.message).toContain(messageSubstring);
-    }
+  if (messageSubstring !== undefined) {
+    expect(data.message).toContain(messageSubstring);
   }
 };
 
@@ -120,11 +119,45 @@ const basePublishArgs = (
 
 describe("orders domain ops, crons, and edge cases", () => {
   afterEach(() => {
-    vi.useRealTimers();
     vi.unstubAllEnvs();
   });
 
-  test("validates pure helpers for fulfillment policy and reservation slots", () => {
+  test("validates pure helpers for fulfillment policy, pet name extraction, and reservation slots", () => {
+    expect(extractPetName(null)).toBe("");
+    expect(extractPetName(undefined)).toBe("");
+    expect(extractPetName({ petSnapshot: "  糯米  " })).toBe("糯米");
+    expect(
+      extractPetName({
+        petSnapshot: '{"name":" 团子 "}',
+      }),
+    ).toBe("团子");
+    expect(
+      extractPetName({
+        petSnapshot: "{not-json",
+      }),
+    ).toBe("{not-json");
+    expect(
+      extractPetName({
+        petSnapshot: '{"name":""}',
+      }),
+    ).toBe('{"name":""}');
+    expect(
+      extractPetName({
+        petSnapshot: "旧名",
+        petSnapshotObj: {
+          age: "2岁",
+          breed: "布偶猫",
+          flags: [],
+          id: "pet_1" as Id<"pets">,
+          imageStorageId: null,
+          imageUrl: "",
+          name: " 新名字 ",
+          note: "",
+          species: "猫",
+        },
+      }),
+    ).toBe("新名字");
+
     vi.stubEnv("STRICT_FULFILLMENT", "");
     expect(isStrictFulfillment()).toBe(true);
     vi.stubEnv("STRICT_FULFILLMENT", "false");
@@ -1066,16 +1099,13 @@ describe("orders domain ops, crons, and edge cases", () => {
 
     vi.setSystemTime(afterPayExpire);
     const expiredReopen = await t.mutation(
-      internal.payments.ops.expireOverduePendingPayments,
+      internal.payments.ops.expirePendingPayment,
       {
-        batchSize: 10,
+        now: afterPayExpire,
+        orderId: reopenOrderId,
       },
     );
-    expect(expiredReopen).toEqual({
-      expired: 1,
-      hasMore: false,
-      outTradeNos: ["zp_pay_reopen"],
-    });
+    expect(expiredReopen).toBe(true);
 
     const reopenedTaskDoc = await t.run(async (ctx) => {
       return await ctx.db.get("tasks", payTaskReopen.id);
@@ -2804,17 +2834,6 @@ describe("orders domain ops, crons, and edge cases", () => {
     );
     expect(nonUnpaidExpire).toBe(false);
 
-    const overdueBatch1 = await t.mutation(
-      internal.payments.ops.expireOverduePendingPayments,
-      { batchSize: 1 },
-    );
-    expect(overdueBatch1.hasMore).toBe(true);
-
-    const nullOrderTaskAfter = await t.run(async (ctx) => {
-      return await ctx.db.get("tasks", staleAutoConfirm.nullOrderTaskId);
-    });
-    expect(nullOrderTaskAfter?.status).toBe("EXPIRED");
-
     await t.run(async (ctx) => {
       await ctx.db.patch("tasks", staleAutoConfirm.paidPayTaskId, {
         status: "COMPLETED",
@@ -2832,12 +2851,6 @@ describe("orders domain ops, crons, and edge cases", () => {
       {},
     );
     expect(defaultNowAutoConfirm.hasMore).toBe(false);
-
-    const defaultNowExpirePay = await t.mutation(
-      internal.payments.ops.expireOverduePendingPayments,
-      {},
-    );
-    expect(defaultNowExpirePay.hasMore).toBe(false);
   });
 
   test("handles poison-pill autoConfirm, stuck overdue pending payments, and expired student verification fields", async () => {
@@ -3078,26 +3091,31 @@ describe("orders domain ops, crons, and edge cases", () => {
 
     const dueNow = afterAutoConfirm + 15 * 60 * 1000;
     vi.setSystemTime(dueNow);
-    let totalExpired = 0;
-    let iterations = 0;
-    let hasMore = true;
+    const expiredCandidates = await t.query(
+      internal.payments.ops.listExpiredPendingPayments,
+      {
+        limit: 10,
+        now: dueNow,
+      },
+    );
 
-    while (hasMore && iterations < 5) {
-      const step = await t.mutation(
-        internal.payments.ops.expireOverduePendingPayments,
+    expect(expiredCandidates.map((item) => item.taskId)).toEqual([
+      validOverdueTask.id,
+    ]);
+
+    const firstCandidate = expiredCandidates[0];
+    expect(firstCandidate).toBeDefined();
+
+    if (firstCandidate !== undefined) {
+      const expiredOk = await t.mutation(
+        internal.payments.ops.expirePendingPayment,
         {
-          batchSize: 1,
+          now: dueNow,
+          orderId: firstCandidate.orderId,
         },
       );
-
-      totalExpired += step.expired;
-      hasMore = step.hasMore;
-      iterations += 1;
+      expect(expiredOk).toBe(true);
     }
-
-    expect(hasMore).toBe(false);
-    expect(iterations).toBe(3);
-    expect(totalExpired).toBe(1);
 
     const postOverdue = await t.run(async (ctx) => {
       const t1 = await ctx.db.get("tasks", stuckPaidTask.id);
@@ -3106,10 +3124,8 @@ describe("orders domain ops, crons, and edge cases", () => {
 
       return { t1, t2, t3 };
     });
-    expect(postOverdue.t1?.payDeadlineAt).toBeNull();
-    expect(postOverdue.t2?.status).toBe("EXPIRED");
-    expect(postOverdue.t2?.payDeadlineAt).toBeNull();
-    expect(postOverdue.t2?.orderId).toBeNull();
+    expect(postOverdue.t1?.status).toBe("PENDING_PAYMENT");
+    expect(postOverdue.t2?.status).toBe("PENDING_PAYMENT");
     expect(postOverdue.t3?.status).toBe("BIDDING");
   });
 
@@ -3222,7 +3238,6 @@ describe("orders domain ops, crons, and edge cases", () => {
   });
 
   test("enforces sequential multi-day visit check-in, checklist, and per-day completion lifecycle", async () => {
-    vi.useFakeTimers();
     const now = Date.UTC(2026, 11, 10, 2, 0, 0);
     vi.setSystemTime(now);
     vi.stubEnv("STRICT_FULFILLMENT", "false");

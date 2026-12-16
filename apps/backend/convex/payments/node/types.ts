@@ -1,6 +1,9 @@
 import { v } from "convex/values";
 
 import type { PaymentAttempt, PaymentParams } from "../model";
+import type { WeChatPayConfig } from "../model/config";
+
+export type { WeChatPayConfig };
 
 const ORDER_NOT_EXIST_CODES = new Set(["ORDER_NOT_EXIST", "ORDER_NOT_EXISTS"]);
 const REFUND_NOT_EXIST_CODES = new Set([
@@ -44,20 +47,6 @@ export type WeChatPayClient = {
   queryPayment: (outTradeNo: string) => Promise<WeChatPaymentNotice>;
   queryRefund: (outRefundNo: string) => Promise<WeChatRefundNotice>;
   queryTransfer: (outBillNo: string) => Promise<WeChatTransferNotice>;
-};
-
-export type WeChatPayConfig = {
-  apiBaseUrl?: string;
-  apiV3Key: string;
-  appId: string;
-  mchId: string;
-  merchantPrivateKeyPem: string;
-  merchantSerialNo: string;
-  paymentNotifyUrl: string;
-  platformPublicKeyPem: string;
-  platformSerialNo: string;
-  refundNotifyUrl: string;
-  transferNotifyUrl?: string;
 };
 
 export type WeChatPaymentEvent = {

@@ -6,6 +6,11 @@ import type { Id } from "../_generated/dataModel";
 import { api } from "../_generated/api";
 import {
   createTestConvex,
+  expectConvexError,
+  makeOrderDoc,
+  makeSettlementDoc,
+  makeTaskDoc,
+  makeUserDoc,
   signUpTestAdmin,
   type TestConvexInstance,
 } from "../test.setup";
@@ -17,32 +22,6 @@ import {
   validateDisputeResolution,
   validateFeeRuleInput,
 } from "./model";
-
-const expectConvexErrorData = (
-  error: unknown,
-  expected: { code: string; message?: string },
-): void => {
-  expect(error).toBeInstanceOf(ConvexError);
-  const actual = (error as ConvexError<{ code: string; message: string }>).data;
-
-  expect(actual.code).toBe(expected.code);
-
-  if (expected.message !== undefined) {
-    expect(actual.message).toBe(expected.message);
-  }
-};
-
-const expectConvexError = async (
-  promise: Promise<unknown>,
-  expected: { code: string; message?: string },
-): Promise<void> => {
-  try {
-    await promise;
-    expect.unreachable("Expected ConvexError to be thrown");
-  } catch (error) {
-    expectConvexErrorData(error, expected);
-  }
-};
 
 type SeedFixtureOptions = {
   amountFen?: number;
@@ -100,110 +79,71 @@ const seedOrderGraph = async (
   const studentFen = baseAmountFen - sitterFeeFen;
 
   return await t.run(async (ctx) => {
-    const ownerId = await ctx.db.insert("users", {
-      acceptedCategories: ["FEEDING"],
-      accountStatus: "ACTIVE",
-      avatarStorageId: null,
-      avatarUrl: "",
-      disabledAt: null,
-      disabledReason: "",
-      doneCount: 0,
-      earlyBird: false,
-      earlyBirdQuota: 0,
-      earlyBirdUsed: 0,
-      intro: "",
-      locationUpdatedAt: null,
-      maxDogWeightKg: 15,
-      name: options.ownerName ?? "张主人",
-      openId: `owner_${Math.random()}`,
-      ownerVerified: true,
-      phoneMask: "138****0001",
-      rating: 5,
-      school: "",
-      serviceLatitude: null,
-      serviceLongitude: null,
-      serviceRadiusKm: 5,
-      studentStatus: "UNVERIFIED",
-      studentVerified: false,
-      updatedAt: now,
-      verificationExpiresAt: null,
-    });
+    const ownerId = await ctx.db.insert(
+      "users",
+      makeUserDoc({
+        acceptedCategories: ["FEEDING"],
+        name: options.ownerName ?? "张主人",
+        ownerVerified: true,
+        phoneMask: "138****0001",
+        updatedAt: now,
+      }),
+    );
 
-    const sitterId = await ctx.db.insert("users", {
-      acceptedCategories: ["FEEDING", "WALKING"],
-      accountStatus: "ACTIVE",
-      avatarStorageId: null,
-      avatarUrl: "",
-      disabledAt: null,
-      disabledReason: "",
-      doneCount: 3,
-      earlyBird: false,
-      earlyBirdQuota: 10,
-      earlyBirdUsed: 0,
-      intro: "热爱小动物",
-      locationUpdatedAt: null,
-      maxDogWeightKg: 15,
-      name: options.sitterName ?? "李同学",
-      openId: `sitter_${Math.random()}`,
-      ownerVerified: true,
-      phoneMask: "139****0002",
-      rating: 4.9,
-      school: "北京大学",
-      serviceLatitude: 39.99,
-      serviceLongitude: 116.31,
-      serviceRadiusKm: 5,
-      studentStatus: "VERIFIED",
-      studentVerified: true,
-      updatedAt: now,
-      verificationExpiresAt: now + 86_400_000,
-    });
+    const sitterId = await ctx.db.insert(
+      "users",
+      makeUserDoc({
+        acceptedCategories: ["FEEDING", "WALKING"],
+        doneCount: 3,
+        earlyBirdQuota: 10,
+        intro: "热爱小动物",
+        name: options.sitterName ?? "李同学",
+        ownerVerified: true,
+        phoneMask: "139****0002",
+        rating: 4.9,
+        school: "北京大学",
+        serviceLatitude: 39.99,
+        serviceLongitude: 116.31,
+        studentStatus: "VERIFIED",
+        studentVerified: true,
+        updatedAt: now,
+        verificationExpiresAt: now + 86_400_000,
+      }),
+    );
 
-    const taskId = await ctx.db.insert("tasks", {
-      addressMasked: "海淀区朗润园",
-      bidDeadlineAt: now + 3_600_000,
-      budgetFen: baseAmountFen,
-      community: "朗润园",
-      dogWeightKg: null,
-      latitude: 39.99,
-      longitude: 116.31,
-      mode: "fixed",
-      note: "",
-      orderId: null,
-      ownerId,
-      petId: null,
-      petSnapshot: "布偶猫",
-      priceFen: baseAmountFen,
-      serviceCategory: "FEEDING",
-      serviceDate: "2026-12-10",
-      startAt: now + 7_200_000,
-      status: options.taskStatus ?? "DISPUTED",
-      timeWindow: "10:00-11:00",
-      visitDays: 1,
-      walkDurationMin: null,
-    });
+    const taskId = await ctx.db.insert(
+      "tasks",
+      makeTaskDoc(ownerId, {
+        bidDeadlineAt: now + 3_600_000,
+        budgetFen: baseAmountFen,
+        community: "朗润园",
+        mode: "fixed",
+        petSnapshot: "布偶猫",
+        priceFen: baseAmountFen,
+        startAt: now + 7_200_000,
+        status: options.taskStatus ?? "DISPUTED",
+        timeWindow: "10:00-11:00",
+      }),
+    );
 
-    const orderId = await ctx.db.insert("orders", {
-      amountFen,
-      baseAmountFen,
-      checkInAt: now,
-      community: "朗润园",
-      completedAt: now,
-      confirmedAt: options.orderConfirmedAt ?? null,
-      feeFen,
-      ownerFeeFen,
-      ownerId,
-      paidAt: now,
-      petId: null,
-      ratingStars: null,
-      serviceCategory: "FEEDING",
-      serviceDate: "2026-12-10",
-      sitterFeeFen,
-      status: options.orderStatus ?? "DISPUTED",
-      studentFen,
-      studentId: sitterId,
-      taskId,
-      timeWindow: "10:00-11:00",
-    });
+    const orderId = await ctx.db.insert(
+      "orders",
+      makeOrderDoc(taskId, ownerId, sitterId, {
+        amountFen,
+        baseAmountFen,
+        checkInAt: now,
+        community: "朗润园",
+        completedAt: now,
+        confirmedAt: options.orderConfirmedAt ?? null,
+        feeFen,
+        ownerFeeFen,
+        paidAt: now,
+        sitterFeeFen,
+        status: options.orderStatus ?? "DISPUTED",
+        studentFen,
+        timeWindow: "10:00-11:00",
+      }),
+    );
 
     await ctx.db.patch("tasks", taskId, { orderId });
 
@@ -235,32 +175,27 @@ const seedOrderGraph = async (
       slotIds.push(slotId);
     }
 
-    const settlementId = await ctx.db.insert("settlementRecords", {
-      baseAmountFen,
-      channel: "WECHAT_PARTNER_PENDING",
-      channelOrderId: "",
-      earlyBirdApplied: false,
-      eligibleAt:
-        options.settlementStatus === "ELIGIBLE" ||
-        options.settlementStatus === "PROCESSING"
-          ? now
-          : null,
-      holdReason: options.settlementStatus === "ON_HOLD" ? "争议冻结" : "",
-      lastError: options.settlementStatus === "FAILED" ? "上次打款超时" : "",
-      orderId,
-      outOrderNo: `zooS_${orderId}`,
-      ownerFeeFen,
-      ownerPayFen: amountFen,
-      platformRevenueFen: feeFen,
-      settledAt: null,
-      sitterFeeFen,
-      sitterId,
-      sitterPayoutFen: studentFen,
-      status: options.settlementStatus ?? "ON_HOLD",
-      taskId,
-      updatedAt: now,
-      withdrawalId: null,
-    });
+    const settlementId = await ctx.db.insert(
+      "settlementRecords",
+      makeSettlementDoc(orderId, sitterId, {
+        baseAmountFen,
+        eligibleAt:
+          options.settlementStatus === "ELIGIBLE" ||
+          options.settlementStatus === "PROCESSING"
+            ? now
+            : null,
+        holdReason: options.settlementStatus === "ON_HOLD" ? "争议冻结" : "",
+        lastError: options.settlementStatus === "FAILED" ? "上次打款超时" : "",
+        ownerFeeFen,
+        ownerPayFen: amountFen,
+        platformRevenueFen: feeFen,
+        sitterFeeFen,
+        sitterPayoutFen: studentFen,
+        status: options.settlementStatus ?? "ON_HOLD",
+        taskId,
+        updatedAt: now,
+      }),
+    );
 
     return {
       orderId,
@@ -277,7 +212,6 @@ const seedOrderGraph = async (
 describe("marketplace", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
-    vi.useRealTimers();
   });
 
   test("rejects unauthenticated access across all marketplace admin endpoints", async () => {
@@ -318,7 +252,7 @@ describe("marketplace", () => {
     const expected = {
       code: "UNAUTHORIZED",
       message: "请先登录管理后台",
-    };
+    } as const;
 
     await expectConvexError(
       t.query(api.marketplace.admin.listFeeRules, {}),
@@ -1139,9 +1073,10 @@ describe("marketplace", () => {
         status: "REQUESTED",
         succeededAt: null,
         totalFen: 10_600,
+        wechatRefundId: "",
       });
-      expect(createdRefund?.outRefundNo).toMatch(
-        new RegExp(`^zooR_${graphWithRejectedRefund.orderId}_\\d+$`),
+      expect(createdRefund?.outRefundNo).toBe(
+        `zooR_${String(createdRefund?._id)}`,
       );
       expect([...(createdRefund?.reason ?? "")].length).toBe(80);
     });

@@ -36,6 +36,7 @@ import {
   handleMachineMediaResultTx,
   handleMachineMediaResultValidator,
   hydrateCommunityPostView,
+  hydrateCommunityPostViews,
   machineImageSubmissionValidator,
   machineVerdictValidator,
   markMachineReviewingTx,
@@ -66,11 +67,10 @@ export const listPosts = internalQuery({
       viewerId: args.viewerId,
     }).paginate(args.paginationOpts);
 
-    const page = await Promise.all(
-      result.page.map(
-        async (post) =>
-          await hydrateCommunityPostView(ctx, post, args.viewerId),
-      ),
+    const page = await hydrateCommunityPostViews(
+      ctx,
+      result.page,
+      args.viewerId,
     );
 
     return {
@@ -295,11 +295,11 @@ export const enqueuePendingMomentsForAi = internalMutation({
     );
     const postIds = await collectPendingMomentsForAiTx(ctx, limit);
 
-    for (const postId of postIds) {
-      await aiWorkpool.enqueueAction(
+    if (postIds.length > 0) {
+      await aiWorkpool.enqueueActionBatch(
         ctx,
         internal.community.actions.moderateMomentWithAi,
-        { postId },
+        postIds.map((postId) => ({ postId })),
       );
     }
 

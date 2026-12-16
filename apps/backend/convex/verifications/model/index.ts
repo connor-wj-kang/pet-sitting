@@ -1,23 +1,32 @@
 export {
+  approveIdentityVerificationTx,
   buildIdentityVerificationsStream,
   completeFaceIdVerificationTx,
   getIdentityVerificationOrThrow,
+  getIdentityVerificationPiiOrThrow,
   getLatestIdentityVerificationForUser,
   getVerifiedIdentityRealNameForUser,
   hydrateIdentityVerification,
   isAdultChinaIdNumber,
+  listIdentityVerificationsPage,
+  rejectIdentityVerificationTx,
   resolveOwnedFaceIdSessionForUser,
+  revealIdentityVerificationPiiTx,
   startFaceIdVerificationTx,
   submitIdentityVerificationTx,
   validateIdentityRequestTx,
 } from "./identity";
 export {
+  approveStudentVerificationTx,
   buildStudentVerificationsStream,
   expireOverdueStudentVerifications,
   getStudentVerificationOrThrow,
   getStudentVerificationPiiOrThrow,
   hydrateStudentVerification,
+  listStudentVerificationsPage,
   parseValidUntilMs,
+  rejectStudentVerificationTx,
+  revealStudentVerificationPiiTx,
   submitStudentVerificationTx,
 } from "./student";
 export {

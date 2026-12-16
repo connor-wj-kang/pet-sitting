@@ -1,29 +1,27 @@
-import type { QueryStream } from "convex-helpers/server/stream";
 import type { Infer } from "convex/values";
-
-import { stream } from "convex-helpers/server/stream";
 
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type {
   adminDisputeItemValidator,
   DisputeResolutionAction,
-  DisputeStatus,
   DisputeView,
   SettlementStatus,
 } from "./validators";
 
 import { recordAuditLog } from "../../lib/audit";
+import { getDocByRawIdOrThrow } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { charLength, normalizeTrimmed, truncateChars } from "../../lib/text";
 import { toIsoString, toNullableIsoString } from "../../lib/time";
-import schema from "../../schema";
-import { resolveOwnedStorageIds } from "../../uploads/model";
+import { releaseStudentSlotsTx } from "../../orders/model/constants";
 import {
-  ACTIVE_REFUND_STATUSES,
-  CANCELLABLE_SETTLEMENT_STATUSES,
-  MAX_NOTE_CHARS,
-} from "./validators";
+  cancelPendingSettlementsTx,
+  hasActiveRefundTx,
+  insertRefundWithOutRefundNo,
+} from "../../payments/model/refunds";
+import { resolveMediaUrls, resolveOwnedStorageIds } from "../../uploads/model";
+import { MAX_NOTE_CHARS } from "./validators";
 
 const DEFAULT_DISPUTE_CATEGORY = "SERVICE_ISSUE";
 const DISPUTABLE_ORDER_STATUSES = new Set<Doc<"orders">["status"]>([
@@ -42,48 +40,6 @@ const MAX_DISPUTE_DESCRIPTION_CHARS = 500;
 const MAX_DISPUTE_RESOLUTION_CHARS = 300;
 const MAX_REFUND_REASON_CHARS = 80;
 
-export const buildDisputesStream = (
-  ctx: QueryCtx,
-  filters: { status?: DisputeStatus },
-): QueryStream<Doc<"disputes">> => {
-  const db = stream(ctx.db, schema);
-
-  if (filters.status !== undefined) {
-    const { status } = filters;
-
-    return db
-      .query("disputes")
-      .withIndex("by_status", (q) => q.eq("status", status))
-      .order("desc");
-  }
-
-  return db.query("disputes").order("desc");
-};
-
-const resolveDisputeEvidenceUrls = async (
-  ctx: MutationCtx | QueryCtx,
-  dispute: Doc<"disputes">,
-): Promise<string[]> => {
-  const storageUrls = await Promise.all(
-    dispute.evidenceStorageIds.map(
-      async (storageId) => await ctx.storage.getUrl(storageId),
-    ),
-  );
-  const seen = new Set<string>();
-  const resolved: string[] = [];
-
-  for (const candidate of [...storageUrls, ...dispute.evidenceUrls]) {
-    const trimmed = (candidate ?? "").trim();
-
-    if (trimmed.length > 0 && !seen.has(trimmed)) {
-      seen.add(trimmed);
-      resolved.push(trimmed);
-    }
-  }
-
-  return resolved;
-};
-
 export const hydrateDispute = async (
   ctx: MutationCtx | QueryCtx,
   dispute: Doc<"disputes">,
@@ -94,7 +50,7 @@ export const hydrateDispute = async (
     prefetchedOrder !== undefined
       ? Promise.resolve(prefetchedOrder)
       : ctx.db.get("orders", dispute.orderId),
-    resolveDisputeEvidenceUrls(ctx, dispute),
+    resolveMediaUrls(ctx, dispute.evidenceStorageIds, dispute.evidenceUrls),
   ]);
 
   return {
@@ -188,12 +144,7 @@ export const resolveDisputeTx = async (
     };
 
     await ctx.db.patch("tasks", task._id, { status: "COMPLETED" });
-
-    for await (const slot of ctx.db
-      .query("studentSlots")
-      .withIndex("by_order_id", (q) => q.eq("orderId", order._id))) {
-      await ctx.db.delete("studentSlots", slot._id);
-    }
+    await releaseStudentSlotsTx(ctx, order._id);
 
     for await (const settlement of ctx.db
       .query("settlementRecords")
@@ -216,27 +167,12 @@ export const resolveDisputeTx = async (
       MAX_NOTE_CHARS,
     );
 
-    for await (const settlement of ctx.db
-      .query("settlementRecords")
-      .withIndex("by_order_id", (q) => q.eq("orderId", order._id))) {
-      if (
-        settlement.status === "PROCESSING" ||
-        settlement.status === "SETTLED"
-      ) {
-        throw createAppError(
-          "CONFLICT",
-          "订单结算已进入打款或已完成，无法裁决退款",
-        );
-      }
-
-      if (CANCELLABLE_SETTLEMENT_STATUSES.has(settlement.status)) {
-        await ctx.db.patch("settlementRecords", settlement._id, {
-          holdReason: cancelHoldReason,
-          status: "CANCELLED",
-          updatedAt: params.now,
-        });
-      }
-    }
+    await cancelPendingSettlementsTx(ctx, {
+      holdReason: cancelHoldReason,
+      now: params.now,
+      orderId: order._id,
+      rejectLockedMessage: "订单结算已进入打款或已完成，无法裁决退款",
+    });
 
     await ctx.db.patch("orders", order._id, { status: "PAID" });
     nextOrder = {
@@ -252,37 +188,23 @@ export const resolveDisputeTx = async (
       .order("desc")
       .first();
 
-    if (payment && order.amountFen > 0) {
-      let hasActiveRefund = false;
-
-      for await (const refund of ctx.db
-        .query("refunds")
-        .withIndex("by_order_id", (q) => q.eq("orderId", order._id))) {
-        if (ACTIVE_REFUND_STATUSES.has(refund.status)) {
-          hasActiveRefund = true;
-          break;
-        }
-      }
-
-      if (!hasActiveRefund) {
-        await ctx.db.insert("refunds", {
-          amountFen: order.amountFen,
-          lastError: "",
-          orderId: order._id,
-          outRefundNo: `zooR_${order._id}_${String(params.now)}`,
-          paymentId: payment._id,
-          reason: truncateChars(
-            `争议裁决退款：${resolution}`,
-            MAX_REFUND_REASON_CHARS,
-          ),
-          requestedBy: order.ownerId,
-          reviewedBy: "",
-          status: "REQUESTED",
-          succeededAt: null,
-          totalFen: order.amountFen,
-          updatedAt: params.now,
-        });
-      }
+    if (
+      payment !== null &&
+      order.amountFen > 0 &&
+      !(await hasActiveRefundTx(ctx, order._id))
+    ) {
+      await insertRefundWithOutRefundNo(ctx, {
+        amountFen: order.amountFen,
+        now: params.now,
+        orderId: order._id,
+        paymentId: payment._id,
+        reason: truncateChars(
+          `争议裁决退款：${resolution}`,
+          MAX_REFUND_REASON_CHARS,
+        ),
+        requestedBy: order.ownerId,
+        totalFen: order.amountFen,
+      });
     }
   }
 
@@ -322,7 +244,11 @@ export const formatDisputeView = async (
   ctx: MutationCtx | QueryCtx,
   dispute: Doc<"disputes">,
 ): Promise<DisputeView> => {
-  const evidencePhotos = await resolveDisputeEvidenceUrls(ctx, dispute);
+  const evidencePhotos = await resolveMediaUrls(
+    ctx,
+    dispute.evidenceStorageIds,
+    dispute.evidenceUrls,
+  );
   const resolvedAt = toNullableIsoString(dispute.resolvedAt);
   const resolution = dispute.resolution.trim();
   const resolvedBy = dispute.resolvedBy.trim();
@@ -370,18 +296,12 @@ export const openDisputeTx = async (
     throw createAppError("VALIDATION_ERROR", "请填写 1–500 字的异常/争议说明");
   }
 
-  const normalizedOrderId = ctx.db.normalizeId("orders", params.orderId.trim());
-
-  if (normalizedOrderId === null) {
-    throw createAppError("NOT_FOUND", "订单不存在");
-  }
-
-  const order = await ctx.db.get("orders", normalizedOrderId);
-
-  if (order === null) {
-    throw createAppError("NOT_FOUND", "订单不存在");
-  }
-
+  const order = await getDocByRawIdOrThrow(
+    ctx,
+    "orders",
+    params.orderId,
+    "订单不存在",
+  );
   const task = await ctx.db.get("tasks", order.taskId);
 
   if (task === null) {
@@ -479,113 +399,4 @@ export const openDisputeTx = async (
   }
 
   return await formatDisputeView(ctx, created);
-};
-
-export const listDisputesForUserQuery = async (
-  ctx: QueryCtx,
-  params: {
-    limit: number;
-    orderId?: string;
-    userId: Id<"users">;
-  },
-): Promise<DisputeView[]> => {
-  const clampedLimit = Math.max(1, Math.min(params.limit, 100));
-
-  if (params.orderId !== undefined && params.orderId.trim().length > 0) {
-    const normalizedOrderId = ctx.db.normalizeId(
-      "orders",
-      params.orderId.trim(),
-    );
-
-    if (normalizedOrderId === null) {
-      throw createAppError("NOT_FOUND", "订单不存在");
-    }
-
-    const order = await ctx.db.get("orders", normalizedOrderId);
-
-    if (order === null) {
-      throw createAppError("NOT_FOUND", "订单不存在");
-    }
-
-    if (order.ownerId !== params.userId && order.studentId !== params.userId) {
-      throw createAppError("FORBIDDEN", "无权查看该订单争议");
-    }
-
-    const disputes = await ctx.db
-      .query("disputes")
-      .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
-      .order("desc")
-      .take(clampedLimit);
-
-    return await Promise.all(
-      disputes.map(async (item) => await formatDisputeView(ctx, item)),
-    );
-  }
-
-  const [ownerDisputes, studentDisputes] = await Promise.all([
-    ctx.db
-      .query("disputes")
-      .withIndex("by_owner_id", (q) => q.eq("ownerId", params.userId))
-      .order("desc")
-      .take(clampedLimit),
-    ctx.db
-      .query("disputes")
-      .withIndex("by_student_id", (q) => q.eq("studentId", params.userId))
-      .order("desc")
-      .take(clampedLimit),
-  ]);
-
-  const byId = new Map<Id<"disputes">, Doc<"disputes">>();
-
-  for (const dispute of [...ownerDisputes, ...studentDisputes]) {
-    byId.set(dispute._id, dispute);
-  }
-
-  const collected = [...byId.values()].toSorted(
-    (a, b) => b._creationTime - a._creationTime,
-  );
-
-  return await Promise.all(
-    collected
-      .slice(0, clampedLimit)
-      .map(async (item) => await formatDisputeView(ctx, item)),
-  );
-};
-
-export const getDisputeDetailQuery = async (
-  ctx: QueryCtx,
-  params: {
-    disputeId: string;
-    viewerId: Id<"users">;
-  },
-): Promise<DisputeView> => {
-  const normalizedDisputeId = ctx.db.normalizeId(
-    "disputes",
-    params.disputeId.trim(),
-  );
-
-  if (normalizedDisputeId === null) {
-    throw createAppError("NOT_FOUND", "争议工单不存在");
-  }
-
-  const dispute = await ctx.db.get("disputes", normalizedDisputeId);
-
-  if (dispute === null) {
-    throw createAppError("NOT_FOUND", "争议工单不存在");
-  }
-
-  const order = await ctx.db.get("orders", dispute.orderId);
-
-  if (order === null) {
-    throw createAppError("NOT_FOUND", "关联订单不存在");
-  }
-
-  if (
-    order.ownerId !== params.viewerId &&
-    order.studentId !== params.viewerId
-  ) {
-    throw createAppError("FORBIDDEN", "无权查看该争议工单");
-  }
-
-  return await formatDisputeView(ctx, dispute);
 };

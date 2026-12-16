@@ -1,17 +1,17 @@
-import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Id } from "../_generated/dataModel";
-import type { ActionCtx } from "../_generated/server";
 import type { TestConvexInstance } from "../test.setup";
 
 import { api, internal } from "../_generated/api";
-import { createApiRouter } from "../lib/http";
 import { publicCommunityPostsAggregate } from "../lib/triggers";
 import { cancelAllWorkpools } from "../lib/workpool";
 import {
+  createDomainRouterClient,
   createTestConvex,
   createTestUserSession,
+  expectConvexError,
+  seedUser,
   signUpTestAdmin,
 } from "../test.setup";
 import { communityHttp } from "./http";
@@ -39,19 +39,6 @@ import {
   widthNormalizeText,
 } from "./model";
 
-const expectConvexError = async (
-  promise: Promise<unknown>,
-  expected: { code: string; message: string },
-): Promise<void> => {
-  try {
-    await promise;
-    expect.unreachable("Expected ConvexError to be thrown");
-  } catch (error) {
-    expect(error).toBeInstanceOf(ConvexError);
-    expect((error as ConvexError<typeof expected>).data).toEqual(expected);
-  }
-};
-
 const insertAuthor = async (
   t: TestConvexInstance,
   options: {
@@ -61,36 +48,17 @@ const insertAuthor = async (
     openId: string;
   },
 ): Promise<Id<"users">> => {
-  return await t.run(async (ctx) => {
-    return await ctx.db.insert("users", {
-      acceptedCategories: ["FEEDING"],
-      accountStatus: "ACTIVE",
+  return await seedUser(
+    t,
+    {
       avatarStorageId: options.avatarStorageId ?? null,
       avatarUrl: options.avatarUrl ?? "",
-      disabledAt: null,
-      disabledReason: "",
-      doneCount: 0,
-      earlyBird: false,
-      earlyBirdQuota: 10,
-      earlyBirdUsed: 0,
-      intro: "",
-      locationUpdatedAt: null,
-      maxDogWeightKg: 10,
       name: options.name,
       openId: options.openId,
       ownerVerified: true,
-      phoneMask: "139****9000",
-      rating: 5,
-      school: "",
-      serviceLatitude: null,
-      serviceLongitude: null,
-      serviceRadiusKm: 5,
-      studentStatus: "UNVERIFIED",
-      studentVerified: false,
-      updatedAt: Date.now(),
-      verificationExpiresAt: null,
-    });
-  });
+    },
+    { useTriggers: false },
+  );
 };
 
 const insertPost = async (
@@ -547,17 +515,6 @@ describe("community moderation admin", () => {
     });
   });
 });
-
-const createRouterActionCtx = (
-  t: TestConvexInstance,
-  runActionImpl?: ActionCtx["runAction"],
-): ActionCtx => {
-  return {
-    runAction: runActionImpl ?? vi.fn(async () => null),
-    runMutation: t.mutation.bind(t),
-    runQuery: t.query.bind(t),
-  } as ActionCtx;
-};
 
 const insertOwnedUpload = async (
   t: TestConvexInstance,
@@ -2317,95 +2274,74 @@ describe("community HTTP router (communityHttp)", () => {
     const t = createTestConvex();
     const now = Date.now();
     const { token, userId } = await createTestUserSession(t, { now });
-    const app = createApiRouter();
 
-    app.route("/v1", communityHttp);
+    const runActionSpy = vi.fn(
+      async (ref: unknown, args?: Record<string, unknown>) => {
+        const argRecord = args ?? {};
 
-    const runActionSpy = vi.fn(async (ref: unknown, args: unknown) => {
-      const argRecord = args as Record<string, unknown>;
+        if ("echostr" in argRecord) {
+          return {
+            body:
+              typeof argRecord.echostr === "string" &&
+              argRecord.echostr.length > 0
+                ? argRecord.echostr
+                : "empty",
+            status: 200,
+          };
+        }
 
-      if ("echostr" in argRecord) {
-        return {
-          body:
-            typeof argRecord.echostr === "string" &&
-            argRecord.echostr.length > 0
-              ? argRecord.echostr
-              : "empty",
-          status: 200,
-        };
-      }
+        if ("body" in argRecord) {
+          return { body: "success", status: 200 };
+        }
 
-      if ("body" in argRecord) {
-        return { body: "success", status: 200 };
-      }
+        if ("postId" in argRecord) {
+          return null;
+        }
 
-      if ("postId" in argRecord) {
-        return null;
-      }
-
-      return ref;
-    });
-    const ctx = createRouterActionCtx(
-      t,
-      runActionSpy as ActionCtx["runAction"],
+        return ref;
+      },
     );
+    const client = createDomainRouterClient(t, communityHttp, {
+      runAction: runActionSpy,
+    });
     const httpUploadId = await insertOwnedUpload(t, userId, "http.jpg");
 
-    const unauthFeed = await app.fetch(
-      new Request("https://site.test/v1/community/posts"),
-      ctx,
-    );
+    const unauthFeed = await client.get("/v1/community/posts");
 
     expect(unauthFeed.status).toBe(401);
 
-    const strictReject = await app.fetch(
-      new Request("https://site.test/v1/community/posts", {
-        body: JSON.stringify({ content: "ok", extraField: true }),
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        method: "POST",
-      }),
-      ctx,
-    );
+    const strictReject = await client.post("/v1/community/posts", {
+      body: { content: "ok", extraField: true },
+      token,
+    });
 
     expect(strictReject.status).toBe(400);
 
     vi.stubEnv("UGC_AUTO_APPROVE_TEXT", "true");
-    const createdResp = await app.fetch(
-      new Request("https://site.test/v1/community/posts", {
-        body: JSON.stringify({
-          content: "HTTP 创建动态",
-          images: [],
-          mood: "HAPPY",
-          visibility: "PUBLIC",
-        }),
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        method: "POST",
-      }),
-      ctx,
-    );
+    const createdResp = await client.post("/v1/community/posts", {
+      body: {
+        content: "HTTP 创建动态",
+        images: [],
+        mood: "HAPPY",
+        visibility: "PUBLIC",
+      },
+      token,
+    });
 
     expect(createdResp.status).toBe(201);
-    const createdBody = (await createdResp.json()) as {
+    const createdBody = createdResp.json as {
       data: { id: string; moderationStatus: string };
     };
 
     expect(createdBody.data.moderationStatus).toBe("APPROVED");
 
-    const feedResp = await app.fetch(
-      new Request("https://site.test/v1/community/posts?limit=1&mood=HAPPY", {
-        headers: { Authorization: `Bearer ${token}` },
-      }),
-      ctx,
+    const feedResp = await client.get(
+      "/v1/community/posts?limit=1&mood=HAPPY",
+      { token },
     );
 
     expect(feedResp.status).toBe(200);
-    const feedBody = (await feedResp.json()) as {
+    const feedBody = feedResp.json as {
       data: { hasMore: boolean; items: { id: string }[]; nextCursor?: string };
     };
 
@@ -2413,75 +2349,47 @@ describe("community HTTP router (communityHttp)", () => {
     expect(feedBody.data.hasMore).toBe(true);
     expect(feedBody.data.nextCursor).toBeTruthy();
 
-    const feedPage2 = await app.fetch(
-      new Request(
-        `https://site.test/v1/community/posts?limit=100&cursor=${encodeURIComponent(feedBody.data.nextCursor ?? "")}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      ),
-      ctx,
+    const feedPage2 = await client.get(
+      `/v1/community/posts?limit=100&cursor=${encodeURIComponent(feedBody.data.nextCursor ?? "")}`,
+      { token },
     );
 
     expect(feedPage2.status).toBe(200);
-    const feedPage2Body = (await feedPage2.json()) as {
+    const feedPage2Body = feedPage2.json as {
       data: { hasMore: boolean; items: unknown[]; nextCursor?: string };
     };
 
     expect(feedPage2Body.data.hasMore).toBe(false);
     expect(feedPage2Body.data.nextCursor).toBeUndefined();
 
-    const detailResp = await app.fetch(
-      new Request(
-        `https://site.test/v1/community/posts/${createdBody.data.id}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      ),
-      ctx,
+    const detailResp = await client.get(
+      `/v1/community/posts/${createdBody.data.id}`,
+      { token },
     );
 
     expect(detailResp.status).toBe(200);
 
-    const hugResp = await app.fetch(
-      new Request(
-        `https://site.test/v1/community/posts/${createdBody.data.id}/hug`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-          method: "POST",
-        },
-      ),
-      ctx,
+    const hugResp = await client.post(
+      `/v1/community/posts/${createdBody.data.id}/hug`,
+      { token },
     );
 
     expect(hugResp.status).toBe(200);
-    expect(await hugResp.json()).toEqual({
+    expect(hugResp.json).toEqual({
       data: { hugCount: 1, huggedByMe: true },
     });
 
     vi.stubEnv("UGC_MACHINE_REVIEW_ENABLED", "true");
     vi.stubEnv("WECHAT_APP_ID", "wx-id");
     vi.stubEnv("WECHAT_APP_SECRET", "wx-sec");
-    const defaultFeedResp = await app.fetch(
-      new Request("https://site.test/v1/community/posts", {
-        headers: { Authorization: `Bearer ${token}` },
-      }),
-      ctx,
-    );
+    const defaultFeedResp = await client.get("/v1/community/posts", { token });
 
     expect(defaultFeedResp.status).toBe(200);
 
-    const machineResp = await app.fetch(
-      new Request("https://site.test/v1/community/posts", {
-        body: JSON.stringify({ images: [`storage:${httpUploadId}`] }),
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        method: "POST",
-      }),
-      ctx,
-    );
+    const machineResp = await client.post("/v1/community/posts", {
+      body: { images: [`storage:${httpUploadId}`] },
+      token,
+    });
 
     expect(machineResp.status).toBe(201);
     expect(runActionSpy).toHaveBeenCalledTimes(1);
@@ -2489,26 +2397,18 @@ describe("community HTTP router (communityHttp)", () => {
     const errorSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
-    const failingCtx = createRouterActionCtx(
-      t,
-      vi.fn(async () => {
+    const failingClient = createDomainRouterClient(t, communityHttp, {
+      runAction: vi.fn(async () => {
         throw new Error("machine review action crashed");
       }),
-    );
-    const machineFailResp = await app.fetch(
-      new Request("https://site.test/v1/community/posts", {
-        body: JSON.stringify({ content: "机审异常仍返回201" }),
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        method: "POST",
-      }),
-      failingCtx,
-    );
+    });
+    const machineFailResp = await failingClient.post("/v1/community/posts", {
+      body: { content: "机审异常仍返回201" },
+      token,
+    });
 
     expect(machineFailResp.status).toBe(201);
-    const machineFailBody = (await machineFailResp.json()) as {
+    const machineFailBody = machineFailResp.json as {
       data: { content: string; moderationStatus: string };
     };
 
@@ -2518,57 +2418,41 @@ describe("community HTTP router (communityHttp)", () => {
     });
     expect(errorSpy).toHaveBeenCalledTimes(1);
 
-    const webhookGet = await app.fetch(
-      new Request(
-        "https://site.test/v1/wechat/content-security/notify?timestamp=1&nonce=2&signature=3&echostr=ok_echo",
-      ),
-      ctx,
+    const webhookGet = await client.get(
+      "/v1/wechat/content-security/notify?timestamp=1&nonce=2&signature=3&echostr=ok_echo",
     );
 
     expect(webhookGet.status).toBe(200);
-    expect(await webhookGet.text()).toBe("ok_echo");
+    expect(webhookGet.text).toBe("ok_echo");
 
-    const webhookGetEmpty = await app.fetch(
-      new Request("https://site.test/v1/wechat/content-security/notify"),
-      ctx,
+    const webhookGetEmpty = await client.get(
+      "/v1/wechat/content-security/notify",
     );
 
     expect(webhookGetEmpty.status).toBe(200);
 
-    const webhookPost = await app.fetch(
-      new Request(
-        "https://site.test/v1/wechat/content-security/notify?timestamp=1&nonce=2&signature=3&encrypt_type=aes&msg_signature=4",
-        {
-          body: "<xml><Event>wxa_media_check</Event></xml>",
-          method: "POST",
-        },
-      ),
-      ctx,
+    const webhookPost = await client.post(
+      "/v1/wechat/content-security/notify?timestamp=1&nonce=2&signature=3&encrypt_type=aes&msg_signature=4",
+      { rawBody: "<xml><Event>wxa_media_check</Event></xml>" },
     );
 
     expect(webhookPost.status).toBe(200);
-    expect(await webhookPost.text()).toBe("success");
+    expect(webhookPost.text).toBe("success");
 
-    const webhookPostEmptyQuery = await app.fetch(
-      new Request("https://site.test/v1/wechat/content-security/notify", {
-        body: "<xml></xml>",
-        method: "POST",
-      }),
-      ctx,
+    const webhookPostEmptyQuery = await client.post(
+      "/v1/wechat/content-security/notify",
+      { rawBody: "<xml></xml>" },
     );
 
     expect(webhookPostEmptyQuery.status).toBe(200);
 
-    const oversizedWebhook = await app.fetch(
-      new Request("https://site.test/v1/wechat/content-security/notify", {
-        body: "a".repeat(1024 * 1024 + 1),
-        method: "POST",
-      }),
-      ctx,
+    const oversizedWebhook = await client.post(
+      "/v1/wechat/content-security/notify",
+      { rawBody: "a".repeat(1024 * 1024 + 1) },
     );
 
     expect(oversizedWebhook.status).toBe(400);
-    expect(await oversizedWebhook.text()).toBe("fail");
+    expect(oversizedWebhook.text).toBe("fail");
 
     await t.run(async (ctx) => {
       await cancelAllWorkpools(ctx);
@@ -2593,10 +2477,7 @@ describe("community HTTP router (communityHttp)", () => {
         now: baseMs,
         user: { name: "主人乙" },
       });
-      const app = createApiRouter();
-
-      app.route("/v1", communityHttp);
-      const ctx = createRouterActionCtx(t);
+      const client = createDomainRouterClient(t, communityHttp);
 
       vi.setSystemTime(baseMs + 1000);
       const ownerAPublic = await t.mutation(internal.community.ops.createPost, {
@@ -2631,15 +2512,12 @@ describe("community HTTP router (communityHttp)", () => {
         visibility: "PUBLIC",
       });
 
-      const allFeedResp = await app.fetch(
-        new Request("https://site.test/v1/community/posts?limit=10", {
-          headers: { Authorization: `Bearer ${ownerA.token}` },
-        }),
-        ctx,
-      );
+      const allFeedResp = await client.get("/v1/community/posts?limit=10", {
+        token: ownerA.token,
+      });
 
       expect(allFeedResp.status).toBe(200);
-      const allFeedBody = (await allFeedResp.json()) as {
+      const allFeedBody = allFeedResp.json as {
         data: { items: { id: string; mine: boolean }[] };
       };
 
@@ -2649,15 +2527,13 @@ describe("community HTTP router (communityHttp)", () => {
         ownerAPublic.post.id,
       ]);
 
-      const minePage1Resp = await app.fetch(
-        new Request("https://site.test/v1/community/posts?limit=1&mine=true", {
-          headers: { Authorization: `Bearer ${ownerA.token}` },
-        }),
-        ctx,
+      const minePage1Resp = await client.get(
+        "/v1/community/posts?limit=1&mine=true",
+        { token: ownerA.token },
       );
 
       expect(minePage1Resp.status).toBe(200);
-      const minePage1Body = (await minePage1Resp.json()) as {
+      const minePage1Body = minePage1Resp.json as {
         data: {
           hasMore: boolean;
           items: { id: string; mine: boolean }[];
@@ -2672,18 +2548,13 @@ describe("community HTTP router (communityHttp)", () => {
       expect(minePage1Body.data.hasMore).toBe(true);
       expect(minePage1Body.data.nextCursor).toBeTruthy();
 
-      const minePage2Resp = await app.fetch(
-        new Request(
-          `https://site.test/v1/community/posts?limit=5&mine=1&cursor=${encodeURIComponent(minePage1Body.data.nextCursor ?? "")}`,
-          {
-            headers: { Authorization: `Bearer ${ownerA.token}` },
-          },
-        ),
-        ctx,
+      const minePage2Resp = await client.get(
+        `/v1/community/posts?limit=5&mine=1&cursor=${encodeURIComponent(minePage1Body.data.nextCursor ?? "")}`,
+        { token: ownerA.token },
       );
 
       expect(minePage2Resp.status).toBe(200);
-      const minePage2Body = (await minePage2Resp.json()) as {
+      const minePage2Body = minePage2Resp.json as {
         data: {
           hasMore: boolean;
           items: { id: string; mine: boolean }[];
@@ -2697,18 +2568,13 @@ describe("community HTTP router (communityHttp)", () => {
       expect(minePage2Body.data.items.every((item) => item.mine)).toBe(true);
       expect(minePage2Body.data.hasMore).toBe(false);
 
-      const mineMoodResp = await app.fetch(
-        new Request(
-          "https://site.test/v1/community/posts?limit=10&mine=true&mood=HAPPY",
-          {
-            headers: { Authorization: `Bearer ${ownerA.token}` },
-          },
-        ),
-        ctx,
+      const mineMoodResp = await client.get(
+        "/v1/community/posts?limit=10&mine=true&mood=HAPPY",
+        { token: ownerA.token },
       );
 
       expect(mineMoodResp.status).toBe(200);
-      const mineMoodBody = (await mineMoodResp.json()) as {
+      const mineMoodBody = mineMoodResp.json as {
         data: { items: { id: string; mine: boolean }[] };
       };
 

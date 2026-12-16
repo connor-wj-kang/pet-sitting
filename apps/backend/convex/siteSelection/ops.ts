@@ -1,9 +1,8 @@
 import { v } from "convex/values";
 
 import { recordAuditLog } from "../lib/audit";
-import { createAppError } from "../lib/errors";
 import { internalMutation } from "../lib/functions";
-import { BEIJING_ZONE_BY_CODE } from "./model/beijingCatalog";
+import { upsertAmapSnapshotTx } from "./model/snapshots";
 import { siteSelectionPoiSampleValidator } from "./schema";
 
 export const upsertAmapSnapshot = internalMutation({
@@ -22,51 +21,7 @@ export const upsertAmapSnapshot = internalMutation({
     zoneCode: v.string(),
   },
   handler: async (ctx, args) => {
-    const catalogZone = BEIJING_ZONE_BY_CODE.get(args.zoneCode);
-
-    if (!catalogZone) {
-      throw createAppError("NOT_FOUND", `未知推广板块编码：${args.zoneCode}`);
-    }
-
-    const existing = await ctx.db
-      .query("siteSelectionSnapshots")
-      .withIndex("by_zone_code", (q) => q.eq("zoneCode", args.zoneCode))
-      .unique();
-
-    const poiFields = {
-      amapSyncedAt: args.now,
-      district: catalogZone.district,
-      officeCount: args.officeCount,
-      parkCount: args.parkCount,
-      petHospitalCount: args.petHospitalCount,
-      petShopCount: args.petShopCount,
-      poiSource: "AMAP" as const,
-      residentialCount: args.residentialCount,
-      sampleCommunities: args.sampleCommunities,
-      sampleParks: args.sampleParks,
-      samplePetHospitals: args.samplePetHospitals,
-      samplePetShops: args.samplePetShops,
-      subwayStationCount: args.subwayStationCount,
-      updatedAt: args.now,
-    };
-
-    if (existing) {
-      await ctx.db.patch("siteSelectionSnapshots", existing._id, poiFields);
-      return { snapshotId: existing._id };
-    }
-
-    const snapshotId = await ctx.db.insert("siteSelectionSnapshots", {
-      ...poiFields,
-      competitorAvgPriceYuan: null,
-      groundPromoEaseScore: null,
-      opsNote: "",
-      opsUpdatedAt: null,
-      opsUpdatedBy: "",
-      socialHeatScore: null,
-      zoneCode: catalogZone.code,
-    });
-
-    return { snapshotId };
+    return await upsertAmapSnapshotTx(ctx, args);
   },
   returns: v.object({
     snapshotId: v.id("siteSelectionSnapshots"),

@@ -19,25 +19,33 @@ type ToolTextResult = {
   isError?: true;
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-};
+const jsonObjectSchema = z.record(z.string(), z.unknown());
 
-const parseQueryArgs = (
-  value: Record<string, unknown> | string | undefined,
-): Record<string, unknown> => {
-  if (value === undefined) {
-    return {};
-  }
-  if (typeof value === "string") {
-    const parsed: unknown = JSON.parse(value);
-    if (!isRecord(parsed)) {
-      throw new Error('Expected "args" JSON string to decode to an object.');
-    }
-    return parsed;
-  }
-  return value;
-};
+const queryArgsSchema = z
+  .union([
+    jsonObjectSchema,
+    z.string().transform((raw, ctx): Record<string, unknown> => {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        const checked = jsonObjectSchema.safeParse(parsed);
+        if (!checked.success) {
+          ctx.addIssue({
+            code: "custom",
+            message: 'Expected "args" JSON string to decode to an object.',
+          });
+          return z.NEVER;
+        }
+        return checked.data;
+      } catch {
+        ctx.addIssue({
+          code: "custom",
+          message: 'Expected "args" to be a valid JSON object string.',
+        });
+        return z.NEVER;
+      }
+    }),
+  ])
+  .optional();
 
 const executeTool = async (
   action: () => Promise<unknown>,
@@ -176,12 +184,9 @@ export const createConvexMcpServer = (
       description:
         "Execute a deployed read-only Convex query or internalQuery via /api/query (mutations and actions are blocked).",
       inputSchema: z.object({
-        args: z
-          .union([z.record(z.string(), z.unknown()), z.string()])
-          .optional()
-          .describe(
-            "Query argument object (either a JSON object or JSON-encoded object string).",
-          ),
+        args: queryArgsSchema.describe(
+          "Query argument object (either a JSON object or JSON-encoded object string).",
+        ),
         functionName: z
           .string()
           .min(1)
@@ -193,7 +198,7 @@ export const createConvexMcpServer = (
     async ({ args, functionName }) =>
       executeTool(() =>
         client.runQuery({
-          args: parseQueryArgs(args),
+          args: args ?? {},
           functionName,
         }),
       ),

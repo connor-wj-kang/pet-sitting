@@ -8,7 +8,11 @@ import {
   hasOpenDisputeForOrder,
   markSettlementEligibleTx,
 } from "../../marketplace/model";
-import { getOrderByRawIdOrThrow, releaseStudentSlotsTx } from "./constants";
+import {
+  getOrderByRawIdOrThrow,
+  releaseStudentSlotsTx,
+  transitionOrderBidsTx,
+} from "./constants";
 import { buildTaskView } from "./views";
 
 export const finalizeOrderCompletionTx = async (
@@ -149,17 +153,7 @@ export const expireBiddingTasksBatchTx = async (
       status: "EXPIRED",
     });
 
-    for await (const bid of ctx.db
-      .query("bids")
-      .withIndex("by_task_id_and_status", (q) =>
-        q.eq("taskId", task._id).eq("status", "ACTIVE"),
-      )) {
-      await ctx.db.patch("bids", bid._id, {
-        status: "EXPIRED",
-        updatedAt: now,
-      });
-    }
-
+    await transitionOrderBidsTx(ctx, task._id, ["ACTIVE"], "EXPIRED", now);
     expired += 1;
   }
 

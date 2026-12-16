@@ -11,10 +11,7 @@ import {
   createDomainRouter,
   extractBearerToken,
   getClientMetadata,
-  getCurrentUser,
-  getOptionalUser,
   okData,
-  optionalUserMiddleware,
   parseFiniteQueryNumber,
   parseJsonBody,
   parseLimitQuery,
@@ -162,7 +159,7 @@ describe("lib/http", () => {
     });
   });
 
-  test("extracts bearer token and client metadata headers", async () => {
+  test("extracts bearer token case-insensitively and reads client metadata headers", async () => {
     const domain = createDomainRouter();
 
     domain.get("/meta", (c) => {
@@ -189,6 +186,19 @@ describe("lib/http", () => {
       data: {
         meta: { clientIp: "1.2.3.4", userAgent: "WeChat/8.0" },
         token: "tok_123",
+      },
+    });
+
+    const withLowerBearer = await app.fetch(
+      new Request("https://example.test/v1/demo/meta", {
+        headers: { Authorization: "bearer   tok_lower  " },
+      }),
+      mockActionCtx(),
+    );
+    expect(await withLowerBearer.json()).toEqual({
+      data: {
+        meta: { clientIp: "", userAgent: "" },
+        token: "tok_lower",
       },
     });
 
@@ -333,17 +343,11 @@ describe("lib/http", () => {
     });
   });
 
-  test("enforces requireUserMiddleware and supports optionalUserMiddleware", async () => {
+  test("enforces requireUserMiddleware and exposes typed c.var.currentUser", async () => {
     const domain = createDomainRouter();
 
     domain.get("/protected", requireUserMiddleware, (c) => {
-      return okData(c, { userId: getCurrentUser(c)._id });
-    });
-    domain.get("/optional", optionalUserMiddleware, (c) => {
-      return okData(c, { userId: getOptionalUser(c)?._id ?? null });
-    });
-    domain.get("/missing-middleware", (c) => {
-      return okData(c, { userId: getCurrentUser(c)._id });
+      return okData(c, { userId: c.var.currentUser._id });
     });
 
     const app = createApiRouter();
@@ -376,32 +380,14 @@ describe("lib/http", () => {
 
     const ok = await app.fetch(
       new Request("https://example.test/v1/demo/protected", {
-        headers: { Authorization: "Bearer valid_tok" },
+        headers: { Authorization: "BEARER valid_tok" },
       }),
       mockActionCtx(async () => activeUser),
     );
     expect(ok.status).toBe(200);
-    expect(await ok.json()).toEqual({ data: { userId: "user_1" } });
-
-    const optAnon = await app.fetch(
-      new Request("https://example.test/v1/demo/optional"),
-      mockActionCtx(),
-    );
-    expect(await optAnon.json()).toEqual({ data: { userId: null } });
-
-    const optUser = await app.fetch(
-      new Request("https://example.test/v1/demo/optional", {
-        headers: { Authorization: "Bearer valid_tok" },
-      }),
-      mockActionCtx(async () => activeUser),
-    );
-    expect(await optUser.json()).toEqual({ data: { userId: "user_1" } });
-
-    const noMw = await app.fetch(
-      new Request("https://example.test/v1/demo/missing-middleware"),
-      mockActionCtx(),
-    );
-    expect(noMw.status).toBe(401);
+    expect(await ok.json()).toEqual({
+      data: { userId: "user_1" },
+    });
   });
 
   test("parses finite numeric and limit query parameters safely", () => {

@@ -89,36 +89,46 @@ const optionalNowArgSyntax = {
   message:
     "Do not declare optional `now` args that silently fall back to `Date.now()`. Either require `now: v.number()` or omit `now` and rely on the ambient clock.",
   selector:
-    'CallExpression[callee.type="Identifier"][callee.name=/^(?:query|mutation|action|internalQuery|internalMutation|internalAction|adminQuery|adminMutation|superAdminQuery|superAdminMutation|testingMutation|testingTriggerMutation)$/] > ObjectExpression > Property[key.name="args"] > ObjectExpression > Property[key.name="now"] > CallExpression[callee.type="MemberExpression"][callee.object.name="v"][callee.property.name="optional"]',
+    'CallExpression[callee.type="Identifier"][callee.name=/^(?:query|mutation|action|internalQuery|internalMutation|internalAction|adminQuery|adminMutation|adminAction|superAdminQuery|superAdminMutation|testingMutation|testingTriggerMutation)$/] > ObjectExpression > Property[key.name="args"] > ObjectExpression > Property[key.name="now"] > CallExpression[callee.type="MemberExpression"][callee.object.name="v"][callee.property.name="optional"]',
 };
 
 const missingArgsValidatorSyntax = {
   message:
     "Define an explicit `args` validator object on every custom Convex function.",
   selector:
-    'CallExpression[callee.type="Identifier"][callee.name=/^(?:adminQuery|adminMutation|superAdminQuery|superAdminMutation|testingMutation|testingTriggerMutation)$/] > ObjectExpression:not(:has(Property[key.name="args"]))',
+    'CallExpression[callee.type="Identifier"][callee.name=/^(?:adminQuery|adminMutation|adminAction|superAdminQuery|superAdminMutation|testingMutation|testingTriggerMutation)$/] > ObjectExpression:not(:has(Property[key.name="args"]))',
 };
 
 const nonObjectCustomFunctionSyntax = {
   message:
     "Use the object form `{ args, returns, handler }` for custom Convex functions.",
   selector:
-    'CallExpression[callee.type="Identifier"][callee.name=/^(?:adminQuery|adminMutation|superAdminQuery|superAdminMutation|testingMutation|testingTriggerMutation)$/]:not(:has(> ObjectExpression))',
+    'CallExpression[callee.type="Identifier"][callee.name=/^(?:adminQuery|adminMutation|adminAction|superAdminQuery|superAdminMutation|testingMutation|testingTriggerMutation)$/]:not(:has(> ObjectExpression))',
 };
 
 const missingReturnsValidatorSyntax = {
   message:
     "Define an explicit `returns` validator on every registered Convex function so `api-spec/api.ts` generates complete end-to-end types.",
   selector:
-    'CallExpression[callee.type="Identifier"][callee.name=/^(?:query|mutation|action|internalQuery|internalMutation|internalAction|adminQuery|adminMutation|superAdminQuery|superAdminMutation|testingMutation|testingTriggerMutation)$/] > ObjectExpression:not(:has(Property[key.name="returns"]))',
+    'CallExpression[callee.type="Identifier"][callee.name=/^(?:query|mutation|action|internalQuery|internalMutation|internalAction|adminQuery|adminMutation|adminAction|superAdminQuery|superAdminMutation|testingMutation|testingTriggerMutation)$/] > ObjectExpression:not(:has(Property[key.name="returns"]))',
 };
 
 const forbiddenFunctionRegistrationSyntax = {
   message:
     "Do not register Convex functions inside domain model, schema, lib, or HTTP router modules. Keep them as plain TypeScript helpers and register endpoints in public.ts, admin.ts, ops.ts, or node.ts.",
   selector:
-    'CallExpression[callee.type="Identifier"][callee.name=/^(?:query|mutation|action|internalQuery|internalMutation|internalAction|adminQuery|adminMutation|superAdminQuery|superAdminMutation|httpAction)$/]',
+    'CallExpression[callee.type="Identifier"][callee.name=/^(?:query|mutation|action|internalQuery|internalMutation|internalAction|adminQuery|adminMutation|adminAction|superAdminQuery|superAdminMutation|httpAction)$/]',
 };
+
+const baseConvexRestrictedSyntax = [
+  doubleTypeAssertionSyntax,
+  forbiddenServerNamespaceImportSyntax,
+  ...forbiddenNonDeterminismInCustomQuerySyntax,
+  missingArgsValidatorSyntax,
+  missingReturnsValidatorSyntax,
+  nonObjectCustomFunctionSyntax,
+  optionalNowArgSyntax,
+];
 
 const eslintConfig = defineConfig([
   ...createBaseConfig({
@@ -179,16 +189,7 @@ const eslintConfig = defineConfig([
     files: ["convex/**/*.ts"],
     ignores: ["convex/**/*.test.{ts,js}", "convex/test.setup.ts"],
     rules: {
-      "no-restricted-syntax": [
-        "error",
-        doubleTypeAssertionSyntax,
-        forbiddenServerNamespaceImportSyntax,
-        ...forbiddenNonDeterminismInCustomQuerySyntax,
-        missingArgsValidatorSyntax,
-        missingReturnsValidatorSyntax,
-        nonObjectCustomFunctionSyntax,
-        optionalNowArgSyntax,
-      ],
+      "no-restricted-syntax": ["error", ...baseConvexRestrictedSyntax],
     },
   },
   {
@@ -197,13 +198,7 @@ const eslintConfig = defineConfig([
     rules: {
       "no-restricted-syntax": [
         "error",
-        doubleTypeAssertionSyntax,
-        forbiddenServerNamespaceImportSyntax,
-        ...forbiddenNonDeterminismInCustomQuerySyntax,
-        missingArgsValidatorSyntax,
-        missingReturnsValidatorSyntax,
-        nonObjectCustomFunctionSyntax,
-        optionalNowArgSyntax,
+        ...baseConvexRestrictedSyntax,
         forbiddenFunctionRegistrationSyntax,
         ...forbiddenWallClockInModelSyntax,
       ],
@@ -221,13 +216,7 @@ const eslintConfig = defineConfig([
     rules: {
       "no-restricted-syntax": [
         "error",
-        doubleTypeAssertionSyntax,
-        forbiddenServerNamespaceImportSyntax,
-        ...forbiddenNonDeterminismInCustomQuerySyntax,
-        missingArgsValidatorSyntax,
-        missingReturnsValidatorSyntax,
-        nonObjectCustomFunctionSyntax,
-        optionalNowArgSyntax,
+        ...baseConvexRestrictedSyntax,
         forbiddenFunctionRegistrationSyntax,
       ],
     },

@@ -6,26 +6,23 @@ import { recordAuditLog } from "./audit";
 import { createAppError, getAppErrorHttpStatus, parseAppError } from "./errors";
 import {
   isValidChinaIdNumber,
+  maskChsiCode,
   maskIdNumber,
   maskName,
-  maskPhone,
   maskStudentNo,
 } from "./pii";
 import { charLength, normalizeTrimmed, truncateChars } from "./text";
 
 describe("lib/pii", () => {
-  test("masks ID numbers safely across short and full lengths", () => {
+  test("masks CHSI codes and ID numbers safely across short and full lengths", () => {
+    expect(maskChsiCode("")).toBe("");
+    expect(maskChsiCode("123456")).toBe("******");
+    expect(maskChsiCode(" ab12345678 ")).toBe("AB****5678");
+
     expect(maskIdNumber("")).toBe("");
     expect(maskIdNumber("1234567")).toBe("*******");
     expect(maskIdNumber("  12345678  ")).toBe("123*5678");
     expect(maskIdNumber(" 11010519491231002x ")).toBe("110***********002X");
-  });
-
-  test("masks phone numbers after stripping formatting characters", () => {
-    expect(maskPhone("")).toBe("");
-    expect(maskPhone("123-456")).toBe("******");
-    expect(maskPhone("1234567")).toBe("1234567");
-    expect(maskPhone(" 138-0013-8000 ")).toBe("138****8000");
   });
 
   test("masks names across 0, 1, 2, 3, and multi-character Unicode inputs", () => {

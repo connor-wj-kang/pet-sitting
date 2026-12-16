@@ -7,10 +7,9 @@ import { v } from "convex/values";
 import { adminMutation, adminQuery } from "../lib/functions";
 import {
   adminCommunityPostItemValidator,
-  approveCommunityPostAdminTx,
   buildCommunityPostsStream,
-  hydrateCommunityPost,
-  rejectCommunityPostAdminTx,
+  hydrateCommunityPosts,
+  reviewCommunityPostAdminTx,
 } from "./model";
 import { communityModerationStatusValidator } from "./schema";
 
@@ -24,9 +23,7 @@ export const listPosts = adminQuery({
       status: args.status,
     }).paginate(args.paginationOpts);
 
-    const page = await Promise.all(
-      result.page.map(async (post) => await hydrateCommunityPost(ctx, post)),
-    );
+    const page = await hydrateCommunityPosts(ctx, result.page);
 
     return {
       ...result,
@@ -41,7 +38,8 @@ export const approvePost = adminMutation({
     id: v.id("communityPosts"),
   },
   handler: async (ctx, args) => {
-    return await approveCommunityPostAdminTx(ctx, {
+    return await reviewCommunityPostAdminTx(ctx, {
+      action: "APPROVE",
       actor: ctx.admin.actor,
       id: args.id,
       now: Date.now(),
@@ -56,7 +54,8 @@ export const rejectPost = adminMutation({
     reason: v.string(),
   },
   handler: async (ctx, args) => {
-    return await rejectCommunityPostAdminTx(ctx, {
+    return await reviewCommunityPostAdminTx(ctx, {
+      action: "REJECT",
       actor: ctx.admin.actor,
       id: args.id,
       now: Date.now(),

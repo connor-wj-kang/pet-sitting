@@ -1,8 +1,63 @@
-import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { Infer } from "convex/values";
 
+import { v } from "convex/values";
+
+import type { Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+
+import { batchGetById, clampInt } from "../lib/db";
 import { createAppError } from "../lib/errors";
 import { getShanghaiDateParts, getShanghaiDateString } from "../lib/time";
+import schema from "../schema";
+
+const petDailyTipDocValidator = schema.doc("petDailyTips");
+
+export const dailyPetTipUpsertArgsValidator = petDailyTipDocValidator
+  .omit("_id", "_creationTime", "updatedAt")
+  .extend({
+    now: v.number(),
+  });
+
+export const dailyPetTipFallbackContextValidator = petDailyTipDocValidator
+  .pick(
+    "humidityPct",
+    "ownerId",
+    "petId",
+    "petName",
+    "species",
+    "temperatureC",
+    "tipDate",
+    "weather",
+  )
+  .extend({
+    latitude: v.optional(v.number()),
+    longitude: v.optional(v.number()),
+    now: v.number(),
+  });
+
+export const dailyPetTipJobValidator =
+  dailyPetTipFallbackContextValidator.extend({
+    age: v.string(),
+    breed: v.string(),
+    flags: v.array(v.string()),
+    note: v.string(),
+  });
+
+export const dailyPetTipViewValidator = petDailyTipDocValidator
+  .pick(
+    "humidityPct",
+    "species",
+    "tags",
+    "temperatureC",
+    "tip",
+    "title",
+    "weather",
+  )
+  .extend({
+    date: v.string(),
+    petId: v.optional(v.string()),
+    petName: v.optional(v.string()),
+  });
 
 export type DailyPetTipDraft = {
   date: string;
@@ -17,23 +72,17 @@ export type DailyPetTipDraft = {
   weather: string;
 };
 
-export type DailyPetTipJobInput = {
-  age: string;
-  breed: string;
-  flags: string[];
-  humidityPct: number;
-  latitude?: number;
-  longitude?: number;
-  note: string;
-  now: number;
-  ownerId: Id<"users">;
-  petId: Id<"pets">;
-  petName: string;
-  species: string;
-  temperatureC: number;
-  tipDate: string;
-  weather: string;
-};
+export type DailyPetTipFallbackContext = Infer<
+  typeof dailyPetTipFallbackContextValidator
+>;
+
+export type DailyPetTipJobInput = Infer<typeof dailyPetTipJobValidator>;
+
+export type DailyPetTipUpsertArgs = Infer<
+  typeof dailyPetTipUpsertArgsValidator
+>;
+
+export type DailyPetTipView = Infer<typeof dailyPetTipViewValidator>;
 
 export type DailyTipPetInput = {
   id: string;
@@ -93,11 +142,11 @@ const fnv1a32 = (value: string): number => {
 };
 
 export const clampDailyTipsBatchSize = (raw: number | undefined): number => {
-  if (raw === undefined || !Number.isFinite(raw) || raw < 1) {
-    return DEFAULT_DAILY_TIPS_BATCH_SIZE;
-  }
-
-  return Math.min(Math.floor(raw), MAX_DAILY_TIPS_BATCH_SIZE);
+  return clampInt(raw !== undefined && raw >= 1 ? raw : undefined, {
+    defaultValue: DEFAULT_DAILY_TIPS_BATCH_SIZE,
+    max: MAX_DAILY_TIPS_BATCH_SIZE,
+    min: 1,
+  });
 };
 
 export const deterministicDailyWeather = (
@@ -266,23 +315,113 @@ export const buildFallbackDailyPetTips = (
   return { first, tips };
 };
 
-export const upsertDailyPetTipTx = async (
-  ctx: MutationCtx,
-  args: {
-    humidityPct: number;
-    model: string;
+export const buildFallbackTipUpsertArgs = (
+  context: DailyPetTipFallbackContext,
+): DailyPetTipUpsertArgs => {
+  const coord =
+    context.latitude !== undefined && context.longitude !== undefined
+      ? { latitude: context.latitude, longitude: context.longitude }
+      : null;
+  const fallback = buildFallbackDailyPetTips(
+    coord,
+    [
+      {
+        id: context.petId,
+        name: context.petName,
+        species: context.species,
+      },
+    ],
+    context.now,
+  ).first;
+
+  return {
+    humidityPct: context.humidityPct,
+    model: "fallback",
+    now: context.now,
+    ownerId: context.ownerId,
+    petId: context.petId,
+    petName: context.petName,
+    species: context.species,
+    tags: fallback.tags,
+    temperatureC: context.temperatureC,
+    tip: fallback.tip,
+    tipDate: context.tipDate,
+    title: fallback.title,
+    weather: context.weather,
+  };
+};
+
+export const getDailyPetTipsForOwner = async (
+  ctx: Pick<QueryCtx, "db">,
+  params: {
+    address: DailyWeatherCoord | null | undefined;
     now: number;
     ownerId: Id<"users">;
-    petId: Id<"pets">;
-    petName: string;
-    species: string;
-    tags: string[];
-    temperatureC: number;
-    tip: string;
-    tipDate: string;
-    title: string;
-    weather: string;
+    pets: readonly DailyTipPetInput[];
   },
+): Promise<DailyPetTipView[]> => {
+  const today = getShanghaiDateString(params.now);
+  const cachedTipDocs = await ctx.db
+    .query("petDailyTips")
+    .withIndex("by_owner_id_and_tip_date", (q) =>
+      q.eq("ownerId", params.ownerId).eq("tipDate", today),
+    )
+    .take(100);
+  const fallbackTips = buildFallbackDailyPetTips(
+    params.address,
+    params.pets,
+    params.now,
+  );
+  const cachedByPetId = new Map<string, DailyPetTipView>();
+
+  for (const row of cachedTipDocs) {
+    cachedByPetId.set(row.petId, {
+      date: row.tipDate,
+      humidityPct: row.humidityPct,
+      petId: row.petId,
+      petName: row.petName,
+      species: row.species,
+      tags: [...row.tags],
+      temperatureC: row.temperatureC,
+      tip: row.tip,
+      title: row.title,
+      weather: row.weather,
+    });
+  }
+
+  return fallbackTips.tips.map((item) => {
+    const cached = cachedByPetId.get(item.petId);
+
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const mapped: DailyPetTipView = {
+      date: item.date,
+      humidityPct: item.humidityPct,
+      species: item.species,
+      tags: [...item.tags],
+      temperatureC: item.temperatureC,
+      tip: item.tip,
+      title: item.title,
+      weather: item.weather,
+    };
+
+    if (item.petId.trim().length > 0) {
+      mapped.petId = item.petId.trim();
+    }
+
+    if (item.petName.trim().length > 0) {
+      mapped.petName = item.petName.trim();
+    }
+
+    return mapped;
+  });
+};
+
+export const upsertDailyPetTipTx = async (
+  ctx: MutationCtx,
+  args: DailyPetTipUpsertArgs,
 ): Promise<{ tipId: Id<"petDailyTips"> }> => {
   const tipDate = args.tipDate.trim();
 
@@ -343,45 +482,58 @@ export const prepareDailyPetTipsBatchTx = async (
     numItems: params.batchSize,
   });
 
-  const ownerCache = new Map<Id<"users">, Doc<"users"> | null>();
-  const addressCache = new Map<Id<"users">, Doc<"ownerAddresses"> | null>();
+  const ownersById = await batchGetById(
+    ctx.db,
+    "users",
+    pageResult.page.map((pet) => pet.ownerId),
+  );
+  const activePets = pageResult.page.filter(
+    (pet) => ownersById.get(pet.ownerId)?.accountStatus === "ACTIVE",
+  );
+
+  if (activePets.length === 0) {
+    return {
+      hasMore: !pageResult.isDone,
+      items: [],
+      nextCursor: pageResult.continueCursor,
+    };
+  }
+
+  const uniqueOwnerIds = [...new Set(activePets.map((pet) => pet.ownerId))];
+  const [cachedTips, addressEntries] = await Promise.all([
+    params.force
+      ? Promise.resolve(activePets.map(() => null))
+      : Promise.all(
+          activePets.map(
+            async (pet) =>
+              await ctx.db
+                .query("petDailyTips")
+                .withIndex("by_pet_id_and_tip_date", (q) =>
+                  q.eq("petId", pet._id).eq("tipDate", params.tipDate),
+                )
+                .unique(),
+          ),
+        ),
+    Promise.all(
+      uniqueOwnerIds.map(async (ownerId) => {
+        const address = await ctx.db
+          .query("ownerAddresses")
+          .withIndex("by_owner_id", (q) => q.eq("ownerId", ownerId))
+          .unique();
+
+        return [ownerId, address] as const;
+      }),
+    ),
+  ]);
+  const addressByOwnerId = new Map(addressEntries);
   const items: DailyPetTipJobInput[] = [];
 
-  for (const pet of pageResult.page) {
-    let owner = ownerCache.get(pet.ownerId);
-
-    if (owner === undefined) {
-      owner = await ctx.db.get("users", pet.ownerId);
-      ownerCache.set(pet.ownerId, owner);
-    }
-
-    if (!owner || owner.accountStatus !== "ACTIVE") {
+  for (const [index, pet] of activePets.entries()) {
+    if (cachedTips[index] !== null && cachedTips[index] !== undefined) {
       continue;
     }
 
-    if (!params.force) {
-      const cached = await ctx.db
-        .query("petDailyTips")
-        .withIndex("by_pet_id_and_tip_date", (q) =>
-          q.eq("petId", pet._id).eq("tipDate", params.tipDate),
-        )
-        .unique();
-
-      if (cached !== null) {
-        continue;
-      }
-    }
-
-    let address = addressCache.get(pet.ownerId);
-
-    if (address === undefined) {
-      address = await ctx.db
-        .query("ownerAddresses")
-        .withIndex("by_owner_id", (q) => q.eq("ownerId", pet.ownerId))
-        .unique();
-      addressCache.set(pet.ownerId, address);
-    }
-
+    const address = addressByOwnerId.get(pet.ownerId) ?? null;
     const weather = deterministicDailyWeather(address, params.now);
 
     items.push({

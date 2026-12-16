@@ -1,104 +1,49 @@
-import type { ConvexTestingHelper } from "convex-helpers/testing";
-
-import { spawn } from "node:child_process";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import { z } from "zod";
 
-import { api } from "@/convex/_generated/api";
 import { createConvexReadOnlyClient } from "@/scripts/lib/mcp-client";
 import { resolveMcpConfig } from "@/scripts/lib/mcp-config";
 
-import { createBackendTestHelper } from "./helpers";
+import { useBackendTestHelper } from "./helpers";
 import { getLocalTestBackendUrl, getLocalTestSiteUrl } from "./urlGuard";
 
-const sendStdioRequests = async (
-  scriptPath: string,
-  env: NodeJS.ProcessEnv,
-  requests: ReadonlyArray<Record<string, unknown>>,
-  expectedResponses: number,
-): Promise<Array<Record<string, unknown>>> => {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [scriptPath], {
-      env,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-
-    const parsed: Array<Record<string, unknown>> = [];
-    let buffer = "";
-    let stderr = "";
-    let stdinClosed = false;
-
-    const closeStdinOnce = (): void => {
-      if (!stdinClosed) {
-        stdinClosed = true;
-        child.stdin.end();
-      }
-    };
-
-    const timeout = setTimeout(() => {
-      child.kill();
-      reject(
-        new Error(
-          `Timed out waiting for ${String(expectedResponses)} stdio responses (got ${String(parsed.length)}): ${stderr.trim()}`,
-        ),
-      );
-    }, 10_000);
-
-    child.stdout.on("data", (chunk: Buffer) => {
-      buffer += chunk.toString("utf8");
-      const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop() ?? "";
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (trimmed.length === 0) {
-          continue;
-        }
-        parsed.push(JSON.parse(trimmed) as Record<string, unknown>);
-      }
-      if (parsed.length >= expectedResponses) {
-        closeStdinOnce();
-      }
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8");
-    });
-    child.on("error", (error) => {
-      clearTimeout(timeout);
-      reject(error);
-    });
-    child.on("close", (code) => {
-      clearTimeout(timeout);
-      if (code !== 0) {
-        reject(
-          new Error(
-            `mcp-server exited with code ${String(code)}: ${stderr.trim()}`,
-          ),
-        );
-        return;
-      }
-      resolve(parsed);
-    });
-
-    for (const request of requests) {
-      child.stdin.write(`${JSON.stringify(request)}\n`);
+const buildStringEnv = (env: NodeJS.ProcessEnv): Record<string, string> => {
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (typeof value === "string") {
+      result[key] = value;
     }
-  });
+  }
+  return result;
+};
+
+const mcpStatusPayloadSchema = z.object({
+  adminAuthConfigured: z.boolean(),
+  allowOneoffQuery: z.boolean(),
+  allowSensitiveTables: z.boolean(),
+  health: z.object({
+    ok: z.boolean(),
+  }),
+  mode: z.string(),
+});
+
+const getFirstTextContent = (
+  content: ReadonlyArray<{ text?: string; type: string }>,
+): string => {
+  const first = content[0];
+  if (first?.type !== "text" || typeof first.text !== "string") {
+    throw new Error(
+      `Expected text content block from MCP tool response, got: ${JSON.stringify(content)}`,
+    );
+  }
+  return first.text;
 };
 
 describe("self-hosted read-only Convex MCP server (local backend)", () => {
-  let t: ConvexTestingHelper;
-
-  beforeEach(() => {
-    t = createBackendTestHelper();
-  });
-
-  afterEach(async () => {
-    try {
-      await t.mutation(api.testingFunctions.clearAll, {});
-    } finally {
-      await t.close();
-    }
-  });
+  useBackendTestHelper();
 
   test("executes all read-only tools against a live self-hosted Convex backend and blocks mutations", async () => {
     const apiUrl = getLocalTestBackendUrl();
@@ -207,74 +152,54 @@ describe("self-hosted read-only Convex MCP server (local backend)", () => {
       import.meta.dirname,
       "../../scripts/mcp-server.ts",
     );
-    const responses = await sendStdioRequests(
-      scriptPath,
-      {
-        ...process.env,
+    const transport = new StdioClientTransport({
+      args: [scriptPath],
+      command: process.execPath,
+      env: {
+        ...buildStringEnv(process.env),
         CONVEX_SELF_HOSTED_SITE_URL: getLocalTestSiteUrl(),
         CONVEX_SELF_HOSTED_URL: getLocalTestBackendUrl(),
       },
-      [
-        {
-          id: 1,
-          jsonrpc: "2.0",
-          method: "initialize",
-          params: {
-            capabilities: {},
-            clientInfo: { name: "integration-test", version: "1.0.0" },
-            protocolVersion: "2025-03-26",
-          },
-        },
-        { jsonrpc: "2.0", method: "notifications/initialized" },
-        { id: 2, jsonrpc: "2.0", method: "tools/list" },
-        {
-          id: 3,
-          jsonrpc: "2.0",
-          method: "tools/call",
-          params: { arguments: {}, name: "status" },
-        },
-        {
-          id: 4,
-          jsonrpc: "2.0",
-          method: "tools/call",
-          params: {
-            arguments: { args: {}, functionName: "health:check" },
-            name: "runQuery",
-          },
-        },
-      ],
-      4,
-    );
-
-    expect(responses).toHaveLength(4);
-    const byId = new Map(responses.map((response) => [response.id, response]));
-    expect(byId.get(1)).toMatchObject({
-      id: 1,
-      result: { serverInfo: { name: "pet-sitting-convex-prod" } },
+      stderr: "pipe",
     });
-    expect(byId.get(2)).toMatchObject({ id: 2 });
-
-    const statusPayload = byId.get(3)?.result as {
-      content: Array<{ text: string }>;
-    };
-    const parsedStatus = JSON.parse(statusPayload.content[0]?.text ?? "{}") as {
-      adminAuthConfigured: boolean;
-      allowOneoffQuery: boolean;
-      allowSensitiveTables: boolean;
-      health: { ok: boolean };
-      mode: string;
-    };
-    expect(parsedStatus.adminAuthConfigured).toBe(true);
-    expect(parsedStatus.allowOneoffQuery).toBe(false);
-    expect(parsedStatus.allowSensitiveTables).toBe(false);
-    expect(parsedStatus.mode).toBe("read-only");
-    expect(parsedStatus.health.ok).toBe(true);
-
-    const queryPayload = byId.get(4)?.result as {
-      content: Array<{ text: string }>;
-    };
-    expect(JSON.parse(queryPayload.content[0]?.text ?? "{}")).toMatchObject({
-      result: { status: "ok" },
+    const client = new Client({
+      name: "integration-test",
+      version: "1.0.0",
     });
+
+    await client.connect(transport);
+    try {
+      expect(client.getServerVersion()).toMatchObject({
+        name: "pet-sitting-convex-prod",
+      });
+
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name)).toContain("status");
+
+      const statusResult = await client.callTool({
+        arguments: {},
+        name: "status",
+      });
+      const parsedStatus = mcpStatusPayloadSchema.parse(
+        JSON.parse(getFirstTextContent(statusResult.content)),
+      );
+      expect(parsedStatus.adminAuthConfigured).toBe(true);
+      expect(parsedStatus.allowOneoffQuery).toBe(false);
+      expect(parsedStatus.allowSensitiveTables).toBe(false);
+      expect(parsedStatus.mode).toBe("read-only");
+      expect(parsedStatus.health.ok).toBe(true);
+
+      const queryResult = await client.callTool({
+        arguments: { args: {}, functionName: "health:check" },
+        name: "runQuery",
+      });
+      expect(
+        JSON.parse(getFirstTextContent(queryResult.content)),
+      ).toMatchObject({
+        result: { status: "ok" },
+      });
+    } finally {
+      await client.close();
+    }
   });
 });

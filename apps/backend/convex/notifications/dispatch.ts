@@ -2,7 +2,8 @@ import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { NotificationTemplateKey, SubscribeMessagePayload } from "./model";
 
-import { enqueueNotificationDelivery } from "../lib/workpool";
+import { internal } from "../_generated/api";
+import { notificationWorkpool } from "../lib/workpool";
 import { claimAndQueueNotificationTx } from "./model";
 
 export const dispatchSubscribeNotification = async (
@@ -19,7 +20,15 @@ export const dispatchSubscribeNotification = async (
   const deliveryId = await claimAndQueueNotificationTx(ctx, params);
 
   if (deliveryId !== null) {
-    await enqueueNotificationDelivery(ctx, deliveryId);
+    await notificationWorkpool.enqueueAction(
+      ctx,
+      internal.notifications.actions.deliverSubscribeMessage,
+      { deliveryId },
+      {
+        context: { deliveryId },
+        onComplete: internal.notifications.ops.onDeliveryComplete,
+      },
+    );
   }
 
   return deliveryId;

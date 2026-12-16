@@ -6,7 +6,9 @@ import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
+import { recordAuditLog } from "../lib/audit";
 import { createAppError } from "../lib/errors";
+import { charLength } from "../lib/text";
 import { leadsAggregate } from "../lib/triggers";
 import schema from "../schema";
 
@@ -59,8 +61,6 @@ export const leadStatsValidator = v.object({
   student: v.number(),
   total: v.number(),
 });
-
-const charLength = (value: string): number => [...value].length;
 
 const normalizePhone = (raw: string): string => raw.replace(/\D/g, "");
 
@@ -136,6 +136,86 @@ export const getLeadOrThrow = async (
   }
 
   return existing;
+};
+
+export const updateLeadAdminTx = async (
+  ctx: MutationCtx,
+  params: {
+    actor: string;
+    adminNote?: string;
+    id: Id<"leads">;
+    now: number;
+    status?: LeadStatus;
+  },
+): Promise<Doc<"leads">> => {
+  const existing = await getLeadOrThrow(ctx, params.id);
+  const nextAdminNote =
+    params.adminNote !== undefined
+      ? validateAdminNote(params.adminNote)
+      : existing.adminNote;
+  const nextStatus = params.status ?? existing.status;
+
+  if (nextAdminNote === existing.adminNote && nextStatus === existing.status) {
+    return existing;
+  }
+
+  const patch = {
+    adminNote: nextAdminNote,
+    contactedAt:
+      nextStatus === "CONTACTED" && existing.contactedAt === null
+        ? params.now
+        : existing.contactedAt,
+    status: nextStatus,
+    updatedAt: params.now,
+  };
+
+  await ctx.db.patch("leads", existing._id, patch);
+
+  const detail =
+    nextAdminNote.length > 0
+      ? `状态 ${existing.status} -> ${nextStatus}；备注：${nextAdminNote}`
+      : `状态 ${existing.status} -> ${nextStatus}`;
+
+  await recordAuditLog(ctx, {
+    action: "LEAD_UPDATED",
+    actor: params.actor,
+    detail,
+    resourceId: existing._id,
+    resourceType: "lead",
+  });
+
+  return {
+    ...existing,
+    ...patch,
+  };
+};
+
+export const removeLeadAdminTx = async (
+  ctx: MutationCtx,
+  params: {
+    actor: string;
+    id: Id<"leads">;
+  },
+): Promise<{
+  deleted: true;
+  id: Id<"leads">;
+}> => {
+  const existing = await getLeadOrThrow(ctx, params.id);
+
+  await ctx.db.delete("leads", existing._id);
+
+  await recordAuditLog(ctx, {
+    action: "LEAD_REMOVED",
+    actor: params.actor,
+    detail: `删除线索 ${existing.name}（${existing.role}）`,
+    resourceId: existing._id,
+    resourceType: "lead",
+  });
+
+  return {
+    deleted: true,
+    id: existing._id,
+  };
 };
 
 const matchesSearch = (lead: Doc<"leads">, needle: string): boolean => {

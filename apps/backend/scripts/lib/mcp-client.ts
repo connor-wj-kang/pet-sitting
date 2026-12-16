@@ -1,3 +1,6 @@
+import { z } from "zod";
+
+import type { TableNames } from "../../convex/_generated/dataModel";
 import type { McpConfig } from "./mcp-config.ts";
 
 export type ConvexReadOnlyClient = {
@@ -103,7 +106,7 @@ const FORBIDDEN_ONEOFF_QUERY_PATTERNS = [
   /\bDeno\s*\.\s*env\b/,
 ] as const;
 
-const SENSITIVE_PII_TABLES: ReadonlySet<string> = new Set([
+export const SENSITIVE_PII_TABLE_NAMES = [
   "adminAccounts",
   "identityVerifications",
   "leads",
@@ -113,17 +116,67 @@ const SENSITIVE_PII_TABLES: ReadonlySet<string> = new Set([
   "userSessions",
   "wechatTokens",
   "withdrawalRequests",
-]);
+] as const satisfies readonly TableNames[];
 
-const isRecord = (value: unknown): value is Record<string, unknown> => {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-};
+const SENSITIVE_PII_TABLES: ReadonlySet<string> = new Set(
+  SENSITIVE_PII_TABLE_NAMES,
+);
 
-const isStringArray = (value: unknown): value is string[] => {
-  return (
-    Array.isArray(value) && value.every((item) => typeof item === "string")
-  );
-};
+const querySuccessEnvelopeSchema = z.object({
+  logLines: z.array(z.string()).catch([]),
+  status: z.literal("success"),
+  value: z.unknown(),
+});
+
+const queryErrorEnvelopeSchema = z.looseObject({
+  errorMessage: z.string().optional().catch(undefined),
+});
+
+const activeSchemasResultSchema = z.object({
+  active: z.string(),
+});
+
+const activeSchemaPayloadSchema = z.object({
+  tables: z.array(z.unknown()),
+});
+
+const declaredTableSchema = z.looseObject({
+  tableName: z.string(),
+});
+
+const shapesResponseSchema = z.record(z.string(), z.unknown());
+
+const tableDataResultSchema = z.object({
+  continueCursor: z.string(),
+  isDone: z.boolean(),
+  page: z.array(z.unknown()),
+});
+
+const functionLogsResponseSchema = z.object({
+  entries: z.array(z.unknown()),
+  newCursor: z.number(),
+});
+
+const completionLogEntrySchema = z.object({
+  error: z.unknown().optional(),
+  kind: z.literal("Completion"),
+});
+
+const logEntrySchema = z.looseObject({
+  error: z.string().optional().catch(undefined),
+  identifier: z.string().catch("unknown"),
+  kind: z.string().catch("event"),
+  level: z.string().catch("LOG"),
+  messages: z.array(z.unknown()).optional().catch(undefined),
+  timestamp: z.number().optional().catch(undefined),
+  udfType: z.string().catch("udf"),
+});
+
+const envVarListSchema = z.array(z.unknown());
+
+const envVarItemSchema = z.object({
+  name: z.string(),
+});
 
 const looksLikeQueryModuleSource = (querySource: string): boolean => {
   return (
@@ -198,36 +251,33 @@ const parseJsonOrText = async (response: Response): Promise<unknown> => {
 };
 
 const formatLogEntryAsText = (entry: unknown): string => {
-  if (!isRecord(entry)) {
+  const parsed = logEntrySchema.safeParse(entry);
+  if (!parsed.success) {
     return JSON.stringify(entry);
   }
 
-  const timestamp =
-    typeof entry.timestamp === "number"
-      ? new Date(entry.timestamp).toISOString()
+  const { error, identifier, kind, level, messages, timestamp, udfType } =
+    parsed.data;
+  const formattedTime =
+    timestamp !== undefined
+      ? new Date(timestamp).toISOString()
       : "unknown-time";
-  const udfType = typeof entry.udfType === "string" ? entry.udfType : "udf";
-  const identifier =
-    typeof entry.identifier === "string" ? entry.identifier : "unknown";
-  const kind = typeof entry.kind === "string" ? entry.kind : "event";
 
   if (kind === "Completion") {
-    const error = typeof entry.error === "string" ? entry.error : undefined;
     const statusLabel = error ? `ERROR: ${error}` : "OK";
-    return `[${timestamp}] ${udfType} ${identifier} -> ${statusLabel}`;
+    return `[${formattedTime}] ${udfType} ${identifier} -> ${statusLabel}`;
   }
 
-  if (kind === "Log" && Array.isArray(entry.messages)) {
-    const level = typeof entry.level === "string" ? entry.level : "LOG";
-    const text = entry.messages
+  if (kind === "Log" && messages !== undefined) {
+    const text = messages
       .map((message) =>
         typeof message === "string" ? message : JSON.stringify(message),
       )
       .join(" ");
-    return `[${timestamp}] ${udfType} ${identifier} [${level}] ${text}`;
+    return `[${formattedTime}] ${udfType} ${identifier} [${level}] ${text}`;
   }
 
-  return `[${timestamp}] ${udfType} ${identifier} ${JSON.stringify(entry)}`;
+  return `[${formattedTime}] ${udfType} ${identifier} ${JSON.stringify(entry)}`;
 };
 
 const limitLogEntries = (
@@ -261,21 +311,20 @@ const extractEnvelopeResult = (
   payload: unknown,
   label: string,
 ): QueryResult => {
-  if (!isRecord(payload)) {
-    throw new Error(`${label} returned an unexpected non-object response.`);
-  }
-
-  if (payload.status === "success") {
+  const success = querySuccessEnvelopeSchema.safeParse(payload);
+  if (success.success) {
     return {
-      logLines: isStringArray(payload.logLines) ? payload.logLines : [],
-      result: payload.value,
+      logLines: success.data.logLines,
+      result: success.data.value,
     };
   }
 
-  const errorMessage =
-    typeof payload.errorMessage === "string"
-      ? payload.errorMessage
-      : JSON.stringify(payload);
+  const failure = queryErrorEnvelopeSchema.safeParse(payload);
+  if (!failure.success) {
+    throw new Error(`${label} returned an unexpected non-object response.`);
+  }
+
+  const errorMessage = failure.data.errorMessage ?? JSON.stringify(payload);
   throw new Error(`${label} failed: ${errorMessage}`);
 };
 
@@ -391,23 +440,28 @@ export const createConvexReadOnlyClient = (
     ]);
 
     const declaredTables: Record<string, unknown> = {};
-    if (
-      isRecord(schemasOutcome.result) &&
-      typeof schemasOutcome.result.active === "string"
-    ) {
-      const parsedActive: unknown = JSON.parse(schemasOutcome.result.active);
-      if (isRecord(parsedActive) && Array.isArray(parsedActive.tables)) {
-        for (const table of parsedActive.tables) {
-          if (isRecord(table) && typeof table.tableName === "string") {
-            declaredTables[table.tableName] = table;
+    const activeResult = activeSchemasResultSchema.safeParse(
+      schemasOutcome.result,
+    );
+    if (activeResult.success) {
+      const parsedActive = activeSchemaPayloadSchema.safeParse(
+        JSON.parse(activeResult.data.active),
+      );
+      if (parsedActive.success) {
+        for (const table of parsedActive.data.tables) {
+          const parsedTable = declaredTableSchema.safeParse(table);
+          if (parsedTable.success) {
+            declaredTables[parsedTable.data.tableName] = parsedTable.data;
           }
         }
       }
     }
 
-    const rawShapes: unknown = await shapesResponse.json();
-    const inferredShapes: Record<string, unknown> = isRecord(rawShapes)
-      ? rawShapes
+    const parsedShapes = shapesResponseSchema.safeParse(
+      await shapesResponse.json(),
+    );
+    const inferredShapes: Record<string, unknown> = parsedShapes.success
+      ? parsedShapes.data
       : {};
 
     const tableNames = Array.from(
@@ -457,22 +511,14 @@ export const createConvexReadOnlyClient = (
       table: tableName,
     });
 
-    if (
-      !isRecord(outcome.result) ||
-      !Array.isArray(outcome.result.page) ||
-      typeof outcome.result.isDone !== "boolean" ||
-      typeof outcome.result.continueCursor !== "string"
-    ) {
+    const parsed = tableDataResultSchema.safeParse(outcome.result);
+    if (!parsed.success) {
       throw new Error(
         `Unexpected pagination response while reading table "${tableName}".`,
       );
     }
 
-    return {
-      continueCursor: outcome.result.continueCursor,
-      isDone: outcome.result.isDone,
-      page: outcome.result.page,
-    };
+    return parsed.data;
   };
 
   const getFunctionSpec = async (): Promise<unknown> => {
@@ -532,13 +578,9 @@ export const createConvexReadOnlyClient = (
       `/api/stream_function_logs?cursor=${encodeURIComponent(String(cursor))}`,
       { method: "GET" },
     );
-    const payload: unknown = await response.json();
 
-    if (
-      !isRecord(payload) ||
-      !Array.isArray(payload.entries) ||
-      typeof payload.newCursor !== "number"
-    ) {
+    const parsed = functionLogsResponseSchema.safeParse(await response.json());
+    if (!parsed.success) {
       throw new Error(
         "Unexpected response format from function logs endpoint.",
       );
@@ -547,12 +589,15 @@ export const createConvexReadOnlyClient = (
     const status = params.status ?? "all";
     const filtered =
       status === "all"
-        ? payload.entries
-        : payload.entries.filter((entry) => {
-            if (!isRecord(entry) || entry.kind !== "Completion") {
+        ? parsed.data.entries
+        : parsed.data.entries.filter((entry) => {
+            const parsedEntry = completionLogEntrySchema.safeParse(entry);
+            if (!parsedEntry.success) {
               return false;
             }
-            const hasError = entry.error !== undefined && entry.error !== null;
+            const hasError =
+              parsedEntry.data.error !== undefined &&
+              parsedEntry.data.error !== null;
             return status === "failure" ? hasError : !hasError;
           });
 
@@ -575,7 +620,7 @@ export const createConvexReadOnlyClient = (
 
     return {
       entries: entriesText,
-      newCursor: payload.newCursor,
+      newCursor: parsed.data.newCursor,
     };
   };
 
@@ -584,20 +629,20 @@ export const createConvexReadOnlyClient = (
       "_system/cli/queryEnvironmentVariables",
       {},
     );
-    if (!Array.isArray(outcome.result)) {
+    const parsedList = envVarListSchema.safeParse(outcome.result);
+    if (!parsedList.success) {
       throw new Error(
         "Unexpected response format when listing environment variable names.",
       );
     }
 
-    const names: string[] = [];
-    for (const item of outcome.result) {
-      if (isRecord(item) && typeof item.name === "string") {
-        names.push(item.name);
-      }
-    }
+    const names = parsedList.data
+      .flatMap((item) => {
+        const parsedItem = envVarItemSchema.safeParse(item);
+        return parsedItem.success ? [parsedItem.data.name] : [];
+      })
+      .sort();
 
-    names.sort();
     return { names };
   };
 

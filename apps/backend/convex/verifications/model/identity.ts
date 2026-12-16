@@ -1,15 +1,23 @@
 import type { QueryStream } from "convex-helpers/server/stream";
+import type { PaginationOptions, PaginationResult } from "convex/server";
 
 import { stream } from "convex-helpers/server/stream";
 
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
-import type { IdentityVerificationView } from "./validators";
+import type {
+  HydrateVerificationOptions,
+  IdentityPii,
+  IdentityVerificationItem,
+  IdentityVerificationView,
+} from "./validators";
 
 import {
   getIdentityConsentHash,
   IDENTITY_CONSENT_VERSION,
 } from "../../legal/model";
+import { recordAuditLog } from "../../lib/audit";
+import { batchGetById } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { isValidChinaIdNumber, maskIdNumber, maskName } from "../../lib/pii";
 import { decryptPii, getConfiguredPiiKeySet } from "../../lib/piiCrypto";
@@ -27,7 +35,34 @@ import {
   MAX_REJECT_REASON_LENGTH,
   MIN_REAL_NAME_CHARS,
   resolveUserName,
+  validateRejectReason,
 } from "./validators";
+
+type CreateIdentityVerificationParams =
+  | {
+      bizToken: string;
+      clientIp: string;
+      consent: boolean;
+      consentVersion: string;
+      idNumber: string;
+      now: number;
+      provider: "TENCENT_FACEID";
+      realName: string;
+      userAgent: string;
+      userId: Id<"users">;
+      verifyUrl: string;
+    }
+  | {
+      clientIp: string;
+      consent: boolean;
+      consentVersion: string;
+      idNumber: string;
+      now: number;
+      provider: "MANUAL_REVIEW";
+      realName: string;
+      userAgent: string;
+      userId: Id<"users">;
+    };
 
 type IdentityVerificationFilters = {
   status?: IdentityVerificationStatus;
@@ -100,6 +135,14 @@ export const getIdentityVerificationOrThrow = async (
     throw createAppError("NOT_FOUND", "实名认证申请不存在");
   }
 
+  return existing;
+};
+
+export const getIdentityVerificationPiiOrThrow = async (
+  ctx: MutationCtx | QueryCtx,
+  id: Id<"identityVerifications">,
+): Promise<IdentityPii> => {
+  const existing = await getIdentityVerificationOrThrow(ctx, id);
   const keySet = await getConfiguredPiiKeySet();
   const [realName, idNumber] = await Promise.all([
     decryptPii(PII_SCOPE_IDENTITY_NAME, existing.realName, keySet),
@@ -107,7 +150,7 @@ export const getIdentityVerificationOrThrow = async (
   ]);
 
   return {
-    ...existing,
+    id: existing._id,
     idNumber,
     realName,
   };
@@ -116,21 +159,28 @@ export const getIdentityVerificationOrThrow = async (
 export const hydrateIdentityVerification = async (
   ctx: MutationCtx | QueryCtx,
   doc: Doc<"identityVerifications">,
-  knownUserName?: string,
-) => {
-  const keySet = await getConfiguredPiiKeySet();
-  const [userName, realName, idNumber] = await Promise.all([
-    resolveUserName(ctx, doc.userId, knownUserName),
-    decryptPii(PII_SCOPE_IDENTITY_NAME, doc.realName, keySet),
-    decryptPii(PII_SCOPE_IDENTITY_ID, doc.idNumber, keySet),
-  ]);
+  options?: HydrateVerificationOptions,
+): Promise<IdentityVerificationItem> => {
+  const keySet =
+    options?.piiKeySet !== undefined
+      ? options.piiKeySet
+      : await getConfiguredPiiKeySet();
   const trimmedMask = doc.idNumberMask.trim();
+  const [userName, realName, idNumberMask] = await Promise.all([
+    resolveUserName(ctx, doc.userId, options?.knownUserName),
+    decryptPii(PII_SCOPE_IDENTITY_NAME, doc.realName, keySet),
+    trimmedMask.length > 0
+      ? Promise.resolve(trimmedMask)
+      : decryptPii(PII_SCOPE_IDENTITY_ID, doc.idNumber, keySet).then(
+          maskIdNumber,
+        ),
+  ]);
 
   return {
     _creationTime: doc._creationTime,
     _id: doc._id,
     consentVersion: doc.consentVersion,
-    idNumberMask: trimmedMask.length > 0 ? trimmedMask : maskIdNumber(idNumber),
+    idNumberMask,
     provider: doc.provider,
     realNameMasked: maskName(realName),
     reviewedAt: doc.reviewedAt,
@@ -145,14 +195,178 @@ export const hydrateIdentityVerification = async (
   };
 };
 
+export const listIdentityVerificationsPage = async (
+  ctx: QueryCtx,
+  args: {
+    paginationOpts: PaginationOptions;
+    status?: IdentityVerificationStatus;
+  },
+): Promise<PaginationResult<IdentityVerificationItem>> => {
+  const result = await buildIdentityVerificationsStream(ctx, {
+    status: args.status,
+  }).paginate(args.paginationOpts);
+  const [usersById, piiKeySet] = await Promise.all([
+    batchGetById(
+      ctx.db,
+      "users",
+      result.page.map((doc) => doc.userId),
+    ),
+    getConfiguredPiiKeySet(),
+  ]);
+  const page = await Promise.all(
+    result.page.map((doc) =>
+      hydrateIdentityVerification(ctx, doc, {
+        knownUserName: usersById.get(doc.userId)?.name ?? "",
+        piiKeySet,
+      }),
+    ),
+  );
+
+  return {
+    ...result,
+    page,
+  };
+};
+
+export const revealIdentityVerificationPiiTx = async (
+  ctx: MutationCtx,
+  params: {
+    actor: string;
+    id: Id<"identityVerifications">;
+  },
+): Promise<IdentityPii> => {
+  const pii = await getIdentityVerificationPiiOrThrow(ctx, params.id);
+
+  await recordAuditLog(ctx, {
+    action: "IDENTITY_PII_VIEWED",
+    actor: params.actor,
+    detail: "管理员查看实名核验敏感证件号",
+    resourceId: pii.id,
+    resourceType: "identity_verification",
+  });
+
+  return pii;
+};
+
+export const approveIdentityVerificationTx = async (
+  ctx: MutationCtx,
+  params: {
+    actor: string;
+    id: Id<"identityVerifications">;
+    now: number;
+  },
+): Promise<IdentityVerificationItem> => {
+  const existing = await getIdentityVerificationOrThrow(ctx, params.id);
+
+  if (existing.status !== "PENDING") {
+    throw createAppError("CONFLICT", "该实名认证申请已处理");
+  }
+
+  const user = await ctx.db.get("users", existing.userId);
+
+  if (!user) {
+    throw createAppError("NOT_FOUND", "关联用户不存在");
+  }
+
+  const verificationPatch = {
+    reviewedAt: params.now,
+    reviewedBy: params.actor,
+    reviewNote: "",
+    status: "VERIFIED" as const,
+    updatedAt: params.now,
+    verifiedAt: params.now,
+  };
+
+  await ctx.db.patch("identityVerifications", existing._id, verificationPatch);
+
+  await ctx.db.patch("users", user._id, {
+    ...computeSitterLocationIndexFields({
+      ...user,
+      ownerVerified: true,
+    }),
+    ownerVerified: true,
+    updatedAt: params.now,
+  });
+
+  await recordAuditLog(ctx, {
+    action: "IDENTITY_VERIFICATION_APPROVED",
+    actor: params.actor,
+    detail: "人工核验通过",
+    resourceId: existing._id,
+    resourceType: "identity_verification",
+  });
+
+  return await hydrateIdentityVerification(
+    ctx,
+    {
+      ...existing,
+      ...verificationPatch,
+    },
+    { knownUserName: user.name },
+  );
+};
+
+export const rejectIdentityVerificationTx = async (
+  ctx: MutationCtx,
+  params: {
+    actor: string;
+    id: Id<"identityVerifications">;
+    now: number;
+    reason: string;
+  },
+): Promise<{
+  item: IdentityVerificationItem;
+  reason: string;
+}> => {
+  const reason = validateRejectReason(params.reason);
+  const existing = await getIdentityVerificationOrThrow(ctx, params.id);
+
+  if (existing.status !== "PENDING") {
+    throw createAppError("CONFLICT", "该实名认证申请已处理");
+  }
+
+  const verificationPatch = {
+    reviewedAt: params.now,
+    reviewedBy: params.actor,
+    reviewNote: reason,
+    status: "REJECTED" as const,
+    updatedAt: params.now,
+  };
+
+  await ctx.db.patch("identityVerifications", existing._id, verificationPatch);
+
+  await recordAuditLog(ctx, {
+    action: "IDENTITY_VERIFICATION_REJECTED",
+    actor: params.actor,
+    detail: reason,
+    resourceId: existing._id,
+    resourceType: "identity_verification",
+  });
+
+  const item = await hydrateIdentityVerification(ctx, {
+    ...existing,
+    ...verificationPatch,
+  });
+
+  return { item, reason };
+};
+
 const buildIdentityVerificationView = async (
   ctx: MutationCtx | QueryCtx,
   doc: Doc<"identityVerifications">,
+  options?: {
+    knownRealName?: string;
+    knownUserName?: string;
+  },
 ): Promise<IdentityVerificationView> => {
-  const keySet = await getConfiguredPiiKeySet();
   const [userName, realName] = await Promise.all([
-    resolveUserName(ctx, doc.userId),
-    decryptPii(PII_SCOPE_IDENTITY_NAME, doc.realName, keySet),
+    resolveUserName(ctx, doc.userId, options?.knownUserName),
+    options?.knownRealName !== undefined
+      ? Promise.resolve(options.knownRealName)
+      : getConfiguredPiiKeySet().then(
+          async (keySet) =>
+            await decryptPii(PII_SCOPE_IDENTITY_NAME, doc.realName, keySet),
+        ),
   ]);
 
   return {
@@ -220,8 +434,9 @@ export const validateIdentityRequestTx = async (
   idNumber: string;
   idNumberHash: string;
   realName: string;
+  userName: string;
 }> => {
-  await getUserOrThrow(ctx, params.userId);
+  const user = await getUserOrThrow(ctx, params.userId);
 
   const realName = params.realName.trim();
   const nameLen = charLength(realName);
@@ -292,7 +507,97 @@ export const validateIdentityRequestTx = async (
     idNumber,
     idNumberHash,
     realName,
+    userName: user.name,
   };
+};
+
+const createIdentityVerificationRecordTx = async (
+  ctx: MutationCtx,
+  params: CreateIdentityVerificationParams,
+): Promise<IdentityVerificationView> => {
+  const isFaceId = params.provider === "TENCENT_FACEID";
+  const validated = await validateIdentityRequestTx(ctx, {
+    allowReplacePendingFaceId: isFaceId,
+    consent: params.consent,
+    consentVersion: params.consentVersion,
+    idNumber: params.idNumber,
+    now: params.now,
+    realName: params.realName,
+    userId: params.userId,
+  });
+
+  let bizToken = "";
+  let faceVerifyUrl = "";
+
+  if (params.provider === "TENCENT_FACEID") {
+    bizToken = params.bizToken.trim();
+
+    if (bizToken.length === 0) {
+      throw createAppError("VALIDATION_ERROR", "缺少人脸核身会话标识");
+    }
+
+    faceVerifyUrl = params.verifyUrl.trim();
+
+    for await (const existing of ctx.db
+      .query("identityVerifications")
+      .withIndex("by_user_id", (q) => q.eq("userId", params.userId))) {
+      if (
+        existing.status === "PENDING" &&
+        existing.provider === "TENCENT_FACEID"
+      ) {
+        await ctx.db.patch("identityVerifications", existing._id, {
+          reviewedAt: params.now,
+          reviewedBy: "TENCENT_FACEID",
+          reviewNote: "已重新发起人脸核身",
+          status: "REJECTED",
+          updatedAt: params.now,
+        });
+      }
+    }
+  }
+
+  const keySet = await getConfiguredPiiKeySet();
+  const [encryptedName, encryptedId, consentHash] = await Promise.all([
+    encryptIfConfigured(PII_SCOPE_IDENTITY_NAME, validated.realName, keySet),
+    encryptIfConfigured(PII_SCOPE_IDENTITY_ID, validated.idNumber, keySet),
+    getIdentityConsentHash(),
+  ]);
+
+  const record = {
+    bizToken,
+    clientIp: truncateChars(params.clientIp.trim(), MAX_CLIENT_IP_CHARS),
+    consentHash,
+    consentVersion: IDENTITY_CONSENT_VERSION,
+    faceVerifyUrl,
+    idNumber: encryptedId,
+    idNumberHash: validated.idNumberHash,
+    idNumberMask: maskIdNumber(validated.idNumber),
+    provider: params.provider,
+    realName: encryptedName,
+    reviewedAt: null,
+    reviewedBy: "",
+    reviewNote: "",
+    status: "PENDING" as const,
+    submittedAt: params.now,
+    updatedAt: params.now,
+    userAgent: truncateChars(params.userAgent.trim(), MAX_USER_AGENT_CHARS),
+    userId: params.userId,
+    verifiedAt: null,
+  };
+  const id = await ctx.db.insert("identityVerifications", record);
+
+  return await buildIdentityVerificationView(
+    ctx,
+    {
+      ...record,
+      _creationTime: params.now,
+      _id: id,
+    },
+    {
+      knownRealName: validated.realName,
+      knownUserName: validated.userName,
+    },
+  );
 };
 
 export const submitIdentityVerificationTx = async (
@@ -308,50 +613,9 @@ export const submitIdentityVerificationTx = async (
     userId: Id<"users">;
   },
 ): Promise<IdentityVerificationView> => {
-  const validated = await validateIdentityRequestTx(ctx, {
-    allowReplacePendingFaceId: false,
-    consent: params.consent,
-    consentVersion: params.consentVersion,
-    idNumber: params.idNumber,
-    now: params.now,
-    realName: params.realName,
-    userId: params.userId,
-  });
-
-  const keySet = await getConfiguredPiiKeySet();
-  const [encryptedName, encryptedId, consentHash] = await Promise.all([
-    encryptIfConfigured(PII_SCOPE_IDENTITY_NAME, validated.realName, keySet),
-    encryptIfConfigured(PII_SCOPE_IDENTITY_ID, validated.idNumber, keySet),
-    getIdentityConsentHash(),
-  ]);
-
-  const record = {
-    bizToken: "",
-    clientIp: truncateChars(params.clientIp.trim(), MAX_CLIENT_IP_CHARS),
-    consentHash,
-    consentVersion: IDENTITY_CONSENT_VERSION,
-    faceVerifyUrl: "",
-    idNumber: encryptedId,
-    idNumberHash: validated.idNumberHash,
-    idNumberMask: maskIdNumber(validated.idNumber),
-    provider: "MANUAL_REVIEW" as const,
-    realName: encryptedName,
-    reviewedAt: null,
-    reviewedBy: "",
-    reviewNote: "",
-    status: "PENDING" as const,
-    submittedAt: params.now,
-    updatedAt: params.now,
-    userAgent: truncateChars(params.userAgent.trim(), MAX_USER_AGENT_CHARS),
-    userId: params.userId,
-    verifiedAt: null,
-  };
-  const id = await ctx.db.insert("identityVerifications", record);
-
-  return await buildIdentityVerificationView(ctx, {
-    ...record,
-    _creationTime: params.now,
-    _id: id,
+  return await createIdentityVerificationRecordTx(ctx, {
+    ...params,
+    provider: "MANUAL_REVIEW",
   });
 };
 
@@ -370,73 +634,9 @@ export const startFaceIdVerificationTx = async (
     verifyUrl: string;
   },
 ): Promise<IdentityVerificationView> => {
-  const validated = await validateIdentityRequestTx(ctx, {
-    allowReplacePendingFaceId: true,
-    consent: params.consent,
-    consentVersion: params.consentVersion,
-    idNumber: params.idNumber,
-    now: params.now,
-    realName: params.realName,
-    userId: params.userId,
-  });
-
-  const bizToken = params.bizToken.trim();
-
-  if (bizToken.length === 0) {
-    throw createAppError("VALIDATION_ERROR", "缺少人脸核身会话标识");
-  }
-
-  for await (const existing of ctx.db
-    .query("identityVerifications")
-    .withIndex("by_user_id", (q) => q.eq("userId", params.userId))) {
-    if (
-      existing.status === "PENDING" &&
-      existing.provider === "TENCENT_FACEID"
-    ) {
-      await ctx.db.patch("identityVerifications", existing._id, {
-        reviewedAt: params.now,
-        reviewedBy: "TENCENT_FACEID",
-        reviewNote: "已重新发起人脸核身",
-        status: "REJECTED",
-        updatedAt: params.now,
-      });
-    }
-  }
-
-  const keySet = await getConfiguredPiiKeySet();
-  const [encryptedName, encryptedId, consentHash] = await Promise.all([
-    encryptIfConfigured(PII_SCOPE_IDENTITY_NAME, validated.realName, keySet),
-    encryptIfConfigured(PII_SCOPE_IDENTITY_ID, validated.idNumber, keySet),
-    getIdentityConsentHash(),
-  ]);
-
-  const record = {
-    bizToken,
-    clientIp: truncateChars(params.clientIp.trim(), MAX_CLIENT_IP_CHARS),
-    consentHash,
-    consentVersion: IDENTITY_CONSENT_VERSION,
-    faceVerifyUrl: params.verifyUrl.trim(),
-    idNumber: encryptedId,
-    idNumberHash: validated.idNumberHash,
-    idNumberMask: maskIdNumber(validated.idNumber),
-    provider: "TENCENT_FACEID" as const,
-    realName: encryptedName,
-    reviewedAt: null,
-    reviewedBy: "",
-    reviewNote: "",
-    status: "PENDING" as const,
-    submittedAt: params.now,
-    updatedAt: params.now,
-    userAgent: truncateChars(params.userAgent.trim(), MAX_USER_AGENT_CHARS),
-    userId: params.userId,
-    verifiedAt: null,
-  };
-  const id = await ctx.db.insert("identityVerifications", record);
-
-  return await buildIdentityVerificationView(ctx, {
-    ...record,
-    _creationTime: params.now,
-    _id: id,
+  return await createIdentityVerificationRecordTx(ctx, {
+    ...params,
+    provider: "TENCENT_FACEID",
   });
 };
 
@@ -556,7 +756,11 @@ export const completeFaceIdVerificationTx = async (
       updatedAt: params.now,
     });
 
-    return await buildIdentityVerificationView(ctx, { ...matched, ...patch });
+    return await buildIdentityVerificationView(
+      ctx,
+      { ...matched, ...patch },
+      { knownUserName: user.name },
+    );
   }
 
   const trimmedReason = truncateChars(

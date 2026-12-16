@@ -1,6 +1,9 @@
+import { decodeBase64 as decodeBase64Raw } from "hono/utils/encode";
+
 import { env } from "../_generated/server";
+import { bytesToHex, encodeUtf8, hmacSha256Bytes } from "./crypto";
 import { createAppError } from "./errors";
-import { bytesToBase64Url, bytesToHex, encodeUtf8 } from "./session";
+import { bytesToBase64Url } from "./session";
 
 export type PiiKeySet = {
   aesKey: CryptoKey;
@@ -17,6 +20,11 @@ const HEX_64_PATTERN = /^[0-9a-fA-F]{64}$/;
 const KEY_BYTES_LENGTH = 32;
 const TEXT_DECODER = new TextDecoder();
 
+let cachedKeySet: null | {
+  cacheKey: string;
+  promise: Promise<PiiKeySet>;
+} = null;
+
 const decodeBase64 = (raw: string): null | Uint8Array<ArrayBuffer> => {
   if (raw.length === 0 || !BASE64_PATTERN.test(raw)) {
     return null;
@@ -32,14 +40,7 @@ const decodeBase64 = (raw: string): null | Uint8Array<ArrayBuffer> => {
   const padded = mod === 0 ? normalized : normalized + "=".repeat(4 - mod);
 
   try {
-    const binary = atob(padded);
-    const bytes = new Uint8Array(new ArrayBuffer(binary.length));
-
-    for (let index = 0; index < binary.length; index += 1) {
-      bytes[index] = binary.charCodeAt(index);
-    }
-
-    return bytes;
+    return decodeBase64Raw(padded);
   } catch {
     return null;
   }
@@ -88,25 +89,6 @@ export const parsePiiKey = (raw: string): Uint8Array<ArrayBuffer> => {
   );
 };
 
-const deriveDefaultLookupKeyBytes = async (
-  encKeyBytes: Uint8Array<ArrayBuffer>,
-): Promise<Uint8Array<ArrayBuffer>> => {
-  const deriveKey = await crypto.subtle.importKey(
-    "raw",
-    encKeyBytes,
-    { hash: "SHA-256", name: "HMAC" },
-    false,
-    ["sign"],
-  );
-  const signature = await crypto.subtle.sign(
-    "HMAC",
-    deriveKey,
-    encodeUtf8(DERIVED_LOOKUP_INFO),
-  );
-
-  return new Uint8Array(signature);
-};
-
 export const createPiiKeySet = async (
   encryptionKey: string,
   lookupKey?: string,
@@ -116,7 +98,7 @@ export const createPiiKeySet = async (
   const hashKeyBytes =
     trimmedLookup.length > 0
       ? parsePiiKey(trimmedLookup)
-      : await deriveDefaultLookupKeyBytes(encKeyBytes);
+      : await hmacSha256Bytes(encKeyBytes, DERIVED_LOOKUP_INFO);
 
   const [aesKey, hmacKey] = await Promise.all([
     crypto.subtle.importKey("raw", encKeyBytes, { name: "AES-GCM" }, false, [
@@ -139,10 +121,31 @@ export const getConfiguredPiiKeySet = async (): Promise<null | PiiKeySet> => {
   const encryptionKey = (env.PII_ENCRYPTION_KEY ?? "").trim();
 
   if (encryptionKey.length === 0) {
+    cachedKeySet = null;
+
     return null;
   }
 
-  return await createPiiKeySet(encryptionKey, env.PII_HASH_KEY);
+  const lookupKey = (env.PII_HASH_KEY ?? "").trim();
+  const cacheKey = `${encryptionKey}\0${lookupKey}`;
+
+  if (cachedKeySet?.cacheKey === cacheKey) {
+    return await cachedKeySet.promise;
+  }
+
+  const promise = createPiiKeySet(encryptionKey, lookupKey).catch(
+    (error: unknown) => {
+      if (cachedKeySet?.cacheKey === cacheKey) {
+        cachedKeySet = null;
+      }
+
+      throw error;
+    },
+  );
+
+  cachedKeySet = { cacheKey, promise };
+
+  return await promise;
 };
 
 export const encryptPii = async (

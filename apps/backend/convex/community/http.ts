@@ -3,7 +3,6 @@ import { z } from "zod";
 import { internal } from "../_generated/api";
 import {
   createDomainRouter,
-  getCurrentUser,
   okData,
   parseJsonBody,
   parseLimitQuery,
@@ -37,7 +36,7 @@ const parseTruthyQuery = (raw: string | undefined): boolean => {
 export const communityHttp = createDomainRouter();
 
 communityHttp.get("/community/posts", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
+  const user = c.var.currentUser;
   const numItems = parseLimitQuery(c.req.query("limit"), DEFAULT_FEED_LIMIT, {
     max: MAX_FEED_LIMIT,
   });
@@ -71,10 +70,9 @@ communityHttp.get("/community/posts", requireUserMiddleware, async (c) => {
 });
 
 communityHttp.get("/community/posts/:id", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const post = await c.env.runQuery(internal.community.ops.getPostDetail, {
     id: c.req.param("id"),
-    viewerId: user._id,
+    viewerId: c.var.currentUser._id,
   });
 
   return okData(c, post);
@@ -84,10 +82,9 @@ communityHttp.post(
   "/community/posts/:id/hug",
   requireUserMiddleware,
   async (c) => {
-    const user = getCurrentUser(c);
     const toggled = await c.env.runMutation(internal.community.ops.toggleHug, {
       id: c.req.param("id"),
-      userId: user._id,
+      userId: c.var.currentUser._id,
     });
     const hugCount = await c.env.runQuery(
       internal.community.ops.getPostHugCount,
@@ -104,7 +101,7 @@ communityHttp.post(
 );
 
 communityHttp.post("/community/posts", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
+  const user = c.var.currentUser;
   const body = await parseJsonBody(c, createPostBodySchema);
   const created = await c.env.runMutation(internal.community.ops.createPost, {
     authorId: user._id,
@@ -142,7 +139,7 @@ communityHttp.post("/community/posts", requireUserMiddleware, async (c) => {
 
 communityHttp.get("/wechat/content-security/notify", async (c) => {
   const result = await c.env.runAction(
-    internal.community.node.verifyContentSecurityUrl,
+    internal.community.actions.verifyContentSecurityUrl,
     {
       echostr: c.req.query("echostr") ?? "",
       nonce: c.req.query("nonce") ?? "",
@@ -162,7 +159,7 @@ communityHttp.post("/wechat/content-security/notify", async (c) => {
   }
 
   const result = await c.env.runAction(
-    internal.community.node.handleContentSecurityCallback,
+    internal.community.actions.handleContentSecurityCallback,
     {
       body: rawBody,
       encryptType: c.req.query("encrypt_type") ?? "",

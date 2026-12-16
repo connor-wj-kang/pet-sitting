@@ -114,12 +114,6 @@ export const parseShanghaiDateTimeMs = (
   return dayStartMs + (hour * 60 + minute) * 60 * 1000;
 };
 
-export const formatShanghaiMonthDay = (ms: number): string => {
-  const parts = getShanghaiDateParts(ms);
-
-  return `${String(parts.month)}月${String(parts.day)}日`;
-};
-
 export const formatShanghaiDateOption = (
   ms: number,
 ): { date: string; label: string; weekday: string } => {

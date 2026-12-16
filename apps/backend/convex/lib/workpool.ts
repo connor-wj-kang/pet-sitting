@@ -1,9 +1,8 @@
 import { Workpool } from "@convex-dev/workpool";
 
-import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 
-import { components, internal } from "../_generated/api";
+import { components } from "../_generated/api";
 
 const DEFAULT_WORKPOOL_RETRY = {
   base: 2,
@@ -31,17 +30,6 @@ export const paymentWorkpool = new Workpool(components.paymentWorkpool, {
   maxParallelism: 2,
   retryActionsByDefault: true,
 });
-
-export const enqueueNotificationDelivery = async (
-  ctx: MutationCtx,
-  deliveryId: Id<"notificationDeliveries">,
-): Promise<string> => {
-  return await notificationWorkpool.enqueueAction(
-    ctx,
-    internal.notifications.actions.deliverSubscribeMessage,
-    { deliveryId },
-  );
-};
 
 export const cancelAllWorkpools = async (ctx: MutationCtx): Promise<void> => {
   await Promise.all([

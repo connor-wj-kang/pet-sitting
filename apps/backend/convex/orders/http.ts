@@ -5,7 +5,6 @@ import { createAppError } from "../lib/errors";
 import {
   createDomainRouter,
   getClientMetadata,
-  getCurrentUser,
   okData,
   parseJsonBody,
   parseLimitQuery,
@@ -131,19 +130,17 @@ ordersHttp.get("/meta", requireUserMiddleware, async (c) => {
 });
 
 ordersHttp.get("/owner/tasks", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const filter = (c.req.query("filter") ?? "").trim() || "all";
   const tasks = await c.env.runQuery(internal.orders.ops.listOwnerTasks, {
     filter,
     now: Date.now(),
-    ownerId: user._id,
+    ownerId: c.var.currentUser._id,
   });
 
   return okData(c, tasks);
 });
 
 ordersHttp.post("/tasks", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const body = await parseJsonBody(c, publishTaskBodySchema);
   const metadata = getClientMetadata(c);
   const task = await c.env.runMutation(internal.orders.ops.publishTask, {
@@ -162,7 +159,7 @@ ordersHttp.post("/tasks", requireUserMiddleware, async (c) => {
     mode: body.mode,
     note: body.note,
     now: Date.now(),
-    ownerId: user._id,
+    ownerId: c.var.currentUser._id,
     petId: body.petId,
     petIds: body.petIds,
     safetyConfirmed: body.safetyConfirmed,
@@ -181,20 +178,18 @@ ordersHttp.post("/tasks", requireUserMiddleware, async (c) => {
 });
 
 ordersHttp.get("/tasks/:id", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const role = parseViewerRole(c.req.query("role"));
   const view = await c.env.runQuery(internal.orders.ops.getTask, {
     now: Date.now(),
     role,
     taskId: c.req.param("id"),
-    viewerId: user._id,
+    viewerId: c.var.currentUser._id,
   });
 
   return okData(c, view);
 });
 
 ordersHttp.post("/tasks/:id/bids", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const body = await parseJsonBody(c, submitBidBodySchema);
   const metadata = getClientMetadata(c);
   const view = await c.env.runMutation(internal.orders.ops.submitBid, {
@@ -205,7 +200,7 @@ ordersHttp.post("/tasks/:id/bids", requireUserMiddleware, async (c) => {
     message: body.message,
     now: Date.now(),
     priceFen: body.priceFen,
-    studentId: user._id,
+    studentId: c.var.currentUser._id,
     taskId: c.req.param("id"),
     userAgent: metadata.userAgent,
   });
@@ -214,10 +209,9 @@ ordersHttp.post("/tasks/:id/bids", requireUserMiddleware, async (c) => {
 });
 
 ordersHttp.post("/tasks/:id/decline", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const view = await c.env.runMutation(internal.orders.ops.declineDirectTask, {
     now: Date.now(),
-    studentId: user._id,
+    studentId: c.var.currentUser._id,
     taskId: c.req.param("id"),
   });
 
@@ -225,12 +219,11 @@ ordersHttp.post("/tasks/:id/decline", requireUserMiddleware, async (c) => {
 });
 
 ordersHttp.post("/tasks/:id/award", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const body = await parseJsonBody(c, awardTaskBodySchema);
   const view = await c.env.runMutation(internal.orders.ops.awardTask, {
     bidId: body.bidId,
     now: Date.now(),
-    ownerId: user._id,
+    ownerId: c.var.currentUser._id,
     taskId: c.req.param("id"),
   });
 
@@ -238,10 +231,9 @@ ordersHttp.post("/tasks/:id/award", requireUserMiddleware, async (c) => {
 });
 
 ordersHttp.post("/tasks/:id/reopen", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const result = await c.env.runMutation(internal.orders.ops.reopenTask, {
     now: Date.now(),
-    ownerId: user._id,
+    ownerId: c.var.currentUser._id,
     taskId: c.req.param("id"),
   });
 
@@ -249,10 +241,9 @@ ordersHttp.post("/tasks/:id/reopen", requireUserMiddleware, async (c) => {
 });
 
 ordersHttp.post("/tasks/:id/cancel", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const result = await c.env.runMutation(internal.orders.ops.cancelTask, {
     now: Date.now(),
-    ownerId: user._id,
+    ownerId: c.var.currentUser._id,
     taskId: c.req.param("id"),
   });
 
@@ -260,20 +251,18 @@ ordersHttp.post("/tasks/:id/cancel", requireUserMiddleware, async (c) => {
 });
 
 ordersHttp.get("/orders/:id", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const role = parseViewerRole(c.req.query("role"));
   const view = await c.env.runQuery(internal.orders.ops.getOrder, {
     now: Date.now(),
     orderId: c.req.param("id"),
     role,
-    viewerId: user._id,
+    viewerId: c.var.currentUser._id,
   });
 
   return okData(c, view);
 });
 
 ordersHttp.post("/orders/:id/checkin", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const body = await parseOptionalJsonBody(c, checkInBodySchema);
   const view = await c.env.runMutation(internal.orders.ops.checkIn, {
     arrivePhoto: body.arrivePhoto,
@@ -282,14 +271,13 @@ ordersHttp.post("/orders/:id/checkin", requireUserMiddleware, async (c) => {
     longitude: body.longitude,
     now: Date.now(),
     orderId: c.req.param("id"),
-    studentId: user._id,
+    studentId: c.var.currentUser._id,
   });
 
   return okData(c, view);
 });
 
 ordersHttp.post("/orders/:id/checklist", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const body = await parseJsonBody(c, updateChecklistBodySchema);
   const view = await c.env.runMutation(
     internal.orders.ops.updateVisitChecklist,
@@ -298,7 +286,7 @@ ordersHttp.post("/orders/:id/checklist", requireUserMiddleware, async (c) => {
       dayIndex: body.dayIndex,
       now: Date.now(),
       orderId: c.req.param("id"),
-      studentId: user._id,
+      studentId: c.var.currentUser._id,
     },
   );
 
@@ -306,7 +294,6 @@ ordersHttp.post("/orders/:id/checklist", requireUserMiddleware, async (c) => {
 });
 
 ordersHttp.post("/orders/:id/complete", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const body = await parseJsonBody(c, completeOrderBodySchema);
   const view = await c.env.runMutation(internal.orders.ops.completeOrder, {
     checklistDone: body.checklistDone,
@@ -317,32 +304,30 @@ ordersHttp.post("/orders/:id/complete", requireUserMiddleware, async (c) => {
     now: Date.now(),
     orderId: c.req.param("id"),
     photos: body.photos,
-    studentId: user._id,
+    studentId: c.var.currentUser._id,
   });
 
   return okData(c, view);
 });
 
 ordersHttp.post("/orders/:id/confirm", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const view = await c.env.runMutation(internal.orders.ops.confirmOrder, {
     now: Date.now(),
     orderId: c.req.param("id"),
-    ownerId: user._id,
+    ownerId: c.var.currentUser._id,
   });
 
   return okData(c, view);
 });
 
 ordersHttp.post("/orders/:id/rate", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const body = await parseJsonBody(c, rateOrderBodySchema);
   const view = await c.env.runMutation(internal.orders.ops.rateOrder, {
     comment: body.comment,
     dimensions: body.dimensions,
     now: Date.now(),
     orderId: c.req.param("id"),
-    reviewerId: user._id,
+    reviewerId: c.var.currentUser._id,
     role: body.role,
     stars: body.stars,
   });
@@ -351,19 +336,17 @@ ordersHttp.post("/orders/:id/rate", requireUserMiddleware, async (c) => {
 });
 
 ordersHttp.get("/orders/:id/messages", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const limit = parseLimitQuery(c.req.query("limit"), 100);
   const messages = await c.env.runQuery(internal.orders.ops.listOrderMessages, {
     limit,
     orderId: c.req.param("id"),
-    viewerId: user._id,
+    viewerId: c.var.currentUser._id,
   });
 
   return okData(c, messages);
 });
 
 ordersHttp.post("/orders/:id/messages", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const body = await parseJsonBody(c, sendOrderMessageBodySchema);
   const message = await c.env.runMutation(
     internal.orders.ops.sendOrderMessage,
@@ -371,7 +354,7 @@ ordersHttp.post("/orders/:id/messages", requireUserMiddleware, async (c) => {
       content: body.content,
       image: body.image,
       orderId: c.req.param("id"),
-      senderId: user._id,
+      senderId: c.var.currentUser._id,
     },
   );
 
@@ -379,20 +362,18 @@ ordersHttp.post("/orders/:id/messages", requireUserMiddleware, async (c) => {
 });
 
 ordersHttp.get("/student/tasks/available", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const tasks = await c.env.runQuery(internal.orders.ops.listAvailableTasks, {
     now: Date.now(),
-    studentId: user._id,
+    studentId: c.var.currentUser._id,
   });
 
   return okData(c, tasks);
 });
 
 ordersHttp.get("/student/tasks", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const tasks = await c.env.runQuery(internal.orders.ops.listStudentTasks, {
     now: Date.now(),
-    studentId: user._id,
+    studentId: c.var.currentUser._id,
   });
 
   return okData(c, tasks);
@@ -419,10 +400,9 @@ ordersHttp.get("/agreements/current", requireUserMiddleware, async (c) => {
 });
 
 ordersHttp.get("/orders/:id/agreement", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
   const snapshot = await c.env.runQuery(internal.orders.ops.getOrderAgreement, {
     orderId: c.req.param("id"),
-    viewerId: user._id,
+    viewerId: c.var.currentUser._id,
   });
 
   c.header("Cache-Control", "no-store");

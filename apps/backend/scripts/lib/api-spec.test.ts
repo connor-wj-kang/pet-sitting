@@ -250,13 +250,19 @@ describe("parseGenerateApiSpecArgs", () => {
 
   it("rejects missing output path or unknown flags", () => {
     expect(() => parseGenerateApiSpecArgs(["--output-file"])).toThrow(
-      "--output-file requires a non-empty path.",
+      /--output-file.*argument missing/,
     );
     expect(() => parseGenerateApiSpecArgs(["--output-file="])).toThrow(
       "--output-file requires a non-empty path.",
     );
+    expect(() => parseGenerateApiSpecArgs(["--output-file", ""])).toThrow(
+      "--output-file requires a non-empty path.",
+    );
     expect(() => parseGenerateApiSpecArgs(["--bogus"])).toThrow(
-      "Unknown option: --bogus",
+      "Unknown option '--bogus'",
+    );
+    expect(() => parseGenerateApiSpecArgs(["positional"])).toThrow(
+      /Unexpected argument 'positional'/,
     );
   });
 });

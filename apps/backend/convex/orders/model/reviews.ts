@@ -7,7 +7,7 @@ import { getConfiguredPiiKeySet } from "../../lib/piiCrypto";
 import { charLength, normalizeTrimmed } from "../../lib/text";
 import { reviewsByRevieweeAggregate } from "../../lib/triggers";
 import { getOrderByRawIdOrThrow, MAX_REVIEW_COMMENT_CHARS } from "./constants";
-import { buildTaskView, sanitizeTaskViewForSitter } from "./views";
+import { buildSitterTaskView, buildTaskView } from "./views";
 
 export const rateOrderTx = async (
   ctx: MutationCtx,
@@ -133,12 +133,18 @@ export const rateOrderTx = async (
     }
   }
 
-  const view = await buildTaskView(ctx, updatedTask, params.reviewerId, {
+  if (normalizedRole === "SITTER") {
+    return await buildSitterTaskView(ctx, updatedTask, params.reviewerId, {
+      detail: true,
+      now: params.now,
+      piiKeys,
+    });
+  }
+
+  return await buildTaskView(ctx, updatedTask, params.reviewerId, {
     detail: true,
     now: params.now,
-    ownerView: normalizedRole === "OWNER",
+    ownerView: true,
     piiKeys,
   });
-
-  return normalizedRole === "SITTER" ? sanitizeTaskViewForSitter(view) : view;
 };

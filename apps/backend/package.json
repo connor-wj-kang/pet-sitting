@@ -35,6 +35,7 @@
     "@convex-dev/rate-limiter": "^0.4.3",
     "@convex-dev/sharded-counter": "^0.2.4",
     "@convex-dev/workpool": "^0.5.1",
+    "@noble/ciphers": "^2.5.0",
     "convex": "^1.51.2",
     "convex-helpers": "^0.1.139",
     "fast-xml-parser": "^5.12.1",
@@ -44,6 +45,7 @@
   "devDependencies": {
     "@convex-dev/eslint-plugin": "^6.0.1",
     "@edge-runtime/vm": "^5.0.0",
+    "@modelcontextprotocol/client": "^2.5.0",
     "@modelcontextprotocol/server": "^2.5.0",
     "@pet-sitting/eslint-config": "*",
     "convex-test": "^0.0.76"

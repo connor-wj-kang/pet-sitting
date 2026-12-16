@@ -1,32 +1,17 @@
-import type { ConvexTestingHelper } from "convex-helpers/testing";
-
 import { ConvexHttpClient } from "convex/browser";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 
 import { api as externalApi } from "@/api-spec/api";
 import { api } from "@/convex/_generated/api";
 
 import {
   createAuthenticatedAdminClient,
-  createBackendTestHelper,
+  useBackendTestHelper,
 } from "./helpers";
 import { getLocalTestBackendUrl } from "./urlGuard";
 
 describe("leads (local backend)", () => {
-  let t: ConvexTestingHelper;
-
-  beforeEach(async () => {
-    t = createBackendTestHelper();
-    await t.mutation(api.testingFunctions.clearAll, {});
-  });
-
-  afterEach(async () => {
-    try {
-      await t.mutation(api.testingFunctions.clearAll, {});
-    } finally {
-      await t.close();
-    }
-  });
+  useBackendTestHelper();
 
   test("supports full lead lifecycle with public creation and Convex Auth admin guards", async () => {
     const publicClient = new ConvexHttpClient(getLocalTestBackendUrl(), {

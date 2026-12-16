@@ -1,3 +1,4 @@
+import { literals } from "convex-helpers/validators";
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
@@ -9,25 +10,21 @@ import {
   taskStatusValidator,
 } from "../lib/validators";
 
-export const taskModeValidator = v.union(
-  v.literal("bid"),
-  v.literal("direct"),
-  v.literal("fixed"),
+export const taskModeValidator = literals("bid", "direct", "fixed");
+
+export const bidStatusValidator = literals(
+  "ACTIVE",
+  "EXPIRED",
+  "INVALIDATED",
+  "LOST",
+  "WITHDRAWN",
+  "WON",
 );
 
-export const bidStatusValidator = v.union(
-  v.literal("ACTIVE"),
-  v.literal("EXPIRED"),
-  v.literal("INVALIDATED"),
-  v.literal("LOST"),
-  v.literal("WITHDRAWN"),
-  v.literal("WON"),
-);
-
-export const taskVisitStatusValidator = v.union(
-  v.literal("COMPLETED"),
-  v.literal("IN_SERVICE"),
-  v.literal("PENDING"),
+export const taskVisitStatusValidator = literals(
+  "COMPLETED",
+  "IN_SERVICE",
+  "PENDING",
 );
 
 const agreementAcceptanceSnapshotValidator = v.object({
@@ -46,7 +43,7 @@ const petSnapshotValidator = v.object({
   breed: v.string(),
   flags: v.array(v.string()),
   id: v.id("pets"),
-  imageStorageId: v.union(v.id("_storage"), v.null()),
+  imageStorageId: v.nullable(v.id("_storage")),
   imageUrl: v.string(),
   name: v.string(),
   note: v.string(),
@@ -60,18 +57,18 @@ export const tasksTable = defineTable({
   budgetFen: v.number(),
   checklist: v.optional(v.array(v.string())),
   community: v.string(),
-  dogWeightKg: v.union(v.number(), v.null()),
+  dogWeightKg: v.nullable(v.number()),
   geohash4: v.optional(v.string()),
   geohash5: v.optional(v.string()),
-  latitude: v.union(v.number(), v.null()),
+  latitude: v.nullable(v.number()),
   locationName: v.optional(v.string()),
-  longitude: v.union(v.number(), v.null()),
+  longitude: v.nullable(v.number()),
   mode: taskModeValidator,
   note: v.string(),
-  orderId: v.union(v.id("orders"), v.null()),
+  orderId: v.nullable(v.id("orders")),
   ownerId: v.id("users"),
-  payDeadlineAt: v.optional(v.union(v.number(), v.null())),
-  petId: v.union(v.id("pets"), v.null()),
+  payDeadlineAt: v.optional(v.nullable(v.number())),
+  petId: v.nullable(v.id("pets")),
   petIds: v.optional(v.array(v.id("pets"))),
   petSnapshot: v.string(),
   petSnapshotObj: v.optional(petSnapshotValidator),
@@ -86,12 +83,12 @@ export const tasksTable = defineTable({
   services: v.optional(v.array(v.string())),
   startAt: v.number(),
   status: taskStatusValidator,
-  targetSitterId: v.optional(v.union(v.id("users"), v.null())),
+  targetSitterId: v.optional(v.nullable(v.id("users"))),
   timeWindow: v.string(),
   version: v.optional(v.number()),
   visitDays: v.number(),
-  walkDurationMin: v.union(v.number(), v.null()),
-  winnerBidId: v.optional(v.union(v.id("bids"), v.null())),
+  walkDurationMin: v.nullable(v.number()),
+  winnerBidId: v.optional(v.nullable(v.id("bids"))),
 })
   .index("by_status_and_start_at", ["status", "startAt"])
   .index("by_status_and_bid_deadline_at", ["status", "bidDeadlineAt"])
@@ -127,22 +124,22 @@ export const bidsTable = defineTable({
 
 export const taskVisitsTable = defineTable({
   arriveDistanceM: v.number(),
-  arrivePhotoStorageId: v.union(v.id("_storage"), v.null()),
+  arrivePhotoStorageId: v.nullable(v.id("_storage")),
   arrivePhotoUrl: v.string(),
-  checkInAt: v.union(v.number(), v.null()),
+  checkInAt: v.nullable(v.number()),
   checkInLat: v.number(),
   checkInLng: v.number(),
   checklistDone: v.array(v.string()),
-  completedAt: v.union(v.number(), v.null()),
+  completedAt: v.nullable(v.number()),
   dayIndex: v.number(),
   durationSeconds: v.number(),
   leaveDistanceM: v.number(),
   leaveLat: v.number(),
   leaveLng: v.number(),
-  leavePhotoStorageId: v.union(v.id("_storage"), v.null()),
+  leavePhotoStorageId: v.nullable(v.id("_storage")),
   leavePhotoUrl: v.string(),
   notes: v.string(),
-  orderId: v.union(v.id("orders"), v.null()),
+  orderId: v.nullable(v.id("orders")),
   photoStorageIds: v.array(v.id("_storage")),
   photoUrls: v.array(v.string()),
   status: taskVisitStatusValidator,
@@ -155,21 +152,21 @@ export const taskVisitsTable = defineTable({
 
 export const ordersTable = defineTable({
   amountFen: v.number(),
-  autoConfirmAt: v.optional(v.union(v.number(), v.null())),
+  autoConfirmAt: v.optional(v.nullable(v.number())),
   baseAmountFen: v.number(),
   bidId: v.optional(v.id("bids")),
-  checkInAt: v.union(v.number(), v.null()),
+  checkInAt: v.nullable(v.number()),
   community: v.string(),
-  completedAt: v.union(v.number(), v.null()),
-  confirmedAt: v.union(v.number(), v.null()),
+  completedAt: v.nullable(v.number()),
+  confirmedAt: v.nullable(v.number()),
   feeFen: v.number(),
   ownerFeeFen: v.number(),
   ownerId: v.id("users"),
-  paidAt: v.union(v.number(), v.null()),
+  paidAt: v.nullable(v.number()),
   paymentKey: v.optional(v.string()),
-  petId: v.union(v.id("pets"), v.null()),
+  petId: v.nullable(v.id("pets")),
   pricingSnapshot: v.optional(pricingBreakdownValidator),
-  ratingStars: v.union(v.number(), v.null()),
+  ratingStars: v.nullable(v.number()),
   serviceCategory: serviceCategoryValidator,
   serviceDate: v.string(),
   sitterFeeFen: v.number(),
@@ -191,10 +188,10 @@ export const ordersTable = defineTable({
 export const agreementAcceptancesTable = defineTable({
   acceptedAt: v.number(),
   agreementVersion: v.string(),
-  bidId: v.union(v.id("bids"), v.null()),
+  bidId: v.nullable(v.id("bids")),
   clientIp: v.string(),
   contentHash: v.string(),
-  orderId: v.union(v.id("orders"), v.null()),
+  orderId: v.nullable(v.id("orders")),
   requiredItems: v.array(v.string()),
   role: agreementRoleValidator,
   taskId: v.id("tasks"),
@@ -229,7 +226,7 @@ export const reviewsTable = defineTable({
 
 export const orderMessagesTable = defineTable({
   content: v.string(),
-  imageStorageId: v.union(v.id("_storage"), v.null()),
+  imageStorageId: v.nullable(v.id("_storage")),
   imageUrl: v.string(),
   orderId: v.id("orders"),
   senderId: v.id("users"),

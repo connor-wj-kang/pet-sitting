@@ -1,44 +1,54 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import type { ActionCtx } from "../_generated/server";
 import type { TestConvexInstance } from "../test.setup";
 
 import { internal } from "../_generated/api";
-import { createApiRouter } from "../lib/http";
-import { createTestConvex, createTestUserSession } from "../test.setup";
-import { usersHttp } from "./http";
+import {
+  createTestConvex,
+  createTestHttpClient,
+  createTestUserSession,
+  jsonInit,
+} from "../test.setup";
 import { computeSitterLocationIndexFields, maskReviewerName } from "./model";
 
-const createUsersFetcher = (t: TestConvexInstance) => {
-  const app = createApiRouter();
-  app.route("/v1", usersHttp);
+const normalizeHeaders = (
+  raw: RequestInit["headers"],
+): Record<string, string> | undefined => {
+  if (raw === undefined) {
+    return undefined;
+  }
 
-  return async (path: string, init?: RequestInit): Promise<Response> => {
-    const ctx = {
-      runAction: t.action,
-      runMutation: t.mutation,
-      runQuery: t.query,
-    } as ActionCtx;
+  if (raw instanceof Headers) {
+    const record: Record<string, string> = {};
 
-    return await app.fetch(
-      new Request(`https://example.test${path}`, init),
-      ctx,
-    );
-  };
+    raw.forEach((value, key) => {
+      record[key] = value;
+    });
+
+    return record;
+  }
+
+  if (Array.isArray(raw)) {
+    return Object.fromEntries(raw);
+  }
+
+  return raw;
 };
 
-const jsonInit = (
-  body: unknown,
-  token?: string,
-  method = "POST",
-): RequestInit => ({
-  body: JSON.stringify(body),
-  headers: {
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    "Content-Type": "application/json",
-  },
-  method,
-});
+const createUsersFetcher = (t: TestConvexInstance) => {
+  const http = createTestHttpClient(t);
+
+  return async (path: string, init?: RequestInit): Promise<Response> => {
+    const method = init?.method ?? "GET";
+    const headers = normalizeHeaders(init?.headers);
+    const response = await http.request(method, path, {
+      ...(headers !== undefined ? { headers } : {}),
+      ...(init?.body !== undefined ? { rawBody: init.body } : {}),
+    });
+
+    return response.res;
+  };
+};
 
 describe("users HTTP router & ops", () => {
   afterEach(() => {
@@ -999,10 +1009,11 @@ describe("users HTTP router & ops", () => {
     expect(maskReviewerName("王明")).toBe("王同学");
     expect(maskReviewerName("欧阳明")).toBe("欧*明");
 
-    const emptyMatch = await t.query(internal.users.ops.matchSitters, {
+    const emptyMatch = await t.query(internal.users.ops.matchSittersForUser, {
       lat: 22.54,
       lng: 114.05,
       now,
+      userId: owner.userId,
     });
     expect(emptyMatch.sitters).toEqual([]);
     expect(emptyMatch.matchSummary).toContain("暂无在线宠护师");
@@ -1281,7 +1292,12 @@ describe("users HTTP router & ops", () => {
       t.query(internal.users.ops.nearbySitters, { lat: 0, lng: 0, now }),
     ).rejects.toThrow();
     await expect(
-      t.query(internal.users.ops.matchSitters, { lat: 0, lng: 0, now }),
+      t.query(internal.users.ops.matchSittersForUser, {
+        lat: 0,
+        lng: 0,
+        now,
+        userId: secondLogin.profile.id,
+      }),
     ).rejects.toThrow();
 
     const nearby = await fetchUsers(

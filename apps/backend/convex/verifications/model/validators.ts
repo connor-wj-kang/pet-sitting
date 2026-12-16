@@ -6,43 +6,60 @@ import type { Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { PiiKeySet } from "../../lib/piiCrypto";
 
+import { sha256Hex } from "../../lib/crypto";
 import { createAppError } from "../../lib/errors";
 import { encryptPii, lookupPii } from "../../lib/piiCrypto";
-import { sha256Hex } from "../../lib/session";
 import { charLength } from "../../lib/text";
-import {
-  identityProviderValidator,
-  identityVerificationStatusValidator,
-  studentVerificationStatusValidator,
-} from "../schema";
+import schema from "../../schema";
+
+export type HydrateVerificationOptions = {
+  knownUserName?: string;
+  piiKeySet?: null | PiiKeySet;
+};
+
+export type IdentityPii = Infer<typeof identityPiiValidator>;
+
+export type IdentityVerificationItem = Infer<
+  typeof identityVerificationItemValidator
+>;
 
 export type IdentityVerificationView = Infer<
   typeof identityVerificationViewValidator
+>;
+
+export type StudentPii = Infer<typeof studentPiiValidator>;
+
+export type StudentVerificationItem = Infer<
+  typeof studentVerificationItemValidator
 >;
 
 export const MAX_REAL_NAME_CHARS = 40;
 export const MAX_REJECT_REASON_LENGTH = 300;
 export const MIN_REAL_NAME_CHARS = 2;
 
-export const studentVerificationItemValidator = v.object({
-  _creationTime: v.number(),
-  _id: v.id("studentVerifications"),
-  chsiCodeMasked: v.string(),
-  enrollmentYear: v.number(),
-  major: v.string(),
-  realNameMasked: v.string(),
-  reviewedAt: v.union(v.number(), v.null()),
-  reviewedBy: v.string(),
-  reviewNote: v.string(),
-  school: v.string(),
-  status: studentVerificationStatusValidator,
-  studentNoMasked: v.string(),
-  submittedAt: v.number(),
-  updatedAt: v.number(),
-  userId: v.id("users"),
-  userName: v.string(),
-  validUntil: v.union(v.number(), v.null()),
-});
+export const studentVerificationItemValidator = schema
+  .doc("studentVerifications")
+  .pick(
+    "_creationTime",
+    "_id",
+    "enrollmentYear",
+    "major",
+    "reviewedAt",
+    "reviewedBy",
+    "reviewNote",
+    "school",
+    "status",
+    "submittedAt",
+    "updatedAt",
+    "userId",
+    "validUntil",
+  )
+  .extend({
+    chsiCodeMasked: v.string(),
+    realNameMasked: v.string(),
+    studentNoMasked: v.string(),
+    userName: v.string(),
+  });
 
 export const studentPiiValidator = v.object({
   chsiCode: v.string(),
@@ -51,23 +68,27 @@ export const studentPiiValidator = v.object({
   studentNo: v.string(),
 });
 
-export const identityVerificationItemValidator = v.object({
-  _creationTime: v.number(),
-  _id: v.id("identityVerifications"),
-  consentVersion: v.string(),
-  idNumberMask: v.string(),
-  provider: identityProviderValidator,
-  realNameMasked: v.string(),
-  reviewedAt: v.union(v.number(), v.null()),
-  reviewedBy: v.string(),
-  reviewNote: v.string(),
-  status: identityVerificationStatusValidator,
-  submittedAt: v.number(),
-  updatedAt: v.number(),
-  userId: v.id("users"),
-  userName: v.string(),
-  verifiedAt: v.union(v.number(), v.null()),
-});
+export const identityVerificationItemValidator = schema
+  .doc("identityVerifications")
+  .pick(
+    "_creationTime",
+    "_id",
+    "consentVersion",
+    "idNumberMask",
+    "provider",
+    "reviewedAt",
+    "reviewedBy",
+    "reviewNote",
+    "status",
+    "submittedAt",
+    "updatedAt",
+    "userId",
+    "verifiedAt",
+  )
+  .extend({
+    realNameMasked: v.string(),
+    userName: v.string(),
+  });
 
 export const identityVerificationViewValidator = v.object({
   bizToken: v.string(),

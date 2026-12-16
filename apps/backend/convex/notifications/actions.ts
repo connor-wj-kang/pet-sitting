@@ -1,3 +1,4 @@
+import { literals } from "convex-helpers/validators";
 import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
@@ -9,9 +10,8 @@ import { internal } from "../_generated/api";
 import { env, internalAction } from "../_generated/server";
 import {
   callWeChatApiWithTokenRetry,
-  DEFAULT_WECHAT_API_BASE_URL,
-  readWeChatIntField,
-  readWeChatStringField,
+  parseWeChatClientConfig,
+  weChatApiStatusSchema,
 } from "../wechat/client";
 
 export type WeChatMiniProgramState = "developer" | "formal" | "trial";
@@ -21,6 +21,12 @@ export type WeChatSubscribeConfig = {
   appId: string;
   appSecret: string;
   miniprogramState: WeChatMiniProgramState;
+};
+
+type DeliveryOutcome = {
+  errcode: number;
+  errmsg: string;
+  status: "FAILED" | "SENT" | "SKIPPED";
 };
 
 const SUBSCRIBE_SEND_PATH = "/cgi-bin/message/subscribe/send";
@@ -44,26 +50,20 @@ export const parseWeChatSubscribeConfig = (source: {
   WECHAT_MINIPROGRAM_STATE?: string;
   WECHAT_SUBSCRIBE_API_BASE_URL?: string;
 }): null | WeChatSubscribeConfig => {
-  const appId = (source.WECHAT_APP_ID ?? "").trim();
-  const appSecret = (source.WECHAT_APP_SECRET ?? "").trim();
+  const base = parseWeChatClientConfig({
+    apiBaseUrl:
+      (source.WECHAT_SUBSCRIBE_API_BASE_URL ?? "").trim() ||
+      source.WECHAT_CONTENT_SECURITY_API_BASE_URL,
+    appId: source.WECHAT_APP_ID,
+    appSecret: source.WECHAT_APP_SECRET,
+  });
 
-  if (appId.length === 0 || appSecret.length === 0) {
+  if (base === null) {
     return null;
   }
 
-  const rawBaseUrl = (
-    source.WECHAT_SUBSCRIBE_API_BASE_URL ??
-    source.WECHAT_CONTENT_SECURITY_API_BASE_URL ??
-    ""
-  ).trim();
-  const apiBaseUrl = (
-    rawBaseUrl.length > 0 ? rawBaseUrl : DEFAULT_WECHAT_API_BASE_URL
-  ).replace(/\/+$/u, "");
-
   return {
-    apiBaseUrl,
-    appId,
-    appSecret,
+    ...base,
     miniprogramState: normalizeMiniProgramState(
       source.WECHAT_MINIPROGRAM_STATE,
     ),
@@ -102,10 +102,7 @@ export const sendWeChatSubscribeMessage = async (
     fetchFn,
   );
 
-  return {
-    errcode: readWeChatIntField(parsed, ["errcode"]),
-    errmsg: readWeChatStringField(parsed, ["errmsg"]),
-  };
+  return weChatApiStatusSchema.parse(parsed);
 };
 
 const isRetryableWeChatErrcode = (errcode: number): boolean =>
@@ -125,11 +122,7 @@ export const runDeliverSubscribeMessage = async (
     fetchFn?: FetchLike;
     nowMs: number;
   },
-): Promise<{
-  errcode: number;
-  errmsg: string;
-  status: "FAILED" | "SENT" | "SKIPPED";
-}> => {
+): Promise<DeliveryOutcome> => {
   const delivery = await ctx.runQuery(
     internal.notifications.ops.getDeliveryForSend,
     {
@@ -153,111 +146,70 @@ export const runDeliverSubscribeMessage = async (
     };
   }
 
-  if (params.config === null) {
+  const recordAndReturn = async (
+    outcome: DeliveryOutcome & { resetUserQuota?: boolean },
+  ): Promise<DeliveryOutcome> => {
     await ctx.runMutation(internal.notifications.ops.markDeliveryResult, {
       deliveryId: params.deliveryId,
-      errcode: 0,
-      errmsg: "wechat subscribe credentials not configured",
+      errcode: outcome.errcode,
+      errmsg: outcome.errmsg,
       now: params.nowMs,
-      resetUserQuota: false,
-      status: "SKIPPED",
+      resetUserQuota: outcome.resetUserQuota ?? false,
+      status: outcome.status,
     });
 
     return {
+      errcode: outcome.errcode,
+      errmsg: outcome.errmsg,
+      status: outcome.status,
+    };
+  };
+
+  if (params.config === null) {
+    return await recordAndReturn({
       errcode: 0,
       errmsg: "wechat subscribe credentials not configured",
       status: "SKIPPED",
-    };
+    });
   }
 
   if (isNonDeliverableOpenId(delivery.openId)) {
-    await ctx.runMutation(internal.notifications.ops.markDeliveryResult, {
-      deliveryId: params.deliveryId,
-      errcode: 0,
-      errmsg: "recipient has dev or empty openId",
-      now: params.nowMs,
-      resetUserQuota: false,
-      status: "SKIPPED",
-    });
-
-    return {
+    return await recordAndReturn({
       errcode: 0,
       errmsg: "recipient has dev or empty openId",
       status: "SKIPPED",
-    };
-  }
-
-  let response: { errcode: number; errmsg: string };
-
-  try {
-    response = await sendWeChatSubscribeMessage(
-      ctx,
-      params.config,
-      {
-        openId: delivery.openId,
-        page: delivery.page,
-        payload: delivery.payload,
-        templateId: delivery.templateId,
-      },
-      params.nowMs,
-      params.fetchFn ?? fetch,
-    );
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-
-    await ctx.runMutation(internal.notifications.ops.markDeliveryResult, {
-      deliveryId: params.deliveryId,
-      errcode: -1,
-      errmsg: message,
-      now: params.nowMs,
-      resetUserQuota: false,
-      status: "FAILED",
     });
-    throw error;
   }
+
+  const response = await sendWeChatSubscribeMessage(
+    ctx,
+    params.config,
+    {
+      openId: delivery.openId,
+      page: delivery.page,
+      payload: delivery.payload,
+      templateId: delivery.templateId,
+    },
+    params.nowMs,
+    params.fetchFn ?? fetch,
+  );
 
   if (response.errcode === 0) {
-    await ctx.runMutation(internal.notifications.ops.markDeliveryResult, {
-      deliveryId: params.deliveryId,
+    return await recordAndReturn({
       errcode: 0,
       errmsg: response.errmsg || "ok",
-      now: params.nowMs,
-      resetUserQuota: false,
       status: "SENT",
     });
-
-    return {
-      errcode: 0,
-      errmsg: response.errmsg || "ok",
-      status: "SENT",
-    };
   }
 
   if (response.errcode === 43101) {
-    await ctx.runMutation(internal.notifications.ops.markDeliveryResult, {
-      deliveryId: params.deliveryId,
+    return await recordAndReturn({
       errcode: response.errcode,
       errmsg: response.errmsg || "user refuse to accept the msg",
-      now: params.nowMs,
       resetUserQuota: true,
       status: "SKIPPED",
     });
-
-    return {
-      errcode: response.errcode,
-      errmsg: response.errmsg || "user refuse to accept the msg",
-      status: "SKIPPED",
-    };
   }
-
-  await ctx.runMutation(internal.notifications.ops.markDeliveryResult, {
-    deliveryId: params.deliveryId,
-    errcode: response.errcode,
-    errmsg: response.errmsg || "wechat subscribe send failed",
-    now: params.nowMs,
-    resetUserQuota: false,
-    status: "FAILED",
-  });
 
   if (isRetryableWeChatErrcode(response.errcode)) {
     throw new Error(
@@ -265,11 +217,11 @@ export const runDeliverSubscribeMessage = async (
     );
   }
 
-  return {
+  return await recordAndReturn({
     errcode: response.errcode,
     errmsg: response.errmsg || "wechat subscribe send failed",
     status: "FAILED",
-  };
+  });
 };
 
 export const deliverSubscribeMessage = internalAction({
@@ -295,10 +247,6 @@ export const deliverSubscribeMessage = internalAction({
   returns: v.object({
     errcode: v.number(),
     errmsg: v.string(),
-    status: v.union(
-      v.literal("FAILED"),
-      v.literal("SENT"),
-      v.literal("SKIPPED"),
-    ),
+    status: literals("FAILED", "SENT", "SKIPPED"),
   }),
 });

@@ -1,11 +1,6 @@
-import type { Infer } from "convex/values";
-
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
-import type {
-  agreementAcceptanceViewValidator,
-  OrderAgreementSnapshotView,
-} from "./validators";
+import type { OrderAgreementSnapshotView } from "./validators";
 
 import {
   getCurrentAgreement,
@@ -19,7 +14,6 @@ import {
   getOrderByRawIdOrThrow,
   MAX_CLIENT_IP_CHARS,
   MAX_USER_AGENT_CHARS,
-  setIfNonEmpty,
 } from "./constants";
 
 export const getOrderAgreementData = async (
@@ -44,21 +38,20 @@ export const getOrderAgreementData = async (
 
   const formatAcceptance = (
     acceptance: Doc<"orderAgreementSnapshots">["ownerAcceptance"],
-  ) => {
-    const view: Infer<typeof agreementAcceptanceViewValidator> = {
-      acceptedAt: toIsoString(acceptance.acceptedAt),
-      contentHash: acceptance.contentHash,
-      id: acceptance.id,
-      requiredItems: [...acceptance.requiredItems],
-      role: acceptance.role,
-      userId: acceptance.userId,
-    };
-
-    setIfNonEmpty(view, "clientIp", acceptance.clientIp);
-    setIfNonEmpty(view, "userAgent", acceptance.userAgent);
-
-    return view;
-  };
+  ) => ({
+    acceptedAt: toIsoString(acceptance.acceptedAt),
+    ...(acceptance.clientIp.length > 0
+      ? { clientIp: acceptance.clientIp }
+      : {}),
+    contentHash: acceptance.contentHash,
+    id: acceptance.id,
+    requiredItems: [...acceptance.requiredItems],
+    role: acceptance.role,
+    ...(acceptance.userAgent.length > 0
+      ? { userAgent: acceptance.userAgent }
+      : {}),
+    userId: acceptance.userId,
+  });
 
   return {
     content: snapshot.content,

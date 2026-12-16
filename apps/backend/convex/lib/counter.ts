@@ -15,13 +15,6 @@ export const communityHugCounterKey = (
   return `communityPostHug:${postId}`;
 };
 
-export const resetCommunityHugCounter = async (
-  ctx: Pick<MutationCtx, "runMutation" | "runQuery">,
-  postId: Id<"communityPosts">,
-): Promise<void> => {
-  await shardedCounter.reset(ctx, communityHugCounterKey(postId));
-};
-
 export const clearAllCommunityHugCounters = async (
   ctx: MutationCtx,
 ): Promise<void> => {

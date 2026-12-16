@@ -94,14 +94,18 @@ export const resolveOwnedStorageIds = async (
   ownerId: Id<"users">,
   options?: ResolveOwnedStorageOptions,
 ): Promise<ResolvedMediaRefs> => {
+  const resolvedList = await Promise.all(
+    rawRefs.map(
+      async (rawRef) =>
+        await resolveOwnedStorageId(ctx, rawRef, ownerId, options),
+    ),
+  );
   const imageStorageIds: Id<"_storage">[] = [];
   const imageUrls: string[] = [];
   const seenStorageIds = new Set<string>();
   const seenUrls = new Set<string>();
 
-  for (const rawRef of rawRefs) {
-    const resolved = await resolveOwnedStorageId(ctx, rawRef, ownerId, options);
-
+  for (const resolved of resolvedList) {
     if (resolved.storageId !== null) {
       if (!seenStorageIds.has(resolved.storageId)) {
         seenStorageIds.add(resolved.storageId);

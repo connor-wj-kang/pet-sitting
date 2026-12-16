@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { env } from "../_generated/server";
 
 export type ZhipuClientConfig = {
@@ -18,53 +20,26 @@ const DEFAULT_ZHIPU_TEXT_MODEL = "glm-4-flash";
 const DEFAULT_ZHIPU_VISION_MODEL = "glm-4v-flash";
 const ZHIPU_HTTP_TIMEOUT_MS = 35_000;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-};
+const jsonObjectSchema = z.record(z.string(), z.unknown());
 
-const isUnknownArray = (value: unknown): value is readonly unknown[] => {
-  return Array.isArray(value);
-};
+const trimmedStringFieldSchema = z
+  .union([z.string(), z.number().finite()])
+  .transform((value) => String(value).trim());
 
-const readStringField = (
-  record: Record<string, unknown>,
-  keys: readonly string[],
-): string => {
-  for (const key of keys) {
-    const raw = record[key];
+const zhipuChoiceSchema = z.object({
+  message: z.object({
+    content: trimmedStringFieldSchema.catch(""),
+  }),
+});
 
-    if (typeof raw === "string") {
-      return raw.trim();
-    }
+const zhipuErrorSchema = z.object({
+  message: trimmedStringFieldSchema.catch(""),
+});
 
-    if (typeof raw === "number" && Number.isFinite(raw)) {
-      return String(raw);
-    }
-  }
-
-  return "";
-};
-
-const fetchWithTimeout = async (
-  fetchFn: ZhipuFetchLike,
-  url: string,
-  init: RequestInit,
-  timeoutMs: number,
-): Promise<Response> => {
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, timeoutMs);
-
-  try {
-    return await fetchFn(url, {
-      ...init,
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timer);
-  }
-};
+const zhipuResponseSchema = z.object({
+  choices: z.array(z.unknown()).catch([]),
+  error: zhipuErrorSchema.optional().catch(undefined),
+});
 
 export const isZhipuAiConfigured = (): boolean => {
   return (env.ZHIPU_API_KEY ?? "").trim().length > 0;
@@ -116,20 +91,28 @@ export const extractModelJson = (raw: string): Record<string, unknown> => {
     cleaned = cleaned.slice(start, end + 1);
   }
 
-  const parsed: unknown = JSON.parse(cleaned);
+  const parsed = jsonObjectSchema.safeParse(JSON.parse(cleaned));
 
-  if (!isRecord(parsed)) {
+  if (!parsed.success) {
     throw new Error("model JSON output is not an object");
   }
 
-  return parsed;
+  return parsed.data;
 };
 
 export const readZhipuStringField = (
   record: Record<string, unknown>,
   keys: readonly string[],
 ): string => {
-  return readStringField(record, keys);
+  for (const key of keys) {
+    const parsed = trimmedStringFieldSchema.safeParse(record[key]);
+
+    if (parsed.success) {
+      return parsed.data;
+    }
+  }
+
+  return "";
 };
 
 export const callZhipuChat = async (
@@ -138,54 +121,49 @@ export const callZhipuChat = async (
   fetchFn: ZhipuFetchLike = fetch,
   timeoutMs = ZHIPU_HTTP_TIMEOUT_MS,
 ): Promise<string> => {
-  const response = await fetchWithTimeout(
-    fetchFn,
-    config.endpoint,
-    {
-      body: JSON.stringify(payload),
-      headers: {
-        Authorization: `Bearer ${config.apiKey}`,
-        "Content-Type": "application/json",
-      },
-      method: "POST",
+  const response = await fetchFn(config.endpoint, {
+    body: JSON.stringify(payload),
+    headers: {
+      Authorization: `Bearer ${config.apiKey}`,
+      "Content-Type": "application/json",
     },
-    timeoutMs,
-  );
+    method: "POST",
+    signal: AbortSignal.timeout(timeoutMs),
+  });
   const rawText = await response.text();
-  let parsed: unknown;
+  let decoded: unknown;
 
   try {
-    parsed = JSON.parse(rawText);
+    decoded = JSON.parse(rawText);
   } catch {
     throw new Error(
       `zhipu status ${String(response.status)} invalid JSON: ${rawText.trim()}`,
     );
   }
 
-  if (!isRecord(parsed)) {
+  const parsed = zhipuResponseSchema.safeParse(decoded);
+
+  if (!parsed.success) {
     throw new Error(`zhipu status ${String(response.status)} invalid payload`);
   }
 
-  const errorNode = isRecord(parsed.error) ? parsed.error : null;
+  const { choices, error } = parsed.data;
 
-  if (!response.ok || errorNode !== null) {
-    const errMsg = errorNode
-      ? readStringField(errorNode, ["message"])
-      : rawText.trim();
+  if (!response.ok || error !== undefined) {
+    const errMsg = error?.message ?? rawText.trim();
 
     throw new Error(
       `zhipu API error (${String(response.status)}): ${errMsg || rawText.trim()}`,
     );
   }
 
-  const choices = isUnknownArray(parsed.choices) ? parsed.choices : [];
-  const firstChoice = choices[0];
+  const firstChoice = zhipuChoiceSchema.safeParse(choices[0]);
 
-  if (!isRecord(firstChoice) || !isRecord(firstChoice.message)) {
+  if (!firstChoice.success) {
     throw new Error("zhipu API returned no choices");
   }
 
-  const content = readStringField(firstChoice.message, ["content"]);
+  const content = firstChoice.data.message.content;
 
   if (content.length === 0) {
     throw new Error("zhipu API returned empty message content");
