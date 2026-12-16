@@ -1,6 +1,4 @@
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,6 +11,7 @@ import {
   isExecutedDirectly,
   resolveBin,
   resolveMonorepoRoot,
+  resolveTempRoot,
   runCommandChecked,
 } from "./lib/workspace.ts";
 
@@ -63,9 +62,8 @@ export const generateApiSpec = (params: GenerateApiSpecParams): void => {
     );
   }
 
-  const baseTempDir = env.RUNNER_TEMP ?? env.TMPDIR ?? os.tmpdir();
   const tmpDir = fs.mkdtempSync(
-    path.join(baseTempDir, "convex-function-spec-"),
+    path.join(resolveTempRoot(env), "convex-function-spec-"),
   );
   const tmpSpecJson = path.join(tmpDir, "function-spec.json");
 
@@ -76,30 +74,15 @@ export const generateApiSpec = (params: GenerateApiSpecParams): void => {
     }
 
     const outputFd = fs.openSync(tmpSpecJson, "w");
-    let result: ReturnType<typeof spawnSync>;
     try {
-      result = spawnSync(convexBin, functionSpecArgs, {
+      runCommandChecked(convexBin, functionSpecArgs, {
         cwd,
         env,
-        shell: process.platform === "win32" && convexBin.endsWith(".cmd"),
+        label: "convex function-spec",
         stdio: ["inherit", outputFd, "inherit"],
       });
     } finally {
       fs.closeSync(outputFd);
-    }
-
-    if (result.error) {
-      throw new Error(
-        `[convex function-spec] Failed to execute "${convexBin}": ${result.error.message}`,
-      );
-    }
-
-    if (result.status !== 0) {
-      const exitCode = result.status ?? 1;
-      const error = new Error(
-        `[convex function-spec] Exited with code ${String(exitCode)}.`,
-      );
-      throw Object.assign(error, { exitCode });
     }
 
     const rawSpec: unknown = JSON.parse(fs.readFileSync(tmpSpecJson, "utf8"));

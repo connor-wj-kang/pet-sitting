@@ -4,19 +4,20 @@ import { internalQuery } from "../_generated/server";
 import { internalMutation } from "../lib/functions";
 import { hashSessionToken } from "../lib/session";
 import {
+  authenticatedUserValidator,
   buildProfileView,
-  buildStudentView,
   createPetTx,
   findNearbySitters,
+  getEffectiveStudentFields,
   getOwnerAddressForUser,
   getPetForOwner,
+  getSelfStudentProfile,
   getUserOrThrow,
   listPetsForOwner,
   listReviewsForUser,
   loginSessionValidator,
   loginWithOpenIdTx,
   logoutByTokenTx,
-  matchSittersForOrigin,
   matchSittersForUser as matchSittersForUserQuery,
   ownerAddressViewValidator,
   petViewValidator,
@@ -33,17 +34,6 @@ import {
   updateSitterProfileTx,
   updateStudentLocationTx,
 } from "./model";
-import { studentStatusValidator, userAccountStatusValidator } from "./schema";
-
-const authenticatedUserValidator = v.object({
-  _id: v.id("users"),
-  accountStatus: userAccountStatusValidator,
-  name: v.string(),
-  openId: v.string(),
-  ownerVerified: v.boolean(),
-  studentStatus: studentStatusValidator,
-  studentVerified: v.boolean(),
-});
 
 export const authenticate = internalQuery({
   args: {
@@ -73,10 +63,7 @@ export const authenticate = internalQuery({
       return null;
     }
 
-    const studentExpired =
-      user.studentVerified &&
-      user.verificationExpiresAt !== null &&
-      user.verificationExpiresAt <= args.now;
+    const effectiveStudent = getEffectiveStudentFields(user, args.now);
 
     return {
       _id: user._id,
@@ -84,11 +71,11 @@ export const authenticate = internalQuery({
       name: user.name,
       openId: user.openId,
       ownerVerified: user.ownerVerified,
-      studentStatus: studentExpired ? "EXPIRED" : user.studentStatus,
-      studentVerified: studentExpired ? false : user.studentVerified,
+      studentStatus: effectiveStudent.studentStatus,
+      studentVerified: effectiveStudent.studentVerified,
     };
   },
-  returns: v.union(authenticatedUserValidator, v.null()),
+  returns: v.nullable(authenticatedUserValidator),
 });
 
 export const login = internalMutation({
@@ -152,7 +139,7 @@ export const getOwnerAddress = internalQuery({
   handler: async (ctx, args) => {
     return await getOwnerAddressForUser(ctx, args.ownerId);
   },
-  returns: v.union(ownerAddressViewValidator, v.null()),
+  returns: v.nullable(ownerAddressViewValidator),
 });
 
 export const saveOwnerAddress = internalMutation({
@@ -235,9 +222,7 @@ export const getStudentProfile = internalQuery({
     userId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    const user = await getUserOrThrow(ctx, args.userId);
-
-    return await buildStudentView(ctx, user, args.now);
+    return await getSelfStudentProfile(ctx, args.userId, args.now);
   },
   returns: studentViewValidator,
 });
@@ -300,20 +285,6 @@ export const nearbySitters = internalQuery({
   returns: v.array(studentViewValidator),
 });
 
-export const matchSitters = internalQuery({
-  args: {
-    category: v.optional(v.string()),
-    lat: v.number(),
-    lng: v.number(),
-    now: v.number(),
-    originName: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    return await matchSittersForOrigin(ctx, args);
-  },
-  returns: sitterMatchResultValidator,
-});
-
 export const matchSittersForUser = internalQuery({
   args: {
     category: v.optional(v.string()),
@@ -333,6 +304,7 @@ export const getSitterReviews = internalQuery({
     limit: v.number(),
     role: v.string(),
     targetId: v.string(),
+    viewerId: v.id("users"),
   },
   handler: async (ctx, args) => {
     return await listReviewsForUser(ctx, args);

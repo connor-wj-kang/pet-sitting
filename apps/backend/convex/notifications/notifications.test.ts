@@ -1,17 +1,15 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Id } from "../_generated/dataModel";
-import type { TestConvexInstance } from "../test.setup";
 
 import { api, internal } from "../_generated/api";
-import { createApiRouter } from "../lib/http";
 import {
   createTestConvex,
+  createTestHttpClient,
   createTestUserSession,
   signUpTestAdmin,
 } from "../test.setup";
 import { dispatchSubscribeNotification } from "./dispatch";
-import { notificationsHttp } from "./http";
 import {
   buildAuditResultPayload,
   buildOrderStatusPayload,
@@ -23,52 +21,6 @@ import {
   getSubscribeTemplateIdsFromEnv,
   MAX_SUBSCRIPTION_QUOTA,
 } from "./model";
-
-const callNotificationsHttp = async (
-  t: TestConvexInstance,
-  path: string,
-  options: {
-    body?: Record<string, unknown>;
-    method?: "GET" | "POST";
-    token?: string;
-  } = {},
-): Promise<{
-  body: Record<string, unknown>;
-  status: number;
-}> => {
-  const app = createApiRouter();
-
-  app.route("/v1", notificationsHttp);
-
-  const headers: Record<string, string> = {};
-
-  if (options.token !== undefined) {
-    headers.Authorization = `Bearer ${options.token}`;
-  }
-
-  if (options.body !== undefined) {
-    headers["Content-Type"] = "application/json";
-  }
-
-  return await t.action(async (ctx) => {
-    const response = await app.fetch(
-      new Request(`https://api.test${path}`, {
-        ...(options.body !== undefined
-          ? { body: JSON.stringify(options.body) }
-          : {}),
-        headers,
-        method: options.method ?? "GET",
-      }),
-      ctx,
-    );
-    const parsed = (await response.json()) as Record<string, unknown>;
-
-    return {
-      body: parsed,
-      status: response.status,
-    };
-  });
-};
 
 describe("notifications/model formatters & config", () => {
   afterEach(() => {
@@ -164,10 +116,8 @@ describe("notifications/model formatters & config", () => {
 describe("notifications HTTP, ops, and quota lifecycle", () => {
   test("requires auth and records subscribe results with quota tracking", async () => {
     const t = createTestConvex();
-    const unauth = await callNotificationsHttp(
-      t,
-      "/v1/notifications/subscribe/templates",
-    );
+    const http = createTestHttpClient(t);
+    const unauth = await http.get("/v1/notifications/subscribe/templates");
 
     expect(unauth.status).toBe(401);
 
@@ -175,14 +125,13 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
       user: { name: "测试宠主", openId: "wx_openid_owner_01" },
     });
 
-    const initialConfig = await callNotificationsHttp(
-      t,
+    const initialConfig = await http.get(
       "/v1/notifications/subscribe/templates",
       { token: session.token },
     );
 
     expect(initialConfig.status).toBe(200);
-    expect(initialConfig.body).toEqual({
+    expect(initialConfig.json).toEqual({
       data: {
         quotas: {
           AUDIT_RESULT: 0,
@@ -193,25 +142,20 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
       },
     });
 
-    const firstRecord = await callNotificationsHttp(
-      t,
-      "/v1/notifications/subscribe",
-      {
-        body: {
-          results: {
-            [DEFAULT_SUBSCRIBE_TEMPLATES.AUDIT_RESULT]: "acceptWithAudio",
-            [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept",
-            [DEFAULT_SUBSCRIBE_TEMPLATES.UNREAD_MESSAGE]: "reject",
-            unknown_template_id: "accept",
-          },
+    const firstRecord = await http.post("/v1/notifications/subscribe", {
+      body: {
+        results: {
+          [DEFAULT_SUBSCRIBE_TEMPLATES.AUDIT_RESULT]: "acceptWithAudio",
+          [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept",
+          [DEFAULT_SUBSCRIBE_TEMPLATES.UNREAD_MESSAGE]: "reject",
+          unknown_template_id: "accept",
         },
-        method: "POST",
-        token: session.token,
       },
-    );
+      token: session.token,
+    });
 
     expect(firstRecord.status).toBe(200);
-    expect(firstRecord.body).toEqual({
+    expect(firstRecord.json).toEqual({
       data: {
         acceptedKeys: ["AUDIT_RESULT", "ORDER_STATUS"],
         quotas: {
@@ -222,24 +166,19 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
       },
     });
 
-    const secondRecord = await callNotificationsHttp(
-      t,
-      "/v1/notifications/subscribe",
-      {
-        body: {
-          results: {
-            [DEFAULT_SUBSCRIBE_TEMPLATES.AUDIT_RESULT]: "ban",
-            [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "reject",
-            [DEFAULT_SUBSCRIBE_TEMPLATES.UNREAD_MESSAGE]: "acceptWithAlert",
-          },
+    const secondRecord = await http.post("/v1/notifications/subscribe", {
+      body: {
+        results: {
+          [DEFAULT_SUBSCRIBE_TEMPLATES.AUDIT_RESULT]: "ban",
+          [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "reject",
+          [DEFAULT_SUBSCRIBE_TEMPLATES.UNREAD_MESSAGE]: "acceptWithAlert",
         },
-        method: "POST",
-        token: session.token,
       },
-    );
+      token: session.token,
+    });
 
     expect(secondRecord.status).toBe(200);
-    expect(secondRecord.body).toEqual({
+    expect(secondRecord.json).toEqual({
       data: {
         acceptedKeys: ["UNREAD_MESSAGE"],
         quotas: {

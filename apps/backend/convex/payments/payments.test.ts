@@ -3,38 +3,25 @@ import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Id } from "../_generated/dataModel";
-import type { ActionCtx } from "../_generated/server";
 import type { TestConvexInstance } from "../test.setup";
 
 import { internal } from "../_generated/api";
-import { createApiRouter } from "../lib/http";
-import { createTestConvex, createTestUserSession } from "../test.setup";
+import { cancelAllWorkpools } from "../lib/workpool";
+import {
+  createDomainRouterClient,
+  createTestConvex,
+  createTestUserSession,
+  expectConvexError,
+  makeOrderDoc,
+  makeSettlementDoc,
+  makeTaskDoc,
+} from "../test.setup";
 import { paymentsHttp } from "./http";
 import {
-  extractPetNameFromTask,
   formatPaymentDescription,
   isWeChatPayEnvConfigured,
   makeOutTradeNo,
 } from "./model";
-
-const expectConvexError = async (
-  promise: Promise<unknown>,
-  expected: { code: string; message?: string },
-): Promise<void> => {
-  try {
-    await promise;
-    expect.unreachable("Expected ConvexError to be thrown");
-  } catch (error) {
-    expect(error).toBeInstanceOf(ConvexError);
-    const data = (error as ConvexError<{ code: string; message: string }>).data;
-
-    expect(data.code).toBe(expected.code);
-
-    if (expected.message !== undefined) {
-      expect(data.message).toBe(expected.message);
-    }
-  }
-};
 
 const stubWeChatPayEnv = (): void => {
   vi.stubEnv("CONVEX_SITE_URL", "https://example.convex.site");
@@ -88,7 +75,9 @@ const seedPaymentOrder = async (
     now,
     user: {
       name: "支付主人",
-      openId: options.ownerOpenId ?? `wx_owner_${String(Math.random())}`,
+      ...(options.ownerOpenId !== undefined
+        ? { openId: options.ownerOpenId }
+        : {}),
       ownerVerified: true,
     },
   });
@@ -112,32 +101,23 @@ const seedPaymentOrder = async (
   const startAt = now + (options.startAtOffsetMs ?? 4 * 60 * 60 * 1000);
 
   const seeded = await t.run(async (ctx) => {
-    const taskId = await ctx.db.insert("tasks", {
-      addressMasked: "海淀区朗润园",
-      bidDeadlineAt: now + 60 * 60 * 1000,
-      budgetFen: baseAmountFen,
-      community: "朗润园",
-      dogWeightKg: null,
-      latitude: 39.99,
-      longitude: 116.31,
-      mode: "bid",
-      note: "",
-      orderId: null,
-      ownerId: owner.userId,
-      payDeadlineAt,
-      petId: null,
-      petSnapshot: options.petSnapshot ?? JSON.stringify({ name: "糯米" }),
-      priceFen: baseAmountFen,
-      serviceCategory: "FEEDING",
-      serviceDate: "2026-12-12",
-      startAt,
-      status: options.taskStatus ?? "PENDING_PAYMENT",
-      timeWindow: "09:00-10:00",
-      version: 1,
-      visitDays: 1,
-      walkDurationMin: null,
-      winnerBidId: null,
-    });
+    const taskId = await ctx.db.insert(
+      "tasks",
+      makeTaskDoc(owner.userId, {
+        bidDeadlineAt: now + 60 * 60 * 1000,
+        budgetFen: baseAmountFen,
+        community: "朗润园",
+        mode: "bid",
+        payDeadlineAt,
+        petSnapshot: options.petSnapshot ?? JSON.stringify({ name: "糯米" }),
+        priceFen: baseAmountFen,
+        startAt,
+        status: options.taskStatus ?? "PENDING_PAYMENT",
+        timeWindow: "09:00-10:00",
+        version: 1,
+        winnerBidId: null,
+      }),
+    );
 
     let winnerBidId: Id<"bids"> | null = null;
     let otherBidId: Id<"bids"> | null = null;
@@ -163,30 +143,23 @@ const seedPaymentOrder = async (
       });
     }
 
-    const orderId = await ctx.db.insert("orders", {
-      amountFen,
-      baseAmountFen,
-      ...(winnerBidId !== null ? { bidId: winnerBidId } : {}),
-      checkInAt: null,
-      community: "朗润园",
-      completedAt: null,
-      confirmedAt: null,
-      feeFen,
-      ownerFeeFen,
-      ownerId: owner.userId,
-      paidAt: options.orderStatus === "PAID" ? now : null,
-      petId: null,
-      ratingStars: null,
-      serviceCategory: "FEEDING",
-      serviceDate: "2026-12-12",
-      sitterFeeFen,
-      status: options.orderStatus ?? "UNPAID",
-      studentFen,
-      studentId: sitter.userId,
-      taskId,
-      timeWindow: "09:00-10:00",
-      version: 1,
-    });
+    const orderId = await ctx.db.insert(
+      "orders",
+      makeOrderDoc(taskId, owner.userId, sitter.userId, {
+        amountFen,
+        baseAmountFen,
+        ...(winnerBidId !== null ? { bidId: winnerBidId } : {}),
+        community: "朗润园",
+        feeFen,
+        ownerFeeFen,
+        paidAt: options.orderStatus === "PAID" ? now : null,
+        sitterFeeFen,
+        status: options.orderStatus ?? "UNPAID",
+        studentFen,
+        timeWindow: "09:00-10:00",
+        version: 1,
+      }),
+    );
 
     await ctx.db.patch("tasks", taskId, {
       orderId,
@@ -249,7 +222,6 @@ describe("payments domain", () => {
     expect(taskDoc).not.toBeNull();
 
     if (taskDoc !== null) {
-      expect(extractPetNameFromTask(taskDoc)).toBe("布丁");
       expect(formatPaymentDescription(taskDoc)).toBe("上门喂宠服务-布丁");
       expect(
         formatPaymentDescription({
@@ -574,15 +546,6 @@ describe("payments domain", () => {
     expect(state.settlement?.status).toBe("NOT_READY");
     expect(state.settlement?.ownerPayFen).toBe(seeded.amountFen);
 
-    const syncView = await t.query(internal.payments.ops.getPaymentSyncView, {
-      orderId: seeded.orderId,
-      ownerId: seeded.owner.userId,
-      paymentId: attempt.paymentId,
-    });
-    expect(syncView.status).toBe("BOOKED");
-    expect(syncView.order.status).toBe("PAID");
-    expect(syncView.order.paymentStatus).toBe("PAID");
-
     const second = await seedPaymentOrder(t, { now: seeded.now });
     const secondAttempt = await t.mutation(
       internal.payments.ops.preparePayment,
@@ -605,7 +568,7 @@ describe("payments domain", () => {
     );
   });
 
-  test("handles late payment, superseded PAID_LATE refund guard, normal refund, and expiry flows", async () => {
+  test("handles late payment, superseded & re-paid PAID_LATE refund guards, normal refund, expiry, and workpool fan-out", async () => {
     const t = createTestConvex();
     const seeded = await seedPaymentOrder(t, {
       withBids: true,
@@ -662,29 +625,22 @@ describe("payments domain", () => {
     expect(reopenedState.slots).toHaveLength(0);
 
     const liveOrderId = await t.run(async (ctx) => {
-      const oid = await ctx.db.insert("orders", {
-        amountFen: seeded.amountFen,
-        baseAmountFen: 5000,
-        checkInAt: null,
-        community: "朗润园",
-        completedAt: null,
-        confirmedAt: null,
-        feeFen: 1050,
-        ownerFeeFen: 300,
-        ownerId: seeded.owner.userId,
-        paidAt: expireAt + 5000,
-        petId: null,
-        ratingStars: null,
-        serviceCategory: "FEEDING",
-        serviceDate: "2026-12-12",
-        sitterFeeFen: 750,
-        status: "PAID",
-        studentFen: 4250,
-        studentId: seeded.sitter.userId,
-        taskId: seeded.taskId,
-        timeWindow: "09:00-10:00",
-        version: 1,
-      });
+      const oid = await ctx.db.insert(
+        "orders",
+        makeOrderDoc(seeded.taskId, seeded.owner.userId, seeded.sitter.userId, {
+          amountFen: seeded.amountFen,
+          baseAmountFen: 5000,
+          community: "朗润园",
+          feeFen: 1050,
+          ownerFeeFen: 300,
+          paidAt: expireAt + 5000,
+          sitterFeeFen: 750,
+          status: "PAID",
+          studentFen: 4250,
+          timeWindow: "09:00-10:00",
+          version: 1,
+        }),
+      );
 
       await ctx.db.patch("tasks", seeded.taskId, {
         orderId: oid,
@@ -784,6 +740,94 @@ describe("payments domain", () => {
       expect(afterSuperseded.liveSlots).toHaveLength(1);
       expect(afterSuperseded.oldOrder?.status).toBe("REFUNDED");
     }
+
+    const repaidSeeded = await seedPaymentOrder(t, {
+      orderStatus: "PAID",
+      taskStatus: "BOOKED",
+      withSlots: 2,
+    });
+    const repaidLateRefundId = await t.run(async (ctx) => {
+      await ctx.db.insert(
+        "settlementRecords",
+        makeSettlementDoc(repaidSeeded.orderId, repaidSeeded.sitter.userId, {
+          baseAmountFen: 5000,
+          ownerFeeFen: 300,
+          ownerPayFen: repaidSeeded.amountFen,
+          platformRevenueFen: 1050,
+          sitterFeeFen: 750,
+          sitterPayoutFen: 4250,
+          status: "NOT_READY",
+          taskId: repaidSeeded.taskId,
+          updatedAt: repaidSeeded.now,
+        }),
+      );
+      await ctx.db.insert("payments", {
+        amountFen: repaidSeeded.amountFen,
+        lastError: "",
+        orderId: repaidSeeded.orderId,
+        outTradeNo: "zoo_repaid_primary",
+        paidAt: repaidSeeded.now,
+        status: "PAID",
+        updatedAt: repaidSeeded.now,
+        wechatTransactionId: "wx_tx_repaid_primary",
+      });
+      const dupLatePaymentId = await ctx.db.insert("payments", {
+        amountFen: repaidSeeded.amountFen,
+        lastError: "",
+        orderId: repaidSeeded.orderId,
+        outTradeNo: "zoo_repaid_late_dup",
+        paidAt: repaidSeeded.now + 1000,
+        status: "PAID_LATE",
+        updatedAt: repaidSeeded.now + 1000,
+        wechatTransactionId: "wx_tx_repaid_late_dup",
+      });
+
+      return await ctx.db.insert("refunds", {
+        amountFen: repaidSeeded.amountFen,
+        lastError: "",
+        orderId: repaidSeeded.orderId,
+        outRefundNo: "zooR_repaid_late_dup",
+        paymentId: dupLatePaymentId,
+        reason: "重复超时支付原路退回",
+        requestedBy: repaidSeeded.owner.userId,
+        reviewedBy: "admin",
+        status: "PROCESSING",
+        succeededAt: null,
+        totalFen: repaidSeeded.amountFen,
+        updatedAt: repaidSeeded.now + 2000,
+        wechatRefundId: "",
+      });
+    });
+
+    const dupRefundResult = await t.mutation(
+      internal.payments.ops.applyRefundResult,
+      {
+        amountFen: repaidSeeded.amountFen,
+        now: repaidSeeded.now + 3000,
+        refundId: repaidLateRefundId,
+        status: "SUCCESS",
+        successAt: repaidSeeded.now + 3000,
+        wechatRefundId: "wx_ref_repaid_late_dup",
+      },
+    );
+    expect(dupRefundResult.status).toBe("SUCCESS");
+
+    const repaidAfterLateRefund = await t.run(async (ctx) => ({
+      order: await ctx.db.get("orders", repaidSeeded.orderId),
+      settlement: await ctx.db
+        .query("settlementRecords")
+        .withIndex("by_order_id", (q) => q.eq("orderId", repaidSeeded.orderId))
+        .first(),
+      slots: await ctx.db
+        .query("studentSlots")
+        .withIndex("by_order_id", (q) => q.eq("orderId", repaidSeeded.orderId))
+        .take(5),
+      task: await ctx.db.get("tasks", repaidSeeded.taskId),
+    }));
+    expect(repaidAfterLateRefund.order?.status).toBe("PAID");
+    expect(repaidAfterLateRefund.task?.status).toBe("BOOKED");
+    expect(repaidAfterLateRefund.slots).toHaveLength(2);
+    expect(repaidAfterLateRefund.settlement?.status).toBe("NOT_READY");
 
     const nearStartSeeded = await seedPaymentOrder(t, {
       startAtOffsetMs: 30 * 60 * 1000,
@@ -1039,20 +1083,78 @@ describe("payments domain", () => {
     expect(afterNormalRefund.slots).toHaveLength(0);
     expect(afterNormalRefund.settlement?.status).toBe("CANCELLED");
 
-    const enqueuedClose = await t.mutation(
-      internal.payments.ops.enqueueCloseOrderPayment,
-      { orderId: normalSeeded.orderId, outTradeNo: normalAttempt.outTradeNo },
-    );
-    expect(enqueuedClose.workId.length).toBeGreaterThan(0);
-
-    const enqueuedMaint = await t.mutation(
+    const idleMaint = await t.mutation(
       internal.payments.ops.enqueueReconcileMaintenance,
       {},
     );
-    expect(enqueuedMaint.workId.length).toBeGreaterThan(0);
+    expect(idleMaint).toEqual({
+      enqueuedExpiredPayments: 0,
+      enqueuedRefunds: 0,
+      enqueuedTransfers: 0,
+    });
+
+    const fanoutExpired = await seedPaymentOrder(t, {
+      payDeadlineOffsetMs: -5000,
+    });
+    const fanoutRefundOrder = await seedPaymentOrder(t);
+    const fanoutRefundAttempt = await t.mutation(
+      internal.payments.ops.preparePayment,
+      {
+        now: fanoutRefundOrder.now,
+        orderId: fanoutRefundOrder.orderId,
+        ownerId: fanoutRefundOrder.owner.userId,
+      },
+    );
+    await t.mutation(internal.payments.ops.applyPaymentNotice, {
+      amountFen: fanoutRefundOrder.amountFen,
+      now: fanoutRefundOrder.now + 500,
+      outTradeNo: fanoutRefundAttempt.outTradeNo,
+      successAt: fanoutRefundOrder.now + 500,
+      tradeState: "SUCCESS",
+      transactionId: "wx_tx_fanout_refund",
+    });
+    const fanoutRefund = await t.mutation(internal.payments.ops.requestRefund, {
+      now: fanoutRefundOrder.now + 600,
+      orderId: fanoutRefundOrder.orderId,
+      ownerId: fanoutRefundOrder.owner.userId,
+    });
+    await t.mutation(internal.payments.ops.startRefund, {
+      actor: "admin",
+      id: fanoutRefund.id,
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("withdrawalRequests", {
+        amountFen: 6000,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 0,
+        netAmountFen: 6000,
+        note: "",
+        outBillNo: "W_fanout_1",
+        processedAt: null,
+        settlementIds: [],
+        sitterId: fanoutExpired.sitter.userId,
+        status: "PROCESSING",
+        updatedAt: fanoutExpired.now,
+      });
+    });
+
+    const fanoutMaint = await t.mutation(
+      internal.payments.ops.enqueueReconcileMaintenance,
+      { batchSize: 10 },
+    );
+    expect(fanoutMaint).toEqual({
+      enqueuedExpiredPayments: 1,
+      enqueuedRefunds: 1,
+      enqueuedTransfers: 1,
+    });
+
+    await t.run(async (ctx) => {
+      await cancelAllWorkpools(ctx);
+    });
   });
 
-  test("routes all 5 payments HTTP endpoints with Bearer auth, raw webhook envelopes, and validation", async () => {
+  test("routes all 6 payments HTTP endpoints with Bearer auth, raw webhook envelopes, and validation", async () => {
     const t = createTestConvex();
     const seeded = await seedPaymentOrder(t, { withSlots: 1 });
     const attempt = await t.mutation(internal.payments.ops.preparePayment, {
@@ -1072,7 +1174,7 @@ describe("payments domain", () => {
     const runAction = vi.fn(
       async (
         ref: Parameters<typeof getFunctionName>[0],
-        args?: unknown,
+        args?: Record<string, unknown>,
       ): Promise<unknown> => {
         const fnName = getFunctionName(ref);
 
@@ -1092,11 +1194,11 @@ describe("payments domain", () => {
         }
 
         if (fnName === "payments/node:syncPayment") {
-          return await t.query(internal.payments.ops.getPaymentSyncView, {
+          return {
             orderId: seeded.orderId,
-            ownerId: seeded.owner.userId,
             paymentId: attempt.paymentId,
-          });
+            status: "PAID",
+          };
         }
 
         if (
@@ -1109,101 +1211,56 @@ describe("payments domain", () => {
 
         return null;
       },
-    ) as ActionCtx["runAction"];
-    const actionCtx = {
-      runAction,
-      runMutation: t.mutation,
-      runQuery: t.query,
-    } as ActionCtx;
+    );
+    const client = createDomainRouterClient(t, paymentsHttp, { runAction });
 
-    const app = createApiRouter();
-    app.route("/v1", paymentsHttp);
-
-    const unauthPay = await app.fetch(
-      new Request(`https://example.test/v1/orders/${seeded.orderId}/payments`, {
-        method: "POST",
-      }),
-      actionCtx,
+    const unauthPay = await client.post(
+      `/v1/orders/${seeded.orderId}/payments`,
     );
     expect(unauthPay.status).toBe(401);
 
-    const createPayResp = await app.fetch(
-      new Request(`https://example.test/v1/orders/${seeded.orderId}/payments`, {
-        headers: { Authorization: `Bearer ${seeded.owner.token}` },
-        method: "POST",
-      }),
-      actionCtx,
+    const createPayResp = await client.post(
+      `/v1/orders/${seeded.orderId}/payments`,
+      { token: seeded.owner.token },
     );
     expect(createPayResp.status).toBe(201);
-    const createPayBody = (await createPayResp.json()) as {
-      data: { outTradeNo: string; paymentId: string };
-    };
-    expect(createPayBody.data.paymentId).toBe(attempt.paymentId);
+    expect(createPayResp.json).toMatchObject({
+      data: { paymentId: attempt.paymentId },
+    });
 
-    const syncResp = await app.fetch(
-      new Request(
-        `https://example.test/v1/orders/${seeded.orderId}/payments/${attempt.paymentId}`,
-        {
-          headers: { Authorization: `Bearer ${seeded.owner.token}` },
-          method: "GET",
-        },
-      ),
-      actionCtx,
+    const syncResp = await client.get(
+      `/v1/orders/${seeded.orderId}/payments/${attempt.paymentId}`,
+      { token: seeded.owner.token },
     );
     expect(syncResp.status).toBe(200);
-    const syncBody = (await syncResp.json()) as {
+    expect(syncResp.json).toMatchObject({
       data: {
-        id: string;
-        order: { id: string; status: string };
-        pet: { name: string };
-        status: string;
-      };
-    };
-    expect(syncBody.data.id).toBe(seeded.taskId);
-    expect(syncBody.data.status).toBe("BOOKED");
-    expect(syncBody.data.pet.name).toContain("糯米");
-    expect(syncBody.data.order.id).toBe(seeded.orderId);
-    expect(syncBody.data.order.status).toBe("PAID");
+        id: seeded.taskId,
+        order: { id: seeded.orderId, status: "PAID" },
+        pet: { name: expect.stringContaining("糯米") as string },
+        status: "BOOKED",
+      },
+    });
 
-    const unconfiguredRefund = await app.fetch(
-      new Request(`https://example.test/v1/orders/${seeded.orderId}/refunds`, {
-        body: JSON.stringify({ reason: "临时有事" }),
-        headers: {
-          Authorization: `Bearer ${seeded.owner.token}`,
-          "Content-Type": "application/json",
-        },
-        method: "POST",
-      }),
-      actionCtx,
+    const unconfiguredRefund = await client.post(
+      `/v1/orders/${seeded.orderId}/refunds`,
+      { body: { reason: "临时有事" }, token: seeded.owner.token },
     );
     expect(unconfiguredRefund.status).toBe(503);
 
     stubWeChatPayEnv();
-    const refundResp = await app.fetch(
-      new Request(`https://example.test/v1/orders/${seeded.orderId}/refunds`, {
-        body: JSON.stringify({ reason: "临时有事" }),
-        headers: {
-          Authorization: `Bearer ${seeded.owner.token}`,
-          "Content-Type": "application/json",
-        },
-        method: "POST",
-      }),
-      actionCtx,
+    const refundResp = await client.post(
+      `/v1/orders/${seeded.orderId}/refunds`,
+      { body: { reason: "临时有事" }, token: seeded.owner.token },
     );
     expect(refundResp.status).toBe(201);
-    const refundBody = (await refundResp.json()) as {
-      data: { reason: string; status: string };
-    };
-    expect(refundBody.data.status).toBe("REQUESTED");
-    expect(refundBody.data.reason).toBe("临时有事");
+    expect(refundResp.json).toMatchObject({
+      data: { reason: "临时有事", status: "REQUESTED" },
+    });
 
-    const emptyNotify = await app.fetch(
-      new Request("https://example.test/v1/payments/wechat/notify", {
-        body: "",
-        method: "POST",
-      }),
-      actionCtx,
-    );
+    const emptyNotify = await client.post("/v1/payments/wechat/notify", {
+      rawBody: "",
+    });
     expect(emptyNotify.status).toBe(200);
     expect(runAction).toHaveBeenLastCalledWith(
       expect.anything(),
@@ -1211,134 +1268,96 @@ describe("payments domain", () => {
     );
 
     const oversizedBody = "x".repeat(2 * 1024 * 1024 + 1);
-    const oversizedPayNotify = await app.fetch(
-      new Request("https://example.test/v1/payments/wechat/notify", {
-        body: oversizedBody,
-        method: "POST",
-      }),
-      actionCtx,
-    );
+    const oversizedPayNotify = await client.post("/v1/payments/wechat/notify", {
+      rawBody: oversizedBody,
+    });
     expect(oversizedPayNotify.status).toBe(400);
-    expect(await oversizedPayNotify.json()).toEqual({
+    expect(oversizedPayNotify.json).toEqual({
       error: {
         code: "INVALID_NOTIFICATION",
         message: "回调内容无效",
       },
     });
 
-    const oversizedRefundNotify = await app.fetch(
-      new Request("https://example.test/v1/refunds/wechat/notify", {
-        body: oversizedBody,
-        method: "POST",
-      }),
-      actionCtx,
+    const oversizedRefundNotify = await client.post(
+      "/v1/refunds/wechat/notify",
+      { rawBody: oversizedBody },
     );
     expect(oversizedRefundNotify.status).toBe(400);
-
-    const oversizedTransferNotify = await app.fetch(
-      new Request("https://example.test/v1/transfers/wechat/notify", {
-        body: oversizedBody,
-        method: "POST",
-      }),
-      actionCtx,
-    );
-    expect(oversizedTransferNotify.status).toBe(400);
-    expect(await oversizedRefundNotify.json()).toEqual({
+    expect(oversizedRefundNotify.json).toEqual({
       error: {
         code: "INVALID_NOTIFICATION",
         message: "回调内容无效",
       },
     });
 
-    const unconfiguredRunAction = vi.fn().mockRejectedValue(
-      new ConvexError({
-        code: "PAYMENT_NOT_CONFIGURED",
-        message: "微信支付尚未配置，请联系平台管理员",
-      }),
-    ) as ActionCtx["runAction"];
-    const unconfiguredWebhookCtx = {
-      runAction: unconfiguredRunAction,
-      runMutation: t.mutation,
-      runQuery: t.query,
-    } as ActionCtx;
-    const unconfiguredEmptyNotify = await app.fetch(
-      new Request("https://example.test/v1/payments/wechat/notify", {
-        body: "",
-        method: "POST",
-      }),
-      unconfiguredWebhookCtx,
+    const oversizedTransferNotify = await client.post(
+      "/v1/transfers/wechat/notify",
+      { rawBody: oversizedBody },
+    );
+    expect(oversizedTransferNotify.status).toBe(400);
+
+    const unconfiguredClient = createDomainRouterClient(t, paymentsHttp, {
+      runAction: vi.fn().mockRejectedValue(
+        new ConvexError({
+          code: "PAYMENT_NOT_CONFIGURED",
+          message: "微信支付尚未配置，请联系平台管理员",
+        }),
+      ),
+    });
+    const unconfiguredEmptyNotify = await unconfiguredClient.post(
+      "/v1/payments/wechat/notify",
+      { rawBody: "" },
     );
     expect(unconfiguredEmptyNotify.status).toBe(503);
-    expect(await unconfiguredEmptyNotify.json()).toEqual({
+    expect(unconfiguredEmptyNotify.json).toEqual({
       error: {
         code: "PAYMENT_NOT_CONFIGURED",
         message: "微信支付尚未配置，请联系平台管理员",
       },
     });
 
-    const payNotify = await app.fetch(
-      new Request("https://example.test/v1/payments/wechat/notify", {
-        body: JSON.stringify({ event_type: "TRANSACTION.SUCCESS" }),
-        headers: {
-          "Wechatpay-Nonce": "n1",
-          "Wechatpay-Serial": "s1",
-          "Wechatpay-Signature": "sig1",
-          "Wechatpay-Timestamp": "1800000000",
-        },
-        method: "POST",
-      }),
-      actionCtx,
-    );
+    const payNotify = await client.post("/v1/payments/wechat/notify", {
+      headers: {
+        "Wechatpay-Nonce": "n1",
+        "Wechatpay-Serial": "s1",
+        "Wechatpay-Signature": "sig1",
+        "Wechatpay-Timestamp": "1800000000",
+      },
+      rawBody: JSON.stringify({ event_type: "TRANSACTION.SUCCESS" }),
+    });
     expect(payNotify.status).toBe(200);
-    expect(await payNotify.json()).toEqual({
-      code: "SUCCESS",
-      message: "成功",
-    });
+    expect(payNotify.json).toEqual({ code: "SUCCESS", message: "成功" });
 
-    const refundNotify = await app.fetch(
-      new Request("https://example.test/v1/refunds/wechat/notify", {
-        body: JSON.stringify({ event_type: "REFUND.SUCCESS" }),
-        headers: {
-          "Wechatpay-Nonce": "n2",
-          "Wechatpay-Serial": "s2",
-          "Wechatpay-Signature": "sig2",
-          "Wechatpay-Timestamp": "1800000000",
-        },
-        method: "POST",
-      }),
-      actionCtx,
-    );
+    const refundNotify = await client.post("/v1/refunds/wechat/notify", {
+      headers: {
+        "Wechatpay-Nonce": "n2",
+        "Wechatpay-Serial": "s2",
+        "Wechatpay-Signature": "sig2",
+        "Wechatpay-Timestamp": "1800000000",
+      },
+      rawBody: JSON.stringify({ event_type: "REFUND.SUCCESS" }),
+    });
     expect(refundNotify.status).toBe(200);
-    expect(await refundNotify.json()).toEqual({
-      code: "SUCCESS",
-      message: "成功",
-    });
+    expect(refundNotify.json).toEqual({ code: "SUCCESS", message: "成功" });
 
-    const transferNotify = await app.fetch(
-      new Request("https://example.test/v1/transfers/wechat/notify", {
-        body: JSON.stringify({ event_type: "MCHTRANSFER.BILL.FINISHED" }),
-        headers: {
-          "Wechatpay-Nonce": "n3",
-          "Wechatpay-Serial": "s3",
-          "Wechatpay-Signature": "sig3",
-          "Wechatpay-Timestamp": "1800000000",
-        },
-        method: "POST",
-      }),
-      actionCtx,
-    );
+    const transferNotify = await client.post("/v1/transfers/wechat/notify", {
+      headers: {
+        "Wechatpay-Nonce": "n3",
+        "Wechatpay-Serial": "s3",
+        "Wechatpay-Signature": "sig3",
+        "Wechatpay-Timestamp": "1800000000",
+      },
+      rawBody: JSON.stringify({ event_type: "MCHTRANSFER.BILL.FINISHED" }),
+    });
     expect(transferNotify.status).toBe(200);
-    expect(await transferNotify.json()).toEqual({
-      code: "SUCCESS",
-      message: "成功",
-    });
+    expect(transferNotify.json).toEqual({ code: "SUCCESS", message: "成功" });
 
-    const missingHeaderNotify = await app.fetch(
-      new Request("https://example.test/v1/payments/wechat/notify", {
-        body: JSON.stringify({ event_type: "TRANSACTION.SUCCESS" }),
-        method: "POST",
-      }),
-      actionCtx,
+    const missingHeaderNotify = await client.post(
+      "/v1/payments/wechat/notify",
+      {
+        rawBody: JSON.stringify({ event_type: "TRANSACTION.SUCCESS" }),
+      },
     );
     expect(missingHeaderNotify.status).toBe(200);
   });
@@ -1459,23 +1478,21 @@ describe("payments domain", () => {
     );
     expect(lateApplied.late).toBe(true);
 
-    const lateSync = await t.query(internal.payments.ops.getPaymentSyncView, {
-      orderId: currentLateSeeded.orderId,
-      ownerId: currentLateSeeded.owner.userId,
-      paymentId: currentLateAttempt.paymentId,
-    });
-    expect(lateSync.status).toBe("REFUNDING");
-    expect(lateSync.order.paymentStatus).toBe("PAID_LATE");
-    expect(lateSync.refund?.status).toBe("REQUESTED");
-
-    await expectConvexError(
-      t.query(internal.payments.ops.getPaymentSyncView, {
-        orderId: currentLateSeeded.orderId,
-        ownerId: currentLateSeeded.sitter.userId,
-        paymentId: currentLateAttempt.paymentId,
-      }),
-      { code: "NOT_FOUND" },
-    );
+    const lateState = await t.run(async (ctx) => ({
+      order: await ctx.db.get("orders", currentLateSeeded.orderId),
+      payment: await ctx.db.get("payments", currentLateAttempt.paymentId),
+      refund: await ctx.db
+        .query("refunds")
+        .withIndex("by_order_id", (q) =>
+          q.eq("orderId", currentLateSeeded.orderId),
+        )
+        .first(),
+      task: await ctx.db.get("tasks", currentLateSeeded.taskId),
+    }));
+    expect(lateState.task?.status).toBe("REFUNDING");
+    expect(lateState.order?.status).toBe("REFUNDING");
+    expect(lateState.payment?.status).toBe("PAID_LATE");
+    expect(lateState.refund?.status).toBe("REQUESTED");
 
     stubWeChatPayEnv();
     await expectConvexError(
@@ -1653,21 +1670,6 @@ describe("payments domain", () => {
       },
     );
     expect(legacyAttempt.description).toBe('上门喂宠服务-{"name":"   "}');
-    await t.mutation(internal.payments.ops.applyPaymentNotice, {
-      amountFen: legacySeeded.amountFen,
-      now: legacySeeded.now + 1000,
-      outTradeNo: legacyAttempt.outTradeNo,
-      successAt: legacySeeded.now + 1000,
-      tradeState: "SUCCESS",
-      transactionId: "wx_tx_legacy_ver",
-    });
-    const legacySync = await t.query(internal.payments.ops.getPaymentSyncView, {
-      orderId: legacySeeded.orderId,
-      ownerId: legacySeeded.owner.userId,
-      paymentId: legacyAttempt.paymentId,
-    });
-    expect(legacySync.order.completedAt).toBeTruthy();
-    expect(legacySync.order.confirmedAt).toBeTruthy();
 
     const lateWithExistingRefund = await seedPaymentOrder(t, {
       payDeadlineOffsetMs: 1000,
@@ -1744,11 +1746,6 @@ describe("payments domain", () => {
         orderId: noPayExpired.orderId,
       }),
     ).toBe(true);
-    expect(
-      await t.mutation(internal.payments.ops.enqueueCloseOrderPayment, {
-        orderId: noPayExpired.orderId,
-      }),
-    ).toBeTruthy();
 
     const paidExpiredTask = await seedPaymentOrder(t, {
       orderStatus: "PAID",

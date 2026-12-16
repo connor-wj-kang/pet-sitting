@@ -13,21 +13,46 @@ import { haversineDistanceKm, isValidCoord } from "../../lib/geo";
 import { getConfiguredPiiKeySet } from "../../lib/piiCrypto";
 import { charLength, normalizeTrimmed } from "../../lib/text";
 import { computeOrderPricing } from "../../marketplace/model";
+import {
+  effectiveAcceptedCategories,
+  effectiveMaxDogWeight,
+  effectiveServiceRadiusKm,
+  getUserOrThrow,
+} from "../../users/model";
 import { upsertAgreementAcceptanceTx } from "./agreements";
 import {
   ACTIVE_ORDER_STATUSES,
   computeReservationSlots,
-  effectiveAcceptedCategories,
-  effectiveMaxDogWeight,
-  effectiveServiceRadiusKm,
   getTaskByRawIdOrThrow,
-  getUserOrThrow,
   MAX_BID_MESSAGE_CHARS,
   MAX_BID_REVISIONS,
   MIN_BID_FEN,
   PAYMENT_TIMEOUT_MS,
+  transitionOrderBidsTx,
 } from "./constants";
-import { buildTaskView, sanitizeTaskViewForSitter } from "./views";
+import { buildSitterTaskView, buildTaskView } from "./views";
+
+const assertNoStudentSlotConflict = async (
+  ctx: MutationCtx,
+  studentId: Id<"users">,
+  slots: readonly number[],
+  message: string,
+): Promise<void> => {
+  const conflicts = await Promise.all(
+    slots.map((slotAt) =>
+      ctx.db
+        .query("studentSlots")
+        .withIndex("by_student_id_and_slot_at", (q) =>
+          q.eq("studentId", studentId).eq("slotAt", slotAt),
+        )
+        .first(),
+    ),
+  );
+
+  if (conflicts.some((conflict) => conflict !== null)) {
+    throw createAppError("CONFLICT", message);
+  }
+};
 
 export const submitBidTx = async (
   ctx: MutationCtx,
@@ -166,18 +191,12 @@ export const submitBidTx = async (
     task.visitDays,
   );
 
-  for (const slotAt of slots) {
-    const conflict = await ctx.db
-      .query("studentSlots")
-      .withIndex("by_student_id_and_slot_at", (q) =>
-        q.eq("studentId", params.studentId).eq("slotAt", slotAt),
-      )
-      .first();
-
-    if (conflict !== null) {
-      throw createAppError("CONFLICT", "预约时段内已有冲突订单，暂不能报价");
-    }
-  }
+  await assertNoStudentSlotConflict(
+    ctx,
+    params.studentId,
+    slots,
+    "预约时段内已有冲突订单，暂不能报价",
+  );
 
   const existingBid = await ctx.db
     .query("bids")
@@ -236,17 +255,15 @@ export const submitBidTx = async (
         priceFen,
         studentId: params.studentId,
         task,
+        verifiedSlots: slots,
       })
     : task;
 
-  const view = await buildTaskView(ctx, nextTask, params.studentId, {
+  return await buildSitterTaskView(ctx, nextTask, params.studentId, {
     detail: true,
     now: params.now,
-    ownerView: false,
     piiKeys,
   });
-
-  return sanitizeTaskViewForSitter(view);
 };
 
 export const declineDirectTaskTx = async (
@@ -275,31 +292,24 @@ export const declineDirectTaskTx = async (
   };
 
   await ctx.db.patch("tasks", task._id, taskPatch);
+  await transitionOrderBidsTx(
+    ctx,
+    task._id,
+    ["ACTIVE"],
+    "INVALIDATED",
+    params.now,
+  );
 
-  for await (const bid of ctx.db
-    .query("bids")
-    .withIndex("by_task_id_and_status", (q) =>
-      q.eq("taskId", task._id).eq("status", "ACTIVE"),
-    )) {
-    await ctx.db.patch("bids", bid._id, {
-      status: "INVALIDATED",
-      updatedAt: params.now,
-    });
-  }
-
-  const view = await buildTaskView(
+  return await buildSitterTaskView(
     ctx,
     { ...task, ...taskPatch },
     params.studentId,
     {
       detail: true,
       now: params.now,
-      ownerView: false,
       piiKeys,
     },
   );
-
-  return sanitizeTaskViewForSitter(view);
 };
 
 const finalizeTaskOrderTx = async (
@@ -311,6 +321,7 @@ const finalizeTaskOrderTx = async (
     priceFen: number;
     studentId: Id<"users">;
     task: Doc<"tasks">;
+    verifiedSlots?: readonly number[];
   },
 ): Promise<Doc<"tasks">> => {
   const { bidId, now, ownerId, priceFen, studentId, task } = params;
@@ -372,23 +383,17 @@ const finalizeTaskOrderTx = async (
     }
   }
 
-  const slots = computeReservationSlots(
-    task.startAt,
-    task.timeWindow,
-    task.visitDays,
-  );
+  const slots =
+    params.verifiedSlots ??
+    computeReservationSlots(task.startAt, task.timeWindow, task.visitDays);
 
-  for (const slotAt of slots) {
-    const slotConflict = await ctx.db
-      .query("studentSlots")
-      .withIndex("by_student_id_and_slot_at", (q) =>
-        q.eq("studentId", studentId).eq("slotAt", slotAt),
-      )
-      .first();
-
-    if (slotConflict !== null) {
-      throw createAppError("CONFLICT", "该宠护师在预约时段内已有其他有效订单");
-    }
+  if (params.verifiedSlots === undefined) {
+    await assertNoStudentSlotConflict(
+      ctx,
+      studentId,
+      slots,
+      "该宠护师在预约时段内已有其他有效订单",
+    );
   }
 
   const pricing = await computeOrderPricing(ctx, {
@@ -449,18 +454,9 @@ const finalizeTaskOrderTx = async (
     updatedAt: now,
   });
 
-  for await (const otherBid of ctx.db
-    .query("bids")
-    .withIndex("by_task_id_and_status", (q) =>
-      q.eq("taskId", task._id).eq("status", "ACTIVE"),
-    )) {
-    if (otherBid._id !== bidId) {
-      await ctx.db.patch("bids", otherBid._id, {
-        status: "INVALIDATED",
-        updatedAt: now,
-      });
-    }
-  }
+  await transitionOrderBidsTx(ctx, task._id, ["ACTIVE"], "INVALIDATED", now, {
+    excludeBidId: bidId,
+  });
 
   for await (const visit of ctx.db
     .query("taskVisits")

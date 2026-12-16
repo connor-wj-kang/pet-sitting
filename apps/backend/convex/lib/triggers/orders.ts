@@ -1,12 +1,7 @@
-import type { Triggers } from "convex-helpers/server/triggers";
+import type { Doc, Id } from "../../_generated/dataModel";
 
-import { TableAggregate } from "@convex-dev/aggregate";
-
-import type { DataModel, Doc, Id } from "../../_generated/dataModel";
-import type { MutationCtx } from "../../_generated/server";
-
-import { components } from "../../_generated/api";
 import { getShanghaiDateString } from "../time";
+import { defineTrackedAggregate } from "./helpers";
 
 type BidsByTaskNamespace = `${Id<"tasks">}:${BidStatus}`;
 type BidStatus = Doc<"bids">["status"];
@@ -16,178 +11,68 @@ type OwnerTasksNamespace = `${Id<"users">}:${TaskStatus}`;
 type RefundStatus = Doc<"refunds">["status"];
 type TaskStatus = Doc<"tasks">["status"];
 
-export const ordersByStatusAggregate = new TableAggregate<{
-  DataModel: DataModel;
-  Key: null;
-  Namespace: OrderStatus;
-  TableName: "orders";
-}>(components.aggregate, {
+export const ordersByStatusAggregate = defineTrackedAggregate<
+  "orders",
+  OrderStatus
+>({
   name: "ordersByStatus",
   namespace: (doc) => doc.status,
-  sortKey: () => null,
   sumValue: (doc) => doc.amountFen,
+  table: "orders",
 });
 
-export const ordersRevenueAggregate = new TableAggregate<{
-  DataModel: DataModel;
-  Key: null;
-  Namespace: OrderStatus;
-  TableName: "orders";
-}>(components.aggregate, {
+export const ordersRevenueAggregate = defineTrackedAggregate<
+  "orders",
+  OrderStatus
+>({
   name: "ordersRevenueByStatus",
   namespace: (doc) => doc.status,
-  sortKey: () => null,
   sumValue: (doc) => doc.feeFen,
+  table: "orders",
 });
 
-export const ordersByShanghaiDateAggregate = new TableAggregate<{
-  DataModel: DataModel;
-  Key: null;
-  Namespace: string;
-  TableName: "orders";
-}>(components.aggregate, {
+export const ordersByShanghaiDateAggregate = defineTrackedAggregate<
+  "orders",
+  string
+>({
+  immutableNamespace: true,
   name: "ordersByShanghaiDate",
   namespace: (doc) => getShanghaiDateString(doc._creationTime),
-  sortKey: () => null,
+  table: "orders",
 });
 
-export const ordersByStudentStatusAggregate = new TableAggregate<{
-  DataModel: DataModel;
-  Key: null;
-  Namespace: OrdersByStudentStatusNamespace;
-  TableName: "orders";
-}>(components.aggregate, {
+export const ordersByStudentStatusAggregate = defineTrackedAggregate<
+  "orders",
+  OrdersByStudentStatusNamespace
+>({
   name: "ordersByStudentStatus",
   namespace: (doc) => `${doc.studentId}:${doc.status}`,
-  sortKey: () => null,
   sumValue: (doc) => doc.studentFen,
+  table: "orders",
 });
 
-export const refundsAggregate = new TableAggregate<{
-  DataModel: DataModel;
-  Key: null;
-  Namespace: RefundStatus;
-  TableName: "refunds";
-}>(components.aggregate, {
-  name: "refundsByStatus",
-  namespace: (doc) => doc.status,
-  sortKey: () => null,
-});
+export const refundsAggregate = defineTrackedAggregate<"refunds", RefundStatus>(
+  {
+    name: "refundsByStatus",
+    namespace: (doc) => doc.status,
+    table: "refunds",
+  },
+);
 
-export const ownerTasksByStatusAggregate = new TableAggregate<{
-  DataModel: DataModel;
-  Key: null;
-  Namespace: OwnerTasksNamespace;
-  TableName: "tasks";
-}>(components.aggregate, {
+export const ownerTasksByStatusAggregate = defineTrackedAggregate<
+  "tasks",
+  OwnerTasksNamespace
+>({
   name: "ownerTasksByStatus",
   namespace: (doc) => `${doc.ownerId}:${doc.status}`,
-  sortKey: () => null,
+  table: "tasks",
 });
 
-export const bidsByTaskAggregate = new TableAggregate<{
-  DataModel: DataModel;
-  Key: null;
-  Namespace: BidsByTaskNamespace;
-  TableName: "bids";
-}>(components.aggregate, {
+export const bidsByTaskAggregate = defineTrackedAggregate<
+  "bids",
+  BidsByTaskNamespace
+>({
   name: "bidsByTask",
   namespace: (doc) => `${doc.taskId}:${doc.status}`,
-  sortKey: () => null,
+  table: "bids",
 });
-
-const ordersByStatusTrigger = ordersByStatusAggregate.idempotentTrigger();
-const ordersRevenueTrigger = ordersRevenueAggregate.idempotentTrigger();
-const ordersByShanghaiDateTrigger =
-  ordersByShanghaiDateAggregate.idempotentTrigger();
-const ordersByStudentStatusTrigger =
-  ordersByStudentStatusAggregate.idempotentTrigger();
-const refundsTrigger = refundsAggregate.idempotentTrigger();
-const ownerTasksByStatusTrigger =
-  ownerTasksByStatusAggregate.idempotentTrigger();
-const bidsByTaskTrigger = bidsByTaskAggregate.idempotentTrigger();
-
-export const registerOrdersTriggers = (triggers: Triggers<DataModel>): void => {
-  triggers.register("orders", async (ctx, change) => {
-    const statusOrAmountChanged =
-      change.operation !== "update" ||
-      change.oldDoc.status !== change.newDoc.status ||
-      change.oldDoc.amountFen !== change.newDoc.amountFen;
-
-    if (statusOrAmountChanged) {
-      await ordersByStatusTrigger(ctx, change);
-    }
-
-    const statusOrFeeChanged =
-      change.operation !== "update" ||
-      change.oldDoc.status !== change.newDoc.status ||
-      change.oldDoc.feeFen !== change.newDoc.feeFen;
-
-    if (statusOrFeeChanged) {
-      await ordersRevenueTrigger(ctx, change);
-    }
-
-    if (change.operation !== "update") {
-      await ordersByShanghaiDateTrigger(ctx, change);
-    }
-
-    const studentStatusOrFenChanged =
-      change.operation !== "update" ||
-      change.oldDoc.studentId !== change.newDoc.studentId ||
-      change.oldDoc.status !== change.newDoc.status ||
-      change.oldDoc.studentFen !== change.newDoc.studentFen;
-
-    if (studentStatusOrFenChanged) {
-      await ordersByStudentStatusTrigger(ctx, change);
-    }
-  });
-
-  triggers.register("refunds", async (ctx, change) => {
-    if (
-      change.operation === "update" &&
-      change.oldDoc.status === change.newDoc.status
-    ) {
-      return;
-    }
-
-    await refundsTrigger(ctx, change);
-  });
-
-  triggers.register("tasks", async (ctx, change) => {
-    if (
-      change.operation === "update" &&
-      change.oldDoc.ownerId === change.newDoc.ownerId &&
-      change.oldDoc.status === change.newDoc.status
-    ) {
-      return;
-    }
-
-    await ownerTasksByStatusTrigger(ctx, change);
-  });
-
-  triggers.register("bids", async (ctx, change) => {
-    if (
-      change.operation === "update" &&
-      change.oldDoc.taskId === change.newDoc.taskId &&
-      change.oldDoc.status === change.newDoc.status
-    ) {
-      return;
-    }
-
-    await bidsByTaskTrigger(ctx, change);
-  });
-};
-
-export const clearOrdersAggregates = async (
-  ctx: MutationCtx,
-): Promise<void> => {
-  await Promise.all([
-    ordersByStatusAggregate.clearAll(ctx),
-    ordersRevenueAggregate.clearAll(ctx),
-    ordersByShanghaiDateAggregate.clearAll(ctx),
-    ordersByStudentStatusAggregate.clearAll(ctx),
-    refundsAggregate.clearAll(ctx),
-    ownerTasksByStatusAggregate.clearAll(ctx),
-    bidsByTaskAggregate.clearAll(ctx),
-  ]);
-};

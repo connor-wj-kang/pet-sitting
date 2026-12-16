@@ -1,41 +1,39 @@
+import { literals } from "convex-helpers/validators";
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
 import { serviceCategoryValidator } from "../lib/validators";
 
-export const disputeOpenedRoleValidator = v.union(
-  v.literal("OWNER"),
-  v.literal("SITTER"),
+export const disputeOpenedRoleValidator = literals("OWNER", "SITTER");
+
+export const disputeStatusValidator = literals(
+  "CLOSED",
+  "OPEN",
+  "RESOLVED_REFUND",
+  "RESOLVED_RELEASE",
+  "UNDER_REVIEW",
 );
 
-export const disputeStatusValidator = v.union(
-  v.literal("CLOSED"),
-  v.literal("OPEN"),
-  v.literal("RESOLVED_REFUND"),
-  v.literal("RESOLVED_RELEASE"),
-  v.literal("UNDER_REVIEW"),
-);
-
-export const settlementStatusValidator = v.union(
-  v.literal("CANCELLED"),
-  v.literal("ELIGIBLE"),
-  v.literal("FAILED"),
-  v.literal("NOT_READY"),
-  v.literal("ON_HOLD"),
-  v.literal("PROCESSING"),
-  v.literal("SETTLED"),
+export const settlementStatusValidator = literals(
+  "CANCELLED",
+  "ELIGIBLE",
+  "FAILED",
+  "NOT_READY",
+  "ON_HOLD",
+  "PROCESSING",
+  "SETTLED",
 );
 
 export const withdrawalChannelValidator = v.literal("WECHAT_CHANGE");
 
-export const withdrawalStatusValidator = v.union(
-  v.literal("CANCELLED"),
-  v.literal("FAILED"),
-  v.literal("PAID"),
-  v.literal("PENDING"),
-  v.literal("PROCESSING"),
-  v.literal("REJECTED"),
-  v.literal("WAIT_USER_CONFIRM"),
+export const withdrawalStatusValidator = literals(
+  "CANCELLED",
+  "FAILED",
+  "PAID",
+  "PENDING",
+  "PROCESSING",
+  "REJECTED",
+  "WAIT_USER_CONFIRM",
 );
 
 export const feeRulesTable = defineTable({
@@ -66,7 +64,7 @@ export const disputesTable = defineTable({
   orderId: v.id("orders"),
   ownerId: v.optional(v.id("users")),
   resolution: v.string(),
-  resolvedAt: v.union(v.number(), v.null()),
+  resolvedAt: v.nullable(v.number()),
   resolvedBy: v.string(),
   status: disputeStatusValidator,
   studentId: v.optional(v.id("users")),
@@ -82,7 +80,7 @@ export const settlementRecordsTable = defineTable({
   channel: v.string(),
   channelOrderId: v.string(),
   earlyBirdApplied: v.boolean(),
-  eligibleAt: v.union(v.number(), v.null()),
+  eligibleAt: v.nullable(v.number()),
   holdReason: v.string(),
   lastError: v.string(),
   orderId: v.id("orders"),
@@ -90,7 +88,7 @@ export const settlementRecordsTable = defineTable({
   ownerFeeFen: v.number(),
   ownerPayFen: v.number(),
   platformRevenueFen: v.number(),
-  settledAt: v.union(v.number(), v.null()),
+  settledAt: v.nullable(v.number()),
   sitterFeeFen: v.number(),
   sitterId: v.id("users"),
   sitterPayoutFen: v.number(),
@@ -98,7 +96,7 @@ export const settlementRecordsTable = defineTable({
   taskId: v.id("tasks"),
   updatedAt: v.number(),
   version: v.optional(v.number()),
-  withdrawalId: v.union(v.id("withdrawalRequests"), v.null()),
+  withdrawalId: v.nullable(v.id("withdrawalRequests")),
 })
   .index("by_status", ["status"])
   .index("by_order_id", ["orderId"])
@@ -118,7 +116,7 @@ export const withdrawalRequestsTable = defineTable({
   note: v.string(),
   outBillNo: v.optional(v.string()),
   packageInfo: v.optional(v.string()),
-  processedAt: v.union(v.number(), v.null()),
+  processedAt: v.nullable(v.number()),
   reviewedBy: v.optional(v.string()),
   settlementIds: v.array(v.id("settlementRecords")),
   sitterId: v.id("users"),

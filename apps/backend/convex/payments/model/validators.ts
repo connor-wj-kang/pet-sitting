@@ -4,11 +4,8 @@ import { v } from "convex/values";
 
 import type { Doc } from "../../_generated/dataModel";
 
-import {
-  orderStatusValidator,
-  serviceCategoryValidator,
-  taskStatusValidator,
-} from "../../lib/validators";
+import { orderStatusValidator } from "../../lib/validators";
+import schema from "../../schema";
 import { paymentStatusValidator, refundStatusValidator } from "../schema";
 
 export const ACTIVE_REFUND_STATUSES = new Set<Doc<"refunds">["status"]>([
@@ -62,6 +59,12 @@ export const paymentRefValidator = v.object({
   status: paymentStatusValidator,
 });
 
+export const paymentSyncResultValidator = v.object({
+  orderId: v.id("orders"),
+  paymentId: v.id("payments"),
+  status: paymentStatusValidator,
+});
+
 export const refundViewValidator = v.object({
   amountFen: v.number(),
   createdAt: v.string(),
@@ -76,54 +79,14 @@ export const refundViewValidator = v.object({
   wechatRefundId: v.optional(v.string()),
 });
 
-export const adminRefundItemValidator = v.object({
-  _creationTime: v.number(),
-  _id: v.id("refunds"),
-  amountFen: v.number(),
-  lastError: v.string(),
-  orderId: v.id("orders"),
-  orderStatus: v.union(orderStatusValidator, v.null()),
-  outRefundNo: v.string(),
-  paymentId: v.id("payments"),
-  paymentStatus: v.union(paymentStatusValidator, v.null()),
-  reason: v.string(),
-  requestedBy: v.id("users"),
-  requesterName: v.string(),
-  reviewedBy: v.string(),
-  status: refundStatusValidator,
-  succeededAt: v.union(v.number(), v.null()),
-  totalFen: v.number(),
-  updatedAt: v.number(),
-});
-
-export const paymentSyncOrderViewValidator = v.object({
-  id: v.id("tasks"),
-  order: v.object({
-    amountFen: v.number(),
-    baseAmountFen: v.number(),
-    completedAt: v.optional(v.string()),
-    confirmedAt: v.optional(v.string()),
-    createdAt: v.string(),
-    feeFen: v.number(),
-    id: v.id("orders"),
-    outTradeNo: v.optional(v.string()),
-    ownerFeeFen: v.number(),
-    ownerId: v.id("users"),
-    paidAt: v.optional(v.string()),
-    paymentStatus: v.optional(paymentStatusValidator),
-    serviceCategory: serviceCategoryValidator,
-    sitterFeeFen: v.number(),
-    status: orderStatusValidator,
-    studentFen: v.number(),
-    studentId: v.id("users"),
-    taskId: v.id("tasks"),
-  }),
-  orderId: v.id("orders"),
-  paymentId: v.id("payments"),
-  paymentStatus: paymentStatusValidator,
-  refund: v.optional(refundViewValidator),
-  status: taskStatusValidator,
-});
+export const adminRefundItemValidator = schema
+  .doc("refunds")
+  .omit("wechatRefundId")
+  .extend({
+    orderStatus: v.nullable(orderStatusValidator),
+    paymentStatus: v.nullable(paymentStatusValidator),
+    requesterName: v.string(),
+  });
 
 export const expiredPendingPaymentValidator = v.object({
   orderId: v.id("orders"),
@@ -148,7 +111,7 @@ export type PaymentAttempt = Infer<typeof paymentAttemptValidator>;
 export type PaymentChallenge = Infer<typeof paymentChallengeValidator>;
 export type PaymentParams = Infer<typeof paymentParamsValidator>;
 export type PaymentRef = Infer<typeof paymentRefValidator>;
-export type PaymentSyncOrderView = Infer<typeof paymentSyncOrderViewValidator>;
+export type PaymentSyncResult = Infer<typeof paymentSyncResultValidator>;
 export type PreloadedRefundRelations = {
   order?: Doc<"orders"> | null;
   payment?: Doc<"payments"> | null;
@@ -161,8 +124,5 @@ export type RefundBundle = {
   payment: Doc<"payments">;
   refund: Doc<"refunds">;
   task: Doc<"tasks"> | null;
-};
-export type RefundListFilters = {
-  status?: Doc<"refunds">["status"];
 };
 export type RefundView = Infer<typeof refundViewValidator>;

@@ -21,7 +21,100 @@ import {
   MIN_PHOTOS_PER_COMPLETE,
   nonEmptyStrings,
 } from "./constants";
-import { buildTaskView, sanitizeTaskViewForSitter } from "./views";
+import { buildSitterTaskView } from "./views";
+
+type FulfillmentEvidenceMessages = {
+  farFromTask: string;
+  invalidCoords: string;
+  missingCoords: string;
+  missingPhoto: string;
+};
+
+const CHECKIN_EVIDENCE_MESSAGES: FulfillmentEvidenceMessages = {
+  farFromTask: "当前位置距离服务地址超过 500 米，请到达现场后再签到",
+  invalidCoords: "签到定位坐标无效",
+  missingCoords: "请先开启定位并在服务地址 500 米内签到",
+  missingPhoto: "到场签到需用相机现拍 1 张到门照",
+};
+
+const LEAVE_EVIDENCE_MESSAGES: FulfillmentEvidenceMessages = {
+  farFromTask: "离场定位距离服务地址超过 500 米，请在现场关门确认后提交",
+  invalidCoords: "离场定位坐标无效",
+  missingCoords: "离场提交需获取当前定位以确认现场离场",
+  missingPhoto: "离场前需用相机现拍 1 张关门/反锁确认照",
+};
+
+const validateFulfillmentEvidence = async (
+  ctx: MutationCtx,
+  params: {
+    latitude: number | undefined;
+    longitude: number | undefined;
+    messages: FulfillmentEvidenceMessages;
+    photo: string | undefined;
+    strict: boolean;
+    studentId: Id<"users">;
+    task: Pick<Doc<"tasks">, "latitude" | "longitude">;
+  },
+): Promise<{
+  distanceM: number;
+  latitude: number;
+  longitude: number;
+  photoStorageId: Id<"_storage"> | null;
+}> => {
+  const latitude = params.latitude ?? 0;
+  const longitude = params.longitude ?? 0;
+  const hasCoords = latitude !== 0 || longitude !== 0;
+
+  if (params.strict && !hasCoords) {
+    throw createAppError("VALIDATION_ERROR", params.messages.missingCoords);
+  }
+
+  let distanceM = 0;
+
+  if (hasCoords) {
+    if (!isValidCoord(latitude, longitude)) {
+      throw createAppError("VALIDATION_ERROR", params.messages.invalidCoords);
+    }
+
+    if (
+      params.task.latitude !== null &&
+      params.task.longitude !== null &&
+      isValidCoord(params.task.latitude, params.task.longitude)
+    ) {
+      const distKm = haversineDistanceKm(
+        latitude,
+        longitude,
+        params.task.latitude,
+        params.task.longitude,
+      );
+
+      if (distKm > MAX_CHECKIN_DISTANCE_KM) {
+        throw createAppError("FORBIDDEN", params.messages.farFromTask);
+      }
+
+      distanceM = Math.floor(distKm * 1000);
+    }
+  }
+
+  const rawPhoto = normalizeTrimmed(params.photo);
+
+  if (params.strict && rawPhoto.length === 0) {
+    throw createAppError("VALIDATION_ERROR", params.messages.missingPhoto);
+  }
+
+  const { storageId: photoStorageId } = await resolveOwnedStorageId(
+    ctx,
+    rawPhoto,
+    params.studentId,
+  );
+
+  return {
+    distanceM,
+    latitude,
+    longitude,
+    photoStorageId,
+  };
+};
 
 const loadTaskVisits = async (
   ctx: MutationCtx,
@@ -124,73 +217,28 @@ export const checkInOrderTx = async (
     throw createAppError("NOT_FOUND", "任务不存在");
   }
 
-  const strict = isStrictFulfillment();
-  const latitude = params.latitude ?? 0;
-  const longitude = params.longitude ?? 0;
-  const hasCoords = latitude !== 0 || longitude !== 0;
-
-  if (strict && !hasCoords) {
-    throw createAppError(
-      "VALIDATION_ERROR",
-      "请先开启定位并在服务地址 500 米内签到",
-    );
-  }
-
-  let arriveDistanceM = 0;
-
-  if (hasCoords) {
-    if (!isValidCoord(latitude, longitude)) {
-      throw createAppError("VALIDATION_ERROR", "签到定位坐标无效");
-    }
-
-    if (
-      task.latitude !== null &&
-      task.longitude !== null &&
-      isValidCoord(task.latitude, task.longitude)
-    ) {
-      const distKm = haversineDistanceKm(
-        latitude,
-        longitude,
-        task.latitude,
-        task.longitude,
-      );
-
-      if (distKm > MAX_CHECKIN_DISTANCE_KM) {
-        throw createAppError(
-          "FORBIDDEN",
-          "当前位置距离服务地址超过 500 米，请到达现场后再签到",
-        );
-      }
-
-      arriveDistanceM = Math.floor(distKm * 1000);
-    }
-  }
-
-  const rawArrivePhoto = normalizeTrimmed(params.arrivePhoto);
-
-  if (strict && rawArrivePhoto.length === 0) {
-    throw createAppError("VALIDATION_ERROR", "到场签到需用相机现拍 1 张到门照");
-  }
-
-  const { storageId: arrivePhotoStorageId } = await resolveOwnedStorageId(
-    ctx,
-    rawArrivePhoto,
-    params.studentId,
-  );
+  const sitterViewOptions = { detail: true, now: params.now, piiKeys };
+  const evidence = await validateFulfillmentEvidence(ctx, {
+    latitude: params.latitude,
+    longitude: params.longitude,
+    messages: CHECKIN_EVIDENCE_MESSAGES,
+    photo: params.arrivePhoto,
+    strict: isStrictFulfillment(),
+    studentId: params.studentId,
+    task,
+  });
 
   if (
     order.status === "PENDING_CONFIRM" ||
     order.status === "COMPLETED" ||
     order.status === "SETTLED"
   ) {
-    const idempotentView = await buildTaskView(ctx, task, params.studentId, {
-      detail: true,
-      now: params.now,
-      ownerView: false,
-      piiKeys,
-    });
-
-    return sanitizeTaskViewForSitter(idempotentView);
+    return await buildSitterTaskView(
+      ctx,
+      task,
+      params.studentId,
+      sitterViewOptions,
+    );
   }
 
   const visits = await loadTaskVisits(ctx, task._id);
@@ -207,19 +255,12 @@ export const checkInOrderTx = async (
 
     if (targetVisit !== null) {
       if (targetVisit.status === "IN_SERVICE") {
-        const idempotentView = await buildTaskView(
+        return await buildSitterTaskView(
           ctx,
           task,
           params.studentId,
-          {
-            detail: true,
-            now: params.now,
-            ownerView: false,
-            piiKeys,
-          },
+          sitterViewOptions,
         );
-
-        return sanitizeTaskViewForSitter(idempotentView);
       }
 
       if (targetVisit.status === "COMPLETED") {
@@ -244,24 +285,22 @@ export const checkInOrderTx = async (
       }
 
       await ctx.db.patch("taskVisits", targetVisit._id, {
-        arriveDistanceM,
-        arrivePhotoStorageId,
+        arriveDistanceM: evidence.distanceM,
+        arrivePhotoStorageId: evidence.photoStorageId,
         arrivePhotoUrl: "",
         checkInAt: params.now,
-        checkInLat: latitude,
-        checkInLng: longitude,
+        checkInLat: evidence.latitude,
+        checkInLng: evidence.longitude,
         status: "IN_SERVICE",
       });
     }
 
-    const updatedView = await buildTaskView(ctx, task, params.studentId, {
-      detail: true,
-      now: params.now,
-      ownerView: false,
-      piiKeys,
-    });
-
-    return sanitizeTaskViewForSitter(updatedView);
+    return await buildSitterTaskView(
+      ctx,
+      task,
+      params.studentId,
+      sitterViewOptions,
+    );
   }
 
   if (order.status !== "PAID") {
@@ -299,29 +338,22 @@ export const checkInOrderTx = async (
 
   if (targetVisit !== null) {
     await ctx.db.patch("taskVisits", targetVisit._id, {
-      arriveDistanceM,
-      arrivePhotoStorageId,
+      arriveDistanceM: evidence.distanceM,
+      arrivePhotoStorageId: evidence.photoStorageId,
       arrivePhotoUrl: "",
       checkInAt: params.now,
-      checkInLat: latitude,
-      checkInLng: longitude,
+      checkInLat: evidence.latitude,
+      checkInLng: evidence.longitude,
       status: "IN_SERVICE",
     });
   }
 
-  const view = await buildTaskView(
+  return await buildSitterTaskView(
     ctx,
     { ...task, ...taskPatch },
     params.studentId,
-    {
-      detail: true,
-      now: params.now,
-      ownerView: false,
-      piiKeys,
-    },
+    sitterViewOptions,
   );
-
-  return sanitizeTaskViewForSitter(view);
 };
 
 export const updateVisitChecklistTx = async (
@@ -372,14 +404,11 @@ export const updateVisitChecklistTx = async (
     await ctx.db.patch("taskVisits", visit._id, { checklistDone: done });
   }
 
-  const view = await buildTaskView(ctx, task, params.studentId, {
+  return await buildSitterTaskView(ctx, task, params.studentId, {
     detail: true,
     now: params.now,
-    ownerView: false,
     piiKeys,
   });
-
-  return sanitizeTaskViewForSitter(view);
 };
 
 export const completeOrderTx = async (
@@ -411,19 +440,19 @@ export const completeOrderTx = async (
     throw createAppError("NOT_FOUND", "任务不存在");
   }
 
+  const sitterViewOptions = { detail: true, now: params.now, piiKeys };
+
   if (
     order.status === "PENDING_CONFIRM" ||
     order.status === "COMPLETED" ||
     order.status === "SETTLED"
   ) {
-    const idempotentView = await buildTaskView(ctx, task, params.studentId, {
-      detail: true,
-      now: params.now,
-      ownerView: false,
-      piiKeys,
-    });
-
-    return sanitizeTaskViewForSitter(idempotentView);
+    return await buildSitterTaskView(
+      ctx,
+      task,
+      params.studentId,
+      sitterViewOptions,
+    );
   }
 
   if (order.status !== "IN_SERVICE") {
@@ -443,14 +472,12 @@ export const completeOrderTx = async (
 
   if (targetVisit !== null) {
     if (targetVisit.status === "COMPLETED") {
-      const idempotentView = await buildTaskView(ctx, task, params.studentId, {
-        detail: true,
-        now: params.now,
-        ownerView: false,
-        piiKeys,
-      });
-
-      return sanitizeTaskViewForSitter(idempotentView);
+      return await buildSitterTaskView(
+        ctx,
+        task,
+        params.studentId,
+        sitterViewOptions,
+      );
     }
 
     if (targetVisit.status !== "IN_SERVICE") {
@@ -481,61 +508,15 @@ export const completeOrderTx = async (
     );
   }
 
-  const leaveLatitude = params.leaveLatitude ?? 0;
-  const leaveLongitude = params.leaveLongitude ?? 0;
-  const hasLeaveCoords = leaveLatitude !== 0 || leaveLongitude !== 0;
-
-  if (strict && !hasLeaveCoords) {
-    throw createAppError(
-      "VALIDATION_ERROR",
-      "离场提交需获取当前定位以确认现场离场",
-    );
-  }
-
-  let leaveDistanceM = 0;
-
-  if (hasLeaveCoords) {
-    if (!isValidCoord(leaveLatitude, leaveLongitude)) {
-      throw createAppError("VALIDATION_ERROR", "离场定位坐标无效");
-    }
-
-    if (
-      task.latitude !== null &&
-      task.longitude !== null &&
-      isValidCoord(task.latitude, task.longitude)
-    ) {
-      const distKm = haversineDistanceKm(
-        leaveLatitude,
-        leaveLongitude,
-        task.latitude,
-        task.longitude,
-      );
-
-      if (distKm > MAX_CHECKIN_DISTANCE_KM) {
-        throw createAppError(
-          "FORBIDDEN",
-          "离场定位距离服务地址超过 500 米，请在现场关门确认后提交",
-        );
-      }
-
-      leaveDistanceM = Math.floor(distKm * 1000);
-    }
-  }
-
-  const rawLeavePhoto = normalizeTrimmed(params.leavePhoto);
-
-  if (strict && rawLeavePhoto.length === 0) {
-    throw createAppError(
-      "VALIDATION_ERROR",
-      "离场前需用相机现拍 1 张关门/反锁确认照",
-    );
-  }
-
-  const { storageId: leavePhotoStorageId } = await resolveOwnedStorageId(
-    ctx,
-    rawLeavePhoto,
-    params.studentId,
-  );
+  const evidence = await validateFulfillmentEvidence(ctx, {
+    latitude: params.leaveLatitude,
+    longitude: params.leaveLongitude,
+    messages: LEAVE_EVIDENCE_MESSAGES,
+    photo: params.leavePhoto,
+    strict,
+    studentId: params.studentId,
+    task,
+  });
 
   const { imageStorageIds: photoStorageIds } = await resolveOwnedStorageIds(
     ctx,
@@ -559,10 +540,10 @@ export const completeOrderTx = async (
         checklistDone.length > 0 ? checklistDone : targetVisit.checklistDone,
       completedAt: params.now,
       durationSeconds,
-      leaveDistanceM,
-      leaveLat: leaveLatitude,
-      leaveLng: leaveLongitude,
-      leavePhotoStorageId,
+      leaveDistanceM: evidence.distanceM,
+      leaveLat: evidence.latitude,
+      leaveLng: evidence.longitude,
+      leavePhotoStorageId: evidence.photoStorageId,
       leavePhotoUrl: "",
       photoStorageIds,
       photoUrls: [],
@@ -597,19 +578,12 @@ export const completeOrderTx = async (
 
     await ctx.db.patch("tasks", task._id, taskPatch);
 
-    const view = await buildTaskView(
+    return await buildSitterTaskView(
       ctx,
       { ...task, ...taskPatch },
       params.studentId,
-      {
-        detail: true,
-        now: params.now,
-        ownerView: false,
-        piiKeys,
-      },
+      sitterViewOptions,
     );
-
-    return sanitizeTaskViewForSitter(view);
   }
 
   const taskPatch = {
@@ -619,17 +593,10 @@ export const completeOrderTx = async (
 
   await ctx.db.patch("tasks", task._id, taskPatch);
 
-  const view = await buildTaskView(
+  return await buildSitterTaskView(
     ctx,
     { ...task, ...taskPatch },
     params.studentId,
-    {
-      detail: true,
-      now: params.now,
-      ownerView: false,
-      piiKeys,
-    },
+    sitterViewOptions,
   );
-
-  return sanitizeTaskViewForSitter(view);
 };

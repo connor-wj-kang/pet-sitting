@@ -1,7 +1,3 @@
-import type { QueryStream } from "convex-helpers/server/stream";
-
-import { stream } from "convex-helpers/server/stream";
-
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type {
@@ -9,14 +5,18 @@ import type {
   PreloadedRefundRelations,
   ProcessingRefundCandidate,
   RefundBundle,
-  RefundListFilters,
   RefundView,
 } from "./validators";
 
+import { batchGetById, clampInt, getDocByRawIdOrThrow } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { charLength, normalizeTrimmed, truncateChars } from "../../lib/text";
 import { toIsoString, toNullableIsoString } from "../../lib/time";
-import schema from "../../schema";
+import {
+  buildOrderStatusPayload,
+  formatServiceLabel,
+} from "../../notifications/model";
+import { releaseStudentSlotsTx } from "../../orders/model/constants";
 import {
   ACTIVE_REFUND_STATUSES,
   CANCELLABLE_SETTLEMENT_STATUSES,
@@ -26,6 +26,26 @@ import {
 const DEFAULT_REFUND_REASON = "主人申请取消服务并退款";
 const MAX_REFUND_REASON_CHARS = 80;
 const MAX_REFUND_REJECT_REASON_CHARS = 300;
+
+export const buildRefundCompletedNotificationArgs = (
+  order: Pick<
+    Doc<"orders">,
+    "_id" | "community" | "ownerId" | "serviceCategory"
+  >,
+  now: number,
+) => ({
+  eventType: "REFUND_COMPLETED" as const,
+  now,
+  page: `pages/owner/order/index?id=${order._id}`,
+  payload: buildOrderStatusPayload({
+    hint: "退款已原路退回，请注意查收",
+    now,
+    serviceName: formatServiceLabel(order.serviceCategory, order.community),
+    status: "退款已完成",
+  }),
+  templateKey: "ORDER_STATUS" as const,
+  userId: order.ownerId,
+});
 
 export const formatRefundView = (refund: Doc<"refunds">): RefundView => {
   const succeededAt = toNullableIsoString(refund.succeededAt);
@@ -66,6 +86,63 @@ export const validateRefundRejectReason = (
   }
 
   return trimmed;
+};
+
+export const findActiveRefundTx = async (
+  ctx: MutationCtx | QueryCtx,
+  orderId: Id<"orders">,
+): Promise<Doc<"refunds"> | null> => {
+  for await (const refund of ctx.db
+    .query("refunds")
+    .withIndex("by_order_id", (q) => q.eq("orderId", orderId))) {
+    if (ACTIVE_REFUND_STATUSES.has(refund.status)) {
+      return refund;
+    }
+  }
+
+  return null;
+};
+
+export const hasActiveRefundTx = async (
+  ctx: MutationCtx | QueryCtx,
+  orderId: Id<"orders">,
+): Promise<boolean> => {
+  return (await findActiveRefundTx(ctx, orderId)) !== null;
+};
+
+export const cancelPendingSettlementsTx = async (
+  ctx: MutationCtx,
+  params: {
+    holdReason: string;
+    now: number;
+    orderId: Id<"orders">;
+    rejectLockedMessage?: string;
+  },
+): Promise<void> => {
+  const settlements: Doc<"settlementRecords">[] = [];
+
+  for await (const settlement of ctx.db
+    .query("settlementRecords")
+    .withIndex("by_order_id", (q) => q.eq("orderId", params.orderId))) {
+    if (
+      params.rejectLockedMessage !== undefined &&
+      (settlement.status === "PROCESSING" || settlement.status === "SETTLED")
+    ) {
+      throw createAppError("CONFLICT", params.rejectLockedMessage);
+    }
+
+    settlements.push(settlement);
+  }
+
+  for (const settlement of settlements) {
+    if (CANCELLABLE_SETTLEMENT_STATUSES.has(settlement.status)) {
+      await ctx.db.patch("settlementRecords", settlement._id, {
+        holdReason: params.holdReason,
+        status: "CANCELLED",
+        updatedAt: params.now,
+      });
+    }
+  }
 };
 
 export const insertRefundWithOutRefundNo = async (
@@ -112,28 +189,180 @@ export const insertRefundWithOutRefundNo = async (
   };
 };
 
-const releaseOrderSlotsAndCancelSettlementsTx = async (
+const loadRefundBundle = async (
   ctx: MutationCtx,
-  orderId: Id<"orders">,
-  now: number,
-): Promise<void> => {
-  for await (const slot of ctx.db
-    .query("studentSlots")
-    .withIndex("by_order_id", (q) => q.eq("orderId", orderId))) {
-    await ctx.db.delete("studentSlots", slot._id);
+  refundId: Id<"refunds">,
+): Promise<RefundBundle> => {
+  const refund = await ctx.db.get("refunds", refundId);
+
+  if (!refund) {
+    throw createAppError("NOT_FOUND", "退款申请不存在");
   }
 
-  for await (const settlement of ctx.db
-    .query("settlementRecords")
+  const [order, payment] = await Promise.all([
+    ctx.db.get("orders", refund.orderId),
+    ctx.db.get("payments", refund.paymentId),
+  ]);
+
+  if (!order || !payment) {
+    throw createAppError("NOT_FOUND", "退款关联订单或支付记录不存在");
+  }
+
+  const task = await ctx.db.get("tasks", order.taskId);
+
+  return {
+    order,
+    payment,
+    refund,
+    task,
+  };
+};
+
+const hasResolvedRefundDispute = async (
+  ctx: MutationCtx,
+  orderId: Id<"orders">,
+): Promise<boolean> => {
+  for await (const dispute of ctx.db
+    .query("disputes")
     .withIndex("by_order_id", (q) => q.eq("orderId", orderId))) {
-    if (CANCELLABLE_SETTLEMENT_STATUSES.has(settlement.status)) {
-      await ctx.db.patch("settlementRecords", settlement._id, {
-        holdReason: "订单已退款关闭结算",
-        status: "CANCELLED",
-        updatedAt: now,
-      });
+    if (dispute.status === "RESOLVED_REFUND") {
+      return true;
     }
   }
+
+  return false;
+};
+
+const completeRefundBundleTx = async (
+  ctx: MutationCtx,
+  bundle: RefundBundle,
+  params: {
+    now: number;
+    requireClosableOrderForNormal?: boolean;
+    succeededAt?: null | number;
+    wechatRefundId?: string;
+  },
+): Promise<RefundBundle> => {
+  const { order, payment, refund, task } = bundle;
+  const isPaidLate = payment.status === "PAID_LATE";
+  const shouldCloseOrder =
+    order.status === "REFUNDING" || (!isPaidLate && order.status === "PAID");
+
+  if (
+    params.requireClosableOrderForNormal === true &&
+    !shouldCloseOrder &&
+    !isPaidLate
+  ) {
+    throw createAppError("CONFLICT", "订单状态已变化");
+  }
+
+  const succeededAt =
+    params.succeededAt !== undefined &&
+    params.succeededAt !== null &&
+    params.succeededAt > 0
+      ? params.succeededAt
+      : params.now;
+  const refundPatch = {
+    lastError: "",
+    status: "SUCCESS" as const,
+    succeededAt,
+    updatedAt: params.now,
+    ...(params.wechatRefundId !== undefined
+      ? { wechatRefundId: params.wechatRefundId }
+      : {}),
+  };
+
+  await ctx.db.patch("refunds", refund._id, refundPatch);
+
+  let updatedOrder = order;
+  let updatedTask = task;
+
+  if (shouldCloseOrder) {
+    await ctx.db.patch("orders", order._id, { status: "REFUNDED" });
+    updatedOrder = { ...order, status: "REFUNDED" };
+  }
+
+  if (
+    task !== null &&
+    task.orderId === order._id &&
+    (task.status === "REFUNDING" || (!isPaidLate && task.status === "BOOKED"))
+  ) {
+    await ctx.db.patch("tasks", task._id, { status: "CANCELLED" });
+    updatedTask = { ...task, status: "CANCELLED" };
+  }
+
+  if (!isPaidLate || shouldCloseOrder) {
+    await releaseStudentSlotsTx(ctx, order._id);
+    await cancelPendingSettlementsTx(ctx, {
+      holdReason: "订单已退款关闭结算",
+      now: params.now,
+      orderId: order._id,
+    });
+  }
+
+  return {
+    order: updatedOrder,
+    payment,
+    refund: {
+      ...refund,
+      ...refundPatch,
+    },
+    task: updatedTask,
+  };
+};
+
+const failRefundBundleTx = async (
+  ctx: MutationCtx,
+  bundle: RefundBundle,
+  params: {
+    errorMessage: string;
+    now: number;
+    wechatRefundId?: string;
+  },
+): Promise<RefundBundle> => {
+  const { order, payment, refund, task } = bundle;
+  const refundPatch = {
+    lastError: truncateChars(
+      params.errorMessage.trim(),
+      MAX_PAYMENT_ERROR_CHARS,
+    ),
+    status: "FAILED" as const,
+    updatedAt: params.now,
+    ...(params.wechatRefundId !== undefined
+      ? { wechatRefundId: params.wechatRefundId }
+      : {}),
+  };
+
+  await ctx.db.patch("refunds", refund._id, refundPatch);
+
+  let updatedOrder = order;
+  let updatedTask = task;
+
+  if (payment.status !== "PAID_LATE") {
+    if (order.status === "REFUNDING") {
+      await ctx.db.patch("orders", order._id, { status: "PAID" });
+      updatedOrder = { ...order, status: "PAID" };
+    }
+
+    if (
+      task !== null &&
+      task.orderId === order._id &&
+      task.status === "REFUNDING"
+    ) {
+      await ctx.db.patch("tasks", task._id, { status: "BOOKED" });
+      updatedTask = { ...task, status: "BOOKED" };
+    }
+  }
+
+  return {
+    order: updatedOrder,
+    payment,
+    refund: {
+      ...refund,
+      ...refundPatch,
+    },
+    task: updatedTask,
+  };
 };
 
 export const requestRefundTx = async (
@@ -151,18 +380,12 @@ export const requestRefundTx = async (
     throw createAppError("VALIDATION_ERROR", "退款原因不能超过 80 字");
   }
 
-  const normalizedOrderId = ctx.db.normalizeId("orders", params.orderId.trim());
-
-  if (normalizedOrderId === null) {
-    throw createAppError("NOT_FOUND", "订单不存在");
-  }
-
-  const order = await ctx.db.get("orders", normalizedOrderId);
-
-  if (order === null) {
-    throw createAppError("NOT_FOUND", "订单不存在");
-  }
-
+  const order = await getDocByRawIdOrThrow(
+    ctx,
+    "orders",
+    params.orderId,
+    "订单不存在",
+  );
   const [task, payment] = await Promise.all([
     ctx.db.get("tasks", order.taskId),
     ctx.db
@@ -196,12 +419,10 @@ export const requestRefundTx = async (
     throw createAppError("CONFLICT", "支付金额与订单金额不一致");
   }
 
-  for await (const existing of ctx.db
-    .query("refunds")
-    .withIndex("by_order_id", (q) => q.eq("orderId", order._id))) {
-    if (ACTIVE_REFUND_STATUSES.has(existing.status)) {
-      return formatRefundView(existing);
-    }
+  const existing = await findActiveRefundTx(ctx, order._id);
+
+  if (existing !== null) {
+    return formatRefundView(existing);
   }
 
   const created = await insertRefundWithOutRefundNo(ctx, {
@@ -228,20 +449,8 @@ export const applyRefundResultTx = async (
     wechatRefundId: string;
   },
 ): Promise<RefundView> => {
-  const refund = await ctx.db.get("refunds", params.refundId);
-
-  if (refund === null) {
-    throw createAppError("NOT_FOUND", "退款申请不存在");
-  }
-
-  const [order, payment] = await Promise.all([
-    ctx.db.get("orders", refund.orderId),
-    ctx.db.get("payments", refund.paymentId),
-  ]);
-
-  if (order === null || payment === null) {
-    throw createAppError("NOT_FOUND", "退款申请不存在");
-  }
+  const bundle = await loadRefundBundle(ctx, params.refundId);
+  const { refund } = bundle;
 
   if (params.amountFen <= 0 || params.amountFen !== refund.amountFen) {
     throw createAppError("VALIDATION_ERROR", "退款金额与申请金额不一致");
@@ -257,52 +466,17 @@ export const applyRefundResultTx = async (
     throw createAppError("CONFLICT", "退款申请尚未进入处理阶段");
   }
 
-  const task = await ctx.db.get("tasks", order.taskId);
-  const isPaidLate = payment.status === "PAID_LATE";
   const wechatRefundId = params.wechatRefundId.trim();
 
   if (normalizedStatus === "SUCCESS") {
-    const succeededAt =
-      params.successAt !== null && params.successAt > 0
-        ? params.successAt
-        : params.now;
-    const refundPatch = {
-      lastError: "",
-      status: "SUCCESS" as const,
-      succeededAt,
-      updatedAt: params.now,
+    const completed = await completeRefundBundleTx(ctx, bundle, {
+      now: params.now,
+      requireClosableOrderForNormal: true,
+      succeededAt: params.successAt,
       wechatRefundId,
-    };
-
-    await ctx.db.patch("refunds", refund._id, refundPatch);
-
-    const canCloseOrder =
-      order.status === "REFUNDING" || order.status === "PAID";
-
-    if (canCloseOrder) {
-      await ctx.db.patch("orders", order._id, {
-        status: "REFUNDED",
-      });
-    } else if (!isPaidLate) {
-      throw createAppError("CONFLICT", "订单状态已变化");
-    }
-
-    if (
-      task !== null &&
-      task.orderId === order._id &&
-      (task.status === "REFUNDING" || task.status === "BOOKED")
-    ) {
-      await ctx.db.patch("tasks", task._id, {
-        status: "CANCELLED",
-      });
-    }
-
-    await releaseOrderSlotsAndCancelSettlementsTx(ctx, order._id, params.now);
-
-    return formatRefundView({
-      ...refund,
-      ...refundPatch,
     });
+
+    return formatRefundView(completed.refund);
   }
 
   if (normalizedStatus === "PROCESSING") {
@@ -325,37 +499,13 @@ export const applyRefundResultTx = async (
     normalizedStatus === "ABNORMAL" ||
     normalizedStatus === "FAILED"
   ) {
-    const refundPatch = {
-      lastError: truncateChars(params.status.trim(), MAX_PAYMENT_ERROR_CHARS),
-      status: "FAILED" as const,
-      updatedAt: params.now,
+    const failed = await failRefundBundleTx(ctx, bundle, {
+      errorMessage: params.status,
+      now: params.now,
       wechatRefundId,
-    };
-
-    await ctx.db.patch("refunds", refund._id, refundPatch);
-
-    if (!isPaidLate) {
-      if (order.status === "REFUNDING") {
-        await ctx.db.patch("orders", order._id, {
-          status: "PAID",
-        });
-      }
-
-      if (
-        task !== null &&
-        task.orderId === order._id &&
-        task.status === "REFUNDING"
-      ) {
-        await ctx.db.patch("tasks", task._id, {
-          status: "BOOKED",
-        });
-      }
-    }
-
-    return formatRefundView({
-      ...refund,
-      ...refundPatch,
     });
+
+    return formatRefundView(failed.refund);
   }
 
   throw createAppError("VALIDATION_ERROR", "未知退款状态");
@@ -367,19 +517,27 @@ export const listProcessingRefundsQuery = async (
     limit: number;
   },
 ): Promise<ProcessingRefundCandidate[]> => {
-  const clampedLimit = Math.max(1, Math.min(params.limit, 100));
+  const clampedLimit = clampInt(params.limit, {
+    defaultValue: 50,
+    max: 100,
+    min: 1,
+  });
   const refunds = await ctx.db
     .query("refunds")
     .withIndex("by_status", (q) => q.eq("status", "PROCESSING"))
     .order("asc")
     .take(clampedLimit);
-
+  const paymentsById = await batchGetById(
+    ctx.db,
+    "payments",
+    refunds.map((refund) => refund.paymentId),
+  );
   const items: ProcessingRefundCandidate[] = [];
 
   for (const refund of refunds) {
-    const payment = await ctx.db.get("payments", refund.paymentId);
+    const payment = paymentsById.get(refund.paymentId);
 
-    if (payment === null || payment.outTradeNo.trim().length === 0) {
+    if (payment === undefined || payment.outTradeNo.trim().length === 0) {
       continue;
     }
 
@@ -446,67 +604,6 @@ export const hydrateAdminRefund = async (
     totalFen: refund.totalFen,
     updatedAt: refund.updatedAt,
   };
-};
-
-export const buildRefundsStream = (
-  ctx: QueryCtx,
-  filters: RefundListFilters,
-): QueryStream<Doc<"refunds">> => {
-  const db = stream(ctx.db, schema);
-  const { status } = filters;
-
-  if (status !== undefined) {
-    return db
-      .query("refunds")
-      .withIndex("by_status", (q) => q.eq("status", status))
-      .order("asc");
-  }
-
-  return db.query("refunds").order("asc");
-};
-
-const loadRefundBundle = async (
-  ctx: MutationCtx,
-  refundId: Id<"refunds">,
-): Promise<RefundBundle> => {
-  const refund = await ctx.db.get("refunds", refundId);
-
-  if (!refund) {
-    throw createAppError("NOT_FOUND", "退款申请不存在");
-  }
-
-  const [order, payment] = await Promise.all([
-    ctx.db.get("orders", refund.orderId),
-    ctx.db.get("payments", refund.paymentId),
-  ]);
-
-  if (!order || !payment) {
-    throw createAppError("NOT_FOUND", "退款关联订单或支付记录不存在");
-  }
-
-  const task = await ctx.db.get("tasks", order.taskId);
-
-  return {
-    order,
-    payment,
-    refund,
-    task,
-  };
-};
-
-const hasResolvedRefundDispute = async (
-  ctx: MutationCtx,
-  orderId: Id<"orders">,
-): Promise<boolean> => {
-  for await (const dispute of ctx.db
-    .query("disputes")
-    .withIndex("by_order_id", (q) => q.eq("orderId", orderId))) {
-    if (dispute.status === "RESOLVED_REFUND") {
-      return true;
-    }
-  }
-
-  return false;
 };
 
 export const startRefundTx = async (
@@ -584,69 +681,29 @@ export const completeRefundTx = async (
     refundId: Id<"refunds">;
   },
 ): Promise<RefundBundle & { alreadyCompleted: boolean }> => {
-  const { order, payment, refund, task } = await loadRefundBundle(
-    ctx,
-    params.refundId,
-  );
+  const bundle = await loadRefundBundle(ctx, params.refundId);
 
-  if (refund.status === "SUCCESS") {
+  if (bundle.refund.status === "SUCCESS") {
     return {
       alreadyCompleted: true,
-      order,
-      payment,
-      refund,
-      task,
+      ...bundle,
     };
   }
 
-  if (refund.status !== "PROCESSING" && refund.status !== "FAILED") {
+  if (
+    bundle.refund.status !== "PROCESSING" &&
+    bundle.refund.status !== "FAILED"
+  ) {
     throw createAppError("CONFLICT", "退款申请尚未进入处理阶段");
   }
 
-  const refundPatch = {
-    lastError: "",
-    status: "SUCCESS" as const,
-    succeededAt: params.now,
-    updatedAt: params.now,
-  };
-
-  await ctx.db.patch("refunds", refund._id, refundPatch);
-
-  const updatedRefund: Doc<"refunds"> = {
-    ...refund,
-    ...refundPatch,
-  };
-
-  let updatedOrder = order;
-  let updatedTask = task;
-  const isPaidLate = payment.status === "PAID_LATE";
-  const shouldCloseOrder =
-    order.status === "REFUNDING" || (!isPaidLate && order.status === "PAID");
-
-  if (shouldCloseOrder) {
-    await ctx.db.patch("orders", order._id, { status: "REFUNDED" });
-    updatedOrder = { ...order, status: "REFUNDED" };
-  }
-
-  if (
-    task &&
-    task.orderId === order._id &&
-    (task.status === "REFUNDING" || (!isPaidLate && task.status === "BOOKED"))
-  ) {
-    await ctx.db.patch("tasks", task._id, { status: "CANCELLED" });
-    updatedTask = { ...task, status: "CANCELLED" };
-  }
-
-  if (!isPaidLate || shouldCloseOrder) {
-    await releaseOrderSlotsAndCancelSettlementsTx(ctx, order._id, params.now);
-  }
+  const completed = await completeRefundBundleTx(ctx, bundle, {
+    now: params.now,
+  });
 
   return {
     alreadyCompleted: false,
-    order: updatedOrder,
-    payment,
-    refund: updatedRefund,
-    task: updatedTask,
+    ...completed,
   };
 };
 
@@ -658,66 +715,34 @@ export const failRefundTx = async (
     refundId: Id<"refunds">;
   },
 ): Promise<RefundBundle & { alreadyFailed: boolean }> => {
-  const { order, payment, refund, task } = await loadRefundBundle(
-    ctx,
-    params.refundId,
-  );
+  const bundle = await loadRefundBundle(ctx, params.refundId);
 
-  if (refund.status === "SUCCESS" || refund.status === "REJECTED") {
+  if (
+    bundle.refund.status === "SUCCESS" ||
+    bundle.refund.status === "REJECTED"
+  ) {
     throw createAppError("CONFLICT", "退款已终结，无法标记失败");
   }
 
-  if (refund.status === "FAILED") {
+  if (bundle.refund.status === "FAILED") {
     return {
       alreadyFailed: true,
-      order,
-      payment,
-      refund,
-      task,
+      ...bundle,
     };
   }
 
-  if (refund.status !== "PROCESSING") {
+  if (bundle.refund.status !== "PROCESSING") {
     throw createAppError("CONFLICT", "退款申请尚未进入处理阶段");
   }
 
-  const refundPatch = {
-    lastError: truncateChars(
-      params.errorMessage.trim(),
-      MAX_PAYMENT_ERROR_CHARS,
-    ),
-    status: "FAILED" as const,
-    updatedAt: params.now,
-  };
-
-  await ctx.db.patch("refunds", refund._id, refundPatch);
-
-  const updatedRefund: Doc<"refunds"> = {
-    ...refund,
-    ...refundPatch,
-  };
-
-  let updatedOrder = order;
-  let updatedTask = task;
-
-  if (payment.status !== "PAID_LATE") {
-    if (order.status === "REFUNDING") {
-      await ctx.db.patch("orders", order._id, { status: "PAID" });
-      updatedOrder = { ...order, status: "PAID" };
-    }
-
-    if (task && task.orderId === order._id && task.status === "REFUNDING") {
-      await ctx.db.patch("tasks", task._id, { status: "BOOKED" });
-      updatedTask = { ...task, status: "BOOKED" };
-    }
-  }
+  const failed = await failRefundBundleTx(ctx, bundle, {
+    errorMessage: params.errorMessage,
+    now: params.now,
+  });
 
   return {
     alreadyFailed: false,
-    order: updatedOrder,
-    payment,
-    refund: updatedRefund,
-    task: updatedTask,
+    ...failed,
   };
 };
 
@@ -753,15 +778,13 @@ export const rejectRefundTx = async (
 
   await ctx.db.patch("refunds", refund._id, refundPatch);
 
-  const updatedRefund: Doc<"refunds"> = {
-    ...refund,
-    ...refundPatch,
-  };
-
   return {
     order,
     payment,
-    refund: updatedRefund,
+    refund: {
+      ...refund,
+      ...refundPatch,
+    },
     task,
   };
 };

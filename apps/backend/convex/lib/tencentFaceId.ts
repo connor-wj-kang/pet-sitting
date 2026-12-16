@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 import { env } from "../_generated/server";
+import { bytesToHex, encodeUtf8, hmacSha256Bytes, sha256Hex } from "./crypto";
 import { createAppError } from "./errors";
-import { bytesToHex, encodeUtf8, sha256Hex } from "./session";
 
 export type FaceIdDetectResult = {
   bizToken: string;
@@ -76,20 +76,26 @@ const detectInfoResponseSchema = z.object({
   }),
 });
 
-const hmacSha256Bytes = async (
-  keyBytes: Uint8Array<ArrayBuffer>,
-  message: string,
-): Promise<Uint8Array<ArrayBuffer>> => {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    keyBytes,
-    { hash: "SHA-256", name: "HMAC" },
-    false,
-    ["sign"],
-  );
-  const signature = await crypto.subtle.sign("HMAC", key, encodeUtf8(message));
+const parseTencentResponse = <T>(
+  rawText: string,
+  schema: z.ZodType<T>,
+  action: string,
+): T => {
+  let decoded: unknown;
 
-  return new Uint8Array(signature);
+  try {
+    decoded = JSON.parse(rawText);
+  } catch {
+    throw new Error(`decode ${action} response failed`);
+  }
+
+  const parsed = schema.safeParse(decoded);
+
+  if (!parsed.success) {
+    throw new Error(`decode ${action} response failed`);
+  }
+
+  return parsed.data;
 };
 
 export const signTencentTc3 = async (params: {
@@ -186,15 +192,12 @@ const callTencentApi = async (params: {
   payload: Record<string, string>;
 }): Promise<string> => {
   const body = JSON.stringify(params.payload);
-  let scheme = "https://";
-  let host = params.config.endpoint;
-
-  if (host.startsWith("http://")) {
-    scheme = "http://";
-    host = host.slice("http://".length);
-  } else if (host.startsWith("https://")) {
-    host = host.slice("https://".length);
-  }
+  const endpointUrl = new URL(
+    /^https?:\/\//i.test(params.config.endpoint)
+      ? params.config.endpoint
+      : `https://${params.config.endpoint}`,
+  );
+  const host = endpointUrl.host;
 
   const { authorization, timestamp } = await signTencentTc3({
     host,
@@ -205,7 +208,7 @@ const callTencentApi = async (params: {
     service: DEFAULT_FACEID_SERVICE,
   });
   const fetchImpl = params.fetchFn ?? fetch;
-  const response = await fetchImpl(`${scheme}${host}`, {
+  const response = await fetchImpl(endpointUrl.toString(), {
     body,
     headers: {
       Authorization: authorization,
@@ -262,13 +265,11 @@ export const callTencentStartDetectAuth = async (params: {
     nowMs: params.nowMs,
     payload,
   });
-  const parsed = detectAuthResponseSchema.safeParse(JSON.parse(rawText));
-
-  if (!parsed.success) {
-    throw new Error("decode DetectAuth response failed");
-  }
-
-  const { Response: resp } = parsed.data;
+  const { Response: resp } = parseTencentResponse(
+    rawText,
+    detectAuthResponseSchema,
+    "DetectAuth",
+  );
 
   if (resp.Error !== undefined) {
     throw new Error(
@@ -314,13 +315,11 @@ export const callTencentGetDetectResult = async (params: {
       RuleId: params.config.ruleId,
     },
   });
-  const parsed = detectInfoResponseSchema.safeParse(JSON.parse(rawText));
-
-  if (!parsed.success) {
-    throw new Error("decode GetDetectInfoEnhanced response failed");
-  }
-
-  const { Response: resp } = parsed.data;
+  const { Response: resp } = parseTencentResponse(
+    rawText,
+    detectInfoResponseSchema,
+    "GetDetectInfoEnhanced",
+  );
 
   if (resp.Error !== undefined) {
     const code = resp.Error.Code;

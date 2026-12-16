@@ -1,16 +1,24 @@
 import type { QueryStream } from "convex-helpers/server/stream";
+import type { PaginationOptions, PaginationResult } from "convex/server";
 
 import { stream } from "convex-helpers/server/stream";
 
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { StudentView } from "../../users/model";
+import type {
+  HydrateVerificationOptions,
+  StudentPii,
+  StudentVerificationItem,
+} from "./validators";
 
+import { recordAuditLog } from "../../lib/audit";
+import { batchGetById, clampInt } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { maskChsiCode, maskName, maskStudentNo } from "../../lib/pii";
 import { decryptPii, getConfiguredPiiKeySet } from "../../lib/piiCrypto";
 import { charLength, normalizeTrimmed } from "../../lib/text";
-import { getShanghaiDateParts } from "../../lib/time";
+import { getShanghaiDateParts, parseShanghaiDateStartMs } from "../../lib/time";
 import schema from "../../schema";
 import {
   buildStudentView,
@@ -23,6 +31,7 @@ import {
   MAX_REAL_NAME_CHARS,
   MIN_REAL_NAME_CHARS,
   resolveUserName,
+  validateRejectReason,
 } from "./validators";
 
 type StudentVerificationFilters = {
@@ -42,7 +51,8 @@ const MAX_STUDENT_NO_CHARS = 40;
 const MIN_CHSI_CODE_CHARS = 6;
 const MIN_ENROLLMENT_YEAR = 1980;
 const MIN_STUDENT_NO_CHARS = 4;
-const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+const ONE_YEAR_MS = 365 * ONE_DAY_MS;
 const PII_SCOPE_CHSI_CODE = "student_verifications.chsi_code";
 const PII_SCOPE_STUDENT_MAJOR = "student_verifications.major";
 const PII_SCOPE_STUDENT_NAME = "student_verifications.real_name";
@@ -60,26 +70,17 @@ export const parseValidUntilMs = (
     return now + ONE_YEAR_MS;
   }
 
-  const match = DATE_PATTERN.exec(trimmed);
-
-  if (!match) {
+  if (!DATE_PATTERN.test(trimmed)) {
     throw createAppError("VALIDATION_ERROR", "认证有效期格式应为 YYYY-MM-DD");
   }
 
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const calendarCheck = new Date(Date.UTC(year, month - 1, day));
+  const startMs = parseShanghaiDateStartMs(trimmed);
 
-  if (
-    calendarCheck.getUTCDate() !== day ||
-    calendarCheck.getUTCMonth() !== month - 1 ||
-    calendarCheck.getUTCFullYear() !== year
-  ) {
+  if (startMs === null) {
     throw createAppError("VALIDATION_ERROR", "认证有效期日期无效");
   }
 
-  const validUntil = Date.UTC(year, month - 1, day, 15, 59, 59, 999);
+  const validUntil = startMs + ONE_DAY_MS - 1;
 
   if (validUntil <= now || validUntil > now + FIVE_YEARS_MS) {
     throw createAppError("VALIDATION_ERROR", "认证有效期必须在未来 5 年内");
@@ -104,12 +105,7 @@ export const getStudentVerificationOrThrow = async (
 export const getStudentVerificationPiiOrThrow = async (
   ctx: MutationCtx | QueryCtx,
   id: Id<"studentVerifications">,
-): Promise<{
-  chsiCode: string;
-  id: Id<"studentVerifications">;
-  realName: string;
-  studentNo: string;
-}> => {
+): Promise<StudentPii> => {
   const existing = await getStudentVerificationOrThrow(ctx, id);
   const keySet = await getConfiguredPiiKeySet();
   const [realName, studentNo, chsiCode] = await Promise.all([
@@ -129,11 +125,14 @@ export const getStudentVerificationPiiOrThrow = async (
 export const hydrateStudentVerification = async (
   ctx: MutationCtx | QueryCtx,
   doc: Doc<"studentVerifications">,
-  knownUserName?: string,
-) => {
-  const keySet = await getConfiguredPiiKeySet();
+  options?: HydrateVerificationOptions,
+): Promise<StudentVerificationItem> => {
+  const keySet =
+    options?.piiKeySet !== undefined
+      ? options.piiKeySet
+      : await getConfiguredPiiKeySet();
   const [userName, realName, studentNo, major, chsiCode] = await Promise.all([
-    resolveUserName(ctx, doc.userId, knownUserName),
+    resolveUserName(ctx, doc.userId, options?.knownUserName),
     decryptPii(PII_SCOPE_STUDENT_NAME, doc.realName, keySet),
     decryptPii(PII_SCOPE_STUDENT_NO, doc.studentNo, keySet),
     decryptPii(PII_SCOPE_STUDENT_MAJOR, doc.major, keySet),
@@ -159,6 +158,185 @@ export const hydrateStudentVerification = async (
     userName,
     validUntil: doc.validUntil,
   };
+};
+
+export const listStudentVerificationsPage = async (
+  ctx: QueryCtx,
+  args: {
+    paginationOpts: PaginationOptions;
+    status?: StudentVerificationStatus;
+  },
+): Promise<PaginationResult<StudentVerificationItem>> => {
+  const result = await buildStudentVerificationsStream(ctx, {
+    status: args.status,
+  }).paginate(args.paginationOpts);
+  const [usersById, piiKeySet] = await Promise.all([
+    batchGetById(
+      ctx.db,
+      "users",
+      result.page.map((doc) => doc.userId),
+    ),
+    getConfiguredPiiKeySet(),
+  ]);
+  const page = await Promise.all(
+    result.page.map((doc) =>
+      hydrateStudentVerification(ctx, doc, {
+        knownUserName: usersById.get(doc.userId)?.name ?? "",
+        piiKeySet,
+      }),
+    ),
+  );
+
+  return {
+    ...result,
+    page,
+  };
+};
+
+export const revealStudentVerificationPiiTx = async (
+  ctx: MutationCtx,
+  params: {
+    actor: string;
+    id: Id<"studentVerifications">;
+  },
+): Promise<StudentPii> => {
+  const pii = await getStudentVerificationPiiOrThrow(ctx, params.id);
+
+  await recordAuditLog(ctx, {
+    action: "STUDENT_PII_VIEWED",
+    actor: params.actor,
+    detail: "管理员查看学籍认证敏感信息",
+    resourceId: pii.id,
+    resourceType: "student_verification",
+  });
+
+  return pii;
+};
+
+export const approveStudentVerificationTx = async (
+  ctx: MutationCtx,
+  params: {
+    actor: string;
+    id: Id<"studentVerifications">;
+    now: number;
+    validUntilDate?: string;
+  },
+): Promise<StudentVerificationItem> => {
+  const trimmedDate = normalizeTrimmed(params.validUntilDate);
+  const validUntil = parseValidUntilMs(
+    trimmedDate.length > 0 ? trimmedDate : undefined,
+    params.now,
+  );
+  const existing = await getStudentVerificationOrThrow(ctx, params.id);
+
+  if (existing.status !== "PENDING") {
+    throw createAppError("CONFLICT", "该学籍认证申请已处理");
+  }
+
+  const user = await ctx.db.get("users", existing.userId);
+
+  if (!user) {
+    throw createAppError("NOT_FOUND", "关联用户不存在");
+  }
+
+  const verificationPatch = {
+    reviewedAt: params.now,
+    reviewedBy: params.actor,
+    reviewNote: "",
+    status: "VERIFIED" as const,
+    updatedAt: params.now,
+    validUntil,
+  };
+
+  await ctx.db.patch("studentVerifications", existing._id, verificationPatch);
+
+  await ctx.db.patch("users", user._id, {
+    school: existing.school,
+    studentStatus: "VERIFIED",
+    studentVerified: true,
+    updatedAt: params.now,
+    verificationExpiresAt: validUntil,
+  });
+
+  await recordAuditLog(ctx, {
+    action: "STUDENT_VERIFICATION_APPROVED",
+    actor: params.actor,
+    detail:
+      trimmedDate.length > 0 ? `有效期至 ${trimmedDate}` : "默认一年有效期",
+    resourceId: existing._id,
+    resourceType: "student_verification",
+  });
+
+  return await hydrateStudentVerification(
+    ctx,
+    {
+      ...existing,
+      ...verificationPatch,
+    },
+    { knownUserName: user.name },
+  );
+};
+
+export const rejectStudentVerificationTx = async (
+  ctx: MutationCtx,
+  params: {
+    actor: string;
+    id: Id<"studentVerifications">;
+    now: number;
+    reason: string;
+  },
+): Promise<{
+  item: StudentVerificationItem;
+  reason: string;
+}> => {
+  const reason = validateRejectReason(params.reason);
+  const existing = await getStudentVerificationOrThrow(ctx, params.id);
+
+  if (existing.status !== "PENDING") {
+    throw createAppError("CONFLICT", "该学籍认证申请已处理");
+  }
+
+  const user = await ctx.db.get("users", existing.userId);
+
+  if (!user) {
+    throw createAppError("NOT_FOUND", "关联用户不存在");
+  }
+
+  const verificationPatch = {
+    reviewedAt: params.now,
+    reviewedBy: params.actor,
+    reviewNote: reason,
+    status: "REJECTED" as const,
+    updatedAt: params.now,
+  };
+
+  await ctx.db.patch("studentVerifications", existing._id, verificationPatch);
+
+  await ctx.db.patch("users", user._id, {
+    studentStatus: "REJECTED",
+    studentVerified: false,
+    updatedAt: params.now,
+    verificationExpiresAt: null,
+  });
+
+  await recordAuditLog(ctx, {
+    action: "STUDENT_VERIFICATION_REJECTED",
+    actor: params.actor,
+    detail: reason,
+    resourceId: existing._id,
+    resourceType: "student_verification",
+  });
+
+  const item = await hydrateStudentVerification(
+    ctx,
+    {
+      ...existing,
+      ...verificationPatch,
+    },
+    { knownUserName: user.name },
+  );
+
+  return { item, reason };
 };
 
 export const submitStudentVerificationTx = async (
@@ -333,10 +511,11 @@ export const expireOverdueStudentVerifications = async (
   expiredVerifications: number;
   hasMore: boolean;
 }> => {
-  const safeBatchSize = Math.max(
-    1,
-    Math.min(Math.trunc(batchSize), MAX_EXPIRY_BATCH_SIZE),
-  );
+  const safeBatchSize = clampInt(batchSize, {
+    defaultValue: DEFAULT_EXPIRY_BATCH_SIZE,
+    max: MAX_EXPIRY_BATCH_SIZE,
+    min: 1,
+  });
 
   const overdueVerifications = await ctx.db
     .query("studentVerifications")

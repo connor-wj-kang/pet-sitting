@@ -1,11 +1,6 @@
-import type { Triggers } from "convex-helpers/server/triggers";
+import type { Doc } from "../../_generated/dataModel";
 
-import { TableAggregate } from "@convex-dev/aggregate";
-
-import type { DataModel, Doc } from "../../_generated/dataModel";
-import type { MutationCtx } from "../../_generated/server";
-
-import { components } from "../../_generated/api";
+import { defineTrackedAggregate } from "./helpers";
 
 type UserAccountStatus = Doc<"users">["accountStatus"];
 type UserStatsNamespace = `${UserAccountStatus}:${"OTHER" | "VERIFIED"}`;
@@ -19,32 +14,11 @@ const userStatsNamespace = (doc: Doc<"users">): UserStatsNamespace => {
   return `${doc.accountStatus}:${studentTag}`;
 };
 
-export const usersAggregate = new TableAggregate<{
-  DataModel: DataModel;
-  Key: null;
-  Namespace: UserStatsNamespace;
-  TableName: "users";
-}>(components.aggregate, {
+export const usersAggregate = defineTrackedAggregate<
+  "users",
+  UserStatsNamespace
+>({
   name: "usersByAccountAndStudent",
   namespace: userStatsNamespace,
-  sortKey: () => null,
+  table: "users",
 });
-
-const usersAggregateTrigger = usersAggregate.idempotentTrigger();
-
-export const registerUsersTriggers = (triggers: Triggers<DataModel>): void => {
-  triggers.register("users", async (ctx, change) => {
-    if (
-      change.operation === "update" &&
-      userStatsNamespace(change.oldDoc) === userStatsNamespace(change.newDoc)
-    ) {
-      return;
-    }
-
-    await usersAggregateTrigger(ctx, change);
-  });
-};
-
-export const clearUsersAggregates = async (ctx: MutationCtx): Promise<void> => {
-  await usersAggregate.clearAll(ctx);
-};

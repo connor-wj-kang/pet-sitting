@@ -1,70 +1,18 @@
-import { ConvexError } from "convex/values";
 import { describe, expect, test } from "vitest";
 
-import type { TestConvexInstance } from "../test.setup";
-
 import { api } from "../_generated/api";
-import { createApiRouter } from "../lib/http";
-import { createTestConvex, signUpTestAdmin } from "../test.setup";
-import { legalHttp } from "./http";
+import {
+  createTestConvex,
+  createTestHttpClient,
+  expectConvexError,
+  signUpTestAdmin,
+} from "../test.setup";
 import {
   computeUserAgreementHash,
   DEFAULT_USER_AGREEMENT,
   USER_AGREEMENT_DOC_KEY,
   validateUserAgreementInput,
 } from "./model";
-
-const expectConvexError = async (
-  promise: Promise<unknown>,
-  expected: { code: string; message?: string },
-): Promise<void> => {
-  try {
-    await promise;
-    expect.unreachable("Expected ConvexError to be thrown");
-  } catch (error) {
-    expect(error).toBeInstanceOf(ConvexError);
-    const actual = (error as ConvexError<{ code: string; message: string }>)
-      .data;
-
-    expect(actual.code).toBe(expected.code);
-
-    if (expected.message !== undefined) {
-      expect(actual.message).toBe(expected.message);
-    }
-  }
-};
-
-const callLegalHttp = async (
-  t: TestConvexInstance,
-  path: string,
-): Promise<{
-  body: Record<string, unknown>;
-  headers: Record<string, string>;
-  status: number;
-}> => {
-  const app = createApiRouter();
-
-  app.route("/v1/legal", legalHttp);
-
-  return await t.action(async (ctx) => {
-    const response = await app.fetch(
-      new Request(`https://api.test${path}`),
-      ctx,
-    );
-    const parsed = (await response.json()) as Record<string, unknown>;
-    const headers: Record<string, string> = {};
-
-    response.headers.forEach((value, key) => {
-      headers[key] = value;
-    });
-
-    return {
-      body: parsed,
-      headers,
-      status: response.status,
-    };
-  });
-};
 
 const VALID_CUSTOM_AGREEMENT = {
   content: `一、定义与适用范围
@@ -180,25 +128,23 @@ describe("legal/admin & legal/http", () => {
   test("requires admin authentication for admin endpoints", async () => {
     const t = createTestConvex();
 
-    await expectConvexError(t.query(api.legal.admin.getUserAgreement, {}), {
-      code: "UNAUTHORIZED",
-    });
+    await expectConvexError(
+      t.query(api.legal.admin.getUserAgreement, {}),
+      "UNAUTHORIZED",
+    );
     await expectConvexError(
       t.mutation(api.legal.admin.saveUserAgreement, VALID_CUSTOM_AGREEMENT),
-      {
-        code: "UNAUTHORIZED",
-      },
+      "UNAUTHORIZED",
     );
     await expectConvexError(
       t.mutation(api.legal.admin.resetUserAgreement, {}),
-      {
-        code: "UNAUTHORIZED",
-      },
+      "UNAUTHORIZED",
     );
   });
 
   test("returns default user agreement before customization and serves public HTTP without auth", async () => {
     const t = createTestConvex();
+    const http = createTestHttpClient(t);
     const { asAdmin } = await signUpTestAdmin(t);
 
     const adminView = await asAdmin.query(api.legal.admin.getUserAgreement, {});
@@ -211,15 +157,16 @@ describe("legal/admin & legal/http", () => {
     expect(adminView.updatedBy).toBe("");
     expect(adminView.contentHash).toMatch(/^[0-9a-f]{64}$/);
 
-    const httpResponse = await callLegalHttp(t, "/v1/legal/user-agreement");
+    const httpResponse = await http.get("/v1/legal/user-agreement");
 
     expect(httpResponse.status).toBe(200);
     expect(httpResponse.headers["cache-control"]).toBe("no-store");
-    expect(httpResponse.body.data).toEqual(adminView);
+    expect(httpResponse.json).toEqual({ data: adminView });
   });
 
   test("supports creating, updating, short-circuiting no-op saves, auditing, and resetting user agreement", async () => {
     const t = createTestConvex();
+    const http = createTestHttpClient(t);
     const { asAdmin } = await signUpTestAdmin(t, {
       username: "legal_admin",
     });
@@ -238,10 +185,10 @@ describe("legal/admin & legal/http", () => {
     expect(created.updatedAt).not.toBeNull();
     expect(created.updatedBy).toContain("legal_admin");
 
-    const httpAfterCreate = await callLegalHttp(t, "/v1/legal/user-agreement");
+    const httpAfterCreate = await http.get("/v1/legal/user-agreement");
 
     expect(httpAfterCreate.status).toBe(200);
-    expect(httpAfterCreate.body.data).toEqual(created);
+    expect(httpAfterCreate.json).toEqual({ data: created });
 
     const unchanged = await asAdmin.mutation(
       api.legal.admin.saveUserAgreement,

@@ -1,3 +1,5 @@
+import type { Infer } from "convex/values";
+
 import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
@@ -9,15 +11,18 @@ import { formatShanghaiDateTime } from "../lib/time";
 import {
   notificationDeliveryStatusValidator,
   notificationTemplateKeyValidator,
+  subscribePayloadValidator,
 } from "./schema";
 
-export type NotificationDeliveryStatus =
-  "FAILED" | "QUEUED" | "SENT" | "SKIPPED";
+export type NotificationDeliveryStatus = Infer<
+  typeof notificationDeliveryStatusValidator
+>;
 
-export type NotificationTemplateKey =
-  "AUDIT_RESULT" | "ORDER_STATUS" | "UNREAD_MESSAGE";
+export type NotificationTemplateKey = Infer<
+  typeof notificationTemplateKeyValidator
+>;
 
-export type SubscribeMessagePayload = Record<string, { value: string }>;
+export type SubscribeMessagePayload = Infer<typeof subscribePayloadValidator>;
 
 export type SubscribeQuotaMap = Record<NotificationTemplateKey, number>;
 
@@ -37,12 +42,7 @@ const MAX_ERRMSG_CHARS = 300;
 const CONTROL_AND_WHITESPACE_REGEX = /[\p{Cc}\s]+/gu;
 const NON_HAN_REGEX = /[^\u4E00-\u9FA5]+/gu;
 
-export const subscribePayloadValidator = v.record(
-  v.string(),
-  v.object({
-    value: v.string(),
-  }),
-);
+export { subscribePayloadValidator };
 
 export const subscribeQuotaMapValidator = v.object({
   AUDIT_RESULT: v.number(),
@@ -203,14 +203,9 @@ export const getSubscribeConfigForUserQuery = async (
   quotas: SubscribeQuotaMap;
   templates: SubscribeTemplateMap;
 }> => {
-  const [quotas, templates] = await Promise.all([
-    readUserQuotas(ctx, userId),
-    Promise.resolve(getSubscribeTemplateIdsFromEnv()),
-  ]);
-
   return {
-    quotas,
-    templates,
+    quotas: await readUserQuotas(ctx, userId),
+    templates: getSubscribeTemplateIdsFromEnv(),
   };
 };
 

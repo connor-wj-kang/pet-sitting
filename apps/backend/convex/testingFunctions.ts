@@ -1,10 +1,12 @@
+import type { WithoutSystemFields } from "convex/server";
+
 import {
   customCtx,
   customMutation,
 } from "convex-helpers/server/customFunctions";
 import { v } from "convex/values";
 
-import type { TableNames } from "./_generated/dataModel";
+import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 
 import { components } from "./_generated/api";
@@ -16,6 +18,11 @@ import { clearAllRateLimits } from "./lib/rateLimit";
 import { getShanghaiDateString } from "./lib/time";
 import { clearAllAggregates, triggers } from "./lib/triggers";
 import { cancelAllWorkpools } from "./lib/workpool";
+
+type OrderInsert = WithoutSystemFields<Doc<"orders">>;
+type SettlementInsert = WithoutSystemFields<Doc<"settlementRecords">>;
+type TaskInsert = WithoutSystemFields<Doc<"tasks">>;
+type UserInsert = WithoutSystemFields<Doc<"users">>;
 
 export const isTestEnvironment = (): boolean => env.IS_TEST === "true";
 
@@ -74,6 +81,159 @@ const ALL_TABLES_BY_NAME: { [K in TableNames]: K } = {
 };
 
 const ALL_TABLES: readonly TableNames[] = Object.values(ALL_TABLES_BY_NAME);
+
+const geohashPair = (
+  lat: number,
+  lng: number,
+): { geohash4: string; geohash5: string } => ({
+  geohash4: encodeGeohash(lat, lng, 4),
+  geohash5: encodeGeohash(lat, lng, 5),
+});
+
+const seedFeeBreakdown = (baseAmountFen: number) => {
+  const ownerFeeFen = Math.round(baseAmountFen * 0.06);
+  const sitterFeeFen = Math.round(baseAmountFen * 0.15);
+
+  return {
+    ownerFeeFen,
+    ownerPayFen: baseAmountFen + ownerFeeFen,
+    platformRevenueFen: ownerFeeFen + sitterFeeFen,
+    sitterFeeFen,
+    sitterPayoutFen: baseAmountFen - sitterFeeFen,
+  };
+};
+
+const makeUser = (
+  now: number,
+  overrides: Partial<UserInsert> &
+    Pick<UserInsert, "intro" | "name" | "openId" | "phoneMask">,
+): UserInsert => ({
+  acceptedCategories: [],
+  accountStatus: "ACTIVE",
+  avatarStorageId: null,
+  avatarUrl: "",
+  disabledAt: null,
+  disabledReason: "",
+  doneCount: 0,
+  earlyBird: false,
+  earlyBirdQuota: 10,
+  earlyBirdUsed: 0,
+  locationUpdatedAt: now,
+  maxDogWeightKg: 15,
+  ownerVerified: false,
+  rating: 0,
+  school: "",
+  serviceLatitude: null,
+  serviceLongitude: null,
+  serviceRadiusKm: 5,
+  studentStatus: "UNVERIFIED",
+  studentVerified: false,
+  updatedAt: now,
+  verificationExpiresAt: null,
+  ...overrides,
+});
+
+const makeTask = (
+  ownerId: Id<"users">,
+  petId: Id<"pets">,
+  lat: number,
+  lng: number,
+  startAt: number,
+  overrides: Partial<TaskInsert> &
+    Pick<
+      TaskInsert,
+      | "addressMasked"
+      | "bidDeadlineAt"
+      | "budgetFen"
+      | "community"
+      | "note"
+      | "status"
+      | "timeWindow"
+    >,
+): TaskInsert => ({
+  ...geohashPair(lat, lng),
+  dogWeightKg: null,
+  latitude: lat,
+  longitude: lng,
+  mode: "fixed",
+  orderId: null,
+  ownerId,
+  petId,
+  petSnapshot: "糯米（英短蓝猫）",
+  priceFen: overrides.budgetFen,
+  serviceCategory: "FEEDING",
+  serviceDate: getShanghaiDateString(startAt),
+  startAt,
+  visitDays: 1,
+  walkDurationMin: null,
+  ...overrides,
+});
+
+const makeOrder = (
+  taskId: Id<"tasks">,
+  ownerId: Id<"users">,
+  studentId: Id<"users">,
+  petId: Id<"pets">,
+  baseAmountFen: number,
+  overrides: Partial<OrderInsert> &
+    Pick<
+      OrderInsert,
+      "community" | "paidAt" | "serviceDate" | "status" | "timeWindow"
+    >,
+): OrderInsert => {
+  const fees = seedFeeBreakdown(baseAmountFen);
+
+  return {
+    amountFen: fees.ownerPayFen,
+    baseAmountFen,
+    checkInAt: null,
+    completedAt: null,
+    confirmedAt: null,
+    feeFen: fees.platformRevenueFen,
+    ownerFeeFen: fees.ownerFeeFen,
+    ownerId,
+    petId,
+    ratingStars: null,
+    serviceCategory: "FEEDING",
+    sitterFeeFen: fees.sitterFeeFen,
+    studentFen: fees.sitterPayoutFen,
+    studentId,
+    taskId,
+    ...overrides,
+  };
+};
+
+const makeSettlement = (
+  taskId: Id<"tasks">,
+  orderId: Id<"orders">,
+  sitterId: Id<"users">,
+  baseAmountFen: number,
+  overrides: Partial<SettlementInsert> &
+    Pick<SettlementInsert, "outOrderNo" | "status" | "updatedAt">,
+): SettlementInsert => {
+  const fees = seedFeeBreakdown(baseAmountFen);
+
+  return {
+    baseAmountFen,
+    channel: "MANUAL_LEDGER",
+    channelOrderId: "",
+    earlyBirdApplied: false,
+    eligibleAt: null,
+    holdReason: "",
+    lastError: "",
+    orderId,
+    ownerFeeFen: fees.ownerFeeFen,
+    ownerPayFen: fees.ownerPayFen,
+    platformRevenueFen: fees.platformRevenueFen,
+    settledAt: null,
+    sitterFeeFen: fees.sitterFeeFen,
+    sitterId,
+    sitterPayoutFen: fees.sitterPayoutFen,
+    taskId,
+    withdrawalId: null,
+    ...overrides,
+  };
+};
 
 const clearTable = async <TableName extends TableNames>(
   ctx: MutationCtx,
@@ -134,67 +294,43 @@ export const seedAdminScenario = testingTriggerMutation({
     const now = Date.now();
     const hourMs = 60 * 60 * 1000;
     const dayMs = 24 * hourMs;
+    const studentGeo = geohashPair(39.9929, 116.3059);
 
-    const ownerId = await ctx.db.insert("users", {
-      acceptedCategories: [],
-      accountStatus: "ACTIVE",
-      avatarStorageId: null,
-      avatarUrl: "",
-      disabledAt: null,
-      disabledReason: "",
-      doneCount: 0,
-      earlyBird: false,
-      earlyBirdQuota: 10,
-      earlyBirdUsed: 0,
-      intro: "家有两只英短猫",
-      locationUpdatedAt: now,
-      maxDogWeightKg: 15,
-      name: "林宠主",
-      openId: "openid_seed_owner_01",
-      ownerVerified: false,
-      phoneMask: "138****8001",
-      rating: 0,
-      school: "",
-      serviceLatitude: null,
-      serviceLongitude: null,
-      serviceRadiusKm: 5,
-      studentStatus: "UNVERIFIED",
-      studentVerified: false,
-      updatedAt: now,
-      verificationExpiresAt: null,
-    });
+    const ownerId = await ctx.db.insert(
+      "users",
+      makeUser(now, {
+        intro: "家有两只英短猫",
+        name: "林宠主",
+        openId: "openid_seed_owner_01",
+        phoneMask: "138****8001",
+      }),
+    );
 
-    const studentId = await ctx.db.insert("users", {
-      acceptedCategories: ["FEEDING", "WALKING"],
-      accountStatus: "ACTIVE",
-      avatarStorageId: null,
-      avatarUrl: "",
-      disabledAt: null,
-      disabledReason: "",
-      doneCount: 12,
-      earlyBird: true,
-      earlyBirdQuota: 10,
-      earlyBirdUsed: 2,
-      intro: "三年养宠经验，细致耐心",
-      locationUpdatedAt: now,
-      maxDogWeightKg: 20,
-      name: "周同学",
-      openId: "openid_seed_student_01",
-      ownerVerified: true,
-      phoneMask: "139****9002",
-      rating: 4.9,
-      school: "北京大学",
-      serviceGeohash4: encodeGeohash(39.9929, 116.3059, 4),
-      serviceGeohash5: encodeGeohash(39.9929, 116.3059, 5),
-      serviceLatitude: 39.9929,
-      serviceLongitude: 116.3059,
-      serviceRadiusKm: 5,
-      sitterLocationActive: true,
-      studentStatus: "VERIFIED",
-      studentVerified: true,
-      updatedAt: now,
-      verificationExpiresAt: now + 180 * dayMs,
-    });
+    const studentId = await ctx.db.insert(
+      "users",
+      makeUser(now, {
+        acceptedCategories: ["FEEDING", "WALKING"],
+        doneCount: 12,
+        earlyBird: true,
+        earlyBirdUsed: 2,
+        intro: "三年养宠经验，细致耐心",
+        maxDogWeightKg: 20,
+        name: "周同学",
+        openId: "openid_seed_student_01",
+        ownerVerified: true,
+        phoneMask: "139****9002",
+        rating: 4.9,
+        school: "北京大学",
+        serviceGeohash4: studentGeo.geohash4,
+        serviceGeohash5: studentGeo.geohash5,
+        serviceLatitude: 39.9929,
+        serviceLongitude: 116.3059,
+        sitterLocationActive: true,
+        studentStatus: "VERIFIED",
+        studentVerified: true,
+        verificationExpiresAt: now + 180 * dayMs,
+      }),
+    );
 
     await ctx.db.insert("userSessions", {
       expiresAt: now + 7 * dayMs,
@@ -251,83 +387,46 @@ export const seedAdminScenario = testingTriggerMutation({
       },
     );
 
-    const biddingTaskId = await ctx.db.insert("tasks", {
-      addressMasked: "海淀区中关村北大街***",
-      bidDeadlineAt: now + 6 * hourMs,
-      budgetFen: 12000,
-      community: "朗润园",
-      dogWeightKg: null,
-      geohash4: encodeGeohash(39.995, 116.31, 4),
-      geohash5: encodeGeohash(39.995, 116.31, 5),
-      latitude: 39.995,
-      longitude: 116.31,
-      mode: "bid",
-      note: "需要拍照反馈喂食情况",
-      orderId: null,
-      ownerId,
-      petId,
-      petSnapshot: "糯米（英短蓝猫）",
-      priceFen: 12000,
-      serviceCategory: "FEEDING",
-      serviceDate: getShanghaiDateString(now + 2 * dayMs),
-      startAt: now + 2 * dayMs,
-      status: "BIDDING",
-      timeWindow: "10:00-12:00",
-      visitDays: 2,
-      walkDurationMin: null,
-    });
+    const biddingTaskId = await ctx.db.insert(
+      "tasks",
+      makeTask(ownerId, petId, 39.995, 116.31, now + 2 * dayMs, {
+        addressMasked: "海淀区中关村北大街***",
+        bidDeadlineAt: now + 6 * hourMs,
+        budgetFen: 12000,
+        community: "朗润园",
+        mode: "bid",
+        note: "需要拍照反馈喂食情况",
+        status: "BIDDING",
+        timeWindow: "10:00-12:00",
+        visitDays: 2,
+      }),
+    );
 
-    const bookedTaskId = await ctx.db.insert("tasks", {
-      addressMasked: "海淀区颐和园路***",
-      bidDeadlineAt: now - hourMs,
-      budgetFen: 10000,
-      community: "燕园社区",
-      dogWeightKg: null,
-      geohash4: encodeGeohash(39.99, 116.308, 4),
-      geohash5: encodeGeohash(39.99, 116.308, 5),
-      latitude: 39.99,
-      longitude: 116.308,
-      mode: "fixed",
-      note: "每日换水铲屎",
-      orderId: null,
-      ownerId,
-      petId,
-      petSnapshot: "糯米（英短蓝猫）",
-      priceFen: 10000,
-      serviceCategory: "FEEDING",
-      serviceDate: getShanghaiDateString(now + 3 * dayMs),
-      startAt: now + 3 * dayMs,
-      status: "BOOKED",
-      timeWindow: "14:00-16:00",
-      visitDays: 1,
-      walkDurationMin: null,
-    });
+    const bookedTaskId = await ctx.db.insert(
+      "tasks",
+      makeTask(ownerId, petId, 39.99, 116.308, now + 3 * dayMs, {
+        addressMasked: "海淀区颐和园路***",
+        bidDeadlineAt: now - hourMs,
+        budgetFen: 10000,
+        community: "燕园社区",
+        note: "每日换水铲屎",
+        status: "BOOKED",
+        timeWindow: "14:00-16:00",
+      }),
+    );
 
-    const refundOrderId = await ctx.db.insert("orders", {
-      amountFen: 10600,
-      baseAmountFen: 10000,
-      checkInAt: null,
-      community: "燕园社区",
-      completedAt: null,
-      confirmedAt: null,
-      feeFen: 2100,
-      ownerFeeFen: 600,
-      ownerId,
-      paidAt: now - 3 * hourMs,
-      petId,
-      ratingStars: null,
-      serviceCategory: "FEEDING",
-      serviceDate: getShanghaiDateString(now + 3 * dayMs),
-      sitterFeeFen: 1500,
-      status: "PAID",
-      studentFen: 8500,
-      studentId,
-      taskId: bookedTaskId,
-      timeWindow: "14:00-16:00",
-    });
+    const refundOrderId = await ctx.db.insert(
+      "orders",
+      makeOrder(bookedTaskId, ownerId, studentId, petId, 10000, {
+        community: "燕园社区",
+        paidAt: now - 3 * hourMs,
+        serviceDate: getShanghaiDateString(now + 3 * dayMs),
+        status: "PAID",
+        timeWindow: "14:00-16:00",
+      }),
+    );
 
     await ctx.db.patch("tasks", bookedTaskId, { orderId: refundOrderId });
-
     await ctx.db.insert("studentSlots", {
       orderId: refundOrderId,
       slotAt: now + 3 * dayMs,
@@ -360,54 +459,31 @@ export const seedAdminScenario = testingTriggerMutation({
       updatedAt: now - hourMs,
     });
 
-    const disputedTaskId = await ctx.db.insert("tasks", {
-      addressMasked: "海淀区成府路***",
-      bidDeadlineAt: now - 2 * dayMs,
-      budgetFen: 15000,
-      community: "清华西门小区",
-      dogWeightKg: null,
-      geohash4: encodeGeohash(40.0, 116.32, 4),
-      geohash5: encodeGeohash(40.0, 116.32, 5),
-      latitude: 40.0,
-      longitude: 116.32,
-      mode: "fixed",
-      note: "周末上门喂猫",
-      orderId: null,
-      ownerId,
-      petId,
-      petSnapshot: "糯米（英短蓝猫）",
-      priceFen: 15000,
-      serviceCategory: "FEEDING",
-      serviceDate: getShanghaiDateString(now - dayMs),
-      startAt: now - dayMs,
-      status: "DISPUTED",
-      timeWindow: "09:00-11:00",
-      visitDays: 1,
-      walkDurationMin: null,
-    });
+    const disputedTaskId = await ctx.db.insert(
+      "tasks",
+      makeTask(ownerId, petId, 40.0, 116.32, now - dayMs, {
+        addressMasked: "海淀区成府路***",
+        bidDeadlineAt: now - 2 * dayMs,
+        budgetFen: 15000,
+        community: "清华西门小区",
+        note: "周末上门喂猫",
+        status: "DISPUTED",
+        timeWindow: "09:00-11:00",
+      }),
+    );
 
-    const disputedOrderId = await ctx.db.insert("orders", {
-      amountFen: 15900,
-      baseAmountFen: 15000,
-      checkInAt: now - dayMs,
-      community: "清华西门小区",
-      completedAt: now - 12 * hourMs,
-      confirmedAt: null,
-      feeFen: 3150,
-      ownerFeeFen: 900,
-      ownerId,
-      paidAt: now - 2 * dayMs,
-      petId,
-      ratingStars: null,
-      serviceCategory: "FEEDING",
-      serviceDate: getShanghaiDateString(now - dayMs),
-      sitterFeeFen: 2250,
-      status: "DISPUTED",
-      studentFen: 12750,
-      studentId,
-      taskId: disputedTaskId,
-      timeWindow: "09:00-11:00",
-    });
+    const disputedOrderId = await ctx.db.insert(
+      "orders",
+      makeOrder(disputedTaskId, ownerId, studentId, petId, 15000, {
+        checkInAt: now - dayMs,
+        community: "清华西门小区",
+        completedAt: now - 12 * hourMs,
+        paidAt: now - 2 * dayMs,
+        serviceDate: getShanghaiDateString(now - dayMs),
+        status: "DISPUTED",
+        timeWindow: "09:00-11:00",
+      }),
+    );
 
     await ctx.db.patch("tasks", disputedTaskId, { orderId: disputedOrderId });
 
@@ -428,125 +504,66 @@ export const seedAdminScenario = testingTriggerMutation({
       taskId: disputedTaskId,
     });
 
-    const heldSettlementId = await ctx.db.insert("settlementRecords", {
-      baseAmountFen: 15000,
-      channel: "MANUAL_LEDGER",
-      channelOrderId: "",
-      earlyBirdApplied: false,
-      eligibleAt: null,
-      holdReason: "订单存在进行中争议",
-      lastError: "",
-      orderId: disputedOrderId,
-      outOrderNo: `zooS_${disputedOrderId}`,
-      ownerFeeFen: 900,
-      ownerPayFen: 15900,
-      platformRevenueFen: 3150,
-      settledAt: null,
-      sitterFeeFen: 2250,
-      sitterId: studentId,
-      sitterPayoutFen: 12750,
-      status: "ON_HOLD",
-      taskId: disputedTaskId,
-      updatedAt: now - 6 * hourMs,
-      withdrawalId: null,
-    });
+    const heldSettlementId = await ctx.db.insert(
+      "settlementRecords",
+      makeSettlement(disputedTaskId, disputedOrderId, studentId, 15000, {
+        holdReason: "订单存在进行中争议",
+        outOrderNo: `zooS_${disputedOrderId}`,
+        status: "ON_HOLD",
+        updatedAt: now - 6 * hourMs,
+      }),
+    );
 
-    const completedTaskId = await ctx.db.insert("tasks", {
-      addressMasked: "海淀区万柳***",
-      bidDeadlineAt: now - 4 * dayMs,
-      budgetFen: 20000,
-      community: "万柳书院",
-      dogWeightKg: null,
-      geohash4: encodeGeohash(39.96, 116.29, 4),
-      geohash5: encodeGeohash(39.96, 116.29, 5),
-      latitude: 39.96,
-      longitude: 116.29,
-      mode: "fixed",
-      note: "常规喂养",
-      orderId: null,
-      ownerId,
-      petId,
-      petSnapshot: "糯米（英短蓝猫）",
-      priceFen: 20000,
-      serviceCategory: "FEEDING",
-      serviceDate: getShanghaiDateString(now - 3 * dayMs),
-      startAt: now - 3 * dayMs,
-      status: "COMPLETED",
-      timeWindow: "16:00-18:00",
-      visitDays: 1,
-      walkDurationMin: null,
-    });
+    const completedTaskId = await ctx.db.insert(
+      "tasks",
+      makeTask(ownerId, petId, 39.96, 116.29, now - 3 * dayMs, {
+        addressMasked: "海淀区万柳***",
+        bidDeadlineAt: now - 4 * dayMs,
+        budgetFen: 20000,
+        community: "万柳书院",
+        note: "常规喂养",
+        status: "COMPLETED",
+        timeWindow: "16:00-18:00",
+      }),
+    );
 
-    const completedOrderId = await ctx.db.insert("orders", {
-      amountFen: 21200,
-      baseAmountFen: 20000,
-      checkInAt: now - 3 * dayMs,
-      community: "万柳书院",
-      completedAt: now - 2 * dayMs,
-      confirmedAt: now - 2 * dayMs,
-      feeFen: 4200,
-      ownerFeeFen: 1200,
-      ownerId,
-      paidAt: now - 4 * dayMs,
-      petId,
-      ratingStars: 5,
-      serviceCategory: "FEEDING",
-      serviceDate: getShanghaiDateString(now - 3 * dayMs),
-      sitterFeeFen: 3000,
-      status: "COMPLETED",
-      studentFen: 17000,
-      studentId,
-      taskId: completedTaskId,
-      timeWindow: "16:00-18:00",
-    });
+    const completedOrderId = await ctx.db.insert(
+      "orders",
+      makeOrder(completedTaskId, ownerId, studentId, petId, 20000, {
+        checkInAt: now - 3 * dayMs,
+        community: "万柳书院",
+        completedAt: now - 2 * dayMs,
+        confirmedAt: now - 2 * dayMs,
+        paidAt: now - 4 * dayMs,
+        ratingStars: 5,
+        serviceDate: getShanghaiDateString(now - 3 * dayMs),
+        status: "COMPLETED",
+        timeWindow: "16:00-18:00",
+      }),
+    );
 
     await ctx.db.patch("tasks", completedTaskId, { orderId: completedOrderId });
 
-    const eligibleSettlementId = await ctx.db.insert("settlementRecords", {
-      baseAmountFen: 20000,
-      channel: "MANUAL_LEDGER",
-      channelOrderId: "",
-      earlyBirdApplied: false,
-      eligibleAt: now - dayMs,
-      holdReason: "",
-      lastError: "",
-      orderId: completedOrderId,
-      outOrderNo: `zooS_${completedOrderId}`,
-      ownerFeeFen: 1200,
-      ownerPayFen: 21200,
-      platformRevenueFen: 4200,
-      settledAt: null,
-      sitterFeeFen: 3000,
-      sitterId: studentId,
-      sitterPayoutFen: 17000,
-      status: "ELIGIBLE",
-      taskId: completedTaskId,
-      updatedAt: now - dayMs,
-      withdrawalId: null,
-    });
+    const eligibleSettlementId = await ctx.db.insert(
+      "settlementRecords",
+      makeSettlement(completedTaskId, completedOrderId, studentId, 20000, {
+        eligibleAt: now - dayMs,
+        outOrderNo: `zooS_${completedOrderId}`,
+        status: "ELIGIBLE",
+        updatedAt: now - dayMs,
+      }),
+    );
 
-    const withdrawalSettlementId = await ctx.db.insert("settlementRecords", {
-      baseAmountFen: 10000,
-      channel: "WECHAT_CHANGE",
-      channelOrderId: "",
-      earlyBirdApplied: false,
-      eligibleAt: now - 2 * dayMs,
-      holdReason: "",
-      lastError: "",
-      orderId: completedOrderId,
-      outOrderNo: `zooS_${completedOrderId}_w`,
-      ownerFeeFen: 600,
-      ownerPayFen: 10600,
-      platformRevenueFen: 2100,
-      settledAt: null,
-      sitterFeeFen: 1500,
-      sitterId: studentId,
-      sitterPayoutFen: 8500,
-      status: "PROCESSING",
-      taskId: completedTaskId,
-      updatedAt: now - hourMs,
-      withdrawalId: null,
-    });
+    const withdrawalSettlementId = await ctx.db.insert(
+      "settlementRecords",
+      makeSettlement(completedTaskId, completedOrderId, studentId, 10000, {
+        channel: "WECHAT_CHANGE",
+        eligibleAt: now - 2 * dayMs,
+        outOrderNo: `zooS_${completedOrderId}_w`,
+        status: "PROCESSING",
+        updatedAt: now - hourMs,
+      }),
+    );
 
     const withdrawalId = await ctx.db.insert("withdrawalRequests", {
       amountFen: 8500,

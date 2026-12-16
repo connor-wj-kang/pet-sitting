@@ -1,3 +1,4 @@
+import type { WorkId } from "@convex-dev/workpool";
 import type { FunctionReference } from "convex/server";
 
 import { getFunctionName } from "convex/server";
@@ -17,12 +18,6 @@ import {
 } from "./actions";
 import { dispatchSubscribeNotification } from "./dispatch";
 import { buildOrderStatusPayload, DEFAULT_SUBSCRIBE_TEMPLATES } from "./model";
-
-const jsonResponse = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), {
-    headers: { "Content-Type": "application/json" },
-    status,
-  });
 
 const createMockActionCtx = (options: {
   cachedToken?: null | { accessToken: string; expiresAt: number };
@@ -93,6 +88,7 @@ const createMockActionCtx = (options: {
 
 const DELIVERY_ID = "delivery_test_1" as Id<"notificationDeliveries">;
 const USER_ID = "user_test_1" as Id<"users">;
+const MOCK_WORK_ID = "work_notif_1" as WorkId;
 
 const BASE_CONFIG = {
   apiBaseUrl: "https://wx.mock",
@@ -185,16 +181,16 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
       const url = String(input);
 
       if (url.includes("/cgi-bin/token")) {
-        return jsonResponse({ access_token: "new_tok", expires_in: 7200 });
+        return Response.json({ access_token: "new_tok", expires_in: 7200 });
       }
 
       sendCalls += 1;
 
       if (sendCalls === 1) {
-        return jsonResponse({ errcode: 40001, errmsg: "invalid credential" });
+        return Response.json({ errcode: 40001, errmsg: "invalid credential" });
       }
 
-      return jsonResponse({ errcode: 0, errmsg: "ok" });
+      return Response.json({ errcode: 0, errmsg: "ok" });
     });
 
     const result = await sendWeChatSubscribeMessage(
@@ -237,10 +233,10 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
         now,
         vi.fn(async (input) => {
           if (String(input).includes("/cgi-bin/token")) {
-            return jsonResponse({ access_token: "new_tok", expires_in: 7200 });
+            return Response.json({ access_token: "new_tok", expires_in: 7200 });
           }
 
-          return jsonResponse({ errcode: 42001, errmsg: "expired" });
+          return Response.json({ errcode: 42001, errmsg: "expired" });
         }),
       ),
     ).resolves.toEqual({ errcode: 42001, errmsg: "expired" });
@@ -260,7 +256,7 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
           templateId: SAMPLE_DELIVERY.templateId,
         },
         now,
-        vi.fn(async () => jsonResponse({}, 500)),
+        vi.fn(async () => Response.json({}, { status: 500 })),
       ),
     ).rejects.toThrow("HTTP 500");
 
@@ -279,12 +275,12 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
           templateId: SAMPLE_DELIVERY.templateId,
         },
         now,
-        vi.fn(async () => jsonResponse([])),
+        vi.fn(async () => Response.json([])),
       ),
     ).rejects.toThrow("not an object");
   });
 
-  test("runDeliverSubscribeMessage handles all delivery outcomes and retries", async () => {
+  test("runDeliverSubscribeMessage handles all delivery outcomes and delegates transient failures to Workpool retries", async () => {
     const now = Date.UTC(2026, 11, 12, 9, 0, 0);
 
     const { ctx: missingCtx } = createMockActionCtx({ delivery: null });
@@ -358,7 +354,7 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
       await runDeliverSubscribeMessage(okCtx, {
         config: BASE_CONFIG,
         deliveryId: DELIVERY_ID,
-        fetchFn: vi.fn(async () => jsonResponse({ errcode: 0, errmsg: "ok" })),
+        fetchFn: vi.fn(async () => Response.json({ errcode: 0, errmsg: "ok" })),
         nowMs: now,
       }),
     ).toEqual({ errcode: 0, errmsg: "ok", status: "SENT" });
@@ -374,7 +370,7 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
         config: BASE_CONFIG,
         deliveryId: DELIVERY_ID,
         fetchFn: vi.fn(async () =>
-          jsonResponse({ errcode: 43101, errmsg: "user refuse" }),
+          Response.json({ errcode: 43101, errmsg: "user refuse" }),
         ),
         nowMs: now,
       }),
@@ -394,7 +390,7 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
         config: BASE_CONFIG,
         deliveryId: DELIVERY_ID,
         fetchFn: vi.fn(async () =>
-          jsonResponse({ errcode: 47003, errmsg: "argument invalid" }),
+          Response.json({ errcode: 47003, errmsg: "argument invalid" }),
         ),
         nowMs: now,
       }),
@@ -404,21 +400,23 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
       status: "FAILED",
     });
 
-    const { ctx: retryErrCtx } = createMockActionCtx({
-      cachedToken: { accessToken: "tok", expiresAt: now + 3_600_000 },
-      delivery: SAMPLE_DELIVERY,
-    });
+    const { ctx: retryErrCtx, mutationCalls: retryMutations } =
+      createMockActionCtx({
+        cachedToken: { accessToken: "tok", expiresAt: now + 3_600_000 },
+        delivery: SAMPLE_DELIVERY,
+      });
 
     await expect(
       runDeliverSubscribeMessage(retryErrCtx, {
         config: BASE_CONFIG,
         deliveryId: DELIVERY_ID,
         fetchFn: vi.fn(async () =>
-          jsonResponse({ errcode: -1, errmsg: "system busy" }),
+          Response.json({ errcode: -1, errmsg: "system busy" }),
         ),
         nowMs: now,
       }),
     ).rejects.toThrow("retryable error -1");
+    expect(retryMutations).toHaveLength(0);
 
     const { ctx: netErrCtx, mutationCalls: netMutations } = createMockActionCtx(
       {
@@ -437,13 +435,10 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
         nowMs: now,
       }),
     ).rejects.toThrow("socket timeout");
-    expect(netMutations[0]?.args).toMatchObject({
-      errmsg: "socket timeout",
-      status: "FAILED",
-    });
+    expect(netMutations).toHaveLength(0);
   });
 
-  test("executes deliverSubscribeMessage V8 internalAction end-to-end with convex-test", async () => {
+  test("executes deliverSubscribeMessage and onDeliveryComplete terminal failure recording end-to-end", async () => {
     const now = Date.UTC(2026, 11, 12, 10, 0, 0);
 
     vi.setSystemTime(now);
@@ -453,6 +448,13 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
       user: { name: "订阅测试用户", openId: "wx_real_openid_e2e" },
     });
 
+    await t.mutation(internal.notifications.ops.recordSubscriptions, {
+      now,
+      results: {
+        [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept",
+      },
+      userId,
+    });
     await t.mutation(internal.notifications.ops.recordSubscriptions, {
       now,
       results: {
@@ -477,8 +479,24 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
       });
     });
 
-    if (deliveryId === null) {
-      throw new Error("Expected deliveryId");
+    const failedDeliveryId = await t.run(async (ctx) => {
+      return await dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_CHECKED_IN",
+        now,
+        page: "pages/owner/order/index?id=order_fail",
+        payload: buildOrderStatusPayload({
+          hint: "重试失败测试",
+          now,
+          serviceName: "上门喂养",
+          status: "已上门签到",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId,
+      });
+    });
+
+    if (deliveryId === null || failedDeliveryId === null) {
+      throw new Error("Expected delivery IDs");
     }
 
     await t.run(async (ctx) => {
@@ -492,10 +510,10 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
       "fetch",
       vi.fn(async (url: string | URL) => {
         if (String(url).includes("/cgi-bin/token")) {
-          return jsonResponse({ access_token: "e2e_tok", expires_in: 7200 });
+          return Response.json({ access_token: "e2e_tok", expires_in: 7200 });
         }
 
-        return jsonResponse({ errcode: 0, errmsg: "ok" });
+        return Response.json({ errcode: 0, errmsg: "ok" });
       }),
     );
 
@@ -510,10 +528,63 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
       status: "SENT",
     });
 
-    const deliveryRow = await t.run(async (ctx) => {
-      return await ctx.db.get("notificationDeliveries", deliveryId);
+    await t.mutation(internal.notifications.ops.onDeliveryComplete, {
+      context: { deliveryId },
+      result: { kind: "success", returnValue: outcome },
+      workId: MOCK_WORK_ID,
+    });
+    await t.mutation(internal.notifications.ops.onDeliveryComplete, {
+      context: { deliveryId: failedDeliveryId },
+      result: { kind: "canceled" },
+      workId: MOCK_WORK_ID,
     });
 
-    expect(deliveryRow?.status).toBe("SENT");
+    const queuedBeforeFailure = await t.run(async (ctx) => {
+      return await ctx.db.get("notificationDeliveries", failedDeliveryId);
+    });
+
+    expect(queuedBeforeFailure?.status).toBe("QUEUED");
+
+    await t.mutation(internal.notifications.ops.onDeliveryComplete, {
+      context: { deliveryId: failedDeliveryId },
+      result: {
+        error: "wechat subscribe retryable error 45009: freq limit",
+        kind: "failed",
+      },
+      workId: MOCK_WORK_ID,
+    });
+
+    const [sentRow, failedRow] = await t.run(async (ctx) => {
+      return await Promise.all([
+        ctx.db.get("notificationDeliveries", deliveryId),
+        ctx.db.get("notificationDeliveries", failedDeliveryId),
+      ]);
+    });
+
+    expect(sentRow?.status).toBe("SENT");
+    expect(failedRow).toMatchObject({
+      errcode: 45009,
+      errmsg: "wechat subscribe retryable error 45009: freq limit",
+      status: "FAILED",
+    });
+
+    await t.mutation(internal.notifications.ops.onDeliveryComplete, {
+      context: { deliveryId: failedDeliveryId },
+      result: {
+        error: "socket timeout",
+        kind: "failed",
+      },
+      workId: MOCK_WORK_ID,
+    });
+
+    const networkFailedRow = await t.run(async (ctx) => {
+      return await ctx.db.get("notificationDeliveries", failedDeliveryId);
+    });
+
+    expect(networkFailedRow).toMatchObject({
+      errcode: -1,
+      errmsg: "socket timeout",
+      status: "FAILED",
+    });
   });
 });

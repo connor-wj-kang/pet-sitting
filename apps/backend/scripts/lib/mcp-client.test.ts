@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { FetchLike } from "./mcp-client.ts";
 import type { McpConfig } from "./mcp-config.ts";
 
+import schema from "../../convex/schema.ts";
 import {
   buildOneoffQuerySource,
   createConvexReadOnlyClient,
+  SENSITIVE_PII_TABLE_NAMES,
 } from "./mcp-client.ts";
 
 const makeConfig = (overrides: Partial<McpConfig> = {}): McpConfig => ({
@@ -19,12 +21,6 @@ const makeConfig = (overrides: Partial<McpConfig> = {}): McpConfig => ({
   timeoutMs: 5000,
   ...overrides,
 });
-
-const jsonResponse = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), {
-    headers: { "Content-Type": "application/json" },
-    status,
-  });
 
 const readRequestUrl = (input: RequestInfo | URL): string => {
   if (typeof input === "string") {
@@ -41,6 +37,19 @@ const readRequestBody = (init?: RequestInit): string => {
 
   return init.body;
 };
+
+describe("SENSITIVE_PII_TABLE_NAMES", () => {
+  it("matches real tables declared in convex/schema.ts without drift", () => {
+    const schemaTables = new Set(Object.keys(schema.tables));
+    expect(SENSITIVE_PII_TABLE_NAMES.length).toBeGreaterThan(0);
+
+    for (const tableName of SENSITIVE_PII_TABLE_NAMES) {
+      expect(schemaTables.has(tableName), `schema.tables.${tableName}`).toBe(
+        true,
+      );
+    }
+  });
+});
 
 describe("buildOneoffQuerySource", () => {
   it("wraps simple inline expressions in a default query module", () => {
@@ -97,7 +106,7 @@ describe("createConvexReadOnlyClient", () => {
         return new Response("1.0.0-oss", { status: 200 });
       }
       if (url === "https://site.homepet.cn/v1/health") {
-        return jsonResponse({ status: "ok" });
+        return Response.json({ status: "ok" });
       }
       return new Response("not found", { status: 404 });
     });
@@ -166,7 +175,7 @@ describe("createConvexReadOnlyClient", () => {
       expect(headers.get("Authorization")).toBe("Convex test-admin-key");
 
       if (url.endsWith("/api/query")) {
-        return jsonResponse({
+        return Response.json({
           status: "success",
           value: {
             active: JSON.stringify({
@@ -176,7 +185,7 @@ describe("createConvexReadOnlyClient", () => {
         });
       }
       if (url.endsWith("/api/shapes2")) {
-        return jsonResponse({
+        return Response.json({
           leads: { type: "Object" },
           orders: { type: "Object" },
         });
@@ -216,7 +225,7 @@ describe("createConvexReadOnlyClient", () => {
         paginationOpts: { cursor: "c1", numItems: 1000 },
         table: "orders",
       });
-      return jsonResponse({
+      return Response.json({
         status: "success",
         value: {
           continueCursor: "c2",
@@ -252,7 +261,7 @@ describe("createConvexReadOnlyClient", () => {
     const optInClient = createConvexReadOnlyClient(
       makeConfig({ allowSensitiveTables: true }),
       vi.fn<FetchLike>(async () =>
-        jsonResponse({
+        Response.json({
           status: "success",
           value: { continueCursor: "c3", isDone: true, page: [] },
         }),
@@ -269,13 +278,13 @@ describe("createConvexReadOnlyClient", () => {
     const fetchMock = vi.fn<FetchLike>(async (_input, init) => {
       const parsed = JSON.parse(readRequestBody(init)) as { path: string };
       if (parsed.path === "health:check") {
-        return jsonResponse({
+        return Response.json({
           logLines: ["checked"],
           status: "success",
           value: { status: "ok" },
         });
       }
-      return jsonResponse({
+      return Response.json({
         errorMessage: "Function is a mutation, not a query",
         status: "error",
       });
@@ -300,7 +309,7 @@ describe("createConvexReadOnlyClient", () => {
     const fetchMock = vi.fn<FetchLike>(async (input, init) => {
       const url = readRequestUrl(input);
       if (url.endsWith("/api/query")) {
-        return jsonResponse({
+        return Response.json({
           status: "success",
           value: [{ identifier: "health.js:check", udfType: "Query" }],
         });
@@ -309,7 +318,7 @@ describe("createConvexReadOnlyClient", () => {
         componentId?: string;
       };
       expect(parsed.componentId).toBe("comp-1");
-      return jsonResponse({
+      return Response.json({
         logLines: ["ok"],
         status: "success",
         value: 42,
@@ -364,7 +373,7 @@ describe("createConvexReadOnlyClient", () => {
       },
     ];
     const fetchMock = vi.fn<FetchLike>(async () =>
-      jsonResponse({ entries, newCursor: 999 }),
+      Response.json({ entries, newCursor: 999 }),
     );
 
     const client = createConvexReadOnlyClient(makeConfig(), fetchMock);
@@ -395,7 +404,7 @@ describe("createConvexReadOnlyClient", () => {
 
   it("lists sorted environment variable names without ever returning values", async () => {
     const fetchMock = vi.fn<FetchLike>(async () =>
-      jsonResponse({
+      Response.json({
         status: "success",
         value: [
           { name: "Z_SECRET", value: "super-secret-z" },

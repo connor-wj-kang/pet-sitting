@@ -1,5 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { bytesToHex, encodeUtf8, hmacSha256Bytes, sha256Hex } from "./crypto";
 import {
   createPiiKeySet,
   decryptPii,
@@ -11,12 +12,9 @@ import {
 } from "./piiCrypto";
 import {
   bytesToBase64Url,
-  bytesToHex,
-  encodeUtf8,
   generateSessionToken,
   hashSessionToken,
   SESSION_TTL_MS,
-  sha256Hex,
 } from "./session";
 
 const HEX_KEY_A =
@@ -25,7 +23,11 @@ const HEX_KEY_B =
   "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 
 describe("lib/session and lib/piiCrypto", () => {
-  test("generates base64url session tokens and deterministic SHA-256 hashes", async () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test("generates base64url session tokens and deterministic SHA-256 / HMAC digests", async () => {
     expect(SESSION_TTL_MS).toBe(30 * 24 * 60 * 60 * 1000);
 
     const tokenA = generateSessionToken();
@@ -41,6 +43,13 @@ describe("lib/session and lib/piiCrypto", () => {
     expect(bytesToBase64Url(new Uint8Array([0xfb]))).toBe("-w");
     expect(bytesToHex(new Uint8Array([0, 15, 255]))).toBe("000fff");
     expect([...encodeUtf8("猫")]).toEqual([0xe7, 0x8c, 0xab]);
+
+    const hmacFromString = await hmacSha256Bytes(encodeUtf8("key"), "msg");
+    const hmacFromBytes = await hmacSha256Bytes(
+      encodeUtf8("key"),
+      encodeUtf8("msg"),
+    );
+    expect(bytesToHex(hmacFromString)).toBe(bytesToHex(hmacFromBytes));
   });
 
   test("parses hex, standard base64, base64url, and raw 32-byte keys", () => {
@@ -108,7 +117,28 @@ describe("lib/session and lib/piiCrypto", () => {
     expect(digest1).not.toBe(digestOtherKey);
   });
 
-  test("returns null when PII_ENCRYPTION_KEY env var is unset", async () => {
+  test("caches getConfiguredPiiKeySet per env key pair and invalidates on env changes", async () => {
+    expect(await getConfiguredPiiKeySet()).toBeNull();
+
+    vi.stubEnv("PII_ENCRYPTION_KEY", HEX_KEY_A);
+    vi.stubEnv("PII_HASH_KEY", "");
+
+    const first = await getConfiguredPiiKeySet();
+    const second = await getConfiguredPiiKeySet();
+
+    expect(first).not.toBeNull();
+    expect(second).toBe(first);
+
+    vi.stubEnv("PII_HASH_KEY", HEX_KEY_B);
+    const rotatedHash = await getConfiguredPiiKeySet();
+
+    expect(rotatedHash).not.toBeNull();
+    expect(rotatedHash).not.toBe(first);
+
+    vi.stubEnv("PII_ENCRYPTION_KEY", "invalid-short-key");
+    await expect(getConfiguredPiiKeySet()).rejects.toThrow();
+
+    vi.stubEnv("PII_ENCRYPTION_KEY", "");
     expect(await getConfiguredPiiKeySet()).toBeNull();
   });
 });

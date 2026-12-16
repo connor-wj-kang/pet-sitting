@@ -1,21 +1,22 @@
+import { literals } from "convex-helpers/validators";
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-export const paymentStatusValidator = v.union(
-  v.literal("CLOSED"),
-  v.literal("FAILED"),
-  v.literal("PAID"),
-  v.literal("PAID_LATE"),
-  v.literal("PREPARED"),
-  v.literal("PREPARING"),
+export const paymentStatusValidator = literals(
+  "CLOSED",
+  "FAILED",
+  "PAID",
+  "PAID_LATE",
+  "PREPARED",
+  "PREPARING",
 );
 
-export const refundStatusValidator = v.union(
-  v.literal("FAILED"),
-  v.literal("PROCESSING"),
-  v.literal("REJECTED"),
-  v.literal("REQUESTED"),
-  v.literal("SUCCESS"),
+export const refundStatusValidator = literals(
+  "FAILED",
+  "PROCESSING",
+  "REJECTED",
+  "REQUESTED",
+  "SUCCESS",
 );
 
 export const paymentsTable = defineTable({
@@ -23,7 +24,7 @@ export const paymentsTable = defineTable({
   lastError: v.string(),
   orderId: v.id("orders"),
   outTradeNo: v.string(),
-  paidAt: v.union(v.number(), v.null()),
+  paidAt: v.nullable(v.number()),
   prepayId: v.optional(v.string()),
   status: paymentStatusValidator,
   updatedAt: v.number(),
@@ -43,7 +44,7 @@ export const refundsTable = defineTable({
   requestedBy: v.id("users"),
   reviewedBy: v.string(),
   status: refundStatusValidator,
-  succeededAt: v.union(v.number(), v.null()),
+  succeededAt: v.nullable(v.number()),
   totalFen: v.number(),
   updatedAt: v.number(),
   wechatRefundId: v.optional(v.string()),

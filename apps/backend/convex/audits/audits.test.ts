@@ -1,28 +1,14 @@
-import { ConvexError } from "convex/values";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { api } from "../_generated/api";
 import { recordAuditLog } from "../lib/audit";
-import { createTestConvex, signUpTestAdmin } from "../test.setup";
-
-const expectConvexError = async (
-  promise: Promise<unknown>,
-  expected: { code: string; message: string },
-): Promise<void> => {
-  try {
-    await promise;
-    expect.unreachable("Expected ConvexError to be thrown");
-  } catch (error) {
-    expect(error).toBeInstanceOf(ConvexError);
-    expect((error as ConvexError<typeof expected>).data).toEqual(expected);
-  }
-};
+import {
+  createTestConvex,
+  expectConvexError,
+  signUpTestAdmin,
+} from "../test.setup";
 
 describe("audits", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   test("requires admin authentication for audits.admin.list", async () => {
     const t = createTestConvex();
 
@@ -38,11 +24,9 @@ describe("audits", () => {
   });
 
   test("filters audit logs by action, resourceType, and search with newest-first pagination", async () => {
-    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-09T01:00:00.000Z"));
     const t = createTestConvex();
     const { asAdmin } = await signUpTestAdmin(t);
-
-    vi.setSystemTime(new Date("2026-12-09T01:00:00.000Z"));
     await t.run(async (ctx) => {
       await recordAuditLog(ctx, {
         action: "USER_DISABLED",

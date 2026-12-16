@@ -2,10 +2,11 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { PetView } from "./validators";
 
+import { getDocByRawIdOrThrow } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { charLength } from "../../lib/text";
 import { resolveMediaUrl, resolveOwnedStorageId } from "../../uploads/model";
-import { getUserOrThrow } from "./profile";
+import { getUserOrThrow, resolveUpdatedOwnedMedia } from "./profile";
 
 const DEFAULT_CAT_IMAGE = "/assets/pets/cat.jpg";
 const DEFAULT_DOG_IMAGE = "/assets/pets/dog.jpg";
@@ -120,17 +121,12 @@ const getOwnedPetOrThrow = async (
   rawPetId: string,
   ownerId: Id<"users">,
 ): Promise<Doc<"pets">> => {
-  const normalizedId = ctx.db.normalizeId("pets", rawPetId.trim());
-
-  if (normalizedId === null) {
-    throw createAppError("NOT_FOUND", "宠物名片不存在");
-  }
-
-  const pet = await ctx.db.get("pets", normalizedId);
-
-  if (!pet) {
-    throw createAppError("NOT_FOUND", "宠物名片不存在");
-  }
+  const pet = await getDocByRawIdOrThrow(
+    ctx,
+    "pets",
+    rawPetId,
+    "宠物名片不存在",
+  );
 
   if (pet.ownerId !== ownerId) {
     throw createAppError("FORBIDDEN", "无权查看或编辑该宠物名片");
@@ -279,28 +275,16 @@ export const updatePetTx = async (
       imageUrl = defaultImage;
     }
   } else {
-    const trimmedImage = params.image.trim();
-
-    if (trimmedImage.length === 0) {
-      imageStorageId = null;
-      imageUrl = defaultImage;
-    } else {
-      const currentStorageUrl =
-        imageStorageId !== null
-          ? await ctx.storage.getUrl(imageStorageId)
-          : null;
-
-      if (currentStorageUrl === null || trimmedImage !== currentStorageUrl) {
-        const resolved = await resolveOwnedStorageId(
-          ctx,
-          trimmedImage,
-          params.ownerId,
-          { allowAssetPaths: true },
-        );
-        imageStorageId = resolved.storageId;
-        imageUrl = resolved.fallbackUrl;
-      }
-    }
+    const resolved = await resolveUpdatedOwnedMedia(ctx, {
+      currentStorageId: imageStorageId,
+      currentUrl: imageUrl,
+      emptyFallbackUrl: defaultImage,
+      options: { allowAssetPaths: true },
+      ownerId: params.ownerId,
+      rawRef: params.image,
+    });
+    imageStorageId = resolved.storageId;
+    imageUrl = resolved.fallbackUrl;
   }
 
   const isNoOp =

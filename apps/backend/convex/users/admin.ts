@@ -55,7 +55,7 @@ export const get = adminQuery({
 
     return await hydrateAdminUser(ctx, user);
   },
-  returns: v.union(adminUserItemValidator, v.null()),
+  returns: v.nullable(adminUserItemValidator),
 });
 
 export const updateStatus = adminMutation({

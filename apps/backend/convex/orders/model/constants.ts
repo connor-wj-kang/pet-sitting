@@ -3,15 +3,13 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { PiiKeySet } from "../../lib/piiCrypto";
 
 import { env } from "../../_generated/server";
+import { getDocByRawIdOrThrow } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
-import {
-  DEFAULT_DISPATCH_RADIUS_KM,
-  MAX_DISPATCH_RADIUS_KM,
-} from "../../lib/geo";
-import { decryptPii, encryptPii } from "../../lib/piiCrypto";
+import { encryptPii } from "../../lib/piiCrypto";
 import { normalizeTrimmed } from "../../lib/text";
 import { toIsoString } from "../../lib/time";
 
+export type BidStatus = Doc<"bids">["status"];
 export type OrderStatus = Doc<"orders">["status"];
 export type ServiceCategory = Doc<"tasks">["serviceCategory"];
 export type TaskStatus = Doc<"tasks">["status"];
@@ -83,7 +81,6 @@ export const MAX_PHOTOS_PER_COMPLETE = 9;
 export const MAX_REVIEW_COMMENT_CHARS = 500;
 export const MAX_USER_AGENT_CHARS = 300;
 export const MAX_VISIT_DAYS = 7;
-export const MAX_WALK_DOG_WEIGHT_KG = 15;
 export const MIN_ADVANCE_HOURS = 6;
 export const MIN_BID_FEN = 2000;
 export const MIN_PHOTOS_PER_COMPLETE = 2;
@@ -110,8 +107,6 @@ export const ORDER_TO_TASK_STATUS: Record<OrderStatus, TaskStatus> = {
 };
 export const PAYMENT_TIMEOUT_MINUTES = 10;
 export const PAYMENT_TIMEOUT_MS = PAYMENT_TIMEOUT_MINUTES * MINUTE_MS;
-export const PII_SCOPE_ADDRESS_DETAIL = "owner_addresses.detail";
-export const PII_SCOPE_ADDRESS_NAME = "owner_addresses.location_name";
 export const PII_SCOPE_TASK_ADDRESS = "tasks.address_detail";
 export const PII_SCOPE_TASK_LOCATION = "tasks.location_name";
 export const REOPEN_BID_DURATION_MS = 30 * MINUTE_MS;
@@ -152,36 +147,6 @@ export const setIfIso = <K extends string>(
   }
 };
 
-export const setIfPositive = <K extends string>(
-  target: Partial<Record<K, number>>,
-  key: K,
-  value: null | number | undefined,
-): void => {
-  if (value !== null && value !== undefined && value > 0) {
-    target[key] = value;
-  }
-};
-
-export const setIfNonZero = <K extends string>(
-  target: Partial<Record<K, number>>,
-  key: K,
-  value: null | number | undefined,
-): void => {
-  if (value !== null && value !== undefined && value !== 0) {
-    target[key] = value;
-  }
-};
-
-export const setIfNonEmptyList = <Item, K extends string>(
-  target: Partial<Record<K, Item[]>>,
-  key: K,
-  values: readonly Item[],
-): void => {
-  if (values.length > 0) {
-    target[key] = [...values];
-  }
-};
-
 export const nonEmptyStrings = (
   values: readonly string[] | undefined,
 ): string[] => {
@@ -216,112 +181,43 @@ export const isTaskMode = (value: string): value is Doc<"tasks">["mode"] => {
   return value === "bid" || value === "fixed" || value === "direct";
 };
 
-export const effectiveAcceptedCategories = (
-  user: Doc<"users">,
-): readonly ServiceCategory[] => {
-  return user.acceptedCategories.length > 0
-    ? user.acceptedCategories
-    : ["FEEDING", "WALKING"];
-};
-
-export const effectiveMaxDogWeight = (user: Doc<"users">): number => {
-  return user.maxDogWeightKg > 0 ? user.maxDogWeightKg : MAX_WALK_DOG_WEIGHT_KG;
-};
-
-export const effectiveServiceRadiusKm = (user: Doc<"users">): number => {
-  return user.serviceRadiusKm > 0 &&
-    user.serviceRadiusKm <= MAX_DISPATCH_RADIUS_KM
-    ? user.serviceRadiusKm
-    : DEFAULT_DISPATCH_RADIUS_KM;
-};
-
-export const getEffectiveStudentFields = (
-  user: Doc<"users">,
-  now: number,
-): {
-  studentStatus: Doc<"users">["studentStatus"];
-  studentVerified: boolean;
-} => {
-  if (
-    user.studentVerified &&
-    user.verificationExpiresAt !== null &&
-    user.verificationExpiresAt <= now
-  ) {
-    return {
-      studentStatus: "EXPIRED",
-      studentVerified: false,
-    };
-  }
-
-  return {
-    studentStatus: user.studentStatus,
-    studentVerified: user.studentVerified,
-  };
-};
-
-export const isStudentVerificationActive = (
-  user: Doc<"users">,
-  now: number,
-): boolean => {
-  if (!user.studentVerified || user.studentStatus !== "VERIFIED") {
-    return false;
-  }
-
-  if (user.verificationExpiresAt === null) {
-    return true;
-  }
-
-  return user.verificationExpiresAt > now;
-};
-
-export const computeSitterBadges = (
-  user: Doc<"users">,
-  now: number,
-): string[] => {
-  const badges: string[] = [];
-
-  if (user.ownerVerified) {
-    badges.push("IDENTITY_VERIFIED");
-  }
-
-  if (isStudentVerificationActive(user, now)) {
-    badges.push("COLLEGE_VERIFIED");
-  }
-
-  if (user.earlyBird && user.earlyBirdUsed < user.earlyBirdQuota) {
-    badges.push("EARLY_BIRD");
-  }
-
-  if (user.doneCount >= 20 && user.rating >= 4.8) {
-    badges.push("GOLD_SITTER");
-  }
-
-  return badges;
-};
-
-export const studentVerificationLabel = (
-  user: Doc<"users">,
-  now: number,
+export const extractPetName = (
+  task: null | Pick<Doc<"tasks">, "petSnapshot" | "petSnapshotObj"> | undefined,
 ): string => {
-  if (user.studentStatus === "PENDING") {
-    return "高校徽章审核中";
+  if (task === null || task === undefined) {
+    return "";
   }
 
-  if (user.studentStatus === "VERIFIED") {
-    return isStudentVerificationActive(user, now)
-      ? "实名+高校学籍徽章"
-      : "实名核验（高校徽章已过期）";
+  const objName = (task.petSnapshotObj?.name ?? "").trim();
+
+  if (objName.length > 0) {
+    return objName;
   }
 
-  if (user.studentStatus === "REJECTED" && user.ownerVerified) {
-    return "实名核验（高校徽章未通过）";
+  const raw = task.petSnapshot.trim();
+
+  if (raw.startsWith("{")) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+
+      if (
+        typeof parsed === "object" &&
+        parsed !== null &&
+        "name" in parsed &&
+        typeof parsed.name === "string"
+      ) {
+        const trimmed = parsed.name.trim();
+
+        if (trimmed.length > 0) {
+          return trimmed;
+        }
+      }
+    } catch {
+      return raw;
+    }
   }
 
-  if (user.studentStatus === "EXPIRED" && user.ownerVerified) {
-    return "实名核验（高校徽章已过期）";
-  }
-
-  return user.ownerVerified ? "实名认证可接单" : "待实名认证";
+  return raw;
 };
 
 export const isStrictFulfillment = (): boolean => {
@@ -417,55 +313,47 @@ export const releaseStudentSlotsTx = async (
   }
 };
 
-export const getUserOrThrow = async (
-  ctx: MutationCtx | QueryCtx,
-  userId: Id<"users">,
-): Promise<Doc<"users">> => {
-  const user = await ctx.db.get("users", userId);
+export const transitionOrderBidsTx = async (
+  ctx: MutationCtx,
+  taskId: Id<"tasks">,
+  fromStatuses: readonly BidStatus[],
+  nextStatus: BidStatus,
+  now: number,
+  options?: { excludeBidId?: Id<"bids"> },
+): Promise<void> => {
+  for (const status of fromStatuses) {
+    for await (const bid of ctx.db
+      .query("bids")
+      .withIndex("by_task_id_and_status", (q) =>
+        q.eq("taskId", taskId).eq("status", status),
+      )) {
+      if (
+        options?.excludeBidId !== undefined &&
+        bid._id === options.excludeBidId
+      ) {
+        continue;
+      }
 
-  if (user === null) {
-    throw createAppError("NOT_FOUND", "用户不存在");
+      await ctx.db.patch("bids", bid._id, {
+        status: nextStatus,
+        updatedAt: now,
+      });
+    }
   }
-
-  return user;
 };
 
 export const getTaskByRawIdOrThrow = async (
   ctx: MutationCtx | QueryCtx,
   rawTaskId: string,
 ): Promise<Doc<"tasks">> => {
-  const taskId = ctx.db.normalizeId("tasks", rawTaskId.trim());
-
-  if (taskId === null) {
-    throw createAppError("NOT_FOUND", "任务不存在");
-  }
-
-  const task = await ctx.db.get("tasks", taskId);
-
-  if (task === null) {
-    throw createAppError("NOT_FOUND", "任务不存在");
-  }
-
-  return task;
+  return await getDocByRawIdOrThrow(ctx, "tasks", rawTaskId, "任务不存在");
 };
 
 export const getOrderByRawIdOrThrow = async (
   ctx: MutationCtx | QueryCtx,
   rawOrderId: string,
 ): Promise<Doc<"orders">> => {
-  const orderId = ctx.db.normalizeId("orders", rawOrderId.trim());
-
-  if (orderId === null) {
-    throw createAppError("NOT_FOUND", "订单不存在");
-  }
-
-  const order = await ctx.db.get("orders", orderId);
-
-  if (order === null) {
-    throw createAppError("NOT_FOUND", "订单不存在");
-  }
-
-  return order;
+  return await getDocByRawIdOrThrow(ctx, "orders", rawOrderId, "订单不存在");
 };
 
 export const encryptField = async (
@@ -478,21 +366,4 @@ export const encryptField = async (
   }
 
   return await encryptPii(scope, plaintext, piiKeys);
-};
-
-export const loadDecryptedOwnerAddressDetail = async (
-  ctx: MutationCtx | QueryCtx,
-  ownerId: Id<"users">,
-  piiKeys: null | PiiKeySet,
-): Promise<null | string> => {
-  const row = await ctx.db
-    .query("ownerAddresses")
-    .withIndex("by_owner_id", (q) => q.eq("ownerId", ownerId))
-    .first();
-
-  if (row === null) {
-    return null;
-  }
-
-  return await decryptPii(PII_SCOPE_ADDRESS_DETAIL, row.detail, piiKeys);
 };

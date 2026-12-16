@@ -1,5 +1,6 @@
 import type { Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import type { PiiKeySet } from "../../lib/piiCrypto";
 import type { OwnerAddressView } from "./validators";
 
 import { createAppError } from "../../lib/errors";
@@ -11,8 +12,73 @@ import {
 } from "../../lib/piiCrypto";
 import { getUserOrThrow } from "./profile";
 
-const PII_SCOPE_ADDRESS_DETAIL = "owner_addresses.detail";
-const PII_SCOPE_ADDRESS_NAME = "owner_addresses.location_name";
+export const PII_SCOPE_ADDRESS_DETAIL = "owner_addresses.detail";
+export const PII_SCOPE_ADDRESS_NAME = "owner_addresses.location_name";
+
+export const loadDecryptedOwnerAddressDetail = async (
+  ctx: MutationCtx | QueryCtx,
+  ownerId: Id<"users">,
+  piiKeys: null | PiiKeySet,
+): Promise<null | string> => {
+  const row = await ctx.db
+    .query("ownerAddresses")
+    .withIndex("by_owner_id", (q) => q.eq("ownerId", ownerId))
+    .first();
+
+  if (row === null) {
+    return null;
+  }
+
+  return await decryptPii(PII_SCOPE_ADDRESS_DETAIL, row.detail, piiKeys);
+};
+
+export const upsertOwnerAddressRecordTx = async (
+  ctx: MutationCtx,
+  params: {
+    community: string;
+    detail: string;
+    latitude: number;
+    locationName: string;
+    longitude: number;
+    now: number;
+    ownerId: Id<"users">;
+    piiKeys?: null | PiiKeySet;
+  },
+): Promise<void> => {
+  const keySet =
+    params.piiKeys !== undefined
+      ? params.piiKeys
+      : await getConfiguredPiiKeySet();
+  const [encryptedDetail, encryptedLocationName] = await Promise.all([
+    keySet !== null && params.detail.length > 0
+      ? encryptPii(PII_SCOPE_ADDRESS_DETAIL, params.detail, keySet)
+      : Promise.resolve(params.detail),
+    keySet !== null && params.locationName.length > 0
+      ? encryptPii(PII_SCOPE_ADDRESS_NAME, params.locationName, keySet)
+      : Promise.resolve(params.locationName),
+  ]);
+
+  const existing = await ctx.db
+    .query("ownerAddresses")
+    .withIndex("by_owner_id", (q) => q.eq("ownerId", params.ownerId))
+    .first();
+
+  const record = {
+    community: params.community,
+    detail: encryptedDetail,
+    latitude: params.latitude,
+    locationName: encryptedLocationName,
+    longitude: params.longitude,
+    ownerId: params.ownerId,
+    updatedAt: params.now,
+  };
+
+  if (existing !== null) {
+    await ctx.db.patch("ownerAddresses", existing._id, record);
+  } else {
+    await ctx.db.insert("ownerAddresses", record);
+  }
+};
 
 export const getOwnerAddressForUser = async (
   ctx: MutationCtx | QueryCtx,
@@ -82,36 +148,15 @@ export const saveOwnerAddressTx = async (
     throw createAppError("VALIDATION_ERROR", "请先在地图中选择有效位置坐标");
   }
 
-  const keySet = await getConfiguredPiiKeySet();
-  const encryptedDetail =
-    keySet !== null
-      ? await encryptPii(PII_SCOPE_ADDRESS_DETAIL, detail, keySet)
-      : detail;
-  const encryptedLocationName =
-    keySet !== null
-      ? await encryptPii(PII_SCOPE_ADDRESS_NAME, locationName, keySet)
-      : locationName;
-
-  const existing = await ctx.db
-    .query("ownerAddresses")
-    .withIndex("by_owner_id", (q) => q.eq("ownerId", params.ownerId))
-    .unique();
-
-  const record = {
+  await upsertOwnerAddressRecordTx(ctx, {
     community,
-    detail: encryptedDetail,
+    detail,
     latitude: params.latitude,
-    locationName: encryptedLocationName,
+    locationName,
     longitude: params.longitude,
+    now: params.now,
     ownerId: params.ownerId,
-    updatedAt: params.now,
-  };
-
-  if (existing !== null) {
-    await ctx.db.patch("ownerAddresses", existing._id, record);
-  } else {
-    await ctx.db.insert("ownerAddresses", record);
-  }
+  });
 
   return {
     community,

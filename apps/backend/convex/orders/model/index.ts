@@ -1,8 +1,8 @@
 export {
   buildOrdersStream,
   cancelOrderByAdminTx,
-  hydrateAdminOrder,
   hydrateAdminOrderDetail,
+  hydrateAdminOrders,
   validateAdminCancelReason,
 } from "./admin";
 export {
@@ -14,10 +14,12 @@ export {
   ACTIVE_ORDER_STATUSES,
   ACTIVE_TASK_STATUSES,
   AUTO_CONFIRM_DELAY_MS,
+  type BidStatus,
   BUDGET_MAX_FEN,
   BUDGET_MIN_FEN,
   computeReservationSlots,
   DEFAULT_SERVICE_AREAS,
+  extractPetName,
   FEE_RATE_BASIS_POINTS,
   FEEDING_SERVICE_TYPES,
   getMinServiceDurationSeconds,
@@ -30,6 +32,7 @@ export {
   setIfIso,
   setIfNonEmpty,
   TIME_WINDOWS,
+  transitionOrderBidsTx,
   WALKING_SERVICE_TYPES,
 } from "./constants";
 export {
@@ -40,17 +43,16 @@ export {
 } from "./lifecycle";
 export { listOrderMessagesData, sendOrderMessageTx } from "./messages";
 export { rateOrderTx } from "./reviews";
+export { cancelTaskTx, reopenTaskTx } from "./taskLifecycle";
+export { publishTaskTx } from "./taskPublish";
 export {
-  cancelTaskTx,
   getOrderData,
   getTaskData,
   listAvailableTasksData,
   listOwnerTasksData,
   listStudentTasksData,
-  publishTaskTx,
   queryAvailableTaskCandidates,
-  reopenTaskTx,
-} from "./tasks";
+} from "./taskQueries";
 export {
   type AdminOrderDetail,
   adminOrderDetailValidator,
@@ -82,7 +84,12 @@ export {
   type TaskVisitView,
   taskVisitViewValidator,
 } from "./validators";
-export { buildMeta, buildTaskView, sanitizeTaskViewForSitter } from "./views";
+export {
+  buildMeta,
+  buildSitterTaskView,
+  buildTaskView,
+  sanitizeTaskViewForSitter,
+} from "./views";
 export {
   checkInOrderTx,
   completeOrderTx,

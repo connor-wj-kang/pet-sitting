@@ -1,7 +1,9 @@
-import { createCipheriv } from "node:crypto";
+import { cbc } from "@noble/ciphers/aes.js";
+import { encodeBase64 } from "hono/utils/encode";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { internal } from "../_generated/api";
+import { encodeUtf8 } from "../lib/crypto";
 import { createTestConvex, createTestUserSession } from "../test.setup";
 import {
   computeWeChatSignature,
@@ -13,44 +15,65 @@ import {
   unpadWeChatPkcs7,
   verifyAndParseWeChatCallback,
   verifyWeChatCallbackUrl,
-} from "./node";
+} from "./actions";
 
-const AES_KEY_RAW = Buffer.from("12345678901234567890123456789012", "utf8");
-const ENCODING_AES_KEY = AES_KEY_RAW.toString("base64").replace(/=+$/, "");
+const toBase64 = (bytes: Uint8Array): string => {
+  return encodeBase64(bytes.slice().buffer);
+};
+
+const TEXT_DECODER = new TextDecoder();
+const AES_KEY_RAW = encodeUtf8("12345678901234567890123456789012");
+const ENCODING_AES_KEY = toBase64(AES_KEY_RAW).replace(/=+$/, "");
+
+const concatBytes = (...chunks: readonly Uint8Array[]): Uint8Array => {
+  const totalLength = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+  const combined = new Uint8Array(totalLength);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return combined;
+};
+
+const encryptPadded = (key: Uint8Array, padded: Uint8Array): string => {
+  const ciphertext = cbc(key, key.subarray(0, 16), {
+    disablePadding: true,
+  }).encrypt(padded);
+
+  return toBase64(ciphertext);
+};
 
 const encryptWeChatMessage = (
-  key: Buffer,
+  key: Uint8Array,
   message: string,
   appId: string,
   blockSize = 16,
 ): string => {
-  const randomPrefix = Buffer.alloc(16, 0x7f);
-  const messageBuf = Buffer.from(message, "utf8");
-  const lenBuf = Buffer.alloc(4);
+  const randomPrefix = new Uint8Array(16).fill(0x7f);
+  const messageBytes = encodeUtf8(message);
+  const lenBytes = new Uint8Array(4);
 
-  lenBuf.writeUInt32BE(messageBuf.byteLength, 0);
+  new DataView(lenBytes.buffer).setUint32(0, messageBytes.byteLength, false);
 
-  const appIdBuf = Buffer.from(appId, "utf8");
-  const raw = Buffer.concat([randomPrefix, lenBuf, messageBuf, appIdBuf]);
+  const appIdBytes = encodeUtf8(appId);
+  const raw = concatBytes(randomPrefix, lenBytes, messageBytes, appIdBytes);
   const padLen = blockSize - (raw.byteLength % blockSize);
-  const padded = Buffer.concat([raw, Buffer.alloc(padLen, padLen)]);
-  const cipher = createCipheriv("aes-256-cbc", key, key.subarray(0, 16));
+  const padded = concatBytes(raw, new Uint8Array(padLen).fill(padLen));
 
-  cipher.setAutoPadding(false);
-
-  return Buffer.concat([cipher.update(padded), cipher.final()]).toString(
-    "base64",
-  );
+  return encryptPadded(key, padded);
 };
 
-describe("community/node WeChat callback crypto and XML/JSON helpers", () => {
+describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
-  test("computes signatures and compares timing-safe strings", () => {
-    const sig = computeWeChatSignature("tok", "1800000000", "nonce1");
+  test("computes signatures and compares timing-safe strings", async () => {
+    const sig = await computeWeChatSignature("tok", "1800000000", "nonce1");
 
     expect(sig).toMatch(/^[0-9a-f]{40}$/);
     expect(timingSafeEqualStrings(sig, sig)).toBe(true);
@@ -74,82 +97,63 @@ describe("community/node WeChat callback crypto and XML/JSON helpers", () => {
       decodeWeChatAesKey(`${ENCODING_AES_KEY.slice(0, 42)}-`),
     ).toThrow(/43-character/);
 
-    const padded16 = Buffer.concat([
-      Buffer.from("hello"),
-      Buffer.alloc(11, 11),
-    ]);
+    const padded16 = concatBytes(
+      encodeUtf8("hello"),
+      new Uint8Array(11).fill(11),
+    );
 
-    expect(unpadWeChatPkcs7(padded16).toString("utf8")).toBe("hello");
+    expect(TEXT_DECODER.decode(unpadWeChatPkcs7(padded16))).toBe("hello");
 
-    const padded32 = Buffer.concat([
-      Buffer.from("123456789012"),
-      Buffer.alloc(20, 20),
-    ]);
+    const padded32 = concatBytes(
+      encodeUtf8("123456789012"),
+      new Uint8Array(20).fill(20),
+    );
 
-    expect(unpadWeChatPkcs7(padded32).toString("utf8")).toBe("123456789012");
+    expect(TEXT_DECODER.decode(unpadWeChatPkcs7(padded32))).toBe(
+      "123456789012",
+    );
 
-    expect(() => unpadWeChatPkcs7(Buffer.alloc(0))).toThrow();
-    expect(() => unpadWeChatPkcs7(Buffer.alloc(15, 1))).toThrow();
-    expect(() => unpadWeChatPkcs7(Buffer.alloc(16, 0))).toThrow();
-    expect(() => unpadWeChatPkcs7(Buffer.alloc(16, 33))).toThrow();
+    expect(() => unpadWeChatPkcs7(new Uint8Array(0))).toThrow();
+    expect(() => unpadWeChatPkcs7(new Uint8Array(15).fill(1))).toThrow();
+    expect(() => unpadWeChatPkcs7(new Uint8Array(16).fill(0))).toThrow();
+    expect(() => unpadWeChatPkcs7(new Uint8Array(16).fill(33))).toThrow();
     expect(() =>
       unpadWeChatPkcs7(
-        Buffer.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 99, 2]),
+        new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 99, 2]),
       ),
     ).toThrow();
 
     expect(() => decryptWeChatCallbackPayload(AES_KEY_RAW, "")).toThrow();
     expect(() =>
-      decryptWeChatCallbackPayload(
-        AES_KEY_RAW,
-        Buffer.alloc(10).toString("base64"),
-      ),
+      decryptWeChatCallbackPayload(AES_KEY_RAW, toBase64(new Uint8Array(10))),
     ).toThrow();
 
-    const shortRaw = Buffer.alloc(12, 1);
+    const shortRaw = new Uint8Array(12).fill(1);
     const shortPad = 16 - (shortRaw.byteLength % 16);
-    const shortCipher = createCipheriv(
-      "aes-256-cbc",
+    const shortEnc = encryptPadded(
       AES_KEY_RAW,
-      AES_KEY_RAW.subarray(0, 16),
+      concatBytes(shortRaw, new Uint8Array(shortPad).fill(shortPad)),
     );
-
-    shortCipher.setAutoPadding(false);
-    const shortEnc = Buffer.concat([
-      shortCipher.update(
-        Buffer.concat([shortRaw, Buffer.alloc(shortPad, shortPad)]),
-      ),
-      shortCipher.final(),
-    ]).toString("base64");
 
     expect(() => decryptWeChatCallbackPayload(AES_KEY_RAW, shortEnc)).toThrow(
       /too short/,
     );
 
-    const badLenRaw = Buffer.alloc(24, 0);
+    const badLenRaw = new Uint8Array(24);
 
-    badLenRaw.writeUInt32BE(9999, 16);
+    new DataView(badLenRaw.buffer).setUint32(16, 9999, false);
     const badLenPad = 16 - (badLenRaw.byteLength % 16);
-    const badLenCipher = createCipheriv(
-      "aes-256-cbc",
+    const badLenEnc = encryptPadded(
       AES_KEY_RAW,
-      AES_KEY_RAW.subarray(0, 16),
+      concatBytes(badLenRaw, new Uint8Array(badLenPad).fill(badLenPad)),
     );
-
-    badLenCipher.setAutoPadding(false);
-    const badLenEnc = Buffer.concat([
-      badLenCipher.update(
-        Buffer.concat([badLenRaw, Buffer.alloc(badLenPad, badLenPad)]),
-      ),
-      badLenCipher.final(),
-    ]).toString("base64");
 
     expect(() => decryptWeChatCallbackPayload(AES_KEY_RAW, badLenEnc)).toThrow(
       /message length/,
     );
   });
 
-  test("verifies URL handshake and parses plain/encrypted XML and JSON callbacks", () => {
+  test("verifies URL handshake and parses plain/encrypted XML and JSON callbacks", async () => {
     const nowSec = 1_800_000_000;
     const nowMs = nowSec * 1000;
     const config = {
@@ -160,38 +164,38 @@ describe("community/node WeChat callback crypto and XML/JSON helpers", () => {
     };
     const timestamp = String(nowSec);
     const nonce = "nonce-1";
-    const sig = computeWeChatSignature(config.token, timestamp, nonce);
+    const sig = await computeWeChatSignature(config.token, timestamp, nonce);
 
     expect(
-      verifyWeChatCallbackUrl(
+      await verifyWeChatCallbackUrl(
         config,
         { echostr: "echo-ok", nonce, signature: sig, timestamp },
         nowMs,
       ),
     ).toBe("echo-ok");
 
-    expect(() =>
+    await expect(
       verifyWeChatCallbackUrl(
         config,
         { nonce, signature: sig, timestamp },
         nowMs,
       ),
-    ).toThrow(/missing/);
-    expect(() =>
+    ).rejects.toThrow(/missing/);
+    await expect(
       verifyWeChatCallbackUrl(
         config,
         { echostr: "echo", nonce, signature: "bad", timestamp },
         nowMs,
       ),
-    ).toThrow(/signature/);
-    expect(() =>
+    ).rejects.toThrow(/signature/);
+    await expect(
       verifyWeChatCallbackUrl(
         config,
         { echostr: "echo", nonce, signature: sig, timestamp: "not-a-number" },
         nowMs,
       ),
-    ).toThrow(/timestamp/);
-    expect(() =>
+    ).rejects.toThrow(/timestamp/);
+    await expect(
       verifyWeChatCallbackUrl(
         config,
         {
@@ -202,7 +206,7 @@ describe("community/node WeChat callback crypto and XML/JSON helpers", () => {
         },
         nowMs,
       ),
-    ).toThrow(/window/);
+    ).rejects.toThrow(/window/);
 
     const plainXml = `<xml>
       <MsgType><![CDATA[event]]></MsgType>
@@ -215,7 +219,7 @@ describe("community/node WeChat callback crypto and XML/JSON helpers", () => {
     </xml>`;
 
     expect(
-      verifyAndParseWeChatCallback(
+      await verifyAndParseWeChatCallback(
         config,
         { nonce, signature: sig, timestamp },
         plainXml,
@@ -242,7 +246,7 @@ describe("community/node WeChat callback crypto and XML/JSON helpers", () => {
     });
 
     expect(
-      verifyAndParseWeChatCallback(
+      await verifyAndParseWeChatCallback(
         config,
         { nonce, signature: sig, timestamp },
         plainJson,
@@ -264,7 +268,7 @@ describe("community/node WeChat callback crypto and XML/JSON helpers", () => {
       "wx-test",
       32,
     );
-    const msgSigXml = computeWeChatSignature(
+    const msgSigXml = await computeWeChatSignature(
       config.token,
       timestamp,
       nonce,
@@ -272,7 +276,7 @@ describe("community/node WeChat callback crypto and XML/JSON helpers", () => {
     );
 
     expect(
-      verifyAndParseWeChatCallback(
+      await verifyAndParseWeChatCallback(
         config,
         {
           encryptType: "aes",
@@ -303,7 +307,7 @@ describe("community/node WeChat callback crypto and XML/JSON helpers", () => {
       "wx-test",
       16,
     );
-    const msgSigJson = computeWeChatSignature(
+    const msgSigJson = await computeWeChatSignature(
       config.token,
       timestamp,
       nonce,
@@ -311,7 +315,7 @@ describe("community/node WeChat callback crypto and XML/JSON helpers", () => {
     );
 
     expect(
-      verifyAndParseWeChatCallback(
+      await verifyAndParseWeChatCallback(
         config,
         {
           encryptType: "aes",
@@ -333,66 +337,66 @@ describe("community/node WeChat callback crypto and XML/JSON helpers", () => {
     expect(() => parseCallbackBodyObject("[]")).toThrow(/object/);
     expect(() => parseCallbackBodyObject("<xml><broken>")).toThrow(/XML/);
 
-    expect(() =>
+    await expect(
       verifyAndParseWeChatCallback(config, { timestamp }, plainXml, nowMs),
-    ).toThrow(/missing/);
-    expect(() =>
+    ).rejects.toThrow(/missing/);
+    await expect(
       verifyAndParseWeChatCallback(
         { appId: "wx-test", maxAgeMs: 60_000, token: "callback-token" },
         { encryptType: "aes", msgSignature: msgSigXml, nonce, timestamp },
         `<xml><Encrypt>${encryptedXmlPayload}</Encrypt></xml>`,
         nowMs,
       ),
-    ).toThrow(/EncodingAESKey/);
-    expect(() =>
+    ).rejects.toThrow(/EncodingAESKey/);
+    await expect(
       verifyAndParseWeChatCallback(
         config,
         { encryptType: "aes", msgSignature: msgSigXml, nonce, timestamp },
         "<xml></xml>",
         nowMs,
       ),
-    ).toThrow(/empty/);
-    expect(() =>
+    ).rejects.toThrow(/empty/);
+    await expect(
       verifyAndParseWeChatCallback(
         config,
         { encryptType: "aes", msgSignature: "bad", nonce, timestamp },
         `<xml><Encrypt>${encryptedXmlPayload}</Encrypt></xml>`,
         nowMs,
       ),
-    ).toThrow(/msg_signature/);
-    expect(() =>
+    ).rejects.toThrow(/msg_signature/);
+    await expect(
       verifyAndParseWeChatCallback(
         { ...config, appId: "wx-other" },
         { encryptType: "aes", msgSignature: msgSigXml, nonce, timestamp },
         `<xml><Encrypt>${encryptedXmlPayload}</Encrypt></xml>`,
         nowMs,
       ),
-    ).toThrow(/appid/);
-    expect(() =>
+    ).rejects.toThrow(/appid/);
+    await expect(
       verifyAndParseWeChatCallback(
         config,
         { nonce, signature: "bad", timestamp },
         plainXml,
         nowMs,
       ),
-    ).toThrow(/signature/);
-    expect(() =>
+    ).rejects.toThrow(/signature/);
+    await expect(
       verifyAndParseWeChatCallback(
         config,
         { nonce, signature: sig, timestamp },
         JSON.stringify({ MsgType: "text", trace_id: "t1" }),
         nowMs,
       ),
-    ).toThrow(/not an event/);
-    expect(() =>
+    ).rejects.toThrow(/not an event/);
+    await expect(
       verifyAndParseWeChatCallback(
         config,
         { nonce, signature: sig, timestamp },
         JSON.stringify({ Event: "other_event", trace_id: "t1" }),
         nowMs,
       ),
-    ).toThrow(/wxa_media_check/);
-    expect(() =>
+    ).rejects.toThrow(/wxa_media_check/);
+    await expect(
       verifyAndParseWeChatCallback(
         config,
         { nonce, signature: sig, timestamp },
@@ -403,15 +407,15 @@ describe("community/node WeChat callback crypto and XML/JSON helpers", () => {
         }),
         nowMs,
       ),
-    ).toThrow(/appid/);
-    expect(() =>
+    ).rejects.toThrow(/appid/);
+    await expect(
       verifyAndParseWeChatCallback(
         config,
         { nonce, signature: sig, timestamp },
         JSON.stringify({ Event: "wxa_media_check" }),
         nowMs,
       ),
-    ).toThrow(/trace_id/);
+    ).rejects.toThrow(/trace_id/);
   });
 
   test("reads callback config cleanly from env", () => {
@@ -432,7 +436,7 @@ describe("community/node WeChat callback crypto and XML/JSON helpers", () => {
   });
 });
 
-describe("community/node callback internalActions end-to-end with convex-test", () => {
+describe("community/actions V8 callback internalActions end-to-end with convex-test", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
@@ -450,7 +454,7 @@ describe("community/node callback internalActions end-to-end with convex-test", 
 
     vi.stubEnv("WECHAT_CONTENT_SECURITY_TOKEN", "");
     expect(
-      await t.action(internal.community.node.verifyContentSecurityUrl, {
+      await t.action(internal.community.actions.verifyContentSecurityUrl, {
         echostr: "hi",
         nonce,
         signature: "any",
@@ -458,7 +462,7 @@ describe("community/node callback internalActions end-to-end with convex-test", 
       }),
     ).toEqual({ body: "Not Found", status: 404 });
     expect(
-      await t.action(internal.community.node.handleContentSecurityCallback, {
+      await t.action(internal.community.actions.handleContentSecurityCallback, {
         body: "<xml></xml>",
         encryptType: "",
         msgSignature: "",
@@ -478,7 +482,7 @@ describe("community/node callback internalActions end-to-end with convex-test", 
     vi.stubEnv("WECHAT_CONTENT_SECURITY_TOKEN", "cb-token");
     vi.stubEnv("WECHAT_CONTENT_SECURITY_AES_KEY", "bad-aes-key");
     expect(
-      await t.action(internal.community.node.verifyContentSecurityUrl, {
+      await t.action(internal.community.actions.verifyContentSecurityUrl, {
         echostr: "hi",
         nonce,
         signature: "any",
@@ -486,7 +490,7 @@ describe("community/node callback internalActions end-to-end with convex-test", 
       }),
     ).toEqual({ body: "Not Found", status: 404 });
     expect(
-      await t.action(internal.community.node.handleContentSecurityCallback, {
+      await t.action(internal.community.actions.handleContentSecurityCallback, {
         body: "<xml></xml>",
         encryptType: "",
         msgSignature: "",
@@ -499,10 +503,10 @@ describe("community/node callback internalActions end-to-end with convex-test", 
     vi.stubEnv("WECHAT_CONTENT_SECURITY_AES_KEY", ENCODING_AES_KEY);
     vi.stubEnv("WECHAT_APP_ID", "wx-test");
 
-    const sig = computeWeChatSignature("cb-token", timestamp, nonce);
+    const sig = await computeWeChatSignature("cb-token", timestamp, nonce);
 
     expect(
-      await t.action(internal.community.node.verifyContentSecurityUrl, {
+      await t.action(internal.community.actions.verifyContentSecurityUrl, {
         echostr: "ready-echo",
         nonce,
         signature: sig,
@@ -511,7 +515,7 @@ describe("community/node callback internalActions end-to-end with convex-test", 
     ).toEqual({ body: "ready-echo", status: 200 });
 
     expect(
-      await t.action(internal.community.node.verifyContentSecurityUrl, {
+      await t.action(internal.community.actions.verifyContentSecurityUrl, {
         echostr: "ready-echo",
         nonce,
         signature: "wrong",
@@ -520,7 +524,7 @@ describe("community/node callback internalActions end-to-end with convex-test", 
     ).toEqual({ body: "fail", status: 403 });
 
     expect(
-      await t.action(internal.community.node.handleContentSecurityCallback, {
+      await t.action(internal.community.actions.handleContentSecurityCallback, {
         body: "<xml><Event>wxa_media_check</Event><trace_id>missing</trace_id></xml>",
         encryptType: "",
         msgSignature: "",
@@ -531,7 +535,7 @@ describe("community/node callback internalActions end-to-end with convex-test", 
     ).toEqual({ body: "fail", status: 403 });
 
     expect(
-      await t.action(internal.community.node.handleContentSecurityCallback, {
+      await t.action(internal.community.actions.handleContentSecurityCallback, {
         body: "<xml><Event>wxa_media_check</Event><trace_id>missing</trace_id></xml>",
         encryptType: "",
         msgSignature: "",
@@ -588,7 +592,7 @@ describe("community/node callback internalActions end-to-end with convex-test", 
     </xml>`;
 
     expect(
-      await t.action(internal.community.node.handleContentSecurityCallback, {
+      await t.action(internal.community.actions.handleContentSecurityCallback, {
         body: xmlCallback,
         encryptType: "",
         msgSignature: "",

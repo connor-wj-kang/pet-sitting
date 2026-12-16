@@ -1,4 +1,6 @@
+import { literals } from "convex-helpers/validators";
 import { v } from "convex/values";
+import { z } from "zod";
 
 import type { ZhipuClientConfig, ZhipuFetchLike } from "../lib/zhipu";
 
@@ -8,9 +10,8 @@ import {
   callZhipuChat,
   extractModelJson,
   getZhipuClientConfigFromEnv,
-  readZhipuStringField,
 } from "../lib/zhipu";
-import { buildFallbackDailyPetTips } from "./model";
+import { buildFallbackTipUpsertArgs, dailyPetTipJobValidator } from "./model";
 
 export type DailyTipPromptInput = {
   age: string;
@@ -31,6 +32,17 @@ export type ZhipuDailyTipResult = {
   tip: string;
   title: string;
 };
+
+const zhipuStringFieldSchema = z
+  .union([z.string(), z.number().finite()])
+  .transform((value) => String(value).trim())
+  .catch("");
+
+const zhipuDailyTipResponseSchema = z.object({
+  tags: z.array(z.unknown()).catch([]),
+  tip: zhipuStringFieldSchema,
+  title: zhipuStringFieldSchema,
+});
 
 export const DAILY_PET_TIP_SYSTEM_PROMPT = `你是「喂宠到家」的宠物日常照护顾问，风格温暖、轻松、懂猫懂狗，像靠谱的养宠邻居。
 你的任务是根据「今日天气、气温、湿度」以及「单只毛孩子的档案」，为宠物主人生成 1 条今日专属照护小贴士。
@@ -88,55 +100,28 @@ export const generateDailyPetTipWithZhipu = async (
     },
     fetchFn,
   );
-  const parsed = extractModelJson(raw);
-  const title = readZhipuStringField(parsed, ["title"]);
-  const tip = readZhipuStringField(parsed, ["tip"]);
+  const parsed = zhipuDailyTipResponseSchema.parse(extractModelJson(raw));
 
-  if (title.length === 0 || tip.length === 0) {
+  if (parsed.title.length === 0 || parsed.tip.length === 0) {
     throw new Error("model returned empty title or tip");
   }
 
-  const rawTags = Array.isArray(parsed.tags) ? parsed.tags : [];
-  const cleanTags: string[] = [];
-
-  for (const tag of rawTags) {
-    if (typeof tag !== "string") {
-      continue;
-    }
-
-    const cleaned = tag.trim().replace(/^#/, "").trim();
-
-    if (cleaned.length > 0 && cleanTags.length < 3) {
-      cleanTags.push(cleaned);
-    }
-  }
+  const cleanTags = parsed.tags
+    .filter((tag): tag is string => typeof tag === "string")
+    .map((tag) => tag.trim().replace(/^#/, "").trim())
+    .filter((tag) => tag.length > 0)
+    .slice(0, 3);
 
   return {
     model: config.textModel,
     tags: cleanTags.length > 0 ? cleanTags : ["今日贴士", "安心照护"],
-    tip,
-    title,
+    tip: parsed.tip,
+    title: parsed.title,
   };
 };
 
 export const generateDailyPetTipForPet = internalAction({
-  args: {
-    age: v.string(),
-    breed: v.string(),
-    flags: v.array(v.string()),
-    humidityPct: v.number(),
-    latitude: v.optional(v.number()),
-    longitude: v.optional(v.number()),
-    note: v.string(),
-    now: v.number(),
-    ownerId: v.id("users"),
-    petId: v.id("pets"),
-    petName: v.string(),
-    species: v.string(),
-    temperatureC: v.number(),
-    tipDate: v.string(),
-    weather: v.string(),
-  },
+  args: dailyPetTipJobValidator.fields,
   handler: async (
     ctx,
     args,
@@ -146,87 +131,63 @@ export const generateDailyPetTipForPet = internalAction({
     tipDate: string;
     title: string;
   }> => {
-    const { now } = args;
     const config = getZhipuClientConfigFromEnv();
-    let title = "";
-    let tip = "";
-    let tags: string[] = [];
-    let model = "fallback";
-    let source: "ai" | "fallback" = "fallback";
 
-    if (config !== null) {
-      try {
-        const generated = await generateDailyPetTipWithZhipu(config, {
-          age: args.age,
-          breed: args.breed,
-          date: args.tipDate,
-          flags: args.flags,
-          humidityPct: args.humidityPct,
-          note: args.note,
-          petName: args.petName,
-          species: args.species,
-          temperatureC: args.temperatureC,
-          weather: args.weather,
-        });
+    if (config === null) {
+      const fallbackArgs = buildFallbackTipUpsertArgs(args);
 
-        title = generated.title;
-        tip = generated.tip;
-        tags = generated.tags;
-        model = generated.model;
-        source = "ai";
-      } catch (error) {
-        console.warn("ZhipuAI daily pet tip failed, using fallback:", error);
-      }
+      await ctx.runMutation(
+        internal.dailyTips.ops.upsertDailyPetTip,
+        fallbackArgs,
+      );
+
+      return {
+        model: fallbackArgs.model,
+        source: "fallback",
+        tipDate: args.tipDate,
+        title: fallbackArgs.title,
+      };
     }
 
-    if (source === "fallback") {
-      const coord =
-        args.latitude !== undefined && args.longitude !== undefined
-          ? { latitude: args.latitude, longitude: args.longitude }
-          : null;
-      const fallback = buildFallbackDailyPetTips(
-        coord,
-        [
-          {
-            id: args.petId,
-            name: args.petName,
-            species: args.species,
-          },
-        ],
-        now,
-      ).first;
-
-      title = fallback.title;
-      tip = fallback.tip;
-      tags = fallback.tags;
-    }
+    const generated = await generateDailyPetTipWithZhipu(config, {
+      age: args.age,
+      breed: args.breed,
+      date: args.tipDate,
+      flags: args.flags,
+      humidityPct: args.humidityPct,
+      note: args.note,
+      petName: args.petName,
+      species: args.species,
+      temperatureC: args.temperatureC,
+      weather: args.weather,
+    });
 
     await ctx.runMutation(internal.dailyTips.ops.upsertDailyPetTip, {
       humidityPct: args.humidityPct,
-      model,
-      now,
+      model: generated.model,
+      now: args.now,
       ownerId: args.ownerId,
       petId: args.petId,
       petName: args.petName,
       species: args.species,
-      tags,
+      tags: generated.tags,
       temperatureC: args.temperatureC,
-      tip,
+      tip: generated.tip,
       tipDate: args.tipDate,
-      title,
+      title: generated.title,
       weather: args.weather,
     });
 
     return {
-      model,
-      source,
+      model: generated.model,
+      source: "ai",
       tipDate: args.tipDate,
-      title,
+      title: generated.title,
     };
   },
   returns: v.object({
     model: v.string(),
-    source: v.union(v.literal("ai"), v.literal("fallback")),
+    source: literals("ai", "fallback"),
     tipDate: v.string(),
     title: v.string(),
   }),

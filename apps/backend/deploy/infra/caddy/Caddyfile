@@ -2,12 +2,16 @@
 	email {$ACME_EMAIL}
 }
 
-{$PROD_API_DOMAIN} {
-	encode zstd gzip
+(wechat_verify) {
 	handle /gHUd1rHhHT.txt {
 		header Content-Type "text/plain; charset=utf-8"
 		respond "ef18287be6a2c1c06d487b2a80ac4bd7" 200
 	}
+}
+
+{$PROD_API_DOMAIN} {
+	encode zstd gzip
+	import wechat_verify
 	handle {
 		reverse_proxy convex-backend-prod:3210
 	}
@@ -18,10 +22,7 @@
 		not header Accept *text/event-stream*
 	}
 	encode @compressible zstd gzip
-	handle /gHUd1rHhHT.txt {
-		header Content-Type "text/plain; charset=utf-8"
-		respond "ef18287be6a2c1c06d487b2a80ac4bd7" 200
-	}
+	import wechat_verify
 	handle {
 		reverse_proxy convex-backend-prod:3211
 	}

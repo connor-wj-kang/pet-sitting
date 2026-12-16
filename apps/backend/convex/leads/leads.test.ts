@@ -1,28 +1,12 @@
-import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
-import { createTestConvex, signUpTestAdmin } from "../test.setup";
-
-const expectConvexErrorData = (
-  error: unknown,
-  expected: { code: string; message: string },
-): void => {
-  expect(error).toBeInstanceOf(ConvexError);
-  expect((error as ConvexError<typeof expected>).data).toEqual(expected);
-};
-
-const expectConvexError = async (
-  promise: Promise<unknown>,
-  expected: { code: string; message: string },
-): Promise<void> => {
-  try {
-    await promise;
-    expect.unreachable("Expected ConvexError to be thrown");
-  } catch (error) {
-    expectConvexErrorData(error, expected);
-  }
-};
+import {
+  createTestConvex,
+  expectConvexError,
+  expectConvexErrorData,
+  signUpTestAdmin,
+} from "../test.setup";
 
 describe("leads", () => {
   afterEach(() => {
@@ -43,7 +27,7 @@ describe("leads", () => {
     const unauthorized = {
       code: "UNAUTHORIZED",
       message: "请先登录管理后台",
-    };
+    } as const;
 
     await expectConvexError(
       t.query(api.leads.admin.get, { id: created.id }),

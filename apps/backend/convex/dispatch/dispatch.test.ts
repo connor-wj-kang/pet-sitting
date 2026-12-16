@@ -1,4 +1,3 @@
-import { ConvexError } from "convex/values";
 import { describe, expect, test } from "vitest";
 
 import type { Id } from "../_generated/dataModel";
@@ -10,7 +9,13 @@ import {
   haversineDistanceKm,
   isValidCoord,
 } from "../lib/geo";
-import { createTestConvex, signUpTestAdmin } from "../test.setup";
+import {
+  createTestConvex,
+  expectConvexError,
+  makeTaskDoc,
+  makeUserDoc,
+  signUpTestAdmin,
+} from "../test.setup";
 import {
   buildDispatchCandidates,
   compareDispatchStrategies,
@@ -21,19 +26,6 @@ import {
   runGreedyDispatch,
   runHungarianDispatch,
 } from "./model";
-
-const expectConvexError = async (
-  promise: Promise<unknown>,
-  expected: { code: string; message: string },
-): Promise<void> => {
-  try {
-    await promise;
-    expect.unreachable("Expected ConvexError to be thrown");
-  } catch (error) {
-    expect(error).toBeInstanceOf(ConvexError);
-    expect((error as ConvexError<typeof expected>).data).toEqual(expected);
-  }
-};
 
 describe("dispatch/model", () => {
   test("validates coordinates accurately including non-finite, out-of-range, and (0,0)", () => {
@@ -84,10 +76,11 @@ describe("dispatch/model", () => {
     expect(Object.is(round1(-0.01), 0)).toBe(true);
 
     expect(normalizeDispatchLimit(undefined)).toBe(50);
-    expect(normalizeDispatchLimit(0)).toBe(50);
-    expect(normalizeDispatchLimit(-5)).toBe(50);
-    expect(normalizeDispatchLimit(101)).toBe(50);
-    expect(normalizeDispatchLimit(12.5)).toBe(50);
+    expect(normalizeDispatchLimit(Number.NaN)).toBe(50);
+    expect(normalizeDispatchLimit(0)).toBe(1);
+    expect(normalizeDispatchLimit(-5)).toBe(1);
+    expect(normalizeDispatchLimit(101)).toBe(100);
+    expect(normalizeDispatchLimit(12.5)).toBe(12);
     expect(normalizeDispatchLimit(1)).toBe(1);
     expect(normalizeDispatchLimit(100)).toBe(100);
   });
@@ -279,50 +272,27 @@ describe("dispatch/admin", () => {
     const asOfMs = Date.UTC(2026, 11, 9, 10, 0, 0);
 
     const seeded = await t.run(async (ctx) => {
-      const insertUser = async (overrides: {
-        accountStatus?: "ACTIVE" | "DISABLED";
-        doneCount?: number;
-        name: string;
-        openId: string;
-        rating?: number;
-        serviceLatitude: null | number;
-        serviceLongitude: null | number;
-        studentStatus?:
-          "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
-        studentVerified?: boolean;
-        verificationExpiresAt?: null | number;
-      }) => {
-        return await ctx.db.insert("users", {
-          acceptedCategories: ["FEEDING"],
-          accountStatus: overrides.accountStatus ?? "ACTIVE",
-          avatarStorageId: null,
-          avatarUrl: "",
-          disabledAt: null,
-          disabledReason: "",
-          doneCount: overrides.doneCount ?? 10,
-          earlyBird: false,
-          earlyBirdQuota: 10,
-          earlyBirdUsed: 0,
-          intro: "",
-          locationUpdatedAt: asOfMs,
-          maxDogWeightKg: 20,
-          name: overrides.name,
-          openId: overrides.openId,
-          ownerVerified: true,
-          phoneMask: "138****0000",
-          rating: overrides.rating ?? 4.8,
-          school: "北京大学",
-          serviceLatitude: overrides.serviceLatitude,
-          serviceLongitude: overrides.serviceLongitude,
-          serviceRadiusKm: 5,
-          studentStatus: overrides.studentStatus ?? "VERIFIED",
-          studentVerified: overrides.studentVerified ?? true,
-          updatedAt: asOfMs,
-          verificationExpiresAt:
-            overrides.verificationExpiresAt === undefined
-              ? asOfMs + 86_400_000
-              : overrides.verificationExpiresAt,
-        });
+      const insertUser = async (
+        overrides: Parameters<typeof makeUserDoc>[0],
+      ) => {
+        return await ctx.db.insert(
+          "users",
+          makeUserDoc({
+            acceptedCategories: ["FEEDING"],
+            doneCount: 10,
+            locationUpdatedAt: asOfMs,
+            maxDogWeightKg: 20,
+            ownerVerified: true,
+            phoneMask: "138****0000",
+            rating: 4.8,
+            school: "北京大学",
+            studentStatus: "VERIFIED",
+            studentVerified: true,
+            updatedAt: asOfMs,
+            verificationExpiresAt: asOfMs + 86_400_000,
+            ...overrides,
+          }),
+        );
       };
 
       const ownerId = await insertUser({
@@ -384,37 +354,20 @@ describe("dispatch/admin", () => {
         serviceLongitude: 116.3,
       });
 
-      const insertTask = async (overrides: {
-        bidDeadlineAt?: number;
-        community: string;
-        latitude: null | number;
-        longitude: null | number;
-        startAt: number;
-        status?: "BIDDING" | "BOOKED";
-      }) => {
-        return await ctx.db.insert("tasks", {
-          addressMasked: "海淀区***",
-          bidDeadlineAt: overrides.bidDeadlineAt ?? asOfMs + 3_600_000,
-          budgetFen: 8000,
-          community: overrides.community,
-          dogWeightKg: null,
-          latitude: overrides.latitude,
-          longitude: overrides.longitude,
-          mode: "bid",
-          note: "",
-          orderId: null,
-          ownerId,
-          petId: null,
-          petSnapshot: "英短猫",
-          priceFen: 8000,
-          serviceCategory: "FEEDING",
-          serviceDate: "2026-12-10",
-          startAt: overrides.startAt,
-          status: overrides.status ?? "BIDDING",
-          timeWindow: "10:00-11:00",
-          visitDays: 1,
-          walkDurationMin: null,
-        });
+      const insertTask = async (
+        overrides: Parameters<typeof makeTaskDoc>[1],
+      ) => {
+        return await ctx.db.insert(
+          "tasks",
+          makeTaskDoc(ownerId, {
+            addressMasked: "海淀区***",
+            bidDeadlineAt: asOfMs + 3_600_000,
+            mode: "bid",
+            petSnapshot: "英短猫",
+            serviceDate: "2026-12-10",
+            ...overrides,
+          }),
+        );
       };
 
       const taskCenter = await insertTask({

@@ -1,27 +1,12 @@
 import { sessionIdentity } from "@convex-dev/auth/test";
-import { ConvexError } from "convex/values";
 import { describe, expect, test } from "vitest";
 
 import { api } from "../_generated/api";
-import { createTestConvex, signUpTestAdmin } from "../test.setup";
-
-const expectConvexError = async (
-  promise: Promise<unknown>,
-  expected: { code: string; message?: string },
-): Promise<void> => {
-  try {
-    await promise;
-    expect.unreachable("Expected ConvexError to be thrown");
-  } catch (error) {
-    expect(error).toBeInstanceOf(ConvexError);
-    const data = (error as ConvexError<{ code: string; message: string }>).data;
-    expect(data.code).toBe(expected.code);
-
-    if (expected.message !== undefined) {
-      expect(data.message).toBe(expected.message);
-    }
-  }
-};
+import {
+  createTestConvex,
+  expectConvexError,
+  signUpTestAdmin,
+} from "../test.setup";
 
 describe("adminAuth", () => {
   test("bootstraps the first super admin and blocks subsequent public signups", async () => {
@@ -406,5 +391,43 @@ describe("adminAuth", () => {
       },
     );
     expect(updated.username).toBe("cached_op");
+  });
+
+  test("trims leading and trailing whitespace in username consistently during createOperator", async () => {
+    const t = createTestConvex();
+    const { asAdmin } = await signUpTestAdmin(t, { username: "superadmin" });
+
+    const created = await asAdmin.mutation(api.adminAuth.admin.createOperator, {
+      displayName: "  空格测试运营  ",
+      password: "OperatorPass!2026",
+      role: "OPERATOR",
+      username: "  ops_trimmed  ",
+    });
+
+    expect(created).toMatchObject({
+      displayName: "空格测试运营",
+      role: "OPERATOR",
+      status: "ACTIVE",
+      username: "ops_trimmed",
+    });
+
+    const storedDoc = await t.run(async (ctx) => {
+      return await ctx.db.get("adminAccounts", created.id);
+    });
+    expect(storedDoc?.username).toBe("ops_trimmed");
+
+    const signInResult = await t.mutation(api.auth.signInWithUsernamePassword, {
+      password: "OperatorPass!2026",
+      username: "ops_trimmed",
+    });
+    expect(signInResult.status).toBe("complete");
+
+    if (signInResult.status !== "complete") {
+      expect.unreachable("Expected trimmed operator to sign in");
+    }
+
+    const asTrimmed = t.withIdentity(sessionIdentity(signInResult.tokens));
+    const profile = await asTrimmed.query(api.adminAuth.admin.me, {});
+    expect(profile?.username).toBe("ops_trimmed");
   });
 });

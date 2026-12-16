@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
+import { sha256Hex } from "../../lib/crypto";
 import { createAppError } from "../../lib/errors";
-import { sha256Hex } from "../../lib/session";
 
 export type AgreementDefinition = {
   content: string;
@@ -101,10 +101,27 @@ export const SITTER_REQUIRED_ITEMS: readonly AgreementItem[] = [
   },
 ];
 
+const agreementHashCache = new Map<AgreementRole, Promise<string>>();
+let identityConsentHashPromise: null | Promise<string> = null;
+
+const normalizeAgreementRole = (role: string): AgreementRole | null => {
+  const normalized = role.trim().toUpperCase();
+
+  if (normalized === AGREEMENT_ROLE_OWNER) {
+    return AGREEMENT_ROLE_OWNER;
+  }
+
+  if (normalized === AGREEMENT_ROLE_SITTER) {
+    return AGREEMENT_ROLE_SITTER;
+  }
+
+  return null;
+};
+
 const getRequiredItemsForRole = (
   role: string,
 ): null | readonly AgreementItem[] => {
-  const normalized = role.trim().toUpperCase();
+  const normalized = normalizeAgreementRole(role);
 
   if (normalized === AGREEMENT_ROLE_OWNER) {
     return OWNER_REQUIRED_ITEMS;
@@ -117,33 +134,47 @@ const getRequiredItemsForRole = (
   return null;
 };
 
-const hashAgreementDefinition = async (
-  version: string,
-  title: string,
-  content: string,
+const getAgreementContentHash = async (
+  role: AgreementRole,
   items: readonly AgreementItem[],
 ): Promise<string> => {
-  const sortedCodes = items.map((item) => item.code).toSorted();
-  const payload = [version, title, content, ...sortedCodes].join("\n");
+  const cached = agreementHashCache.get(role);
 
-  return await sha256Hex(payload);
+  if (cached !== undefined) {
+    return await cached;
+  }
+
+  const sortedCodes = items.map((item) => item.code).toSorted();
+  const payload = [
+    AGREEMENT_VERSION,
+    SERVICE_AGREEMENT_TITLE,
+    SERVICE_AGREEMENT_CONTENT,
+    ...sortedCodes,
+  ].join("\n");
+  const promise = sha256Hex(payload).catch((error: unknown) => {
+    agreementHashCache.delete(role);
+    throw error;
+  });
+
+  agreementHashCache.set(role, promise);
+
+  return await promise;
 };
 
 export const getCurrentAgreement = async (
   role: string,
 ): Promise<AgreementDefinition | null> => {
-  const items = getRequiredItemsForRole(role);
+  const normalizedRole = normalizeAgreementRole(role);
 
-  if (items === null) {
+  if (normalizedRole === null) {
     return null;
   }
 
-  const contentHash = await hashAgreementDefinition(
-    AGREEMENT_VERSION,
-    SERVICE_AGREEMENT_TITLE,
-    SERVICE_AGREEMENT_CONTENT,
-    items,
-  );
+  const items =
+    normalizedRole === AGREEMENT_ROLE_OWNER
+      ? OWNER_REQUIRED_ITEMS
+      : SITTER_REQUIRED_ITEMS;
+  const contentHash = await getAgreementContentHash(normalizedRole, items);
 
   return {
     content: SERVICE_AGREEMENT_CONTENT,
@@ -155,9 +186,16 @@ export const getCurrentAgreement = async (
 };
 
 export const getIdentityConsentHash = async (): Promise<string> => {
-  return await sha256Hex(
-    `${IDENTITY_CONSENT_VERSION}\n${IDENTITY_CONSENT_CONTENT}`,
-  );
+  if (identityConsentHashPromise === null) {
+    identityConsentHashPromise = sha256Hex(
+      `${IDENTITY_CONSENT_VERSION}\n${IDENTITY_CONSENT_CONTENT}`,
+    ).catch((error: unknown) => {
+      identityConsentHashPromise = null;
+      throw error;
+    });
+  }
+
+  return await identityConsentHashPromise;
 };
 
 export const validateAgreementAcceptance = (

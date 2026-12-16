@@ -11,22 +11,25 @@ import type {
   AdminOrderVisit,
 } from "./validators";
 
+import { batchGetById } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { charLength, normalizeTrimmed, truncateChars } from "../../lib/text";
 import { formatDisputeView } from "../../marketplace/model";
+import { closePaymentsForOrderTx } from "../../payments/model/payments";
 import {
-  ACTIVE_REFUND_STATUSES,
-  CANCELLABLE_SETTLEMENT_STATUSES,
-  closePaymentsForOrderTx,
+  cancelPendingSettlementsTx,
   formatRefundView,
+  hasActiveRefundTx,
   insertRefundWithOutRefundNo,
-} from "../../payments/model";
+} from "../../payments/model/refunds";
 import schema from "../../schema";
 import { resolveMediaUrl, resolveMediaUrls } from "../../uploads/model";
 import {
+  extractPetName,
   MAX_ORDER_MESSAGES_LIMIT,
   MAX_VISIT_DAYS,
   releaseStudentSlotsTx,
+  transitionOrderBidsTx,
 } from "./constants";
 
 type OrderListFilters = {
@@ -57,24 +60,16 @@ export const validateAdminCancelReason = (reason: string): string => {
   return trimmed;
 };
 
-export const hydrateAdminOrder = async (
-  ctx: MutationCtx | QueryCtx,
+const formatAdminOrderItem = (
   order: Doc<"orders">,
-): Promise<AdminOrderItem> => {
-  const [task, owner, student, payment] = await Promise.all([
-    ctx.db.get("tasks", order.taskId),
-    ctx.db.get("users", order.ownerId),
-    ctx.db.get("users", order.studentId),
-    ctx.db
-      .query("payments")
-      .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
-      .order("desc")
-      .first(),
-  ]);
-
-  const petId = order.petId ?? task?.petId ?? null;
-  const pet = petId !== null ? await ctx.db.get("pets", petId) : null;
-
+  related: {
+    owner: Doc<"users"> | null | undefined;
+    payment: Doc<"payments"> | null | undefined;
+    pet: Doc<"pets"> | null | undefined;
+    student: Doc<"users"> | null | undefined;
+    task: Doc<"tasks"> | null | undefined;
+  },
+): AdminOrderItem => {
   return {
     _creationTime: order._creationTime,
     _id: order._id,
@@ -86,21 +81,77 @@ export const hydrateAdminOrder = async (
     feeFen: order.feeFen,
     ownerFeeFen: order.ownerFeeFen,
     ownerId: order.ownerId,
-    ownerName: owner?.name ?? "",
+    ownerName: related.owner?.name ?? "",
     paidAt: order.paidAt,
-    paymentStatus: payment?.status ?? null,
-    petName: pet?.name ?? task?.petSnapshot ?? "",
+    paymentStatus: related.payment?.status ?? null,
+    petName: related.pet?.name ?? extractPetName(related.task),
     serviceCategory: order.serviceCategory,
     serviceDate: order.serviceDate,
     sitterFeeFen: order.sitterFeeFen,
     status: order.status,
     studentFen: order.studentFen,
     studentId: order.studentId,
-    studentName: student?.name ?? "",
+    studentName: related.student?.name ?? "",
     taskId: order.taskId,
-    taskStatus: task?.status ?? null,
+    taskStatus: related.task?.status ?? null,
     timeWindow: order.timeWindow,
   };
+};
+
+export const hydrateAdminOrders = async (
+  ctx: MutationCtx | QueryCtx,
+  orders: readonly Doc<"orders">[],
+): Promise<AdminOrderItem[]> => {
+  if (orders.length === 0) {
+    return [];
+  }
+
+  const [tasksById, usersById, latestPayments] = await Promise.all([
+    batchGetById(
+      ctx.db,
+      "tasks",
+      orders.map((order) => order.taskId),
+    ),
+    batchGetById(
+      ctx.db,
+      "users",
+      orders.flatMap((order) => [order.ownerId, order.studentId]),
+    ),
+    Promise.all(
+      orders.map((order) =>
+        ctx.db
+          .query("payments")
+          .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
+          .order("desc")
+          .first(),
+      ),
+    ),
+  ]);
+
+  const petIds: Id<"pets">[] = [];
+
+  for (const order of orders) {
+    const petId = order.petId ?? tasksById.get(order.taskId)?.petId ?? null;
+
+    if (petId !== null) {
+      petIds.push(petId);
+    }
+  }
+
+  const petsById = await batchGetById(ctx.db, "pets", petIds);
+
+  return orders.map((order, index) => {
+    const task = tasksById.get(order.taskId);
+    const petId = order.petId ?? task?.petId ?? null;
+
+    return formatAdminOrderItem(order, {
+      owner: usersById.get(order.ownerId),
+      payment: latestPayments[index],
+      pet: petId !== null ? petsById.get(petId) : null,
+      student: usersById.get(order.studentId),
+      task,
+    });
+  });
 };
 
 export const hydrateAdminOrderDetail = async (
@@ -108,16 +159,24 @@ export const hydrateAdminOrderDetail = async (
   order: Doc<"orders">,
 ): Promise<AdminOrderDetail> => {
   const [
-    base,
     task,
+    owner,
+    student,
+    payment,
     visitDocs,
     messageDocs,
     latestRefund,
     latestDispute,
     settlementDoc,
   ] = await Promise.all([
-    hydrateAdminOrder(ctx, order),
     ctx.db.get("tasks", order.taskId),
+    ctx.db.get("users", order.ownerId),
+    ctx.db.get("users", order.studentId),
+    ctx.db
+      .query("payments")
+      .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
+      .order("desc")
+      .first(),
     ctx.db
       .query("taskVisits")
       .withIndex("by_task_id_and_day_index", (q) =>
@@ -146,12 +205,16 @@ export const hydrateAdminOrderDetail = async (
       .first(),
   ]);
 
+  const petId = order.petId ?? task?.petId ?? null;
+  const ownerName = owner?.name ?? "";
+  const studentName = student?.name ?? "";
   const nameByUserId = new Map<Id<"users">, string>([
-    [order.ownerId, base.ownerName],
-    [order.studentId, base.studentName],
+    [order.ownerId, ownerName],
+    [order.studentId, studentName],
   ]);
 
-  const [visits, messages, dispute] = await Promise.all([
+  const [pet, visits, messages, dispute] = await Promise.all([
+    petId !== null ? ctx.db.get("pets", petId) : Promise.resolve(null),
     Promise.all(
       visitDocs.map(async (visit): Promise<AdminOrderVisit> => {
         const [arrivePhotoUrl, leavePhotoUrl, photoUrls] = await Promise.all([
@@ -205,6 +268,14 @@ export const hydrateAdminOrderDetail = async (
       ? formatDisputeView(ctx, latestDispute)
       : Promise.resolve(null),
   ]);
+
+  const base = formatAdminOrderItem(order, {
+    owner,
+    payment,
+    pet,
+    student,
+    task,
+  });
 
   return {
     ...base,
@@ -269,19 +340,13 @@ export const cancelOrderByAdminTx = async (
       await ctx.db.patch("tasks", task._id, {
         status: "CANCELLED",
       });
-
-      for (const bidStatus of ["ACTIVE", "WON"] as const) {
-        for await (const bid of ctx.db
-          .query("bids")
-          .withIndex("by_task_id_and_status", (q) =>
-            q.eq("taskId", task._id).eq("status", bidStatus),
-          )) {
-          await ctx.db.patch("bids", bid._id, {
-            status: "INVALIDATED",
-            updatedAt: params.now,
-          });
-        }
-      }
+      await transitionOrderBidsTx(
+        ctx,
+        task._id,
+        ["ACTIVE", "WON"],
+        "INVALIDATED",
+        params.now,
+      );
     }
 
     return {
@@ -294,17 +359,11 @@ export const cancelOrderByAdminTx = async (
     };
   }
 
-  for await (const settlement of ctx.db
-    .query("settlementRecords")
-    .withIndex("by_order_id", (q) => q.eq("orderId", order._id))) {
-    if (CANCELLABLE_SETTLEMENT_STATUSES.has(settlement.status)) {
-      await ctx.db.patch("settlementRecords", settlement._id, {
-        holdReason: "运营取消订单转退款",
-        status: "CANCELLED",
-        updatedAt: params.now,
-      });
-    }
-  }
+  await cancelPendingSettlementsTx(ctx, {
+    holdReason: "运营取消订单转退款",
+    now: params.now,
+    orderId: order._id,
+  });
 
   let paidPayment: Doc<"payments"> | null = null;
 
@@ -318,17 +377,7 @@ export const cancelOrderByAdminTx = async (
     }
   }
 
-  let hasActiveRefund = false;
-
-  for await (const existingRefund of ctx.db
-    .query("refunds")
-    .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
-    .order("desc")) {
-    if (ACTIVE_REFUND_STATUSES.has(existingRefund.status)) {
-      hasActiveRefund = true;
-      break;
-    }
-  }
+  const hasActiveRefund = await hasActiveRefundTx(ctx, order._id);
 
   let createdRefund = false;
   let nextStatus: "CANCELLED" | "REFUNDING" = "CANCELLED";
@@ -423,7 +472,7 @@ export const buildOrdersStream = (
     const relatedFields = [
       owner?.name ?? "",
       student?.name ?? "",
-      pet?.name ?? task?.petSnapshot ?? "",
+      pet?.name ?? extractPetName(task),
     ];
 
     return relatedFields.some((value) =>

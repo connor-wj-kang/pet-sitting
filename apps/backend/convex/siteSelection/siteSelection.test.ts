@@ -3,7 +3,11 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
 import { isValidCoord } from "../lib/geo";
-import { createTestConvex, signUpTestAdmin } from "../test.setup";
+import {
+  createTestConvex,
+  expectConvexError,
+  signUpTestAdmin,
+} from "../test.setup";
 import {
   BEIJING_PROMOTION_ZONES,
   BEIJING_UNIVERSITY_CAMPUSES,
@@ -16,21 +20,6 @@ import {
   scoreSiteSelectionZones,
   validateOpsOverrideInput,
 } from "./model/scoring";
-
-const expectConvexErrorCode = async (
-  promise: Promise<unknown>,
-  expectedCode: string,
-): Promise<void> => {
-  try {
-    await promise;
-    expect.unreachable(`Expected ConvexError ${expectedCode}`);
-  } catch (error) {
-    expect(error).toBeInstanceOf(ConvexError);
-    const data = (error as ConvexError<{ code: string; message: string }>).data;
-
-    expect(data.code).toBe(expectedCode);
-  }
-};
 
 const makeAmapOkResponse = (count: number, prefix: string): Response => {
   return new Response(
@@ -227,11 +216,11 @@ describe("siteSelection/admin & ops", () => {
   test("enforces admin authentication on all public admin endpoints", async () => {
     const t = createTestConvex();
 
-    await expectConvexErrorCode(
+    await expectConvexError(
       t.query(api.siteSelection.admin.getDashboard, {}),
       "UNAUTHORIZED",
     );
-    await expectConvexErrorCode(
+    await expectConvexError(
       t.mutation(api.siteSelection.admin.updateZoneOpsOverride, {
         competitorAvgPriceYuan: 60,
         groundPromoEaseScore: 80,
@@ -241,7 +230,7 @@ describe("siteSelection/admin & ops", () => {
       }),
       "UNAUTHORIZED",
     );
-    await expectConvexErrorCode(
+    await expectConvexError(
       t.mutation(api.siteSelection.admin.importZoneOpsCsv, {
         rows: [
           {
@@ -255,7 +244,7 @@ describe("siteSelection/admin & ops", () => {
       }),
       "UNAUTHORIZED",
     );
-    await expectConvexErrorCode(
+    await expectConvexError(
       t.action(api.siteSelection.admin.syncZonesFromAmap, {
         zoneCodes: ["bj-cy-wangjing"],
       }),
@@ -278,7 +267,7 @@ describe("siteSelection/admin & ops", () => {
     expect(initial.summary.amapSyncedZones).toBe(0);
     expect(initial.summary.opsEnrichedZones).toBe(0);
 
-    await expectConvexErrorCode(
+    await expectConvexError(
       asAdmin.mutation(api.siteSelection.admin.updateZoneOpsOverride, {
         competitorAvgPriceYuan: null,
         groundPromoEaseScore: null,
@@ -305,12 +294,12 @@ describe("siteSelection/admin & ops", () => {
       zoneCode: "bj-cy-wangjing",
     });
 
-    await expectConvexErrorCode(
+    await expectConvexError(
       asAdmin.mutation(api.siteSelection.admin.importZoneOpsCsv, { rows: [] }),
       "VALIDATION_ERROR",
     );
 
-    await expectConvexErrorCode(
+    await expectConvexError(
       asAdmin.mutation(api.siteSelection.admin.importZoneOpsCsv, {
         rows: Array.from({ length: 101 }, () => ({
           competitorAvgPriceYuan: null,
@@ -342,6 +331,13 @@ describe("siteSelection/admin & ops", () => {
             zoneKey: "五道口·清华园",
           },
           {
+            competitorAvgPriceYuan: 63,
+            groundPromoEaseScore: 86,
+            opsNote: "按中文名二次覆盖",
+            socialHeatScore: 91,
+            zoneKey: "bj-hd-wudaokou",
+          },
+          {
             competitorAvgPriceYuan: null,
             groundPromoEaseScore: null,
             opsNote: "",
@@ -361,7 +357,7 @@ describe("siteSelection/admin & ops", () => {
 
     expect(csvResult).toEqual({
       skippedKeys: ["不存在板块", "(空板块)"],
-      updatedCount: 2,
+      updatedCount: 3,
     });
 
     const afterOps = await asAdmin.query(
@@ -374,10 +370,23 @@ describe("siteSelection/admin & ops", () => {
       (z) => z.zoneCode === "bj-hd-wudaokou",
     );
 
-    expect(wudaokou?.socialHeatScore).toBe(90);
-    expect(wudaokou?.opsNote).toBe("按中文名导入");
+    expect(wudaokou?.socialHeatScore).toBe(91);
+    expect(wudaokou?.opsNote).toBe("按中文名二次覆盖");
 
-    await expectConvexErrorCode(
+    const wudaokouSnapshots = await t.run(async (ctx) => {
+      const rows = [];
+
+      for await (const doc of ctx.db
+        .query("siteSelectionSnapshots")
+        .withIndex("by_zone_code", (q) => q.eq("zoneCode", "bj-hd-wudaokou"))) {
+        rows.push(doc);
+      }
+
+      return rows;
+    });
+    expect(wudaokouSnapshots).toHaveLength(1);
+
+    await expectConvexError(
       t.mutation(internal.siteSelection.ops.upsertAmapSnapshot, {
         now: Date.now(),
         officeCount: 1,
@@ -400,14 +409,14 @@ describe("siteSelection/admin & ops", () => {
     const t = createTestConvex();
     const { asAdmin } = await signUpTestAdmin(t);
 
-    await expectConvexErrorCode(
+    await expectConvexError(
       asAdmin.action(api.siteSelection.admin.syncZonesFromAmap, {
         zoneCodes: [],
       }),
       "VALIDATION_ERROR",
     );
 
-    await expectConvexErrorCode(
+    await expectConvexError(
       asAdmin.action(api.siteSelection.admin.syncZonesFromAmap, {
         zoneCodes: Array.from(
           { length: 11 },
@@ -418,7 +427,7 @@ describe("siteSelection/admin & ops", () => {
     );
 
     vi.stubEnv("AMAP_WEB_SERVICE_KEY", "");
-    await expectConvexErrorCode(
+    await expectConvexError(
       asAdmin.action(api.siteSelection.admin.syncZonesFromAmap, {
         zoneCodes: ["bj-cy-wangjing"],
       }),

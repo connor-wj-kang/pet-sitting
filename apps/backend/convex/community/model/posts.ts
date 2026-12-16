@@ -3,23 +3,29 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type {
   AdminCommunityPostItem,
   CommunityModerationStatus,
-  CommunityMood,
   CommunityPostView,
   CommunityRiskLevel,
   CommunitySummary,
   MachineVerdict,
+  PostForAiModeration,
+  PostForMachineReview,
   SubmissionImageInfo,
 } from "./validators";
 
 import { recordAuditLog } from "../../lib/audit";
 import { communityHugCounterKey, shardedCounter } from "../../lib/counter";
+import { batchGetById } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { STORAGE_REF_PREFIX } from "../../lib/media";
 import { rateLimiter } from "../../lib/rateLimit";
 import { charLength, truncateChars } from "../../lib/text";
 import { getShanghaiDateString, toIsoString } from "../../lib/time";
 import { publicCommunityPostsAggregate } from "../../lib/triggers";
-import { resolveOwnedStorageIds } from "../../uploads/model";
+import {
+  resolveMediaUrl,
+  resolveMediaUrls,
+  resolveOwnedStorageIds,
+} from "../../uploads/model";
 import {
   getModerationPolicyFromEnv,
   isAiReviewedPost,
@@ -119,58 +125,6 @@ export const getVisibleCommunityPostOrThrow = async (
   return existing;
 };
 
-const resolveAuthorAvatarUrl = async (
-  ctx: MutationCtx | QueryCtx,
-  author: Doc<"users"> | null,
-): Promise<null | string> => {
-  if (!author) {
-    return null;
-  }
-
-  if (author.avatarStorageId !== null) {
-    const storageUrl = await ctx.storage.getUrl(author.avatarStorageId);
-
-    if (storageUrl !== null) {
-      return storageUrl;
-    }
-  }
-
-  const trimmedUrl = author.avatarUrl.trim();
-
-  return trimmedUrl.length > 0 ? trimmedUrl : null;
-};
-
-export const resolvePostImageUrls = async (
-  ctx: MutationCtx | QueryCtx,
-  post: Doc<"communityPosts">,
-): Promise<string[]> => {
-  const storageUrls = await Promise.all(
-    post.imageStorageIds.map(
-      async (storageId) => await ctx.storage.getUrl(storageId),
-    ),
-  );
-  const seen = new Set<string>();
-  const resolved: string[] = [];
-
-  for (const url of storageUrls) {
-    if (url !== null && url.length > 0 && !seen.has(url)) {
-      seen.add(url);
-      resolved.push(url);
-    }
-  }
-
-  for (const rawUrl of post.imageUrls) {
-    const trimmed = rawUrl.trim();
-
-    if (trimmed.length > 0 && !seen.has(trimmed)) {
-      seen.add(trimmed);
-      resolved.push(trimmed);
-    }
-  }
-
-  return resolved;
-};
-
 export const resolvePostSubmissionImages = async (
   ctx: MutationCtx | QueryCtx,
   post: Doc<"communityPosts">,
@@ -206,18 +160,25 @@ export const resolvePostSubmissionImages = async (
 export const hydrateCommunityPost = async (
   ctx: MutationCtx | QueryCtx,
   post: Doc<"communityPosts">,
+  prefetchedAuthor?: Doc<"users"> | null,
 ): Promise<AdminCommunityPostItem> => {
   const [author, resolvedImageUrls, hugCount] = await Promise.all([
-    ctx.db.get("users", post.authorId),
-    resolvePostImageUrls(ctx, post),
+    prefetchedAuthor !== undefined
+      ? Promise.resolve(prefetchedAuthor)
+      : ctx.db.get("users", post.authorId),
+    resolveMediaUrls(ctx, post.imageStorageIds, post.imageUrls),
     resolveCommunityPostHugCount(ctx, post),
   ]);
-  const authorAvatarUrl = await resolveAuthorAvatarUrl(ctx, author);
+  const avatarUrl = await resolveMediaUrl(
+    ctx,
+    author?.avatarStorageId,
+    author?.avatarUrl,
+  );
 
   return {
     _creationTime: post._creationTime,
     _id: post._id,
-    authorAvatarUrl,
+    authorAvatarUrl: avatarUrl.length > 0 ? avatarUrl : null,
     authorId: post.authorId,
     authorName: author?.name ?? "",
     content: post.content,
@@ -238,14 +199,39 @@ export const hydrateCommunityPost = async (
   };
 };
 
+export const hydrateCommunityPosts = async (
+  ctx: MutationCtx | QueryCtx,
+  posts: readonly Doc<"communityPosts">[],
+): Promise<AdminCommunityPostItem[]> => {
+  const authorsById = await batchGetById(
+    ctx.db,
+    "users",
+    posts.map((post) => post.authorId),
+  );
+
+  return await Promise.all(
+    posts.map(
+      async (post) =>
+        await hydrateCommunityPost(
+          ctx,
+          post,
+          authorsById.get(post.authorId) ?? null,
+        ),
+    ),
+  );
+};
+
 export const hydrateCommunityPostView = async (
   ctx: MutationCtx | QueryCtx,
   post: Doc<"communityPosts">,
   viewerId: Id<"users">,
+  prefetchedAuthor?: Doc<"users"> | null,
 ): Promise<CommunityPostView> => {
   const [author, images, hug, hugCount] = await Promise.all([
-    ctx.db.get("users", post.authorId),
-    resolvePostImageUrls(ctx, post),
+    prefetchedAuthor !== undefined
+      ? Promise.resolve(prefetchedAuthor)
+      : ctx.db.get("users", post.authorId),
+    resolveMediaUrls(ctx, post.imageStorageIds, post.imageUrls),
     ctx.db
       .query("communityPostHugs")
       .withIndex("by_post_id_and_user_id", (q) =>
@@ -254,7 +240,11 @@ export const hydrateCommunityPostView = async (
       .unique(),
     resolveCommunityPostHugCount(ctx, post),
   ]);
-  const avatar = (await resolveAuthorAvatarUrl(ctx, author)) ?? "";
+  const avatar = await resolveMediaUrl(
+    ctx,
+    author?.avatarStorageId,
+    author?.avatarUrl,
+  );
   const mine = post.authorId === viewerId;
   const exposeModeration = mine && post.moderationStatus !== "APPROVED";
 
@@ -313,6 +303,30 @@ export const hydrateCommunityPostView = async (
   return view;
 };
 
+export const hydrateCommunityPostViews = async (
+  ctx: MutationCtx | QueryCtx,
+  posts: readonly Doc<"communityPosts">[],
+  viewerId: Id<"users">,
+): Promise<CommunityPostView[]> => {
+  const authorsById = await batchGetById(
+    ctx.db,
+    "users",
+    posts.map((post) => post.authorId),
+  );
+
+  return await Promise.all(
+    posts.map(
+      async (post) =>
+        await hydrateCommunityPostView(
+          ctx,
+          post,
+          viewerId,
+          authorsById.get(post.authorId) ?? null,
+        ),
+    ),
+  );
+};
+
 export const getCommunitySummaryData = async (
   ctx: QueryCtx,
   viewerId: Id<"users">,
@@ -336,11 +350,7 @@ export const getCommunitySummaryData = async (
       .take(limit),
   ]);
 
-  const latest = await Promise.all(
-    latestDocs.map(
-      async (post) => await hydrateCommunityPostView(ctx, post, viewerId),
-    ),
-  );
+  const latest = await hydrateCommunityPostViews(ctx, latestDocs, viewerId);
 
   return { latest, total };
 };
@@ -348,12 +358,7 @@ export const getCommunitySummaryData = async (
 export const getPostForMachineReviewQuery = async (
   ctx: QueryCtx,
   postId: Id<"communityPosts">,
-): Promise<null | {
-  authorId: Id<"users">;
-  content: string;
-  moderationStatus: CommunityModerationStatus;
-  postId: Id<"communityPosts">;
-}> => {
+): Promise<null | PostForMachineReview> => {
   const post = await ctx.db.get("communityPosts", postId);
 
   if (!post || post.visibility !== "PUBLIC") {
@@ -371,14 +376,7 @@ export const getPostForMachineReviewQuery = async (
 export const getPostForAiModerationQuery = async (
   ctx: QueryCtx,
   postId: Id<"communityPosts">,
-): Promise<null | {
-  content: string;
-  imageUrls: string[];
-  milestoneText: string;
-  mood: CommunityMood;
-  petName: string;
-  postId: Id<"communityPosts">;
-}> => {
+): Promise<null | PostForAiModeration> => {
   const post = await ctx.db.get("communityPosts", postId);
 
   if (
@@ -390,7 +388,11 @@ export const getPostForAiModerationQuery = async (
     return null;
   }
 
-  const imageUrls = await resolvePostImageUrls(ctx, post);
+  const imageUrls = await resolveMediaUrls(
+    ctx,
+    post.imageStorageIds,
+    post.imageUrls,
+  );
 
   return {
     content: post.content,
@@ -602,7 +604,12 @@ export const createPostTx = async (
     isZhipuAiConfigured();
 
   const inserted = await getCommunityPostOrThrow(ctx, postId);
-  const post = await hydrateCommunityPostView(ctx, inserted, args.authorId);
+  const post = await hydrateCommunityPostView(
+    ctx,
+    inserted,
+    args.authorId,
+    author,
+  );
 
   return {
     needsAiModeration,
@@ -817,13 +824,22 @@ export const markMachineReviewingTx = async (
   );
 };
 
-export const approveCommunityPostAdminTx = async (
+export const reviewCommunityPostAdminTx = async (
   ctx: MutationCtx,
-  args: {
-    actor: string;
-    id: Id<"communityPosts">;
-    now: number;
-  },
+  args:
+    | {
+        action: "APPROVE";
+        actor: string;
+        id: Id<"communityPosts">;
+        now: number;
+      }
+    | {
+        action: "REJECT";
+        actor: string;
+        id: Id<"communityPosts">;
+        now: number;
+        reason: string;
+      },
 ): Promise<AdminCommunityPostItem> => {
   const existing = await getCommunityPostOrThrow(ctx, args.id);
 
@@ -831,60 +847,23 @@ export const approveCommunityPostAdminTx = async (
     throw createAppError("CONFLICT", "动态正在机审中，请等待机审完成");
   }
 
+  const isApprove = args.action === "APPROVE";
+  const nextStatus = isApprove ? "APPROVED" : "REJECTED";
+  const reviewNote = isApprove ? "" : validatePostRejectReason(args.reason);
   const patch = {
-    aiReviewStatus: resolveNextAiReviewStatus(existing, "APPROVED"),
-    moderationStatus: "APPROVED" as const,
+    aiReviewStatus: resolveNextAiReviewStatus(existing, nextStatus),
+    moderationStatus: nextStatus,
     reviewedAt: args.now,
     reviewedBy: args.actor,
-    reviewNote: "",
-  };
+    reviewNote,
+  } as const;
 
   await ctx.db.patch("communityPosts", existing._id, patch);
 
   await recordAuditLog(ctx, {
-    action: "COMMUNITY_POST_APPROVED",
+    action: isApprove ? "COMMUNITY_POST_APPROVED" : "COMMUNITY_POST_REJECTED",
     actor: args.actor,
-    detail: "人工审核通过动态",
-    resourceId: existing._id,
-    resourceType: "community_post",
-  });
-
-  return await hydrateCommunityPost(ctx, {
-    ...existing,
-    ...patch,
-  });
-};
-
-export const rejectCommunityPostAdminTx = async (
-  ctx: MutationCtx,
-  args: {
-    actor: string;
-    id: Id<"communityPosts">;
-    now: number;
-    reason: string;
-  },
-): Promise<AdminCommunityPostItem> => {
-  const existing = await getCommunityPostOrThrow(ctx, args.id);
-
-  if (existing.moderationStatus === "MACHINE_REVIEWING") {
-    throw createAppError("CONFLICT", "动态正在机审中，请等待机审完成");
-  }
-
-  const reason = validatePostRejectReason(args.reason);
-  const patch = {
-    aiReviewStatus: resolveNextAiReviewStatus(existing, "REJECTED"),
-    moderationStatus: "REJECTED" as const,
-    reviewedAt: args.now,
-    reviewedBy: args.actor,
-    reviewNote: reason,
-  };
-
-  await ctx.db.patch("communityPosts", existing._id, patch);
-
-  await recordAuditLog(ctx, {
-    action: "COMMUNITY_POST_REJECTED",
-    actor: args.actor,
-    detail: reason,
+    detail: isApprove ? "人工审核通过动态" : reviewNote,
     resourceId: existing._id,
     resourceType: "community_post",
   });

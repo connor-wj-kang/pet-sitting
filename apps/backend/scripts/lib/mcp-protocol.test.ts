@@ -1,5 +1,4 @@
-import type { JSONRPCMessage } from "@modelcontextprotocol/server";
-
+import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -46,86 +45,37 @@ const makeClient = (): ConvexReadOnlyClient => ({
 
 const createTestSession = async (
   config: McpConfig,
-  client: ConvexReadOnlyClient,
+  convexClient: ConvexReadOnlyClient,
 ) => {
-  const server = createConvexMcpServer(config, client);
+  const server = createConvexMcpServer(config, convexClient);
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
-  const pending = new Map<number, (message: JSONRPCMessage) => void>();
-
-  clientTransport.onmessage = (message) => {
-    if ("id" in message && typeof message.id === "number") {
-      const resolve = pending.get(message.id);
-      if (resolve) {
-        pending.delete(message.id);
-        resolve(message);
-      }
-    }
-  };
+  const client = new Client({ name: "vitest", version: "1.0.0" });
 
   await server.connect(serverTransport);
-  await clientTransport.start();
-
-  let nextId = 1;
-  const request = async (
-    method: string,
-    params?: Record<string, unknown>,
-  ): Promise<JSONRPCMessage> => {
-    const id = nextId;
-    nextId += 1;
-    const promise = new Promise<JSONRPCMessage>((resolve) => {
-      pending.set(id, resolve);
-    });
-    await clientTransport.send({
-      id,
-      jsonrpc: "2.0",
-      method,
-      ...(params !== undefined ? { params } : {}),
-    });
-    return promise;
-  };
+  await client.connect(clientTransport);
 
   const close = async (): Promise<void> => {
-    await clientTransport.close();
+    await client.close();
     await server.close();
   };
 
-  await request("initialize", {
-    capabilities: {},
-    clientInfo: { name: "vitest", version: "1.0.0" },
-    protocolVersion: "2025-03-26",
-  });
-  await clientTransport.send({
-    jsonrpc: "2.0",
-    method: "notifications/initialized",
-  });
-
-  return { close, request };
+  return { client, close };
 };
 
 describe("createConvexMcpServer", () => {
   it("registers only read-only tools with readOnlyHint=true and destructiveHint=false", async () => {
     const session = await createTestSession(makeConfig(), makeClient());
     try {
-      const listResponse = await session.request("tools/list");
-      expect("result" in listResponse).toBe(true);
-      if (!("result" in listResponse)) {
-        throw new Error("Expected JSON-RPC result response.");
-      }
-      const result = listResponse.result as {
-        tools: Array<{
-          annotations?: { destructiveHint?: boolean; readOnlyHint?: boolean };
-          name: string;
-        }>;
-      };
+      const { tools } = await session.client.listTools();
 
-      expect(result.tools).toHaveLength(8);
-      for (const tool of result.tools) {
+      expect(tools).toHaveLength(8);
+      for (const tool of tools) {
         expect(tool.annotations?.readOnlyHint).toBe(true);
         expect(tool.annotations?.destructiveHint).toBe(false);
       }
 
-      const toolNames = result.tools.map((tool) => tool.name);
+      const toolNames = tools.map((tool) => tool.name);
       expect(toolNames).not.toContain("envSet");
       expect(toolNames).not.toContain("envRemove");
       expect(toolNames).not.toContain("envGet");
@@ -137,71 +87,70 @@ describe("createConvexMcpServer", () => {
   });
 
   it("dispatches all 9 read-only tools when allowOneoffQuery is opted in without leaking adminKey", async () => {
-    const client = makeClient();
+    const convexClient = makeClient();
     const session = await createTestSession(
       makeConfig({ allowOneoffQuery: true }),
-      client,
+      convexClient,
     );
     try {
-      const calls = [
-        { arguments: {}, name: "status" },
-        { arguments: {}, name: "health" },
-        { arguments: {}, name: "tables" },
-        {
-          arguments: {
-            cursor: "c0",
-            limit: 10,
-            order: "asc",
-            tableName: "leads",
+      const calls: Array<{ arguments: Record<string, unknown>; name: string }> =
+        [
+          { arguments: {}, name: "status" },
+          { arguments: {}, name: "health" },
+          { arguments: {}, name: "tables" },
+          {
+            arguments: {
+              cursor: "c0",
+              limit: 10,
+              order: "asc",
+              tableName: "leads",
+            },
+            name: "data",
           },
-          name: "data",
-        },
-        { arguments: {}, name: "functionSpec" },
-        {
-          arguments: { args: '{"limit":5}', functionName: "health:check" },
-          name: "runQuery",
-        },
-        {
-          arguments: {
-            componentId: "c1",
-            query: 'await ctx.db.query("leads").take(1)',
+          { arguments: {}, name: "functionSpec" },
+          {
+            arguments: { args: '{"limit":5}', functionName: "health:check" },
+            name: "runQuery",
           },
-          name: "runOneoffQuery",
-        },
-        {
-          arguments: {
-            cursor: 0,
-            entriesLimit: 20,
-            jsonl: true,
-            status: "failure",
-            tokensLimit: 5000,
+          {
+            arguments: {
+              componentId: "c1",
+              query: 'await ctx.db.query("leads").take(1)',
+            },
+            name: "runOneoffQuery",
           },
-          name: "logs",
-        },
-        { arguments: {}, name: "envNames" },
-      ];
+          {
+            arguments: {
+              cursor: 0,
+              entriesLimit: 20,
+              jsonl: true,
+              status: "failure",
+              tokensLimit: 5000,
+            },
+            name: "logs",
+          },
+          { arguments: {}, name: "envNames" },
+        ];
 
       for (const call of calls) {
-        const response = await session.request("tools/call", call);
+        const response = await session.client.callTool(call);
         expect(JSON.stringify(response)).not.toContain("secret-key");
         expect(response).toMatchObject({
-          result: {
-            content: [{ type: "text" }],
-          },
+          content: [{ type: "text" }],
         });
       }
 
-      expect(client.readTableData).toHaveBeenCalledWith({
+      expect(convexClient.readTableData).toHaveBeenCalledWith({
         cursor: "c0",
         limit: 10,
         order: "asc",
         tableName: "leads",
       });
-      expect(client.runQuery).toHaveBeenCalledWith({
+      expect(convexClient.runQuery).toHaveBeenCalledWith({
         args: { limit: 5 },
         functionName: "health:check",
       });
-      expect(client.runOneoffQuery).toHaveBeenCalledWith({
+      expect(convexClient.runOneoffQuery).toHaveBeenCalledWith({
         componentId: "c1",
         query: 'await ctx.db.query("leads").take(1)',
       });
@@ -211,41 +160,35 @@ describe("createConvexMcpServer", () => {
   });
 
   it("returns tool errors on invalid args and runtime client failures", async () => {
-    const client = makeClient();
-    client.listTables = vi.fn(async () => {
+    const convexClient = makeClient();
+    convexClient.listTables = vi.fn(async () => {
       throw new Error("Missing CONVEX_SELF_HOSTED_ADMIN_KEY");
     });
-    const session = await createTestSession(makeConfig(), client);
+    const session = await createTestSession(makeConfig(), convexClient);
     try {
-      const clientErr = await session.request("tools/call", {
+      const clientErr = await session.client.callTool({
         arguments: {},
         name: "tables",
       });
-      expect(clientErr).toMatchObject({
-        result: {
-          isError: true,
-        },
-      });
+      expect(clientErr.isError).toBe(true);
 
-      const badJsonArgs = await session.request("tools/call", {
+      const badJsonArgs = await session.client.callTool({
         arguments: { args: "[]", functionName: "health:check" },
         name: "runQuery",
       });
-      expect(badJsonArgs).toMatchObject({
-        result: {
-          isError: true,
-        },
-      });
+      expect(badJsonArgs.isError).toBe(true);
 
-      const badOrder = await session.request("tools/call", {
+      const malformedJsonArgs = await session.client.callTool({
+        arguments: { args: "{bad-json", functionName: "health:check" },
+        name: "runQuery",
+      });
+      expect(malformedJsonArgs.isError).toBe(true);
+
+      const badOrder = await session.client.callTool({
         arguments: { order: "sideways", tableName: "leads" },
         name: "data",
       });
-      expect(badOrder).toMatchObject({
-        result: {
-          isError: true,
-        },
-      });
+      expect(badOrder.isError).toBe(true);
     } finally {
       await session.close();
     }

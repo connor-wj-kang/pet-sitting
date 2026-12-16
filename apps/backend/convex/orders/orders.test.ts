@@ -1,63 +1,16 @@
-import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import type { Id } from "../_generated/dataModel";
 import type { TestConvexInstance } from "../test.setup";
 
 import { api, internal } from "../_generated/api";
-import { createTestConvex, signUpTestAdmin } from "../test.setup";
-
-const expectConvexError = async (
-  promise: Promise<unknown>,
-  expected: { code: string; message: string },
-): Promise<void> => {
-  try {
-    await promise;
-    expect.unreachable("Expected ConvexError to be thrown");
-  } catch (error) {
-    expect(error).toBeInstanceOf(ConvexError);
-    expect((error as ConvexError<typeof expected>).data).toEqual(expected);
-  }
-};
-
-const insertUser = async (
-  t: TestConvexInstance,
-  overrides: {
-    name: string;
-    openId: string;
-  },
-): Promise<Id<"users">> => {
-  return await t.run(async (ctx) => {
-    return await ctx.db.insert("users", {
-      acceptedCategories: ["FEEDING"],
-      accountStatus: "ACTIVE",
-      avatarStorageId: null,
-      avatarUrl: "",
-      disabledAt: null,
-      disabledReason: "",
-      doneCount: 0,
-      earlyBird: false,
-      earlyBirdQuota: 10,
-      earlyBirdUsed: 0,
-      intro: "",
-      locationUpdatedAt: null,
-      maxDogWeightKg: 10,
-      name: overrides.name,
-      openId: overrides.openId,
-      ownerVerified: true,
-      phoneMask: "138****8000",
-      rating: 5,
-      school: "北京大学",
-      serviceLatitude: null,
-      serviceLongitude: null,
-      serviceRadiusKm: 5,
-      studentStatus: "VERIFIED",
-      studentVerified: true,
-      updatedAt: Date.now(),
-      verificationExpiresAt: null,
-    });
-  });
-};
+import {
+  createTestConvex,
+  expectConvexError,
+  makeOrderDoc,
+  makeTaskDoc,
+  seedUser,
+  signUpTestAdmin,
+} from "../test.setup";
 
 type SeedRefundFixtureOptions = {
   orderStatus?:
@@ -95,14 +48,36 @@ const seedRefundScenario = async (
   options: SeedRefundFixtureOptions = {},
 ) => {
   const now = Date.now();
-  const ownerId = await insertUser(t, {
-    name: "张女士",
-    openId: `owner_${now}_${Math.random()}`,
-  });
-  const studentId = await insertUser(t, {
-    name: "李同学",
-    openId: `student_${now}_${Math.random()}`,
-  });
+  const ownerId = await seedUser(
+    t,
+    {
+      acceptedCategories: ["FEEDING"],
+      maxDogWeightKg: 10,
+      name: "张女士",
+      ownerVerified: true,
+      phoneMask: "138****8000",
+      rating: 5,
+      school: "北京大学",
+      studentStatus: "VERIFIED",
+      studentVerified: true,
+    },
+    { useTriggers: false },
+  );
+  const studentId = await seedUser(
+    t,
+    {
+      acceptedCategories: ["FEEDING"],
+      maxDogWeightKg: 10,
+      name: "李同学",
+      ownerVerified: true,
+      phoneMask: "138****8000",
+      rating: 5,
+      school: "北京大学",
+      studentStatus: "VERIFIED",
+      studentVerified: true,
+    },
+    { useTriggers: false },
+  );
 
   return await t.run(async (ctx) => {
     const petId =
@@ -118,52 +93,37 @@ const seedRefundScenario = async (
             updatedAt: now,
           });
 
-    const taskId = await ctx.db.insert("tasks", {
-      addressMasked: "朗润园 3 号楼",
-      bidDeadlineAt: now + 3_600_000,
-      budgetFen: 8000,
-      community: "朗润园",
-      dogWeightKg: null,
-      latitude: 39.99,
-      longitude: 116.31,
-      mode: "bid",
-      note: "每日换水",
-      orderId: null,
-      ownerId,
-      petId,
-      petSnapshot: "快照橘猫",
-      priceFen: 8000,
-      serviceCategory: "FEEDING",
-      serviceDate: "2026-12-20",
-      startAt: now + (options.startAtOffsetMs ?? 86_400_000),
-      status: options.taskStatus ?? "BOOKED",
-      timeWindow: "09:00-11:00",
-      visitDays: 1,
-      walkDurationMin: null,
-    });
+    const taskId = await ctx.db.insert(
+      "tasks",
+      makeTaskDoc(ownerId, {
+        addressMasked: "朗润园 3 号楼",
+        mode: "bid",
+        note: "每日换水",
+        petId,
+        petSnapshot: "快照橘猫",
+        serviceDate: "2026-12-20",
+        startAt: now + (options.startAtOffsetMs ?? 86_400_000),
+        status: options.taskStatus ?? "BOOKED",
+        timeWindow: "09:00-11:00",
+      }),
+    );
 
-    const orderId = await ctx.db.insert("orders", {
-      amountFen: 8500,
-      baseAmountFen: 8000,
-      checkInAt: null,
-      community: "朗润园",
-      completedAt: null,
-      confirmedAt: null,
-      feeFen: 900,
-      ownerFeeFen: 500,
-      ownerId,
-      paidAt: now,
-      petId,
-      ratingStars: null,
-      serviceCategory: "FEEDING",
-      serviceDate: "2026-12-20",
-      sitterFeeFen: 400,
-      status: options.orderStatus ?? "PAID",
-      studentFen: 7600,
-      studentId,
-      taskId,
-      timeWindow: "09:00-11:00",
-    });
+    const orderId = await ctx.db.insert(
+      "orders",
+      makeOrderDoc(taskId, ownerId, studentId, {
+        amountFen: 8500,
+        baseAmountFen: 8000,
+        feeFen: 900,
+        ownerFeeFen: 500,
+        paidAt: now,
+        petId,
+        serviceDate: "2026-12-20",
+        sitterFeeFen: 400,
+        status: options.orderStatus ?? "PAID",
+        studentFen: 7600,
+        timeWindow: "09:00-11:00",
+      }),
+    );
 
     await ctx.db.patch("tasks", taskId, { orderId });
 
@@ -220,7 +180,6 @@ const seedRefundScenario = async (
 describe("orders and refunds admin", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
-    vi.useRealTimers();
   });
 
   test("rejects unauthenticated requests across all order and refund admin endpoints", async () => {
@@ -265,7 +224,6 @@ describe("orders and refunds admin", () => {
   });
 
   test("lists, filters, paginates, and hydrates orders with fallbacks", async () => {
-    vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-01T00:00:01.000Z"));
     const t = createTestConvex();
     const { asAdmin } = await signUpTestAdmin(t);
@@ -366,7 +324,7 @@ describe("orders and refunds admin", () => {
   });
 
   test("lists refunds in FIFO ascending order with status filter and hydration fallbacks", async () => {
-    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-01T00:00:00.000Z"));
     const t = createTestConvex();
     const { asAdmin } = await signUpTestAdmin(t);
 
@@ -421,7 +379,6 @@ describe("orders and refunds admin", () => {
   });
 
   test("approves refund immediately, releases slots, cancels eligible settlements, and writes audit", async () => {
-    vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
     const t = createTestConvex();
     const { asAdmin, username } = await signUpTestAdmin(t);
@@ -555,7 +512,6 @@ describe("orders and refunds admin", () => {
 
   test("supports two-step start, complete, idempotent complete, fail rollback, and retry", async () => {
     vi.stubEnv("IS_TEST", "true");
-    vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
     const t = createTestConvex();
     const { asAdmin, username } = await signUpTestAdmin(t);
@@ -672,7 +628,6 @@ describe("orders and refunds admin", () => {
 
   test("enforces service-started, order/task mismatch, and missing record guards", async () => {
     vi.stubEnv("IS_TEST", "true");
-    vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
     const t = createTestConvex();
     const { asAdmin } = await signUpTestAdmin(t);
@@ -777,7 +732,6 @@ describe("orders and refunds admin", () => {
 
   test("handles PAID_LATE refunds without hijacking superseded live bookings and blocks reject", async () => {
     vi.stubEnv("IS_TEST", "true");
-    vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
     const t = createTestConvex();
     const { asAdmin } = await signUpTestAdmin(t);
@@ -791,28 +745,27 @@ describe("orders and refunds admin", () => {
 
     const liveOrderId = await t.run(async (ctx) => {
       const now = Date.now();
-      const orderId = await ctx.db.insert("orders", {
-        amountFen: 8500,
-        baseAmountFen: 8000,
-        checkInAt: null,
-        community: "朗润园",
-        completedAt: null,
-        confirmedAt: null,
-        feeFen: 900,
-        ownerFeeFen: 500,
-        ownerId: lateScenario.ownerId,
-        paidAt: now,
-        petId: lateScenario.petId,
-        ratingStars: null,
-        serviceCategory: "FEEDING",
-        serviceDate: "2026-12-20",
-        sitterFeeFen: 400,
-        status: "PAID",
-        studentFen: 7600,
-        studentId: lateScenario.studentId,
-        taskId: lateScenario.taskId,
-        timeWindow: "09:00-11:00",
-      });
+      const orderId = await ctx.db.insert(
+        "orders",
+        makeOrderDoc(
+          lateScenario.taskId,
+          lateScenario.ownerId,
+          lateScenario.studentId,
+          {
+            amountFen: 8500,
+            baseAmountFen: 8000,
+            feeFen: 900,
+            ownerFeeFen: 500,
+            paidAt: now,
+            petId: lateScenario.petId,
+            serviceDate: "2026-12-20",
+            sitterFeeFen: 400,
+            status: "PAID",
+            studentFen: 7600,
+            timeWindow: "09:00-11:00",
+          },
+        ),
+      );
       await ctx.db.patch("tasks", lateScenario.taskId, {
         orderId,
         status: "BOOKED",
@@ -1029,10 +982,26 @@ describe("orders and refunds admin", () => {
     });
     expect(restarted.refund.reviewedBy).toBe("wechat-worker");
 
-    const completed = await t.mutation(internal.payments.ops.completeRefund, {
-      id: seeded.refundId,
-    });
-    expect(completed).toMatchObject({
+    const completed = await t.mutation(
+      internal.payments.ops.applyRefundResult,
+      {
+        amountFen: started.refund.amountFen,
+        now: Date.now(),
+        refundId: seeded.refundId,
+        status: "SUCCESS",
+        successAt: null,
+        wechatRefundId: "wx_ref_ops_1",
+      },
+    );
+    expect(completed.status).toBe("SUCCESS");
+
+    const hydratedCompleted = await t.query(
+      internal.payments.ops.getAdminRefund,
+      {
+        id: seeded.refundId,
+      },
+    );
+    expect(hydratedCompleted).toMatchObject({
       orderStatus: "REFUNDED",
       status: "SUCCESS",
     });

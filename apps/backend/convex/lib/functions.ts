@@ -1,10 +1,12 @@
 import {
+  customAction,
   customCtx,
   customMutation,
   customQuery,
 } from "convex-helpers/server/customFunctions";
 
 import {
+  action as rawAction,
   internalMutation as rawInternalMutation,
   mutation as rawMutation,
   query as rawQuery,
@@ -17,6 +19,13 @@ export const mutation = customMutation(rawMutation, customCtx(triggers.wrapDB));
 export const internalMutation = customMutation(
   rawInternalMutation,
   customCtx(triggers.wrapDB),
+);
+
+export const adminAction = customAction(
+  rawAction,
+  customCtx(async (ctx) => ({
+    admin: await requireAdmin(ctx),
+  })),
 );
 
 export const adminQuery = customQuery(

@@ -138,6 +138,10 @@ describe("lib/tencentFaceId", () => {
             });
           }
 
+          if (reqBody.Name === "BAD_JSON") {
+            return new Response("{not-json", { status: 200 });
+          }
+
           return new Response(
             JSON.stringify({
               Response: {
@@ -295,6 +299,17 @@ describe("lib/tencentFaceId", () => {
         idNumber: "11010519900307123X",
         nowMs,
         realName: "BAD_SCHEMA",
+        userId: "u_1",
+      }),
+    ).rejects.toThrow("decode DetectAuth response failed");
+
+    await expect(
+      callTencentStartDetectAuth({
+        config,
+        fetchFn: mockFetch,
+        idNumber: "11010519900307123X",
+        nowMs,
+        realName: "BAD_JSON",
         userId: "u_1",
       }),
     ).rejects.toThrow("decode DetectAuth response failed");

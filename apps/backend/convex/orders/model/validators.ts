@@ -2,6 +2,8 @@ import type { Infer } from "convex/values";
 
 import { v } from "convex/values";
 
+import type { StudentView } from "../../users/model";
+
 import {
   agreementRoleValidator,
   orderStatusValidator,
@@ -13,59 +15,68 @@ import { disputeViewValidator } from "../../marketplace/model";
 import { settlementStatusValidator } from "../../marketplace/schema";
 import { refundViewValidator } from "../../payments/model";
 import { paymentStatusValidator } from "../../payments/schema";
+import schema from "../../schema";
+import { studentViewValidator } from "../../users/model";
 import {
   bidStatusValidator,
   taskModeValidator,
   taskVisitStatusValidator,
 } from "../schema";
 
-export const adminOrderItemValidator = v.object({
-  _creationTime: v.number(),
-  _id: v.id("orders"),
-  amountFen: v.number(),
-  baseAmountFen: v.number(),
-  community: v.string(),
-  completedAt: v.union(v.number(), v.null()),
-  confirmedAt: v.union(v.number(), v.null()),
-  feeFen: v.number(),
-  ownerFeeFen: v.number(),
-  ownerId: v.id("users"),
-  ownerName: v.string(),
-  paidAt: v.union(v.number(), v.null()),
-  paymentStatus: v.union(paymentStatusValidator, v.null()),
-  petName: v.string(),
-  serviceCategory: serviceCategoryValidator,
-  serviceDate: v.string(),
-  sitterFeeFen: v.number(),
-  status: orderStatusValidator,
-  studentFen: v.number(),
-  studentId: v.id("users"),
-  studentName: v.string(),
-  taskId: v.id("tasks"),
-  taskStatus: v.union(taskStatusValidator, v.null()),
-  timeWindow: v.string(),
-});
+export type { StudentView };
+export { studentViewValidator };
 
-export const adminOrderVisitValidator = v.object({
-  arriveDistanceM: v.number(),
-  arrivePhotoUrl: v.string(),
-  checkInAt: v.union(v.number(), v.null()),
-  checklistDone: v.array(v.string()),
-  completedAt: v.union(v.number(), v.null()),
-  dayIndex: v.number(),
-  durationSeconds: v.number(),
-  id: v.id("taskVisits"),
-  leaveDistanceM: v.number(),
-  leavePhotoUrl: v.string(),
-  photoUrls: v.array(v.string()),
-  status: taskVisitStatusValidator,
-  timeWindow: v.string(),
-  visitDate: v.string(),
-});
+export const adminOrderItemValidator = schema
+  .doc("orders")
+  .omit(
+    "autoConfirmAt",
+    "bidId",
+    "checkInAt",
+    "paymentKey",
+    "petId",
+    "pricingSnapshot",
+    "ratingStars",
+    "version",
+  )
+  .extend({
+    ownerName: v.string(),
+    paymentStatus: v.nullable(paymentStatusValidator),
+    petName: v.string(),
+    studentName: v.string(),
+    taskStatus: v.nullable(taskStatusValidator),
+  });
+
+export const adminOrderVisitValidator = schema
+  .doc("taskVisits")
+  .pick(
+    "arriveDistanceM",
+    "arrivePhotoUrl",
+    "checkInAt",
+    "checklistDone",
+    "completedAt",
+    "dayIndex",
+    "durationSeconds",
+    "leaveDistanceM",
+    "leavePhotoUrl",
+    "photoUrls",
+    "status",
+    "timeWindow",
+    "visitDate",
+  )
+  .extend({
+    id: v.id("taskVisits"),
+  });
+
+const adminOrderSettlementValidator = schema
+  .doc("settlementRecords")
+  .pick("channel", "channelOrderId", "holdReason", "status")
+  .extend({
+    id: v.id("settlementRecords"),
+  });
 
 export const adminOrderDetailValidator = adminOrderItemValidator.extend({
   addressMasked: v.string(),
-  dispute: v.union(disputeViewValidator, v.null()),
+  dispute: v.nullable(disputeViewValidator),
   messages: v.array(
     v.object({
       content: v.string(),
@@ -78,17 +89,8 @@ export const adminOrderDetailValidator = adminOrderItemValidator.extend({
     }),
   ),
   note: v.string(),
-  refund: v.union(refundViewValidator, v.null()),
-  settlement: v.union(
-    v.object({
-      channel: v.string(),
-      channelOrderId: v.string(),
-      holdReason: v.string(),
-      id: v.id("settlementRecords"),
-      status: settlementStatusValidator,
-    }),
-    v.null(),
-  ),
+  refund: v.nullable(refundViewValidator),
+  settlement: v.nullable(adminOrderSettlementValidator),
   visitDays: v.number(),
   visits: v.array(adminOrderVisitValidator),
 });
@@ -124,29 +126,6 @@ export const petSnapshotViewValidator = v.object({
   name: v.string(),
   note: v.string(),
   species: v.string(),
-});
-
-export const studentViewValidator = v.object({
-  acceptedCategories: v.optional(v.array(serviceCategoryValidator)),
-  avatar: v.string(),
-  badges: v.optional(v.array(v.string())),
-  distanceKm: v.number(),
-  doneCount: v.number(),
-  earlyBird: v.boolean(),
-  earlyBirdRemaining: v.optional(v.number()),
-  id: v.id("users"),
-  intro: v.string(),
-  locationEnabled: v.boolean(),
-  maxDogWeightKg: v.optional(v.number()),
-  name: v.string(),
-  rating: v.number(),
-  school: v.string(),
-  serviceRadiusKm: v.number(),
-  verification: v.string(),
-  verificationExpiresAt: v.optional(v.string()),
-  verificationNote: v.optional(v.string()),
-  verificationStatus: v.string(),
-  verified: v.boolean(),
 });
 
 export const bidViewValidator = v.object({
@@ -343,6 +322,5 @@ export type OrderMessageView = Infer<typeof orderMessageViewValidator>;
 export type OrderView = Infer<typeof orderViewValidator>;
 export type PetSnapshotView = Infer<typeof petSnapshotViewValidator>;
 export type SettlementView = Infer<typeof settlementViewValidator>;
-export type StudentView = Infer<typeof studentViewValidator>;
 export type TaskView = Infer<typeof taskViewValidator>;
 export type TaskVisitView = Infer<typeof taskVisitViewValidator>;

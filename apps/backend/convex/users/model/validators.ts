@@ -28,7 +28,7 @@ export type StudentView = Infer<typeof studentViewValidator>;
 export type UserAccountStatus = Doc<"users">["accountStatus"];
 export type UserPrimaryRole = Infer<typeof userPrimaryRoleValidator>;
 
-export const ACTIVE_ORDER_STATUSES = [
+export const ADMIN_ACTIVE_ORDER_STATUSES = [
   "UNPAID",
   "PAID",
   "IN_SERVICE",
@@ -41,9 +41,19 @@ export const MAX_WALK_DOG_WEIGHT_KG = 15;
 
 export const userDocValidator = schema.doc("users");
 
+export const authenticatedUserValidator = userDocValidator.pick(
+  "_id",
+  "accountStatus",
+  "name",
+  "openId",
+  "ownerVerified",
+  "studentStatus",
+  "studentVerified",
+);
+
 export const adminUserItemValidator = userDocValidator.extend({
   activeOrders: v.number(),
-  resolvedAvatarUrl: v.union(v.string(), v.null()),
+  resolvedAvatarUrl: v.nullable(v.string()),
 });
 
 export const profileViewValidator = v.object({
@@ -77,13 +87,9 @@ export const loginSessionValidator = v.object({
   token: v.string(),
 });
 
-export const ownerAddressViewValidator = v.object({
-  community: v.string(),
-  detail: v.string(),
-  latitude: v.number(),
-  locationName: v.string(),
-  longitude: v.number(),
-});
+export const ownerAddressViewValidator = schema
+  .doc("ownerAddresses")
+  .pick("community", "detail", "latitude", "locationName", "longitude");
 
 export const petViewValidator = v.object({
   age: v.string(),

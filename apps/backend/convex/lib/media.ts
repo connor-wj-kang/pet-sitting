@@ -59,23 +59,17 @@ export const detectImageMimeType = (
   return null;
 };
 
+const MIME_TYPE_EXTENSIONS: Record<AllowedUploadMimeType, string> = {
+  "image/gif": ".gif",
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+};
+
 export const extensionForMimeType = (
   mimeType: AllowedUploadMimeType,
 ): string => {
-  switch (mimeType) {
-    case "image/gif": {
-      return ".gif";
-    }
-    case "image/jpeg": {
-      return ".jpg";
-    }
-    case "image/png": {
-      return ".png";
-    }
-    case "image/webp": {
-      return ".webp";
-    }
-  }
+  return MIME_TYPE_EXTENSIONS[mimeType];
 };
 
 export const parseStorageRef = (raw: string): null | string => {

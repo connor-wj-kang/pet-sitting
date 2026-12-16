@@ -1,5 +1,6 @@
 import type { Infer } from "convex/values";
 
+import { literals } from "convex-helpers/validators";
 import { v } from "convex/values";
 
 import type { Doc } from "../../_generated/dataModel";
@@ -19,7 +20,6 @@ import {
 export type DisputeResolutionAction = Infer<
   typeof disputeResolutionActionValidator
 >;
-export type DisputeStatus = Doc<"disputes">["status"];
 export type FeeRuleFields = Omit<
   Doc<"feeRules">,
   "_creationTime" | "_id" | "updatedAt"
@@ -47,17 +47,6 @@ export type WithdrawalPolicyLimits = {
 };
 export type WithdrawalStatus = Doc<"withdrawalRequests">["status"];
 
-export const ACTIVE_REFUND_STATUSES = new Set<Doc<"refunds">["status"]>([
-  "PROCESSING",
-  "REQUESTED",
-  "SUCCESS",
-]);
-export const CANCELLABLE_SETTLEMENT_STATUSES = new Set<SettlementStatus>([
-  "ELIGIBLE",
-  "FAILED",
-  "NOT_READY",
-  "ON_HOLD",
-]);
 export const MAX_NOTE_CHARS = 200;
 
 export const DEFAULT_FEE_RULES: Record<ServiceCategory, FeeRuleFields> = {
@@ -97,35 +86,23 @@ export const DEFAULT_FEE_RULES: Record<ServiceCategory, FeeRuleFields> = {
 
 export const feeRuleDocValidator = schema.doc("feeRules");
 
-export const disputeResolutionActionValidator = v.union(
-  v.literal("REFUND"),
-  v.literal("RELEASE"),
-);
+export const disputeResolutionActionValidator = literals("REFUND", "RELEASE");
 
-export const adminDisputeItemValidator = v.object({
-  _creationTime: v.number(),
-  _id: v.id("disputes"),
-  category: v.string(),
-  description: v.string(),
-  openedBy: v.id("users"),
-  openedRole: disputeOpenedRoleValidator,
-  openerName: v.string(),
-  orderAmountFen: v.number(),
-  orderId: v.id("orders"),
-  orderStatus: v.union(orderStatusValidator, v.null()),
-  resolution: v.string(),
-  resolvedAt: v.union(v.number(), v.null()),
-  resolvedBy: v.string(),
-  resolvedEvidenceUrls: v.array(v.string()),
-  status: disputeStatusValidator,
-  taskId: v.id("tasks"),
-});
+export const adminDisputeItemValidator = schema
+  .doc("disputes")
+  .omit("evidenceStorageIds", "evidenceUrls", "ownerId", "studentId")
+  .extend({
+    openerName: v.string(),
+    orderAmountFen: v.number(),
+    orderStatus: v.nullable(orderStatusValidator),
+    resolvedEvidenceUrls: v.array(v.string()),
+  });
 
 export const adminSettlementItemValidator = schema
   .doc("settlementRecords")
   .extend({
     hasOpenDispute: v.boolean(),
-    orderStatus: v.union(orderStatusValidator, v.null()),
+    orderStatus: v.nullable(orderStatusValidator),
     sitterName: v.string(),
   });
 

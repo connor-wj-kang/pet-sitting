@@ -1,3 +1,4 @@
+import { vOnCompleteArgs } from "@convex-dev/workpool";
 import { v } from "convex/values";
 
 import { internalQuery } from "../_generated/server";
@@ -12,6 +13,8 @@ import {
   subscribeConfigResponseValidator,
 } from "./model";
 import { notificationDeliveryStatusValidator } from "./schema";
+
+const RETRYABLE_ERRCODE_PATTERN = /wechat subscribe retryable error (-?\d+):/;
 
 export const getSubscribeConfig = internalQuery({
   args: {
@@ -58,4 +61,33 @@ export const markDeliveryResult = internalMutation({
     return await markDeliveryResultTx(ctx, args);
   },
   returns: v.boolean(),
+});
+
+export const onDeliveryComplete = internalMutation({
+  args: vOnCompleteArgs(
+    v.object({
+      deliveryId: v.id("notificationDeliveries"),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    if (args.result.kind !== "failed") {
+      return null;
+    }
+
+    const matched = RETRYABLE_ERRCODE_PATTERN.exec(args.result.error);
+    const parsedErrcode =
+      matched?.[1] !== undefined ? Number.parseInt(matched[1], 10) : -1;
+
+    await markDeliveryResultTx(ctx, {
+      deliveryId: args.context.deliveryId,
+      errcode: Number.isFinite(parsedErrcode) ? parsedErrcode : -1,
+      errmsg: args.result.error || "wechat subscribe send failed",
+      now: Date.now(),
+      resetUserQuota: false,
+      status: "FAILED",
+    });
+
+    return null;
+  },
+  returns: v.null(),
 });

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { env } from "../_generated/server";
 
 export type AmapClientConfig = {
@@ -52,10 +54,19 @@ type AmapSearchPageResult = {
 
 type CategoryQuerySpec = {
   dedupeByStationName?: boolean;
+  key: ZoneCategoryKey;
   keywords?: string;
   sampleLimit: number;
   types: string;
 };
+
+type CategorySummary = {
+  count: number;
+  samples: AmapPoiSample[];
+};
+
+type ZoneCategoryKey =
+  "office" | "park" | "petHospital" | "petShop" | "residential" | "subway";
 
 const AMAP_DEFAULT_API_BASE_URL = "https://restapi.amap.com/v5/place/around";
 const AMAP_BEIJING_ADCODE = "110000";
@@ -67,31 +78,32 @@ const DEFAULT_RADIUS_M = 3000;
 const DEFAULT_REQUEST_DELAY_MS = 380;
 const DEFAULT_RETRY_DELAY_MS = 1100;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-};
+const trimmedStringSchema = z
+  .union([z.string(), z.number().finite()])
+  .transform((value) => String(value).trim())
+  .catch("");
 
-const readTrimmedString = (value: unknown): string => {
-  if (typeof value === "string") {
-    return value.trim();
-  }
+const nonNegativeIntSchema = trimmedStringSchema.transform((raw) => {
+  const parsed = Number.parseInt(raw, 10);
 
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return String(value);
-  }
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+});
 
-  return "";
-};
+const amapPoiItemSchema = z.object({
+  address: trimmedStringSchema,
+  adname: trimmedStringSchema,
+  distance: nonNegativeIntSchema,
+  id: trimmedStringSchema,
+  name: trimmedStringSchema,
+});
 
-const parseNonNegativeInt = (value: unknown): number => {
-  const parsed = Number.parseInt(readTrimmedString(value), 10);
-
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    return 0;
-  }
-
-  return parsed;
-};
+const amapAroundResponseSchema = z.object({
+  count: nonNegativeIntSchema,
+  info: trimmedStringSchema,
+  infocode: trimmedStringSchema,
+  pois: z.array(z.unknown()).catch([]),
+  status: trimmedStringSchema,
+});
 
 const sleepMs = async (ms: number): Promise<void> => {
   if (ms <= 0) {
@@ -108,26 +120,6 @@ const normalizeStationName = (name: string): string => {
     .replace(/[（(][^）)]*[）)]/g, "")
     .replace(/地铁站$/u, "")
     .trim();
-};
-
-const fetchWithTimeout = async (
-  fetchFn: AmapFetchLike,
-  url: string,
-  timeoutMs: number,
-): Promise<Response> => {
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, timeoutMs);
-
-  try {
-    return await fetchFn(url, {
-      method: "GET",
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timer);
-  }
 };
 
 export const isAmapConfigured = (): boolean => {
@@ -181,34 +173,21 @@ const buildAroundUrl = (
   return url.toString();
 };
 
-const parsePoiList = (rawPois: unknown): AmapParsedPoi[] => {
-  if (!Array.isArray(rawPois)) {
-    return [];
-  }
-
+const parsePoiList = (rawPois: readonly unknown[]): AmapParsedPoi[] => {
   const parsed: AmapParsedPoi[] = [];
 
   for (const item of rawPois) {
-    if (!isRecord(item)) {
+    const result = amapPoiItemSchema.safeParse(item);
+
+    if (!result.success || result.data.name.length === 0) {
       continue;
     }
-
-    const name = readTrimmedString(item.name);
-
-    if (name.length === 0) {
-      continue;
-    }
-
-    const id = readTrimmedString(item.id) || `${name}-${String(parsed.length)}`;
-    const address =
-      readTrimmedString(item.address) || readTrimmedString(item.adname);
-    const distanceM = parseNonNegativeInt(item.distance);
 
     parsed.push({
-      address,
-      distanceM,
-      id,
-      name,
+      address: result.data.address || result.data.adname,
+      distanceM: result.data.distance,
+      id: result.data.id || `${result.data.name}-${String(parsed.length)}`,
+      name: result.data.name,
     });
   }
 
@@ -232,7 +211,10 @@ const fetchAmapAroundPage = async (
   const url = buildAroundUrl(config, params);
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const response = await fetchWithTimeout(fetchFn, url, timeoutMs);
+    const response = await fetchFn(url, {
+      method: "GET",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
     const rawText = await response.text();
     let payload: unknown;
 
@@ -244,20 +226,20 @@ const fetchAmapAroundPage = async (
       );
     }
 
-    if (!isRecord(payload)) {
+    const parsed = amapAroundResponseSchema.safeParse(payload);
+
+    if (!parsed.success) {
       throw new Error(
         `AMap HTTP ${String(response.status)} returned non-object payload`,
       );
     }
 
-    const status = readTrimmedString(payload.status);
-    const infocode = readTrimmedString(payload.infocode);
-    const info = readTrimmedString(payload.info);
+    const { count, info, infocode, pois, status } = parsed.data;
 
     if (response.ok && status === "1" && infocode === "10000") {
       return {
-        pois: parsePoiList(payload.pois),
-        reportedCount: parseNonNegativeInt(payload.count),
+        pois: parsePoiList(pois),
+        reportedCount: count,
       };
     }
 
@@ -286,7 +268,7 @@ const searchCategorySummary = async (
     retryDelayMs: number;
     timeoutMs: number;
   },
-): Promise<{ count: number; samples: AmapPoiSample[] }> => {
+): Promise<CategorySummary> => {
   const seenKeys = new Set<string>();
   const collected: AmapParsedPoi[] = [];
 
@@ -374,37 +356,40 @@ const searchCategorySummary = async (
   };
 };
 
-const ZONE_CATEGORY_SPECS: Record<
-  "office" | "park" | "petHospital" | "petShop" | "residential" | "subway",
-  CategoryQuerySpec
-> = {
-  office: {
-    sampleLimit: 0,
-    types: "120201|120203",
-  },
-  park: {
-    sampleLimit: 4,
-    types: "110101|110105",
-  },
-  petHospital: {
+const ZONE_CATEGORY_SPECS: readonly CategoryQuerySpec[] = [
+  {
+    key: "petHospital",
     sampleLimit: 6,
     types: "090701|090702",
   },
-  petShop: {
+  {
+    key: "petShop",
     keywords: "宠物",
     sampleLimit: 6,
     types: "061211|060503|070000",
   },
-  residential: {
+  {
+    key: "park",
+    sampleLimit: 4,
+    types: "110101|110105",
+  },
+  {
+    key: "residential",
     sampleLimit: 4,
     types: "120302|120300",
   },
-  subway: {
+  {
+    key: "office",
+    sampleLimit: 0,
+    types: "120201|120203",
+  },
+  {
     dedupeByStationName: true,
+    key: "subway",
     sampleLimit: 0,
     types: "150500",
   },
-};
+];
 
 export const fetchZoneAmapPoiSummary = async (
   config: AmapClientConfig,
@@ -419,64 +404,39 @@ export const fetchZoneAmapPoiSummary = async (
     retryDelayMs: options?.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS,
     timeoutMs: options?.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS,
   };
+  const emptySummary: CategorySummary = { count: 0, samples: [] };
+  const results: Record<ZoneCategoryKey, CategorySummary> = {
+    office: emptySummary,
+    park: emptySummary,
+    petHospital: emptySummary,
+    petShop: emptySummary,
+    residential: emptySummary,
+    subway: emptySummary,
+  };
 
-  const petHospital = await searchCategorySummary(
-    config,
-    coord,
-    ZONE_CATEGORY_SPECS.petHospital,
-    resolved,
-  );
+  for (const [index, spec] of ZONE_CATEGORY_SPECS.entries()) {
+    if (index > 0) {
+      await sleepMs(resolved.requestDelayMs);
+    }
 
-  await sleepMs(resolved.requestDelayMs);
-  const petShop = await searchCategorySummary(
-    config,
-    coord,
-    ZONE_CATEGORY_SPECS.petShop,
-    resolved,
-  );
-
-  await sleepMs(resolved.requestDelayMs);
-  const park = await searchCategorySummary(
-    config,
-    coord,
-    ZONE_CATEGORY_SPECS.park,
-    resolved,
-  );
-
-  await sleepMs(resolved.requestDelayMs);
-  const residential = await searchCategorySummary(
-    config,
-    coord,
-    ZONE_CATEGORY_SPECS.residential,
-    resolved,
-  );
-
-  await sleepMs(resolved.requestDelayMs);
-  const office = await searchCategorySummary(
-    config,
-    coord,
-    ZONE_CATEGORY_SPECS.office,
-    resolved,
-  );
-
-  await sleepMs(resolved.requestDelayMs);
-  const subway = await searchCategorySummary(
-    config,
-    coord,
-    ZONE_CATEGORY_SPECS.subway,
-    resolved,
-  );
+    results[spec.key] = await searchCategorySummary(
+      config,
+      coord,
+      spec,
+      resolved,
+    );
+  }
 
   return {
-    officeCount: office.count,
-    parkCount: park.count,
-    petHospitalCount: petHospital.count,
-    petShopCount: petShop.count,
-    residentialCount: residential.count,
-    sampleCommunities: residential.samples,
-    sampleParks: park.samples,
-    samplePetHospitals: petHospital.samples,
-    samplePetShops: petShop.samples,
-    subwayStationCount: subway.count,
+    officeCount: results.office.count,
+    parkCount: results.park.count,
+    petHospitalCount: results.petHospital.count,
+    petShopCount: results.petShop.count,
+    residentialCount: results.residential.count,
+    sampleCommunities: results.residential.samples,
+    sampleParks: results.park.samples,
+    samplePetHospitals: results.petHospital.samples,
+    samplePetShops: results.petShop.samples,
+    subwayStationCount: results.subway.count,
   };
 };

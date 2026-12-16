@@ -26,7 +26,17 @@ const PHONE_PATTERN = /(?:86)?1[3-9]\d{9}/;
 const ID_PATTERN = /\d{17}[\dx]/;
 const URL_PATTERN =
   /(https?:\/\/|www\.|[a-z0-9-]+\.(?:com|cn|net|org|io|me|top|xyz)\b)/i;
-const WHITESPACE_OR_PUNCT_OR_SYMBOL_PATTERN = /[\s\p{P}\p{S}\u3000]/u;
+const COMPACT_MODERATION_STRIP_PATTERN = /[\u200b-\u200d\ufeff\s\p{P}\p{S}]+/gu;
+
+const VERDICT_TO_MEDIA_REVIEW_STATUS: Record<
+  MachineVerdict,
+  MediaReviewStatus
+> = {
+  PASS: "PASS",
+  REVIEW: "REVIEW",
+  RISKY: "RISKY",
+  UNKNOWN: "ERROR",
+};
 
 export const DEFAULT_BLOCKED_TERMS: readonly string[] = [
   "色情",
@@ -93,6 +103,36 @@ export const REVIEW_TERMS: readonly string[] = [
 
 export { isZhipuAiConfigured };
 
+export const compactModerationText = (value: string): string => {
+  return value
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(COMPACT_MODERATION_STRIP_PATTERN, "");
+};
+
+export const widthNormalizeText = (value: string): string => {
+  return value.normalize("NFKC").toLowerCase();
+};
+
+const NORMALIZED_DEFAULT_BLOCKED_TERMS: readonly {
+  normalized: string;
+  term: string;
+}[] = DEFAULT_BLOCKED_TERMS.map((term) => ({
+  normalized: compactModerationText(term),
+  term,
+}));
+
+const NORMALIZED_DEFAULT_BLOCKED_MAP = new Map<string, string>(
+  NORMALIZED_DEFAULT_BLOCKED_TERMS.map(({ normalized, term }) => [
+    term,
+    normalized,
+  ]),
+);
+
+const NORMALIZED_REVIEW_TERMS: readonly string[] = REVIEW_TERMS.map(
+  compactModerationText,
+).filter((term) => term.length > 0);
+
 export const parseEnvBool = (
   raw: string | undefined,
   fallback: boolean,
@@ -147,59 +187,6 @@ export const isWeChatMachineReviewEnabled = (): boolean => {
   );
 };
 
-export const compactModerationText = (value: string): string => {
-  let result = "";
-
-  for (const ch of value.toLowerCase()) {
-    const code = ch.codePointAt(0);
-
-    if (
-      code === undefined ||
-      code === 0x200b ||
-      code === 0x200c ||
-      code === 0x200d ||
-      code === 0xfeff
-    ) {
-      continue;
-    }
-
-    const normalizedChar =
-      code >= 0xff01 && code <= 0xff5e
-        ? String.fromCodePoint(code - 0xfee0)
-        : ch;
-
-    if (WHITESPACE_OR_PUNCT_OR_SYMBOL_PATTERN.test(normalizedChar)) {
-      continue;
-    }
-
-    result += normalizedChar;
-  }
-
-  return result;
-};
-
-export const widthNormalizeText = (value: string): string => {
-  let result = "";
-
-  for (const ch of value.toLowerCase()) {
-    const code = ch.codePointAt(0);
-
-    if (code === undefined) {
-      continue;
-    }
-
-    if (code >= 0xff01 && code <= 0xff5e) {
-      result += String.fromCodePoint(code - 0xfee0);
-    } else if (code === 0x3000) {
-      result += " ";
-    } else {
-      result += ch;
-    }
-  }
-
-  return result;
-};
-
 const appendUnique = (values: string[], value: string): void => {
   if (!values.includes(value)) {
     values.push(value);
@@ -212,17 +199,22 @@ export const reviewLocalContent = (
   imageCount: number,
 ): ModerationResult => {
   const compact = compactModerationText(content);
-  const blockedList =
-    policy.blockedTerms.length > 0
-      ? policy.blockedTerms
-      : DEFAULT_BLOCKED_TERMS;
   const matches: string[] = [];
 
-  for (const term of blockedList) {
-    const normalized = compactModerationText(term);
+  if (policy.blockedTerms.length === 0) {
+    for (const { normalized, term } of NORMALIZED_DEFAULT_BLOCKED_TERMS) {
+      if (normalized.length > 0 && compact.includes(normalized)) {
+        matches.push(term);
+      }
+    }
+  } else {
+    for (const term of policy.blockedTerms) {
+      const normalized =
+        NORMALIZED_DEFAULT_BLOCKED_MAP.get(term) ?? compactModerationText(term);
 
-    if (normalized.length > 0 && compact.includes(normalized)) {
-      matches.push(term);
+      if (normalized.length > 0 && compact.includes(normalized)) {
+        matches.push(term);
+      }
     }
   }
 
@@ -256,8 +248,8 @@ export const reviewLocalContent = (
     level = "HIGH";
   }
 
-  for (const term of REVIEW_TERMS) {
-    if (compact.includes(compactModerationText(term))) {
+  for (const term of NORMALIZED_REVIEW_TERMS) {
+    if (compact.includes(term)) {
       appendUnique(reasons, "包含站外联系或交易引导");
 
       if (level === "LOW") {
@@ -508,26 +500,7 @@ export const handleMachineMediaResultTx = async (
     };
   }
 
-  let nextReviewStatus: MediaReviewStatus;
-
-  switch (args.verdict) {
-    case "PASS": {
-      nextReviewStatus = "PASS";
-      break;
-    }
-    case "REVIEW": {
-      nextReviewStatus = "REVIEW";
-      break;
-    }
-    case "RISKY": {
-      nextReviewStatus = "RISKY";
-      break;
-    }
-    case "UNKNOWN": {
-      nextReviewStatus = "ERROR";
-      break;
-    }
-  }
+  const nextReviewStatus = VERDICT_TO_MEDIA_REVIEW_STATUS[args.verdict];
 
   await ctx.db.patch("communityMediaReviews", review._id, {
     errcode: args.errcode,

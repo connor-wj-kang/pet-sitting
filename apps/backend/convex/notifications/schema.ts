@@ -1,17 +1,25 @@
+import { literals } from "convex-helpers/validators";
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-export const notificationTemplateKeyValidator = v.union(
-  v.literal("AUDIT_RESULT"),
-  v.literal("ORDER_STATUS"),
-  v.literal("UNREAD_MESSAGE"),
+export const notificationTemplateKeyValidator = literals(
+  "AUDIT_RESULT",
+  "ORDER_STATUS",
+  "UNREAD_MESSAGE",
 );
 
-export const notificationDeliveryStatusValidator = v.union(
-  v.literal("FAILED"),
-  v.literal("QUEUED"),
-  v.literal("SENT"),
-  v.literal("SKIPPED"),
+export const notificationDeliveryStatusValidator = literals(
+  "FAILED",
+  "QUEUED",
+  "SENT",
+  "SKIPPED",
+);
+
+export const subscribePayloadValidator = v.record(
+  v.string(),
+  v.object({
+    value: v.string(),
+  }),
 );
 
 export const notificationSubscriptionsTable = defineTable({
@@ -29,12 +37,7 @@ export const notificationDeliveriesTable = defineTable({
   errmsg: v.string(),
   eventType: v.string(),
   page: v.string(),
-  payload: v.record(
-    v.string(),
-    v.object({
-      value: v.string(),
-    }),
-  ),
+  payload: subscribePayloadValidator,
   status: notificationDeliveryStatusValidator,
   templateId: v.string(),
   templateKey: notificationTemplateKeyValidator,

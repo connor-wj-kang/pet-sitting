@@ -1,11 +1,6 @@
 import { internal } from "../_generated/api";
 import { createAppError } from "../lib/errors";
-import {
-  createDomainRouter,
-  getCurrentUser,
-  okData,
-  requireUserMiddleware,
-} from "../lib/http";
+import { createDomainRouter, okData, requireUserMiddleware } from "../lib/http";
 import {
   detectImageMimeType,
   extensionForMimeType,
@@ -16,7 +11,7 @@ import {
 export const uploadsHttp = createDomainRouter();
 
 uploadsHttp.post("/", requireUserMiddleware, async (c) => {
-  const user = getCurrentUser(c);
+  const user = c.var.currentUser;
   let formData: FormData;
 
   try {

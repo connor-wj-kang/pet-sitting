@@ -6,6 +6,7 @@ import { recordAuditLog } from "../lib/audit";
 import { createAppError } from "../lib/errors";
 import { internalMutation } from "../lib/functions";
 import { paymentWorkpool } from "../lib/workpool";
+import { listInFlightWithdrawalTransfersQuery } from "../marketplace/model";
 import { dispatchSubscribeNotification } from "../notifications/dispatch";
 import {
   buildOrderStatusPayload,
@@ -15,10 +16,9 @@ import {
   adminRefundItemValidator,
   applyPaymentNoticeTx,
   applyRefundResultTx,
-  buildPaymentSyncOrderViewQuery,
+  buildRefundCompletedNotificationArgs,
   completeRefundTx,
   expiredPendingPaymentValidator,
-  expireOverduePendingPaymentsBatchTx,
   expirePendingPaymentTx,
   failRefundTx,
   formatRefundView,
@@ -33,7 +33,6 @@ import {
   markPaymentPreparedTx,
   paymentAttemptValidator,
   paymentRefValidator,
-  paymentSyncOrderViewValidator,
   preparePaymentTx,
   processingRefundCandidateValidator,
   refundViewValidator,
@@ -109,7 +108,7 @@ export const applyPaymentNotice = internalMutation({
     amountFen: v.number(),
     now: v.number(),
     outTradeNo: v.string(),
-    successAt: v.union(v.number(), v.null()),
+    successAt: v.nullable(v.number()),
     tradeState: v.string(),
     transactionId: v.string(),
   },
@@ -258,22 +257,10 @@ export const approveRefundInTestMode = internalMutation({
     });
 
     if (shouldComplete) {
-      await dispatchSubscribeNotification(ctx, {
-        eventType: "REFUND_COMPLETED",
-        now,
-        page: `pages/owner/order/index?id=${finalResult.order._id}`,
-        payload: buildOrderStatusPayload({
-          hint: "退款已原路退回，请注意查收",
-          now,
-          serviceName: formatServiceLabel(
-            finalResult.order.serviceCategory,
-            finalResult.order.community,
-          ),
-          status: "退款已完成",
-        }),
-        templateKey: "ORDER_STATUS",
-        userId: finalResult.order.ownerId,
-      });
+      await dispatchSubscribeNotification(
+        ctx,
+        buildRefundCompletedNotificationArgs(finalResult.order, now),
+      );
     }
 
     return await hydrateAdminRefund(ctx, finalResult.refund, {
@@ -296,44 +283,6 @@ export const getAdminRefund = internalQuery({
     }
 
     return await hydrateAdminRefund(ctx, refund);
-  },
-  returns: adminRefundItemValidator,
-});
-
-export const completeRefund = internalMutation({
-  args: {
-    id: v.id("refunds"),
-  },
-  handler: async (ctx, args) => {
-    const now = Date.now();
-    const result = await completeRefundTx(ctx, {
-      now,
-      refundId: args.id,
-    });
-
-    if (!result.alreadyCompleted) {
-      await dispatchSubscribeNotification(ctx, {
-        eventType: "REFUND_COMPLETED",
-        now,
-        page: `pages/owner/order/index?id=${result.order._id}`,
-        payload: buildOrderStatusPayload({
-          hint: "退款已原路退回，请注意查收",
-          now,
-          serviceName: formatServiceLabel(
-            result.order.serviceCategory,
-            result.order.community,
-          ),
-          status: "退款已完成",
-        }),
-        templateKey: "ORDER_STATUS",
-        userId: result.order.ownerId,
-      });
-    }
-
-    return await hydrateAdminRefund(ctx, result.refund, {
-      order: result.order,
-      payment: result.payment,
-    });
   },
   returns: adminRefundItemValidator,
 });
@@ -365,7 +314,7 @@ export const applyRefundResult = internalMutation({
     now: v.number(),
     refundId: v.id("refunds"),
     status: v.string(),
-    successAt: v.union(v.number(), v.null()),
+    successAt: v.nullable(v.number()),
     wechatRefundId: v.string(),
   },
   handler: async (ctx, args) => {
@@ -389,22 +338,10 @@ export const applyRefundResult = internalMutation({
       const order = await ctx.db.get("orders", existingRefund.orderId);
 
       if (order !== null) {
-        await dispatchSubscribeNotification(ctx, {
-          eventType: "REFUND_COMPLETED",
-          now: args.now,
-          page: `pages/owner/order/index?id=${order._id}`,
-          payload: buildOrderStatusPayload({
-            hint: "退款已原路退回，请注意查收",
-            now: args.now,
-            serviceName: formatServiceLabel(
-              order.serviceCategory,
-              order.community,
-            ),
-            status: "退款已完成",
-          }),
-          templateKey: "ORDER_STATUS",
-          userId: order.ownerId,
-        });
+        await dispatchSubscribeNotification(
+          ctx,
+          buildRefundCompletedNotificationArgs(order, args.now),
+        );
       }
     }
 
@@ -426,7 +363,7 @@ export const getRefundByOutRefundNo = internalQuery({
 
     return formatRefundView(refund);
   },
-  returns: v.union(refundViewValidator, v.null()),
+  returns: v.nullable(refundViewValidator),
 });
 
 export const getPaymentOutTradeNoForOrder = internalQuery({
@@ -436,7 +373,7 @@ export const getPaymentOutTradeNoForOrder = internalQuery({
   handler: async (ctx, args) => {
     return await getPaymentOutTradeNoForOrderQuery(ctx, args.orderId);
   },
-  returns: v.union(v.string(), v.null()),
+  returns: v.nullable(v.string()),
 });
 
 export const listExpiredPendingPayments = internalQuery({
@@ -467,36 +404,6 @@ export const expirePendingPayment = internalMutation({
   returns: v.boolean(),
 });
 
-export const expireOverduePendingPayments = internalMutation({
-  args: {
-    batchSize: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    const result = await expireOverduePendingPaymentsBatchTx(
-      ctx,
-      Date.now(),
-      args.batchSize,
-    );
-
-    if (result.hasMore) {
-      await ctx.scheduler.runAfter(
-        0,
-        internal.payments.ops.expireOverduePendingPayments,
-        {
-          batchSize: args.batchSize,
-        },
-      );
-    }
-
-    return result;
-  },
-  returns: v.object({
-    expired: v.number(),
-    hasMore: v.boolean(),
-    outTradeNos: v.array(v.string()),
-  }),
-});
-
 export const listProcessingRefunds = internalQuery({
   args: {
     limit: v.optional(v.number()),
@@ -509,54 +416,69 @@ export const listProcessingRefunds = internalQuery({
   returns: v.array(processingRefundCandidateValidator),
 });
 
-export const getPaymentSyncView = internalQuery({
-  args: {
-    orderId: v.id("orders"),
-    ownerId: v.id("users"),
-    paymentId: v.id("payments"),
-  },
-  handler: async (ctx, args) => {
-    return await buildPaymentSyncOrderViewQuery(ctx, args);
-  },
-  returns: paymentSyncOrderViewValidator,
-});
-
-export const enqueueCloseOrderPayment = internalMutation({
-  args: {
-    orderId: v.id("orders"),
-    outTradeNo: v.optional(v.string()),
-  },
-  handler: async (ctx, args): Promise<{ workId: string }> => {
-    const workId: string = await paymentWorkpool.enqueueAction(
-      ctx,
-      internal.payments.node.closeOrderPayment,
-      {
-        orderId: args.orderId,
-        ...(args.outTradeNo !== undefined
-          ? { outTradeNo: args.outTradeNo }
-          : {}),
-      },
-    );
-
-    return { workId };
-  },
-  returns: v.object({
-    workId: v.string(),
-  }),
-});
-
 export const enqueueReconcileMaintenance = internalMutation({
-  args: {},
-  handler: async (ctx): Promise<{ workId: string }> => {
-    const workId: string = await paymentWorkpool.enqueueAction(
-      ctx,
-      internal.payments.node.runMaintenance,
-      {},
-    );
+  args: {
+    batchSize: v.optional(v.number()),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{
+    enqueuedExpiredPayments: number;
+    enqueuedRefunds: number;
+    enqueuedTransfers: number;
+  }> => {
+    const now = Date.now();
+    const limit = args.batchSize ?? 50;
+    const wechatConfigured = isWeChatPayEnvConfigured();
+    const [expiredPayments, processingRefunds, inFlightTransfers] =
+      await Promise.all([
+        listExpiredPendingPaymentsQuery(ctx, { limit, now }),
+        wechatConfigured
+          ? listProcessingRefundsQuery(ctx, { limit })
+          : Promise.resolve([]),
+        wechatConfigured
+          ? listInFlightWithdrawalTransfersQuery(ctx, { limit })
+          : Promise.resolve([]),
+      ]);
 
-    return { workId };
+    const [expiredWorkIds, refundWorkIds, transferWorkIds]: [
+      string[],
+      string[],
+      string[],
+    ] = await Promise.all([
+      expiredPayments.length > 0
+        ? paymentWorkpool.enqueueActionBatch(
+            ctx,
+            internal.payments.node.reconcileExpiredPendingPayment,
+            expiredPayments,
+          )
+        : Promise.resolve([]),
+      processingRefunds.length > 0
+        ? paymentWorkpool.enqueueActionBatch(
+            ctx,
+            internal.payments.node.reconcileProcessingRefund,
+            processingRefunds,
+          )
+        : Promise.resolve([]),
+      inFlightTransfers.length > 0
+        ? paymentWorkpool.enqueueActionBatch(
+            ctx,
+            internal.payments.node.reconcileInFlightTransfer,
+            inFlightTransfers,
+          )
+        : Promise.resolve([]),
+    ]);
+
+    return {
+      enqueuedExpiredPayments: expiredWorkIds.length,
+      enqueuedRefunds: refundWorkIds.length,
+      enqueuedTransfers: transferWorkIds.length,
+    };
   },
   returns: v.object({
-    workId: v.string(),
+    enqueuedExpiredPayments: v.number(),
+    enqueuedRefunds: v.number(),
+    enqueuedTransfers: v.number(),
   }),
 });

@@ -1,66 +1,37 @@
-import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { TestConvexInstance } from "../test.setup";
 
 import { api } from "../_generated/api";
-import { createTestConvex, signUpTestAdmin } from "../test.setup";
+import {
+  createTestConvex,
+  expectConvexError,
+  seedOrder as seedOrderRecord,
+  seedTask,
+  seedUser as seedUserRecord,
+  signUpTestAdmin,
+} from "../test.setup";
 
 type OrderStatus = Doc<"orders">["status"];
 
-type SeedUserOverrides = Partial<Omit<Doc<"users">, "_creationTime" | "_id">>;
-
-const expectConvexError = async (
-  promise: Promise<unknown>,
-  expected: { code: string; message: string },
-): Promise<void> => {
-  try {
-    await promise;
-    expect.unreachable("Expected ConvexError to be thrown");
-  } catch (error) {
-    expect(error).toBeInstanceOf(ConvexError);
-    expect((error as ConvexError<typeof expected>).data).toEqual(expected);
-  }
-};
-
 const seedUser = async (
   t: TestConvexInstance,
-  overrides: SeedUserOverrides = {},
+  overrides: Parameters<typeof seedUserRecord>[1] = {},
 ): Promise<Id<"users">> => {
-  return await t.run(async (ctx) => {
-    const now = Date.now();
-
-    return await ctx.db.insert("users", {
+  return await seedUserRecord(
+    t,
+    {
       acceptedCategories: ["FEEDING"],
-      accountStatus: "ACTIVE",
-      avatarStorageId: null,
-      avatarUrl: "",
-      disabledAt: null,
-      disabledReason: "",
-      doneCount: 0,
-      earlyBird: false,
-      earlyBirdQuota: 10,
-      earlyBirdUsed: 0,
-      intro: "",
-      locationUpdatedAt: null,
       maxDogWeightKg: 25,
       name: "默认用户",
-      openId: `openid_${Math.random().toString(36).slice(2, 10)}`,
-      ownerVerified: false,
       phoneMask: "138****8000",
       rating: 5,
       school: "北京大学",
-      serviceLatitude: null,
-      serviceLongitude: null,
-      serviceRadiusKm: 5,
-      studentStatus: "UNVERIFIED",
-      studentVerified: false,
-      updatedAt: now,
-      verificationExpiresAt: null,
       ...overrides,
-    });
-  });
+    },
+    { useTriggers: false },
+  );
 };
 
 const seedOrder = async (
@@ -71,55 +42,31 @@ const seedOrder = async (
     studentId: Id<"users">;
   },
 ): Promise<Id<"orders">> => {
-  return await t.run(async (ctx) => {
-    const now = Date.now();
-    const taskId = await ctx.db.insert("tasks", {
-      addressMasked: "海淀区朗润园",
-      bidDeadlineAt: now + 3600_000,
-      budgetFen: 8000,
-      community: "朗润园",
-      dogWeightKg: null,
+  const taskId = await seedTask(
+    t,
+    params.ownerId,
+    {
       latitude: null,
       longitude: null,
-      mode: "fixed",
-      note: "",
-      orderId: null,
-      ownerId: params.ownerId,
-      petId: null,
-      petSnapshot: "布偶猫",
-      priceFen: 8000,
-      serviceCategory: "FEEDING",
       serviceDate: "2026-12-15",
-      startAt: now + 7200_000,
       status: "BOOKED",
       timeWindow: "10:00-12:00",
-      visitDays: 1,
-      walkDurationMin: null,
-    });
+    },
+    { useTriggers: false },
+  );
 
-    return await ctx.db.insert("orders", {
-      amountFen: 8480,
-      baseAmountFen: 8000,
-      checkInAt: null,
-      community: "朗润园",
-      completedAt: null,
-      confirmedAt: null,
-      feeFen: 1680,
-      ownerFeeFen: 480,
-      ownerId: params.ownerId,
-      paidAt: now,
-      petId: null,
-      ratingStars: null,
-      serviceCategory: "FEEDING",
+  return await seedOrderRecord(
+    t,
+    taskId,
+    params.ownerId,
+    params.studentId,
+    {
       serviceDate: "2026-12-15",
-      sitterFeeFen: 1200,
       status: params.status,
-      studentFen: 6800,
-      studentId: params.studentId,
-      taskId,
       timeWindow: "10:00-12:00",
-    });
-  });
+    },
+    { useTriggers: false },
+  );
 };
 
 describe("users admin", () => {

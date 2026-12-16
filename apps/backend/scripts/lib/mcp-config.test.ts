@@ -1,8 +1,8 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { useTempDirs } from "../test-utils/temp-dir.ts";
 import {
   DEFAULT_PROD_API_URL,
   DEFAULT_PROD_SITE_URL,
@@ -10,22 +10,7 @@ import {
   resolveMcpConfig,
 } from "./mcp-config.ts";
 
-const tempDirs: string[] = [];
-
-const makeTempDir = (): string => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "convex-mcp-config-test-"));
-  tempDirs.push(dir);
-  return dir;
-};
-
-afterEach(() => {
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop();
-    if (dir) {
-      fs.rmSync(dir, { force: true, recursive: true });
-    }
-  }
-});
+const { makeTempDir } = useTempDirs("convex-mcp-config-test-");
 
 describe("normalizeHttpOrigin", () => {
   it("normalizes http and https origins and strips paths", () => {

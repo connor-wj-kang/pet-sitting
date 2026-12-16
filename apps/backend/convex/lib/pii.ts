@@ -4,37 +4,22 @@ const CHINA_ID_WEIGHTS = [
 const CHINA_ID_CHECKS = "10X98765432";
 const CHINA_ID_PATTERN = /^\d{17}[\dX]$/;
 
-export const maskChsiCode = (raw: string): string => {
-  const trimmed = raw.trim().toUpperCase();
-  const len = trimmed.length;
+const maskMiddle = (value: string, head: number, tail: number): string => {
+  const len = value.length;
 
-  if (len <= 6) {
+  if (len <= head + tail) {
     return "*".repeat(len);
   }
 
-  return `${trimmed.slice(0, 2)}${"*".repeat(len - 6)}${trimmed.slice(len - 4)}`;
+  return `${value.slice(0, head)}${"*".repeat(len - head - tail)}${value.slice(len - tail)}`;
+};
+
+export const maskChsiCode = (raw: string): string => {
+  return maskMiddle(raw.trim().toUpperCase(), 2, 4);
 };
 
 export const maskIdNumber = (raw: string): string => {
-  const normalized = raw.trim().toUpperCase();
-  const len = normalized.length;
-
-  if (len <= 7) {
-    return "*".repeat(len);
-  }
-
-  return `${normalized.slice(0, 3)}${"*".repeat(len - 7)}${normalized.slice(len - 4)}`;
-};
-
-export const maskPhone = (raw: string): string => {
-  const digits = raw.replace(/\D/g, "");
-  const len = digits.length;
-
-  if (len < 7) {
-    return "*".repeat(len);
-  }
-
-  return `${digits.slice(0, 3)}${"*".repeat(len - 7)}${digits.slice(len - 4)}`;
+  return maskMiddle(raw.trim().toUpperCase(), 3, 4);
 };
 
 export const maskName = (raw: string): string => {
@@ -60,14 +45,7 @@ export const maskName = (raw: string): string => {
 };
 
 export const maskStudentNo = (raw: string): string => {
-  const trimmed = raw.trim();
-  const len = trimmed.length;
-
-  if (len <= 4) {
-    return "*".repeat(len);
-  }
-
-  return `${"*".repeat(len - 4)}${trimmed.slice(len - 4)}`;
+  return maskMiddle(raw.trim(), 0, 4);
 };
 
 export const isValidChinaIdNumber = (raw: string): boolean => {

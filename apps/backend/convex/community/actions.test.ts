@@ -18,13 +18,6 @@ import {
 
 const VALID_ENCODING_AES_KEY = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI";
 
-const jsonResponse = (body: unknown, status = 200): Response => {
-  return new Response(JSON.stringify(body), {
-    headers: { "Content-Type": "application/json" },
-    status,
-  });
-};
-
 const readRequestBody = (init?: RequestInit): string => {
   if (typeof init?.body !== "string") {
     throw new Error("Expected string request body");
@@ -120,7 +113,7 @@ describe("community/actions V8 WeChat security & ZhipuAI helpers", () => {
           ? userContent.length
           : 0;
 
-        return jsonResponse({
+        return Response.json({
           choices: [
             {
               message: {
@@ -153,7 +146,7 @@ describe("community/actions V8 WeChat security & ZhipuAI helpers", () => {
       },
       [],
       async () =>
-        jsonResponse({
+        Response.json({
           choices: [
             {
               message: {
@@ -212,7 +205,7 @@ describe("community/actions V8 WeChat security & ZhipuAI helpers", () => {
       if (target.includes("/cgi-bin/token")) {
         tokenCalls += 1;
 
-        return jsonResponse({
+        return Response.json({
           access_token: `tok-${String(tokenCalls)}`,
           expires_in: tokenCalls === 1 ? 0 : 7200,
         });
@@ -222,17 +215,17 @@ describe("community/actions V8 WeChat security & ZhipuAI helpers", () => {
         msgCalls += 1;
 
         if (msgCalls === 1) {
-          return jsonResponse({ errcode: 40001, errmsg: "expired token" });
+          return Response.json({ errcode: 40001, errmsg: "expired token" });
         }
 
-        return jsonResponse({
+        return Response.json({
           errcode: 87014,
           errmsg: "risky",
           trace_id: "trace-87014",
         });
       }
 
-      return jsonResponse({ errcode: 0, trace_id: "trace-img-1" });
+      return Response.json({ errcode: 0, trace_id: "trace-img-1" });
     };
 
     const textResult = await checkWeChatText(
@@ -272,7 +265,7 @@ describe("community/actions V8 WeChat security & ZhipuAI helpers", () => {
         "openid-1",
         ["https://cdn.test/bad.jpg"],
         now,
-        async () => jsonResponse({ errcode: 99, errmsg: "bad media" }),
+        async () => Response.json({ errcode: 99, errmsg: "bad media" }),
       ),
     ).rejects.toThrow(/media_check_async: 99/);
 
@@ -283,13 +276,13 @@ describe("community/actions V8 WeChat security & ZhipuAI helpers", () => {
         "openid-1",
         ["https://cdn.test/empty.jpg"],
         now,
-        async () => jsonResponse({ errcode: 0, trace_id: "" }),
+        async () => Response.json({ errcode: 0, trace_id: "" }),
       ),
     ).rejects.toThrow(/empty trace id/);
 
     await expect(
       checkWeChatText(mockCtx, config, "openid-1", "err", now, async () =>
-        jsonResponse({ errcode: 50000, errmsg: "boom" }),
+        Response.json({ errcode: 50000, errmsg: "boom" }),
       ),
     ).rejects.toThrow(/msg_sec_check: 50000/);
 
@@ -460,18 +453,18 @@ describe("community/actions V8 internalActions end-to-end with convex-test", () 
         const target = String(url);
 
         if (target.includes("/cgi-bin/token")) {
-          return jsonResponse({ access_token: "tok-run", expires_in: 7200 });
+          return Response.json({ access_token: "tok-run", expires_in: 7200 });
         }
 
         if (target.includes("/wxa/msg_sec_check")) {
-          return jsonResponse({
+          return Response.json({
             errcode: 0,
             result: { label: 100, suggest: "pass" },
             trace_id: "txt-1",
           });
         }
 
-        return jsonResponse({ errcode: 0, trace_id: "media-trace-1" });
+        return Response.json({ errcode: 0, trace_id: "media-trace-1" });
       }),
     );
 
@@ -511,11 +504,11 @@ describe("community/actions V8 internalActions end-to-end with convex-test", () 
         const target = String(url);
 
         if (target.includes("/cgi-bin/token")) {
-          return jsonResponse({ access_token: "tok-run", expires_in: 7200 });
+          return Response.json({ access_token: "tok-run", expires_in: 7200 });
         }
 
         if (target.includes("/wxa/msg_sec_check")) {
-          return jsonResponse({
+          return Response.json({
             errcode: 0,
             result: { label: 100, suggest: "pass" },
             trace_id: "txt-2",
@@ -648,7 +641,7 @@ describe("community/actions V8 internalActions end-to-end with convex-test", () 
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
-        jsonResponse({
+        Response.json({
           choices: [
             {
               message: {

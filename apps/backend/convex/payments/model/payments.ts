@@ -1,20 +1,15 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
-import type {
-  PaymentAttempt,
-  PaymentRef,
-  PaymentSyncOrderView,
-} from "./validators";
+import type { PaymentAttempt, PaymentRef } from "./validators";
 
-import { env } from "../../_generated/server";
+import { sha256Hex } from "../../lib/crypto";
+import { getDocByRawIdOrThrow } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
-import { sha256Hex } from "../../lib/session";
 import { truncateChars } from "../../lib/text";
-import { toIsoString, toNullableIsoString } from "../../lib/time";
-import { createFrozenSettlementTx } from "../../marketplace/model";
-import { formatRefundView, insertRefundWithOutRefundNo } from "./refunds";
+import { createFrozenSettlementTx } from "../../marketplace/model/settlements";
+import { extractPetName } from "../../orders/model/constants";
+import { hasActiveRefundTx, insertRefundWithOutRefundNo } from "./refunds";
 import {
-  ACTIVE_REFUND_STATUSES,
   CLOSABLE_PAYMENT_STATUSES,
   MAX_PAYMENT_ERROR_CHARS,
 } from "./validators";
@@ -29,46 +24,10 @@ const TRANSITIONABLE_PAYMENT_STATUSES = new Set<Doc<"payments">["status"]>([
   "PREPARED",
   "PREPARING",
 ]);
-const WECHAT_API_V3_KEY_BYTES = 32;
 const WECHAT_OUT_TRADE_NO_HASH_HEX_LEN = 30;
 const WECHAT_OUT_TRADE_NO_HASH_PREFIX = "zp";
 const WECHAT_OUT_TRADE_NO_MAX_DIRECT_ID_LEN = 28;
 const WECHAT_OUT_TRADE_NO_PREFIX = "zoo_";
-
-const readTrimmedEnv = (value: string | undefined): string => {
-  return (value ?? "").trim();
-};
-
-export const isWeChatPayEnvConfigured = (): boolean => {
-  const appId = readTrimmedEnv(env.WECHAT_APP_ID);
-  const mchId = readTrimmedEnv(env.WECHAT_MCH_ID);
-  const serialNo = readTrimmedEnv(env.WECHAT_PAY_SERIAL_NO);
-  const apiV3Key = env.WECHAT_PAY_API_V3_KEY ?? "";
-  const privateKeyPem = readTrimmedEnv(env.WECHAT_PAY_PRIVATE_KEY_PEM);
-  const platformPublicKeyPem = readTrimmedEnv(
-    env.WECHAT_PAY_PLATFORM_PUBLIC_KEY_PEM,
-  );
-  const platformSerialNo = readTrimmedEnv(env.WECHAT_PAY_PLATFORM_SERIAL_NO);
-  const siteUrl = readTrimmedEnv(env.CONVEX_SITE_URL).replace(/\/+$/, "");
-  const paymentNotifyUrl =
-    readTrimmedEnv(env.WECHAT_PAY_NOTIFY_URL) ||
-    (siteUrl.length > 0 ? `${siteUrl}/v1/payments/wechat/notify` : "");
-  const refundNotifyUrl =
-    readTrimmedEnv(env.WECHAT_REFUND_NOTIFY_URL) ||
-    (siteUrl.length > 0 ? `${siteUrl}/v1/refunds/wechat/notify` : "");
-
-  return (
-    appId.length > 0 &&
-    mchId.length > 0 &&
-    serialNo.length > 0 &&
-    new TextEncoder().encode(apiV3Key).byteLength === WECHAT_API_V3_KEY_BYTES &&
-    privateKeyPem.length > 0 &&
-    platformPublicKeyPem.length > 0 &&
-    platformSerialNo.length > 0 &&
-    paymentNotifyUrl.length > 0 &&
-    refundNotifyUrl.length > 0
-  );
-};
 
 export const makeOutTradeNo = async (orderId: string): Promise<string> => {
   const trimmed = orderId.trim();
@@ -86,41 +45,8 @@ export const makeOutTradeNo = async (orderId: string): Promise<string> => {
   return `${WECHAT_OUT_TRADE_NO_HASH_PREFIX}${digest.slice(0, WECHAT_OUT_TRADE_NO_HASH_HEX_LEN)}`;
 };
 
-export const extractPetNameFromTask = (task: Doc<"tasks">): string => {
-  const objName = (task.petSnapshotObj?.name ?? "").trim();
-
-  if (objName.length > 0) {
-    return objName;
-  }
-
-  const raw = task.petSnapshot.trim();
-
-  if (raw.startsWith("{")) {
-    try {
-      const parsed: unknown = JSON.parse(raw);
-
-      if (
-        typeof parsed === "object" &&
-        parsed !== null &&
-        "name" in parsed &&
-        typeof parsed.name === "string"
-      ) {
-        const trimmed = parsed.name.trim();
-
-        if (trimmed.length > 0) {
-          return trimmed;
-        }
-      }
-    } catch {
-      return raw;
-    }
-  }
-
-  return raw;
-};
-
 export const formatPaymentDescription = (task: Doc<"tasks">): string => {
-  const petName = extractPetNameFromTask(task);
+  const petName = extractPetName(task);
   const raw =
     petName.length > 0
       ? `${DEFAULT_PAYMENT_DESCRIPTION}-${petName}`
@@ -162,15 +88,14 @@ export const preparePaymentTx = async (
     ownerId: Id<"users">;
   },
 ): Promise<PaymentAttempt> => {
-  const normalizedOrderId = ctx.db.normalizeId("orders", params.orderId.trim());
+  const order = await getDocByRawIdOrThrow(
+    ctx,
+    "orders",
+    params.orderId,
+    "订单不存在",
+  );
 
-  if (normalizedOrderId === null) {
-    throw createAppError("NOT_FOUND", "订单不存在");
-  }
-
-  const order = await ctx.db.get("orders", normalizedOrderId);
-
-  if (order === null || order.ownerId !== params.ownerId) {
+  if (order.ownerId !== params.ownerId) {
     throw createAppError("NOT_FOUND", "订单不存在");
   }
 
@@ -332,27 +257,12 @@ export const getPaymentForOwnerQuery = async (
     paymentId: string;
   },
 ): Promise<PaymentRef> => {
-  const normalizedOrderId = ctx.db.normalizeId("orders", params.orderId.trim());
-  const normalizedPaymentId = ctx.db.normalizeId(
-    "payments",
-    params.paymentId.trim(),
-  );
-
-  if (normalizedOrderId === null || normalizedPaymentId === null) {
-    throw createAppError("NOT_FOUND", "支付单不存在");
-  }
-
   const [payment, order] = await Promise.all([
-    ctx.db.get("payments", normalizedPaymentId),
-    ctx.db.get("orders", normalizedOrderId),
+    getDocByRawIdOrThrow(ctx, "payments", params.paymentId, "支付单不存在"),
+    getDocByRawIdOrThrow(ctx, "orders", params.orderId, "支付单不存在"),
   ]);
 
-  if (
-    payment === null ||
-    order === null ||
-    payment.orderId !== order._id ||
-    order.ownerId !== params.ownerId
-  ) {
+  if (payment.orderId !== order._id || order.ownerId !== params.ownerId) {
     throw createAppError("NOT_FOUND", "支付单不存在");
   }
 
@@ -489,18 +399,7 @@ export const applyPaymentNoticeTx = async (
       });
     }
 
-    let hasActiveRefund = false;
-
-    for await (const refund of ctx.db
-      .query("refunds")
-      .withIndex("by_order_id", (q) => q.eq("orderId", order._id))) {
-      if (ACTIVE_REFUND_STATUSES.has(refund.status)) {
-        hasActiveRefund = true;
-        break;
-      }
-    }
-
-    if (!hasActiveRefund) {
+    if (!(await hasActiveRefundTx(ctx, order._id))) {
       await insertRefundWithOutRefundNo(ctx, {
         amountFen: payment.amountFen,
         now: params.now,
@@ -543,75 +442,4 @@ export const getPaymentOutTradeNoForOrderQuery = async (
   }
 
   return payment.outTradeNo;
-};
-
-export const buildPaymentSyncOrderViewQuery = async (
-  ctx: QueryCtx,
-  params: {
-    orderId: Id<"orders">;
-    ownerId: Id<"users">;
-    paymentId: Id<"payments">;
-  },
-): Promise<PaymentSyncOrderView> => {
-  const [order, payment, latestRefund] = await Promise.all([
-    ctx.db.get("orders", params.orderId),
-    ctx.db.get("payments", params.paymentId),
-    ctx.db
-      .query("refunds")
-      .withIndex("by_order_id", (q) => q.eq("orderId", params.orderId))
-      .order("desc")
-      .first(),
-  ]);
-
-  if (
-    order === null ||
-    payment === null ||
-    order.ownerId !== params.ownerId ||
-    payment.orderId !== order._id
-  ) {
-    throw createAppError("NOT_FOUND", "订单不存在");
-  }
-
-  const task = await ctx.db.get("tasks", order.taskId);
-
-  if (task === null) {
-    throw createAppError("NOT_FOUND", "订单不存在");
-  }
-
-  const paidAt = toNullableIsoString(order.paidAt);
-  const completedAt = toNullableIsoString(order.completedAt);
-  const confirmedAt = toNullableIsoString(order.confirmedAt);
-
-  return {
-    id: task._id,
-    order: {
-      amountFen: order.amountFen,
-      baseAmountFen: order.baseAmountFen,
-      ...(completedAt !== null ? { completedAt } : {}),
-      ...(confirmedAt !== null ? { confirmedAt } : {}),
-      createdAt: toIsoString(order._creationTime),
-      feeFen: order.feeFen,
-      id: order._id,
-      ...(payment.outTradeNo.length > 0
-        ? { outTradeNo: payment.outTradeNo }
-        : {}),
-      ownerFeeFen: order.ownerFeeFen,
-      ownerId: order.ownerId,
-      ...(paidAt !== null ? { paidAt } : {}),
-      paymentStatus: payment.status,
-      serviceCategory: order.serviceCategory,
-      sitterFeeFen: order.sitterFeeFen,
-      status: order.status,
-      studentFen: order.studentFen,
-      studentId: order.studentId,
-      taskId: order.taskId,
-    },
-    orderId: order._id,
-    paymentId: payment._id,
-    paymentStatus: payment.status,
-    ...(latestRefund !== null
-      ? { refund: formatRefundView(latestRefund) }
-      : {}),
-    status: task.status,
-  };
 };

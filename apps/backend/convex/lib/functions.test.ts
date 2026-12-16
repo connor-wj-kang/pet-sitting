@@ -2,11 +2,12 @@ import { sessionIdentity } from "@convex-dev/auth/test";
 import { ConvexError, v } from "convex/values";
 import { describe, expect, test } from "vitest";
 
-import type { MutationCtx, QueryCtx } from "../_generated/server";
+import type { ActionCtx, MutationCtx, QueryCtx } from "../_generated/server";
 
 import { api } from "../_generated/api";
 import { createTestConvex, signUpTestAdmin } from "../test.setup";
 import {
+  adminAction,
   adminMutation,
   adminQuery,
   superAdminMutation,
@@ -40,6 +41,12 @@ const expectConvexErrorCode = async (
     expect((error as ConvexError<{ code: string }>).data.code).toBe(code);
   }
 };
+
+const sampleAdminAction = adminAction({
+  args: { label: v.string() },
+  handler: async (ctx, args) => `${ctx.admin.actor}:${args.label}`,
+  returns: v.string(),
+});
 
 const sampleAdminQuery = adminQuery({
   args: {},
@@ -117,6 +124,35 @@ describe("lib/functions custom admin builders", () => {
     }
 
     const asOperator = t.withIdentity(sessionIdentity(signInResult.tokens));
+    const actionCtxFor = (client: Pick<typeof t, "query">): ActionCtx =>
+      ({
+        runQuery: client.query.bind(client) as ActionCtx["runQuery"],
+      }) as ActionCtx;
+
+    await expectConvexErrorCode(
+      invokeRegistered<ActionCtx, { label: string }, string>(
+        sampleAdminAction,
+        actionCtxFor(t),
+        { label: "anon" },
+      ),
+      "UNAUTHORIZED",
+    );
+
+    expect(
+      await invokeRegistered<ActionCtx, { label: string }, string>(
+        sampleAdminAction,
+        actionCtxFor(asOperator),
+        { label: "sync" },
+      ),
+    ).toBe("ops_user:sync");
+
+    expect(
+      await invokeRegistered<ActionCtx, { label: string }, string>(
+        sampleAdminAction,
+        actionCtxFor(asAdmin),
+        { label: "sync" },
+      ),
+    ).toBe("root_admin:sync");
 
     await t.run(async (ctx) => {
       await expectConvexErrorCode(
