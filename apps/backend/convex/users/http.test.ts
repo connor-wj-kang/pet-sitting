@@ -52,6 +52,7 @@ const createUsersFetcher = (t: TestConvexInstance) => {
 
 describe("users HTTP router & ops", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
@@ -98,10 +99,20 @@ describe("users HTTP router & ops", () => {
     );
     expect(badNewHttpAvatar.status).toBe(400);
 
-    const loginRes = await fetchUsers(
+    const badNewUntrustedAvatar = await fetchUsers(
       "/v1/auth/wechat/login",
       jsonInit({
         avatar: "https://example.com/a.jpg",
+        deviceId: "dev_a",
+        nickname: "林宠主",
+      }),
+    );
+    expect(badNewUntrustedAvatar.status).toBe(400);
+
+    const loginRes = await fetchUsers(
+      "/v1/auth/wechat/login",
+      jsonInit({
+        avatar: "https://thirdwx.qlogo.cn/mmopen/a.jpg",
         deviceId: "dev_a",
         nickname: "林宠主",
       }),
@@ -119,7 +130,9 @@ describe("users HTTP router & ops", () => {
 
     expect(loginJson.data.isNewUser).toBe(true);
     expect(loginJson.data.profile.name).toBe("林宠主");
-    expect(loginJson.data.profile.avatar).toBe("https://example.com/a.jpg");
+    expect(loginJson.data.profile.avatar).toBe(
+      "https://thirdwx.qlogo.cn/mmopen/a.jpg",
+    );
 
     const { token } = loginJson.data;
 
@@ -142,7 +155,10 @@ describe("users HTTP router & ops", () => {
     );
     expect(preserveAvatarRes.status).toBe(200);
     expect(await preserveAvatarRes.json()).toMatchObject({
-      data: { avatar: "https://example.com/a.jpg", name: "新昵称" },
+      data: {
+        avatar: "https://thirdwx.qlogo.cn/mmopen/a.jpg",
+        name: "新昵称",
+      },
     });
 
     const invalidAvatarRes = await fetchUsers(
@@ -150,6 +166,12 @@ describe("users HTTP router & ops", () => {
       jsonInit({ avatar: "http://insecure.test/a.jpg", name: "新昵称" }, token),
     );
     expect(invalidAvatarRes.status).toBe(400);
+
+    const untrustedProfileAvatarRes = await fetchUsers(
+      "/v1/profile",
+      jsonInit({ avatar: "https://example.com/u.jpg", name: "新昵称" }, token),
+    );
+    expect(untrustedProfileAvatarRes.status).toBe(400);
 
     const emptyNameRes = await fetchUsers(
       "/v1/profile",
@@ -713,9 +735,12 @@ describe("users HTTP router & ops", () => {
       user: {
         ...computeSitterLocationIndexFields({
           accountStatus: "ACTIVE",
+          isSitter: true,
           ownerVerified: true,
           serviceLatitude: 39.993,
           serviceLongitude: 116.306,
+          studentStatus: "VERIFIED",
+          studentVerified: true,
         }),
         acceptedCategories: ["FEEDING", "WALKING"],
         doneCount: 25,
@@ -723,6 +748,7 @@ describe("users HTTP router & ops", () => {
         earlyBirdQuota: 10,
         earlyBirdUsed: 2,
         intro: "十年养宠",
+        isSitter: true,
         name: "周同学",
         ownerVerified: true,
         rating: 4.9,
@@ -740,18 +766,22 @@ describe("users HTTP router & ops", () => {
       user: {
         ...computeSitterLocationIndexFields({
           accountStatus: "ACTIVE",
+          isSitter: true,
           ownerVerified: true,
           serviceLatitude: 40.055,
           serviceLongitude: 116.31,
+          studentStatus: "REJECTED",
+          studentVerified: false,
         }),
         acceptedCategories: ["FEEDING"],
         doneCount: 5,
+        isSitter: true,
         name: "李同学",
         ownerVerified: true,
         rating: 4.7,
         serviceLatitude: 40.055,
         serviceLongitude: 116.31,
-        serviceRadiusKm: 5,
+        serviceRadiusKm: 10,
         studentStatus: "REJECTED",
         studentVerified: false,
       },
@@ -983,9 +1013,19 @@ describe("users HTTP router & ops", () => {
     );
     expect(ownerSeesReviews.status).toBe(200);
     const reviewsJson = (await ownerSeesReviews.json()) as {
-      data: { comment: string }[];
+      data: Record<string, unknown>[];
     };
     expect(reviewsJson.data).toHaveLength(1);
+    expect(reviewsJson.data[0]).toMatchObject({
+      comment: "非常细心准时",
+      revieweeId: sitterNear.userId,
+      reviewerName: "张*主",
+      role: "OWNER",
+      stars: 5,
+    });
+    expect(reviewsJson.data[0]).not.toHaveProperty("orderId");
+    expect(reviewsJson.data[0]).not.toHaveProperty("taskId");
+    expect(reviewsJson.data[0]).not.toHaveProperty("reviewerId");
 
     const sitterSeesOwnReviews = await fetchUsers(
       `/v1/sitters/${sitterNear.userId}/reviews`,
@@ -1016,6 +1056,8 @@ describe("users HTTP router & ops", () => {
       userId: owner.userId,
     });
     expect(emptyMatch.sitters).toEqual([]);
+    expect(emptyMatch.expandedTo10Km).toBe(false);
+    expect(emptyMatch.searchRadiusKm).toBe(10);
     expect(emptyMatch.matchSummary).toContain("暂无在线宠护师");
   });
 
@@ -1065,13 +1107,13 @@ describe("users HTTP router & ops", () => {
     const httpsProfile = await fetchUsers(
       "/v1/profile",
       jsonInit(
-        { avatar: "https://cdn.example.com/u.jpg", name: "更新名" },
+        { avatar: "https://wx.qlogo.cn/mmopen/u.jpg", name: "更新名" },
         secondLogin.token,
       ),
     );
     expect(httpsProfile.status).toBe(200);
     expect(await httpsProfile.json()).toMatchObject({
-      data: { avatar: "https://cdn.example.com/u.jpg" },
+      data: { avatar: "https://wx.qlogo.cn/mmopen/u.jpg" },
     });
 
     const missingComm = await fetchUsers(
@@ -1220,10 +1262,14 @@ describe("users HTTP router & ops", () => {
       user: {
         ...computeSitterLocationIndexFields({
           accountStatus: "ACTIVE",
+          isSitter: true,
           ownerVerified: true,
           serviceLatitude: 41.0,
           serviceLongitude: 117.0,
+          studentStatus: "UNVERIFIED",
+          studentVerified: false,
         }),
+        isSitter: true,
         ownerVerified: true,
         serviceLatitude: 41.0,
         serviceLongitude: 117.0,
@@ -1234,12 +1280,16 @@ describe("users HTTP router & ops", () => {
       user: {
         ...computeSitterLocationIndexFields({
           accountStatus: "ACTIVE",
+          isSitter: true,
           ownerVerified: true,
           serviceLatitude: 40.02,
           serviceLongitude: 116.31,
+          studentStatus: "UNVERIFIED",
+          studentVerified: false,
         }),
         acceptedCategories: [],
         doneCount: 0,
+        isSitter: true,
         maxDogWeightKg: 0,
         ownerVerified: true,
         rating: 0,
@@ -1253,11 +1303,15 @@ describe("users HTTP router & ops", () => {
       user: {
         ...computeSitterLocationIndexFields({
           accountStatus: "ACTIVE",
+          isSitter: true,
           ownerVerified: true,
           serviceLatitude: 40.025,
           serviceLongitude: 116.31,
+          studentStatus: "UNVERIFIED",
+          studentVerified: false,
         }),
         doneCount: 5,
+        isSitter: true,
         ownerVerified: true,
         rating: 4.5,
         serviceLatitude: 40.025,
@@ -1270,11 +1324,15 @@ describe("users HTTP router & ops", () => {
       user: {
         ...computeSitterLocationIndexFields({
           accountStatus: "ACTIVE",
+          isSitter: true,
           ownerVerified: true,
           serviceLatitude: 40.021,
           serviceLongitude: 116.31,
+          studentStatus: "UNVERIFIED",
+          studentVerified: false,
         }),
         doneCount: 5,
+        isSitter: true,
         ownerVerified: true,
         rating: 4.5,
         serviceLatitude: 40.021,
@@ -1319,7 +1377,15 @@ describe("users HTTP router & ops", () => {
         headers: { Authorization: `Bearer ${secondLogin.token}` },
       },
     );
-    expect(sitterReviewsRole.status).toBe(200);
+    expect(sitterReviewsRole.status).toBe(403);
+
+    const ownerReviewsRole = await fetchUsers(
+      `/v1/sitters/${midSitterA.userId}/reviews?role=OWNER&limit=999`,
+      {
+        headers: { Authorization: `Bearer ${secondLogin.token}` },
+      },
+    );
+    expect(ownerReviewsRole.status).toBe(200);
 
     expect(
       [noCoordSitter, farSitter, zeroRatingSitter, midSitterB].length,
@@ -1335,9 +1401,12 @@ describe("users HTTP router & ops", () => {
     expect(
       computeSitterLocationIndexFields({
         accountStatus: "ACTIVE",
+        isSitter: true,
         ownerVerified: true,
         serviceLatitude: null,
         serviceLongitude: null,
+        studentStatus: "UNVERIFIED",
+        studentVerified: false,
       }),
     ).toEqual({
       serviceGeohash4: "",
@@ -1345,10 +1414,23 @@ describe("users HTTP router & ops", () => {
       sitterLocationActive: false,
     });
 
+    expect(
+      computeSitterLocationIndexFields({
+        accountStatus: "ACTIVE",
+        isSitter: false,
+        ownerVerified: true,
+        serviceLatitude: 31.2304,
+        serviceLongitude: 121.4737,
+        studentStatus: "VERIFIED",
+        studentVerified: true,
+      }).sitterLocationActive,
+    ).toBe(false);
+
     const legacySitter = await createTestUserSession(t, {
       now,
       user: {
         doneCount: 3,
+        isSitter: true,
         name: "遗留宠护师",
         ownerVerified: true,
         rating: 4.6,
@@ -1360,6 +1442,18 @@ describe("users HTTP router & ops", () => {
     await createTestUserSession(t, {
       now,
       user: {
+        isSitter: false,
+        name: "遗留非宠护师",
+        ownerVerified: true,
+        serviceLatitude: 31.2304,
+        serviceLongitude: 121.4737,
+        serviceRadiusKm: 5,
+      },
+    });
+    await createTestUserSession(t, {
+      now,
+      user: {
+        isSitter: true,
         name: "无坐标遗留用户",
         ownerVerified: true,
         serviceLatitude: null,
@@ -1399,6 +1493,7 @@ describe("users HTTP router & ops", () => {
           now,
           user: {
             doneCount: 2 + index,
+            isSitter: true,
             name: `杭州宠护师${String(index + 1)}`,
             ownerVerified: true,
             rating: 4.7,
@@ -1581,10 +1676,22 @@ describe("users HTTP router & ops", () => {
     );
     expect(locRes.status).toBe(200);
 
+    const selfNearbyRes = await fetchUsers(
+      "/v1/sitters/nearby?lat=40.072&lng=116.256&radiusKm=20",
+      {
+        headers: { Authorization: `Bearer ${loginJson.data.token}` },
+      },
+    );
+    expect(selfNearbyRes.status).toBe(200);
+    expect(await selfNearbyRes.json()).toEqual({ data: [] });
+
+    const viewerOwner = await createTestUserSession(t, {
+      user: { name: "周边查询宠主" },
+    });
     const nearby20KmRes = await fetchUsers(
       "/v1/sitters/nearby?lat=39.983&lng=116.316&radiusKm=20",
       {
-        headers: { Authorization: `Bearer ${loginJson.data.token}` },
+        headers: { Authorization: `Bearer ${viewerOwner.token}` },
       },
     );
     expect(nearby20KmRes.status).toBe(200);
@@ -1622,5 +1729,696 @@ describe("users HTTP router & ops", () => {
         profile: { isSitter: true, primaryRole: "SITTER" },
       },
     });
+  });
+
+  test("excludes self-matching, enforces sitter serviceRadiusKm and registerSitter activation, validates stored coords, and caps nearby sitters to 50", async () => {
+    const t = createTestConvex();
+    const fetchUsers = createUsersFetcher(t);
+    const now = Date.now();
+    const owner = await createTestUserSession(t, {
+      now,
+      user: { name: "匹配验证宠主" },
+    });
+
+    const preLocatedUser = await createTestUserSession(t, {
+      now,
+      user: {
+        isSitter: false,
+        name: "先定位后开通宠护师",
+        ownerVerified: true,
+        serviceLatitude: 39.992,
+        serviceLongitude: 116.305,
+        serviceRadiusKm: 5,
+        sitterLocationActive: false,
+      },
+    });
+
+    const regRes = await fetchUsers(
+      "/v1/sitter/register",
+      jsonInit({ intro: "新开通" }, preLocatedUser.token),
+    );
+    expect(regRes.status).toBe(200);
+
+    const activatedDoc = await t.run(async (ctx) => {
+      return await ctx.db.get("users", preLocatedUser.userId);
+    });
+    expect(activatedDoc?.sitterLocationActive).toBe(true);
+
+    const selfMatchRes = await fetchUsers(
+      "/v1/sitters/match?lat=39.992&lng=116.305",
+      {
+        headers: { Authorization: `Bearer ${preLocatedUser.token}` },
+      },
+    );
+    expect(selfMatchRes.status).toBe(200);
+    const selfMatchJson = (await selfMatchRes.json()) as {
+      data: { searchRadiusKm: number; sitters: { id: string }[] };
+    };
+    expect(selfMatchJson.data.sitters).toEqual([]);
+    expect(selfMatchJson.data.searchRadiusKm).toBe(10);
+
+    const shortRadiusFarSitter = await createTestUserSession(t, {
+      now,
+      user: {
+        ...computeSitterLocationIndexFields({
+          accountStatus: "ACTIVE",
+          isSitter: true,
+          ownerVerified: true,
+          serviceLatitude: 40.055,
+          serviceLongitude: 116.31,
+          studentStatus: "UNVERIFIED",
+          studentVerified: false,
+        }),
+        isSitter: true,
+        name: "短半径远距宠护师",
+        ownerVerified: true,
+        serviceLatitude: 40.055,
+        serviceLongitude: 116.31,
+        serviceRadiusKm: 5,
+      },
+    });
+    const wideRadiusFarSitter = await createTestUserSession(t, {
+      now,
+      user: {
+        ...computeSitterLocationIndexFields({
+          accountStatus: "ACTIVE",
+          isSitter: true,
+          ownerVerified: true,
+          serviceLatitude: 40.055,
+          serviceLongitude: 116.31,
+          studentStatus: "UNVERIFIED",
+          studentVerified: false,
+        }),
+        isSitter: true,
+        name: "大半径远距宠护师",
+        ownerVerified: true,
+        serviceLatitude: 40.055,
+        serviceLongitude: 116.31,
+        serviceRadiusKm: 10,
+      },
+    });
+
+    const radiusMatchRes = await fetchUsers(
+      "/v1/sitters/match?lat=39.992&lng=116.305",
+      {
+        headers: { Authorization: `Bearer ${owner.token}` },
+      },
+    );
+    expect(radiusMatchRes.status).toBe(200);
+    const radiusMatchJson = (await radiusMatchRes.json()) as {
+      data: { sitters: { id: string }[] };
+    };
+    expect(radiusMatchJson.data.sitters.map((s) => s.id)).toEqual([
+      preLocatedUser.userId,
+      wideRadiusFarSitter.userId,
+    ]);
+    expect(radiusMatchJson.data.sitters.map((s) => s.id)).not.toContain(
+      shortRadiusFarSitter.userId,
+    );
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("ownerAddresses", {
+        community: "异常坐标社区",
+        detail: "101",
+        latitude: 95,
+        locationName: "异常坐标社区",
+        longitude: 116.305,
+        ownerId: owner.userId,
+        updatedAt: now,
+      });
+    });
+
+    const invalidSavedCoordRes = await fetchUsers("/v1/sitters/match", {
+      headers: { Authorization: `Bearer ${owner.token}` },
+    });
+    expect(invalidSavedCoordRes.status).toBe(400);
+    expect(await invalidSavedCoordRes.json()).toMatchObject({
+      error: { code: "ADDRESS_REQUIRED" },
+    });
+
+    await Promise.all(
+      Array.from({ length: 55 }, (_, idx) =>
+        createTestUserSession(t, {
+          now,
+          user: {
+            ...computeSitterLocationIndexFields({
+              accountStatus: "ACTIVE",
+              isSitter: true,
+              ownerVerified: true,
+              serviceLatitude: 34.26 + idx * 0.0001,
+              serviceLongitude: 108.94,
+              studentStatus: "UNVERIFIED",
+              studentVerified: false,
+            }),
+            doneCount: idx,
+            isSitter: true,
+            name: `西安宠护师${String(idx)}`,
+            ownerVerified: true,
+            rating: 4.8,
+            serviceLatitude: 34.26 + idx * 0.0001,
+            serviceLongitude: 108.94,
+            serviceRadiusKm: 5,
+          },
+        }),
+      ),
+    );
+
+    const cappedNearbyRes = await fetchUsers(
+      "/v1/sitters/nearby?lat=34.26&lng=108.94&radiusKm=5",
+      {
+        headers: { Authorization: `Bearer ${owner.token}` },
+      },
+    );
+    expect(cappedNearbyRes.status).toBe(200);
+    const cappedNearbyJson = (await cappedNearbyRes.json()) as {
+      data: { id: string }[];
+    };
+    expect(cappedNearbyJson.data).toHaveLength(50);
+
+    const feedingOnlySitter = await createTestUserSession(t, {
+      now,
+      user: {
+        ...computeSitterLocationIndexFields({
+          accountStatus: "ACTIVE",
+          isSitter: true,
+          ownerVerified: true,
+          serviceLatitude: 29.563,
+          serviceLongitude: 106.551,
+          studentStatus: "UNVERIFIED",
+          studentVerified: false,
+        }),
+        acceptedCategories: ["FEEDING"],
+        doneCount: 4,
+        isSitter: true,
+        name: "重庆喂养专员",
+        ownerVerified: true,
+        rating: 4.8,
+        serviceLatitude: 29.563,
+        serviceLongitude: 106.551,
+        serviceRadiusKm: 5,
+      },
+    });
+    const tiedWalkerA = await createTestUserSession(t, {
+      now,
+      user: {
+        ...computeSitterLocationIndexFields({
+          accountStatus: "ACTIVE",
+          isSitter: true,
+          ownerVerified: true,
+          serviceLatitude: 29.563,
+          serviceLongitude: 106.551,
+          studentStatus: "UNVERIFIED",
+          studentVerified: false,
+        }),
+        acceptedCategories: ["WALKING"],
+        doneCount: 4,
+        isSitter: true,
+        name: "重庆遛狗甲",
+        ownerVerified: true,
+        rating: 4.8,
+        serviceLatitude: 29.563,
+        serviceLongitude: 106.551,
+        serviceRadiusKm: 5,
+      },
+    });
+    const tiedWalkerB = await createTestUserSession(t, {
+      now,
+      user: {
+        ...computeSitterLocationIndexFields({
+          accountStatus: "ACTIVE",
+          isSitter: true,
+          ownerVerified: true,
+          serviceLatitude: 29.563,
+          serviceLongitude: 106.551,
+          studentStatus: "UNVERIFIED",
+          studentVerified: false,
+        }),
+        acceptedCategories: ["WALKING"],
+        doneCount: 4,
+        isSitter: true,
+        name: "重庆遛狗乙",
+        ownerVerified: true,
+        rating: 4.8,
+        serviceLatitude: 29.563,
+        serviceLongitude: 106.551,
+        serviceRadiusKm: 5,
+      },
+    });
+
+    await t.run(async (ctx) => {
+      const taskId = await ctx.db.insert("tasks", {
+        addressMasked: "渝中***",
+        bidDeadlineAt: now,
+        budgetFen: 8000,
+        community: "渝中区",
+        dogWeightKg: null,
+        latitude: 29.563,
+        longitude: 106.551,
+        mode: "fixed",
+        note: "",
+        orderId: null,
+        ownerId: owner.userId,
+        petId: null,
+        petSnapshot: "豆豆",
+        priceFen: 8000,
+        serviceCategory: "WALKING",
+        serviceDate: "2026-12-09",
+        startAt: now,
+        status: "COMPLETED",
+        timeWindow: "10:00-12:00",
+        visitDays: 1,
+        walkDurationMin: 30,
+      });
+      const orderId = await ctx.db.insert("orders", {
+        amountFen: 8480,
+        baseAmountFen: 8000,
+        checkInAt: now,
+        community: "渝中区",
+        completedAt: now,
+        confirmedAt: now,
+        feeFen: 1680,
+        ownerFeeFen: 480,
+        ownerId: owner.userId,
+        paidAt: now,
+        petId: null,
+        ratingStars: 5,
+        serviceCategory: "WALKING",
+        serviceDate: "2026-12-09",
+        sitterFeeFen: 1200,
+        status: "COMPLETED",
+        studentFen: 6800,
+        studentId: tiedWalkerA.userId,
+        taskId,
+        timeWindow: "10:00-12:00",
+      });
+
+      for (const comment of ["评价一", "评价二", "评价三"]) {
+        await ctx.db.insert("reviews", {
+          comment,
+          dimensions: { punctuality: 5 },
+          orderId,
+          revieweeId: tiedWalkerA.userId,
+          reviewerId: owner.userId,
+          role: "OWNER",
+          stars: 5,
+          taskId,
+        });
+      }
+    });
+
+    const walkingNearby = await fetchUsers(
+      "/v1/sitters/nearby?lat=29.563&lng=106.551&radiusKm=5&category=WALKING",
+      {
+        headers: { Authorization: `Bearer ${owner.token}` },
+      },
+    );
+    expect(walkingNearby.status).toBe(200);
+    const walkingNearbyJson = (await walkingNearby.json()) as {
+      data: { id: string }[];
+    };
+    expect(walkingNearbyJson.data.map((s) => s.id)).not.toContain(
+      feedingOnlySitter.userId,
+    );
+    expect(walkingNearbyJson.data).toHaveLength(2);
+
+    const walkingMatch = await fetchUsers(
+      "/v1/sitters/match?lat=29.563&lng=106.551&category=WALKING",
+      {
+        headers: { Authorization: `Bearer ${owner.token}` },
+      },
+    );
+    expect(walkingMatch.status).toBe(200);
+    const walkingMatchJson = (await walkingMatch.json()) as {
+      data: { sitters: { id: string; reviews: { comment: string }[] }[] };
+    };
+    expect(walkingMatchJson.data.sitters.map((s) => s.id)).not.toContain(
+      feedingOnlySitter.userId,
+    );
+    expect(walkingMatchJson.data.sitters).toHaveLength(2);
+    const walkerAResult = walkingMatchJson.data.sitters.find(
+      (s) => s.id === tiedWalkerA.userId,
+    );
+    expect(walkerAResult?.reviews).toHaveLength(2);
+    expect(tiedWalkerB.userId).toBeTruthy();
+  });
+
+  test("preserves omitted fields on partial POST /v1/sitter/profile updates and enforces pets/addresses bounds, review privacy, and wechatLogin rate limit", async () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2030, 5, 15, 10, 0, 0);
+    vi.setSystemTime(now);
+    vi.stubEnv("DEV_AUTH", "true");
+
+    const t = createTestConvex();
+    const fetchUsers = createUsersFetcher(t);
+
+    const owner = await createTestUserSession(t, {
+      now,
+      user: { isSitter: false, name: "林宠主" },
+    });
+    const sitter = await createTestUserSession(t, {
+      now,
+      user: {
+        acceptedCategories: ["FEEDING"],
+        intro: "初始简介",
+        isSitter: true,
+        maxDogWeightKg: 8,
+        name: "周宠护",
+        serviceRadiusKm: 7,
+      },
+    });
+    const disabledSitter = await createTestUserSession(t, {
+      now,
+      user: {
+        accountStatus: "DISABLED",
+        isSitter: true,
+        name: "停用宠护",
+      },
+    });
+    const deletedReviewer = await createTestUserSession(t, {
+      now,
+      user: { name: "已注销宠主" },
+    });
+
+    const partialRadiusOnly = await fetchUsers(
+      "/v1/sitter/profile",
+      jsonInit({ serviceRadiusKm: 12 }, sitter.token),
+    );
+    expect(partialRadiusOnly.status).toBe(200);
+    expect(await partialRadiusOnly.json()).toMatchObject({
+      data: {
+        acceptedCategories: ["FEEDING"],
+        intro: "初始简介",
+        maxDogWeightKg: 8,
+        serviceRadiusKm: 12,
+      },
+    });
+
+    const partialIntroOnly = await fetchUsers(
+      "/v1/sitter/profile",
+      jsonInit({ intro: "仅修改简介" }, sitter.token),
+    );
+    expect(partialIntroOnly.status).toBe(200);
+    expect(await partialIntroOnly.json()).toMatchObject({
+      data: {
+        acceptedCategories: ["FEEDING"],
+        intro: "仅修改简介",
+        maxDogWeightKg: 8,
+        serviceRadiusKm: 12,
+      },
+    });
+
+    const explicitClearIntro = await fetchUsers(
+      "/v1/sitter/profile",
+      jsonInit({ intro: "" }, sitter.token),
+    );
+    expect(explicitClearIntro.status).toBe(200);
+    expect(await explicitClearIntro.json()).toMatchObject({
+      data: {
+        acceptedCategories: ["FEEDING"],
+        intro: "",
+        maxDogWeightKg: 8,
+        serviceRadiusKm: 12,
+      },
+    });
+
+    const trimmedSpeciesPet = await fetchUsers(
+      "/v1/pets",
+      jsonInit({ name: "空格猫", species: " 猫 " }, owner.token),
+    );
+    expect(trimmedSpeciesPet.status).toBe(201);
+    expect(await trimmedSpeciesPet.json()).toMatchObject({
+      data: { image: "/assets/pets/cat.jpg", species: "猫" },
+    });
+
+    for (let idx = 1; idx < 20; idx += 1) {
+      const res = await fetchUsers(
+        "/v1/pets",
+        jsonInit({ name: `宠物${String(idx)}`, species: "狗" }, owner.token),
+      );
+      expect(res.status).toBe(201);
+    }
+
+    const overflowPet = await fetchUsers(
+      "/v1/pets",
+      jsonInit({ name: "超限宠物", species: "猫" }, owner.token),
+    );
+    expect(overflowPet.status).toBe(400);
+
+    const boundedPets = await fetchUsers("/v1/owner/pets", {
+      headers: { Authorization: `Bearer ${owner.token}` },
+    });
+    expect(boundedPets.status).toBe(200);
+    const boundedPetsJson = (await boundedPets.json()) as {
+      data: { id: string }[];
+    };
+    expect(boundedPetsJson.data).toHaveLength(20);
+
+    const longCommunity = await fetchUsers(
+      "/v1/owner/address",
+      jsonInit(
+        {
+          community: "区".repeat(81),
+          detail: "101室",
+          latitude: 39.99,
+          locationName: "短位置",
+          longitude: 116.31,
+        },
+        owner.token,
+      ),
+    );
+    expect(longCommunity.status).toBe(400);
+
+    const longLocationName = await fetchUsers(
+      "/v1/owner/address",
+      jsonInit(
+        {
+          community: "朗润园",
+          detail: "101室",
+          latitude: 39.99,
+          locationName: "位".repeat(121),
+          longitude: 116.31,
+        },
+        owner.token,
+      ),
+    );
+    expect(longLocationName.status).toBe(400);
+
+    const longDetail = await fetchUsers(
+      "/v1/owner/address",
+      jsonInit(
+        {
+          community: "朗润园",
+          detail: "门".repeat(161),
+          latitude: 39.99,
+          locationName: "朗润园",
+          longitude: 116.31,
+        },
+        owner.token,
+      ),
+    );
+    expect(longDetail.status).toBe(400);
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("ownerAddresses", {
+        community: "重复小区1",
+        detail: "1栋101",
+        latitude: 39.99,
+        locationName: "重复小区1",
+        longitude: 116.31,
+        ownerId: owner.userId,
+        updatedAt: now,
+      });
+      await ctx.db.insert("ownerAddresses", {
+        community: "重复小区2",
+        detail: "2栋202",
+        latitude: 39.99,
+        locationName: "重复小区2",
+        longitude: 116.31,
+        ownerId: owner.userId,
+        updatedAt: now + 1000,
+      });
+    });
+
+    const dupAddressRead = await fetchUsers("/v1/owner/address", {
+      headers: { Authorization: `Bearer ${owner.token}` },
+    });
+    expect(dupAddressRead.status).toBe(200);
+    expect(await dupAddressRead.json()).toMatchObject({
+      data: { community: "重复小区1" },
+    });
+
+    await t.run(async (ctx) => {
+      const taskId = await ctx.db.insert("tasks", {
+        addressMasked: "海淀***",
+        bidDeadlineAt: now,
+        budgetFen: 8000,
+        community: "燕园",
+        dogWeightKg: null,
+        latitude: 39.992,
+        longitude: 116.305,
+        mode: "fixed",
+        note: "",
+        orderId: null,
+        ownerId: owner.userId,
+        petId: null,
+        petSnapshot: "空格猫",
+        priceFen: 8000,
+        serviceCategory: "FEEDING",
+        serviceDate: "2030-06-15",
+        startAt: now,
+        status: "COMPLETED",
+        timeWindow: "10:00-12:00",
+        visitDays: 1,
+        walkDurationMin: null,
+      });
+      const orderId = await ctx.db.insert("orders", {
+        amountFen: 8480,
+        baseAmountFen: 8000,
+        checkInAt: now,
+        community: "燕园",
+        completedAt: now,
+        confirmedAt: now,
+        feeFen: 1680,
+        ownerFeeFen: 480,
+        ownerId: owner.userId,
+        paidAt: now,
+        petId: null,
+        ratingStars: 5,
+        serviceCategory: "FEEDING",
+        serviceDate: "2030-06-15",
+        sitterFeeFen: 1200,
+        status: "COMPLETED",
+        studentFen: 6800,
+        studentId: sitter.userId,
+        taskId,
+        timeWindow: "10:00-12:00",
+      });
+      await ctx.db.insert("reviews", {
+        comment: "已注销用户评价",
+        dimensions: { care: 5 },
+        orderId,
+        revieweeId: sitter.userId,
+        reviewerId: deletedReviewer.userId,
+        role: "OWNER",
+        stars: 5,
+        taskId,
+      });
+      await ctx.db.insert("reviews", {
+        comment: "宠护师私密评价宠主",
+        dimensions: { communication: 4 },
+        orderId,
+        revieweeId: owner.userId,
+        reviewerId: sitter.userId,
+        role: "SITTER",
+        stars: 4,
+        taskId,
+      });
+      await ctx.db.insert("reviews", {
+        comment: "停用宠护历史评价",
+        dimensions: { care: 5 },
+        orderId,
+        revieweeId: disabledSitter.userId,
+        reviewerId: owner.userId,
+        role: "OWNER",
+        stars: 5,
+        taskId,
+      });
+      await ctx.db.delete("users", deletedReviewer.userId);
+    });
+
+    const activeSitterReviews = await fetchUsers(
+      `/v1/sitters/${sitter.userId}/reviews`,
+      {
+        headers: { Authorization: `Bearer ${owner.token}` },
+      },
+    );
+    expect(activeSitterReviews.status).toBe(200);
+    const activeReviewsJson = (await activeSitterReviews.json()) as {
+      data: Record<string, unknown>[];
+    };
+    expect(activeReviewsJson.data).toHaveLength(1);
+    expect(activeReviewsJson.data[0]).toMatchObject({
+      comment: "已注销用户评价",
+      reviewerName: "邻里宠友",
+      role: "OWNER",
+    });
+    expect(activeReviewsJson.data[0]).not.toHaveProperty("orderId");
+    expect(activeReviewsJson.data[0]).not.toHaveProperty("taskId");
+    expect(activeReviewsJson.data[0]).not.toHaveProperty("reviewerId");
+
+    const blockedPrivateOwnerReviews = await fetchUsers(
+      `/v1/sitters/${owner.userId}/reviews?role=SITTER`,
+      {
+        headers: { Authorization: `Bearer ${sitter.token}` },
+      },
+    );
+    expect(blockedPrivateOwnerReviews.status).toBe(403);
+
+    const nonSitterReviews = await fetchUsers(
+      `/v1/sitters/${owner.userId}/reviews`,
+      {
+        headers: { Authorization: `Bearer ${sitter.token}` },
+      },
+    );
+    expect(nonSitterReviews.status).toBe(200);
+    expect(await nonSitterReviews.json()).toEqual({ data: [] });
+
+    const disabledSitterReviews = await fetchUsers(
+      `/v1/sitters/${disabledSitter.userId}/reviews`,
+      {
+        headers: { Authorization: `Bearer ${owner.token}` },
+      },
+    );
+    expect(disabledSitterReviews.status).toBe(200);
+    expect(await disabledSitterReviews.json()).toEqual({ data: [] });
+
+    const codeFallbackLogin = await fetchUsers(
+      "/v1/auth/wechat/login",
+      jsonInit({ code: "code_fallback_1", nickname: "码登录" }),
+    );
+    expect(codeFallbackLogin.status).toBe(200);
+
+    const anonMissingDevice = await fetchUsers(
+      "/v1/auth/wechat/login",
+      jsonInit({}),
+    );
+    expect(anonMissingDevice.status).toBe(400);
+
+    for (let idx = 0; idx < 20; idx += 1) {
+      const okLogin = await fetchUsers("/v1/auth/wechat/login", {
+        body: JSON.stringify({ deviceId: `ip_user_${String(idx)}` }),
+        headers: {
+          "Content-Type": "application/json",
+          "X-Real-IP": "203.0.113.42",
+        },
+        method: "POST",
+      });
+      expect(okLogin.status).toBe(200);
+    }
+
+    const rateLimitedIpLogin = await fetchUsers("/v1/auth/wechat/login", {
+      body: JSON.stringify({ deviceId: "ip_user_overflow" }),
+      headers: {
+        "Content-Type": "application/json",
+        "X-Real-IP": "203.0.113.42",
+      },
+      method: "POST",
+    });
+    expect(rateLimitedIpLogin.status).toBe(429);
+    expect(await rateLimitedIpLogin.json()).toMatchObject({
+      error: { code: "RATE_LIMITED" },
+    });
+
+    const otherIpLogin = await fetchUsers("/v1/auth/wechat/login", {
+      body: JSON.stringify({ deviceId: "other_ip_user" }),
+      headers: {
+        "Content-Type": "application/json",
+        "X-Real-IP": "203.0.113.99",
+      },
+      method: "POST",
+    });
+    expect(otherIpLogin.status).toBe(200);
+
+    vi.useRealTimers();
   });
 });

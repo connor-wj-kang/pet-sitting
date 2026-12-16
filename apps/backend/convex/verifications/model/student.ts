@@ -16,18 +16,22 @@ import { recordAuditLog } from "../../lib/audit";
 import { batchGetById, clampInt } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { maskChsiCode, maskName, maskStudentNo } from "../../lib/pii";
-import { decryptPii, getConfiguredPiiKeySet } from "../../lib/piiCrypto";
+import {
+  computePiiLookupHash,
+  decryptPii,
+  encryptPiiValue,
+  getConfiguredPiiKeySet,
+  requireConfiguredPiiKeySet,
+} from "../../lib/piiCrypto";
 import { charLength, normalizeTrimmed } from "../../lib/text";
 import { getShanghaiDateParts, parseShanghaiDateStartMs } from "../../lib/time";
 import schema from "../../schema";
 import {
   buildStudentView,
-  getUserOrThrow,
+  getActiveUserOrThrow,
   isStudentVerificationActive,
 } from "../../users/model";
 import {
-  computePiiLookupHash,
-  encryptIfConfigured,
   MAX_REAL_NAME_CHARS,
   MIN_REAL_NAME_CHARS,
   resolveUserName,
@@ -102,11 +106,9 @@ export const getStudentVerificationOrThrow = async (
   return existing;
 };
 
-export const getStudentVerificationPiiOrThrow = async (
-  ctx: MutationCtx | QueryCtx,
-  id: Id<"studentVerifications">,
+const decryptStudentVerificationPii = async (
+  existing: Doc<"studentVerifications">,
 ): Promise<StudentPii> => {
-  const existing = await getStudentVerificationOrThrow(ctx, id);
   const keySet = await getConfiguredPiiKeySet();
   const [realName, studentNo, chsiCode] = await Promise.all([
     decryptPii(PII_SCOPE_STUDENT_NAME, existing.realName, keySet),
@@ -197,10 +199,20 @@ export const revealStudentVerificationPiiTx = async (
   ctx: MutationCtx,
   params: {
     actor: string;
+    actorRole: Doc<"adminAccounts">["role"];
     id: Id<"studentVerifications">;
   },
 ): Promise<StudentPii> => {
-  const pii = await getStudentVerificationPiiOrThrow(ctx, params.id);
+  const existing = await getStudentVerificationOrThrow(ctx, params.id);
+
+  if (params.actorRole !== "SUPER_ADMIN" && existing.status !== "PENDING") {
+    throw createAppError(
+      "FORBIDDEN",
+      "仅超级管理员可查看已归档记录的完整隐私信息",
+    );
+  }
+
+  const pii = await decryptStudentVerificationPii(existing);
 
   await recordAuditLog(ctx, {
     action: "STUDENT_PII_VIEWED",
@@ -313,6 +325,7 @@ export const rejectStudentVerificationTx = async (
   await ctx.db.patch("studentVerifications", existing._id, verificationPatch);
 
   await ctx.db.patch("users", user._id, {
+    school: "",
     studentStatus: "REJECTED",
     studentVerified: false,
     updatedAt: params.now,
@@ -406,7 +419,7 @@ export const submitStudentVerificationTx = async (
     throw createAppError("VALIDATION_ERROR", "请填写学信网在线验证码");
   }
 
-  const user = await getUserOrThrow(ctx, params.userId);
+  const user = await getActiveUserOrThrow(ctx, params.userId);
 
   if (user.studentStatus === "PENDING") {
     throw createAppError("CONFLICT", "学籍资料正在审核，请勿重复提交");
@@ -424,7 +437,7 @@ export const submitStudentVerificationTx = async (
     }
   }
 
-  const keySet = await getConfiguredPiiKeySet();
+  const keySet = await requireConfiguredPiiKeySet();
   const chsiCodeHash = await computePiiLookupHash(
     PII_SCOPE_CHSI_CODE,
     chsiCode,
@@ -445,10 +458,10 @@ export const submitStudentVerificationTx = async (
   }
 
   const [encRealName, encStudentNo, encMajor, encChsiCode] = await Promise.all([
-    encryptIfConfigured(PII_SCOPE_STUDENT_NAME, realName, keySet),
-    encryptIfConfigured(PII_SCOPE_STUDENT_NO, studentNo, keySet),
-    encryptIfConfigured(PII_SCOPE_STUDENT_MAJOR, major, keySet),
-    encryptIfConfigured(PII_SCOPE_CHSI_CODE, chsiCode, keySet),
+    encryptPiiValue(PII_SCOPE_STUDENT_NAME, realName, keySet),
+    encryptPiiValue(PII_SCOPE_STUDENT_NO, studentNo, keySet),
+    encryptPiiValue(PII_SCOPE_STUDENT_MAJOR, major, keySet),
+    encryptPiiValue(PII_SCOPE_CHSI_CODE, chsiCode, keySet),
   ]);
 
   await ctx.db.insert("studentVerifications", {
@@ -470,7 +483,7 @@ export const submitStudentVerificationTx = async (
   });
 
   const userPatch = {
-    school,
+    school: "",
     studentStatus: "PENDING" as const,
     studentVerified: false,
     updatedAt: params.now,
@@ -549,6 +562,7 @@ export const expireOverdueStudentVerifications = async (
 
   for (const user of usersToExpire) {
     await ctx.db.patch("users", user._id, {
+      school: "",
       studentStatus: "EXPIRED",
       studentVerified: false,
       updatedAt: now,

@@ -2,8 +2,10 @@ import type { Doc } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import type { LoginSessionView } from "./validators";
 
+import { clampInt } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { DEFAULT_DISPATCH_RADIUS_KM } from "../../lib/geo";
+import { rateLimiter } from "../../lib/rateLimit";
 import {
   generateSessionToken,
   hashSessionToken,
@@ -11,7 +13,10 @@ import {
 } from "../../lib/session";
 import { truncateChars } from "../../lib/text";
 import { toIsoString } from "../../lib/time";
-import { resolveOwnedStorageId } from "../../uploads/model";
+import {
+  isAllowedWeChatAvatarUrl,
+  resolveOwnedStorageId,
+} from "../../uploads/model";
 import { buildProfileView, getUserOrThrow } from "./profile";
 import {
   DEFAULT_EARLY_BIRD_QUOTA,
@@ -19,8 +24,11 @@ import {
   MAX_WALK_DOG_WEIGHT_KG,
 } from "./validators";
 
-const EXPIRED_SESSION_CLEANUP_BATCH = 50;
-const HTTPS_AVATAR_PATTERN = /^https:\/\/\S+$/i;
+export const MAX_ACTIVE_SESSIONS_PER_USER = 10;
+
+const DEFAULT_SESSION_PRUNE_BATCH_SIZE = 100;
+const MAX_SESSION_PRUNE_BATCH_SIZE = 500;
+const PER_USER_SESSION_PRUNE_BATCH = 100;
 
 const defaultDisplayName = (raw: string): string => {
   const trimmed = raw.trim();
@@ -30,6 +38,20 @@ const defaultDisplayName = (raw: string): string => {
   }
 
   return truncateChars(trimmed, MAX_NAME_CHARS);
+};
+
+export const reserveWeChatLoginQuotaTx = async (
+  ctx: MutationCtx,
+  key: string,
+): Promise<void> => {
+  const normalizedKey = key.trim() || "anonymous";
+  const limit = await rateLimiter.limit(ctx, "wechatLogin", {
+    key: normalizedKey,
+  });
+
+  if (!limit.ok) {
+    throw createAppError("RATE_LIMITED", "登录请求过于频繁，请稍后再试");
+  }
 };
 
 export const loginWithOpenIdTx = async (
@@ -48,15 +70,6 @@ export const loginWithOpenIdTx = async (
     throw createAppError("VALIDATION_ERROR", "登录凭证无效");
   }
 
-  const expiredSessions = await ctx.db
-    .query("userSessions")
-    .withIndex("by_expires_at", (q) => q.lte("expiresAt", params.now))
-    .take(EXPIRED_SESSION_CLEANUP_BATCH);
-
-  for (const session of expiredSessions) {
-    await ctx.db.delete("userSessions", session._id);
-  }
-
   const existing = await ctx.db
     .query("users")
     .withIndex("by_open_id", (q) => q.eq("openId", openId))
@@ -69,7 +82,7 @@ export const loginWithOpenIdTx = async (
     isNewUser = true;
     const trimmedAvatar = params.avatar.trim();
 
-    if (trimmedAvatar.length > 0 && !HTTPS_AVATAR_PATTERN.test(trimmedAvatar)) {
+    if (trimmedAvatar.length > 0 && !isAllowedWeChatAvatarUrl(trimmedAvatar)) {
       throw createAppError(
         "VALIDATION_ERROR",
         "新用户头像必须使用微信授权头像",
@@ -128,25 +141,59 @@ export const loginWithOpenIdTx = async (
         ctx,
         trimmedAvatar,
         existing._id,
-        { allowHttpsUrls: true },
+        { allowWeChatAvatarUrls: true },
       );
       nextAvatarStorageId = resolvedAvatar.storageId;
       nextAvatarUrl = resolvedAvatar.fallbackUrl;
     }
 
-    const patch = {
-      avatarStorageId: nextAvatarStorageId,
-      avatarUrl: nextAvatarUrl,
-      name:
-        trimmedName.length > 0
-          ? truncateChars(trimmedName, MAX_NAME_CHARS)
-          : existing.name,
-      phoneMask: trimmedPhone.length > 0 ? trimmedPhone : existing.phoneMask,
-      updatedAt: params.now,
-    };
+    const nextName =
+      trimmedName.length > 0
+        ? truncateChars(trimmedName, MAX_NAME_CHARS)
+        : existing.name;
+    const nextPhoneMask =
+      trimmedPhone.length > 0 ? trimmedPhone : existing.phoneMask;
+    const isNoOp =
+      nextAvatarStorageId === existing.avatarStorageId &&
+      nextAvatarUrl === existing.avatarUrl &&
+      nextName === existing.name &&
+      nextPhoneMask === existing.phoneMask;
 
-    await ctx.db.patch("users", existing._id, patch);
-    user = { ...existing, ...patch };
+    if (isNoOp) {
+      user = existing;
+    } else {
+      const patch = {
+        avatarStorageId: nextAvatarStorageId,
+        avatarUrl: nextAvatarUrl,
+        name: nextName,
+        phoneMask: nextPhoneMask,
+        updatedAt: params.now,
+      };
+
+      await ctx.db.patch("users", existing._id, patch);
+      user = { ...existing, ...patch };
+    }
+
+    const userSessions = await ctx.db
+      .query("userSessions")
+      .withIndex("by_user_id", (q) => q.eq("userId", user._id))
+      .order("desc")
+      .take(PER_USER_SESSION_PRUNE_BATCH);
+
+    let keptActiveCount = 0;
+
+    for (const session of userSessions) {
+      if (session.expiresAt <= params.now) {
+        await ctx.db.delete("userSessions", session._id);
+        continue;
+      }
+
+      if (keptActiveCount < MAX_ACTIVE_SESSIONS_PER_USER - 1) {
+        keptActiveCount += 1;
+      } else {
+        await ctx.db.delete("userSessions", session._id);
+      }
+    }
   }
 
   const token = generateSessionToken();
@@ -166,6 +213,36 @@ export const loginWithOpenIdTx = async (
     isNewUser,
     profile,
     token,
+  };
+};
+
+export const pruneExpiredSessionsTx = async (
+  ctx: MutationCtx,
+  now: number,
+  batchSize?: number,
+): Promise<{
+  deleted: number;
+  hasMore: boolean;
+}> => {
+  const batch = clampInt(batchSize, {
+    defaultValue: DEFAULT_SESSION_PRUNE_BATCH_SIZE,
+    max: MAX_SESSION_PRUNE_BATCH_SIZE,
+    min: 1,
+  });
+  const expiredSessions = await ctx.db
+    .query("userSessions")
+    .withIndex("by_expires_at", (q) => q.lte("expiresAt", now))
+    .take(batch + 1);
+  const hasMore = expiredSessions.length > batch;
+  const toDelete = hasMore ? expiredSessions.slice(0, batch) : expiredSessions;
+
+  for (const session of toDelete) {
+    await ctx.db.delete("userSessions", session._id);
+  }
+
+  return {
+    deleted: toDelete.length,
+    hasMore,
   };
 };
 

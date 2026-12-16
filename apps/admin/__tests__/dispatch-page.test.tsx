@@ -76,12 +76,12 @@ describe("DispatchPageClient", () => {
     expect(screen.queryByText("李同学")).not.toBeInTheDocument();
   });
 
-  test("refreshes asOfMs baseline time and updates limit query parameter", async () => {
+  test("refreshes asOfMs baseline time (bucketed to 60s) and updates limit query parameter", async () => {
     const seenArgs: { asOfMs: number; limit?: number }[] = [];
     const nowSpy = vi
       .spyOn(Date, "now")
-      .mockReturnValueOnce(Date.UTC(2026, 11, 7, 8, 0, 0))
-      .mockReturnValue(Date.UTC(2026, 11, 7, 9, 30, 0));
+      .mockReturnValueOnce(Date.UTC(2026, 11, 7, 8, 0, 37, 456))
+      .mockReturnValue(Date.UTC(2026, 11, 7, 9, 30, 59, 999));
 
     try {
       const { user } = renderWithProviders(<DispatchPageClient />, {

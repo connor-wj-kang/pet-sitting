@@ -237,7 +237,6 @@ const AdminShell = ({ children }: AdminShellProps) => {
     api.overview.admin.get,
     canQuery ? { dayStartMs } : "skip",
   );
-  const leadStats = useQuery(api.leads.admin.stats, canQuery ? {} : "skip");
   const currentAdmin = useQuery(api.adminAuth.admin.me, canQuery ? {} : "skip");
 
   const pageTitle = resolvePageTitle(pathname);
@@ -261,7 +260,7 @@ const AdminShell = ({ children }: AdminShellProps) => {
         return overview?.pendingIdentities ?? 0;
       }
       case "pendingLeads": {
-        return overview?.leads.new ?? leadStats?.new ?? 0;
+        return overview?.leads.new ?? 0;
       }
       case "pendingRefunds": {
         return overview?.pendingRefunds ?? 0;

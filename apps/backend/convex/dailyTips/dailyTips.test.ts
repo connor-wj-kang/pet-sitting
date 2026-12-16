@@ -15,10 +15,14 @@ import {
 } from "./actions";
 import {
   buildFallbackDailyPetTips,
+  buildFallbackTipUpsertArgs,
   clampDailyTipsBatchSize,
   DEFAULT_DAILY_TIPS_BATCH_SIZE,
   deterministicDailyWeather,
+  getDailyPetTipsForOwner,
+  isAiDailyTip,
   MAX_DAILY_TIPS_BATCH_SIZE,
+  resolveTipDateWeatherMs,
 } from "./model";
 
 const MOCK_WORK_ID = "work_tip_1" as WorkId;
@@ -32,20 +36,34 @@ const readRequestBody = (init?: RequestInit): string => {
 };
 
 describe("dailyTips/model deterministic weather and fallback tips", () => {
-  test("clamps batch sizes and produces deterministic seasonal weather", () => {
+  test("clamps batch sizes, resolves tipDate weather timestamps, and produces deterministic seasonal weather", () => {
+    expect(DEFAULT_DAILY_TIPS_BATCH_SIZE).toBe(25);
+    expect(MAX_DAILY_TIPS_BATCH_SIZE).toBe(25);
     expect(clampDailyTipsBatchSize(undefined)).toBe(
       DEFAULT_DAILY_TIPS_BATCH_SIZE,
     );
-    expect(clampDailyTipsBatchSize(0)).toBe(DEFAULT_DAILY_TIPS_BATCH_SIZE);
+    expect(clampDailyTipsBatchSize(0)).toBe(1);
+    expect(clampDailyTipsBatchSize(-5)).toBe(1);
     expect(clampDailyTipsBatchSize(Number.NaN)).toBe(
       DEFAULT_DAILY_TIPS_BATCH_SIZE,
     );
     expect(clampDailyTipsBatchSize(999)).toBe(MAX_DAILY_TIPS_BATCH_SIZE);
     expect(clampDailyTipsBatchSize(12.9)).toBe(12);
 
+    expect(isAiDailyTip(null)).toBe(false);
+    expect(isAiDailyTip(undefined)).toBe(false);
+    expect(isAiDailyTip({ model: "" })).toBe(false);
+    expect(isAiDailyTip({ model: "fallback" })).toBe(false);
+    expect(isAiDailyTip({ model: "glm-4-flash" })).toBe(true);
+
     const winterMs = Date.UTC(2026, 0, 15, 4, 0, 0);
     const summerMs = Date.UTC(2026, 6, 15, 4, 0, 0);
     const springMs = Date.UTC(2026, 3, 15, 4, 0, 0);
+
+    expect(resolveTipDateWeatherMs("2026-07-15", winterMs)).toBe(
+      Date.UTC(2026, 6, 14, 16, 0, 0),
+    );
+    expect(resolveTipDateWeatherMs("invalid-date", winterMs)).toBe(winterMs);
 
     const w1 = deterministicDailyWeather(null, winterMs);
     const w2 = deterministicDailyWeather(
@@ -247,7 +265,7 @@ describe("dailyTips/actions ZhipuAI prompt and generation helpers", () => {
     ).rejects.toThrow(/empty title or tip/);
   });
 
-  test("executes upsertDailyPetTip, enqueueDailyPetTips, transient retry throwing, and onDailyPetTipComplete fallback", async () => {
+  test("executes upsertDailyPetTip guards, pre-check dedup, self-healing fallback, tipDate weather, and enqueueDailyPetTips", async () => {
     const nowMs = Date.UTC(2026, 11, 10, 4, 0, 0);
 
     vi.setSystemTime(nowMs);
@@ -261,48 +279,64 @@ describe("dailyTips/actions ZhipuAI prompt and generation helpers", () => {
       .spyOn(console, "warn")
       .mockImplementation(() => undefined);
 
-    const { petActiveId } = await t.run(async (ctx) => {
-      await ctx.db.insert("ownerAddresses", {
-        community: "朗润园",
-        detail: "1号楼",
-        latitude: 40.02,
-        locationName: "朗润园",
-        longitude: 116.29,
-        ownerId: activeOwner.userId,
-        updatedAt: nowMs,
-      });
-      const pActive = await ctx.db.insert("pets", {
-        age: "2岁",
-        breed: "英短",
-        flags: ["怕生"],
-        name: "年糕",
-        note: "爱吃冻干",
-        ownerId: activeOwner.userId,
-        species: "猫",
-        updatedAt: nowMs,
-      });
+    const { deletedPetId, petActiveId, petSecondId } = await t.run(
+      async (ctx) => {
+        await ctx.db.insert("ownerAddresses", {
+          community: "朗润园",
+          detail: "1号楼",
+          latitude: 40.02,
+          locationName: "朗润园",
+          longitude: 116.29,
+          ownerId: activeOwner.userId,
+          updatedAt: nowMs,
+        });
+        const pActive = await ctx.db.insert("pets", {
+          age: "2岁",
+          breed: "英短",
+          flags: ["怕生"],
+          name: "年糕",
+          note: "爱吃冻干",
+          ownerId: activeOwner.userId,
+          species: "猫",
+          updatedAt: nowMs,
+        });
+        const pSecond = await ctx.db.insert("pets", {
+          age: "1岁",
+          breed: "美短",
+          name: "汤圆",
+          note: "",
+          ownerId: activeOwner.userId,
+          species: "猫",
+          updatedAt: nowMs,
+        });
+        const pDeleted = await ctx.db.insert("pets", {
+          age: "1岁",
+          breed: "布偶",
+          name: "已删猫",
+          note: "",
+          ownerId: activeOwner.userId,
+          species: "猫",
+          updatedAt: nowMs,
+        });
 
-      await ctx.db.insert("pets", {
-        age: "1岁",
-        breed: "美短",
-        name: "汤圆",
-        note: "",
-        ownerId: activeOwner.userId,
-        species: "猫",
-        updatedAt: nowMs,
-      });
-      await ctx.db.insert("pets", {
-        age: "3岁",
-        breed: "柴犬",
-        name: "豆豆",
-        note: "",
-        ownerId: disabledOwner.userId,
-        species: "狗",
-        updatedAt: nowMs,
-      });
+        await ctx.db.delete("pets", pDeleted);
+        await ctx.db.insert("pets", {
+          age: "3岁",
+          breed: "柴犬",
+          name: "豆豆",
+          note: "",
+          ownerId: disabledOwner.userId,
+          species: "狗",
+          updatedAt: nowMs,
+        });
 
-      return { petActiveId: pActive };
-    });
+        return {
+          deletedPetId: pDeleted,
+          petActiveId: pActive,
+          petSecondId: pSecond,
+        };
+      },
+    );
 
     vi.stubEnv("ZHIPU_API_KEY", "");
     expect(
@@ -328,6 +362,24 @@ describe("dailyTips/actions ZhipuAI prompt and generation helpers", () => {
       { code: "VALIDATION_ERROR", message: "tipDate 不能为空" },
     );
 
+    expect(
+      await t.mutation(internal.dailyTips.ops.upsertDailyPetTip, {
+        humidityPct: 40,
+        model: "glm-4-flash",
+        now: nowMs,
+        ownerId: activeOwner.userId,
+        petId: deletedPetId,
+        petName: "已删猫",
+        species: "猫",
+        tags: ["补水"],
+        temperatureC: 5,
+        tip: "多喝水",
+        tipDate: "2026-12-10",
+        title: "今日贴士",
+        weather: "晴",
+      }),
+    ).toEqual({ skipped: true, tipId: null });
+
     const fallbackTip = await t.action(
       internal.dailyTips.actions.generateDailyPetTipForPet,
       {
@@ -352,22 +404,59 @@ describe("dailyTips/actions ZhipuAI prompt and generation helpers", () => {
     expect(fallbackTip.source).toBe("fallback");
     expect(fallbackTip.model).toBe("fallback");
 
+    const notPersistedWhenUnconfigured = await t.run(async (ctx) => {
+      return await ctx.db
+        .query("petDailyTips")
+        .withIndex("by_pet_id_and_tip_date", (q) =>
+          q.eq("petId", petActiveId).eq("tipDate", "2026-12-10"),
+        )
+        .unique();
+    });
+
+    expect(notPersistedWhenUnconfigured).toBeNull();
+
     vi.stubEnv("ZHIPU_API_KEY", "test-zhipu-key");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        Response.json({
-          choices: [
-            {
-              message: {
-                content:
-                  '{"title":"AI专属：给年糕换碗温水","tip":"今日气温偏低偏干，记得帮英短年糕准备温凉新鲜饮水，轻柔梳毛减少静电。","tags":["温水补水","冬日护毛"]}',
-              },
+    const fetchSpy = vi.fn(async () =>
+      Response.json({
+        choices: [
+          {
+            message: {
+              content:
+                '{"title":"AI专属：给年糕换碗温水","tip":"今日气温偏低偏干，记得帮英短年糕准备温凉新鲜饮水，轻柔梳毛减少静电。","tags":["温水补水","冬日护毛"]}',
             },
-          ],
-        }),
-      ),
+          },
+        ],
+      }),
     );
+
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const skippedDeletedPet = await t.action(
+      internal.dailyTips.actions.generateDailyPetTipForPet,
+      {
+        age: "1岁",
+        breed: "布偶",
+        flags: [],
+        humidityPct: 32,
+        note: "",
+        now: nowMs,
+        ownerId: activeOwner.userId,
+        petId: deletedPetId,
+        petName: "已删猫",
+        species: "猫",
+        temperatureC: 4,
+        tipDate: "2026-12-10",
+        weather: "晴朗微风",
+      },
+    );
+
+    expect(skippedDeletedPet).toEqual({
+      model: "skipped",
+      source: "skipped",
+      tipDate: "2026-12-10",
+      title: "",
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
 
     const aiTip = await t.action(
       internal.dailyTips.actions.generateDailyPetTipForPet,
@@ -394,6 +483,103 @@ describe("dailyTips/actions ZhipuAI prompt and generation helpers", () => {
       tipDate: "2026-12-10",
       title: "AI专属：给年糕换碗温水",
     });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    const preCheckedAiTip = await t.action(
+      internal.dailyTips.actions.generateDailyPetTipForPet,
+      {
+        age: "2岁",
+        breed: "英短",
+        flags: ["怕生"],
+        humidityPct: 32,
+        note: "爱吃冻干",
+        now: nowMs,
+        ownerId: activeOwner.userId,
+        petId: petActiveId,
+        petName: "年糕",
+        species: "猫",
+        temperatureC: 4,
+        tipDate: "2026-12-10",
+        weather: "晴朗微风",
+      },
+    );
+
+    expect(preCheckedAiTip).toEqual(aiTip);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    const forcedAiTip = await t.action(
+      internal.dailyTips.actions.generateDailyPetTipForPet,
+      {
+        age: "2岁",
+        breed: "英短",
+        flags: ["怕生"],
+        force: true,
+        humidityPct: 32,
+        note: "爱吃冻干",
+        now: nowMs,
+        ownerId: activeOwner.userId,
+        petId: petActiveId,
+        petName: "年糕",
+        species: "猫",
+        temperatureC: 4,
+        tipDate: "2026-12-10",
+        weather: "晴朗微风",
+      },
+    );
+
+    expect(forcedAiTip).toEqual(aiTip);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    const fallbackOverwriteBlocked = await t.mutation(
+      internal.dailyTips.ops.upsertDailyPetTip,
+      buildFallbackTipUpsertArgs({
+        humidityPct: 32,
+        latitude: 40.02,
+        longitude: 116.29,
+        now: nowMs,
+        ownerId: activeOwner.userId,
+        petId: petActiveId,
+        petName: "年糕",
+        species: "猫",
+        temperatureC: 4,
+        tipDate: "2026-12-10",
+        weather: "晴朗微风",
+      }),
+    );
+
+    expect(fallbackOverwriteBlocked.skipped).toBe(true);
+
+    await t.mutation(
+      internal.dailyTips.ops.upsertDailyPetTip,
+      buildFallbackTipUpsertArgs({
+        humidityPct: 32,
+        latitude: 40.02,
+        longitude: 116.29,
+        now: nowMs,
+        ownerId: activeOwner.userId,
+        petId: petSecondId,
+        petName: "汤圆",
+        species: "猫",
+        temperatureC: 4,
+        tipDate: "2026-12-10",
+        weather: "晴朗微风",
+      }),
+    );
+
+    const ownerTipsView = await t.run(async (ctx) => {
+      return await getDailyPetTipsForOwner(ctx, {
+        address: { latitude: 40.02, longitude: 116.29 },
+        now: nowMs,
+        ownerId: activeOwner.userId,
+        pets: [
+          { id: petActiveId, name: "年糕", species: "猫" },
+          { id: petSecondId, name: "汤圆", species: "猫" },
+        ],
+      });
+    });
+
+    expect(ownerTipsView[0]?.title).toBe("AI专属：给年糕换碗温水");
+    expect(ownerTipsView[1]?.petId).toBe(petSecondId);
 
     vi.stubGlobal(
       "fetch",
@@ -417,17 +603,6 @@ describe("dailyTips/actions ZhipuAI prompt and generation helpers", () => {
       }),
     ).rejects.toThrow(/503/);
 
-    const missingBeforeFallback = await t.run(async (ctx) => {
-      return await ctx.db
-        .query("petDailyTips")
-        .withIndex("by_pet_id_and_tip_date", (q) =>
-          q.eq("petId", petActiveId).eq("tipDate", "2026-12-11"),
-        )
-        .unique();
-    });
-
-    expect(missingBeforeFallback).toBeNull();
-
     const fallbackContext = {
       humidityPct: 32,
       latitude: 40.02,
@@ -438,7 +613,7 @@ describe("dailyTips/actions ZhipuAI prompt and generation helpers", () => {
       petName: "年糕",
       species: "猫",
       temperatureC: 4,
-      tipDate: "2026-12-11",
+      tipDate: "2026-12-10",
       weather: "晴朗微风",
     };
 
@@ -452,52 +627,39 @@ describe("dailyTips/actions ZhipuAI prompt and generation helpers", () => {
       result: { kind: "canceled" },
       workId: MOCK_WORK_ID,
     });
-
-    const stillMissing = await t.run(async (ctx) => {
-      return await ctx.db
-        .query("petDailyTips")
-        .withIndex("by_pet_id_and_tip_date", (q) =>
-          q.eq("petId", petActiveId).eq("tipDate", "2026-12-11"),
-        )
-        .unique();
-    });
-
-    expect(stillMissing).toBeNull();
-
     await t.mutation(internal.dailyTips.ops.onDailyPetTipComplete, {
       context: fallbackContext,
       result: { error: "zhipu status 503", kind: "failed" },
       workId: MOCK_WORK_ID,
     });
-
-    const persistedFallback = await t.run(async (ctx) => {
-      return await ctx.db
-        .query("petDailyTips")
-        .withIndex("by_pet_id_and_tip_date", (q) =>
-          q.eq("petId", petActiveId).eq("tipDate", "2026-12-11"),
-        )
-        .unique();
+    await t.mutation(internal.dailyTips.ops.onDailyPetTipComplete, {
+      context: { ...fallbackContext, tipDate: "2026-12-11" },
+      result: { error: "zhipu status 503", kind: "failed" },
+      workId: MOCK_WORK_ID,
     });
 
-    expect(persistedFallback).toMatchObject({
-      model: "fallback",
-      petId: petActiveId,
-      tipDate: "2026-12-11",
-    });
-    expect(warnSpy).toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalledTimes(2);
 
-    const storedTips = await t.run(async (ctx) => {
-      return await ctx.db
-        .query("petDailyTips")
-        .withIndex("by_owner_id_and_tip_date", (q) =>
-          q.eq("ownerId", activeOwner.userId).eq("tipDate", "2026-12-10"),
-        )
-        .take(5);
+    const [keptAiTip, noFallbackRow] = await t.run(async (ctx) => {
+      return await Promise.all([
+        ctx.db
+          .query("petDailyTips")
+          .withIndex("by_pet_id_and_tip_date", (q) =>
+            q.eq("petId", petActiveId).eq("tipDate", "2026-12-10"),
+          )
+          .unique(),
+        ctx.db
+          .query("petDailyTips")
+          .withIndex("by_pet_id_and_tip_date", (q) =>
+            q.eq("petId", petActiveId).eq("tipDate", "2026-12-11"),
+          )
+          .unique(),
+      ]);
     });
 
-    expect(storedTips).toHaveLength(1);
-    expect(storedTips[0]?.title).toBe("AI专属：给年糕换碗温水");
-    expect(storedTips[0]?.model).toBe("glm-4-flash");
+    expect(keptAiTip?.model).toBe("glm-4-flash");
+    expect(keptAiTip?.title).toBe("AI专属：给年糕换碗温水");
+    expect(noFallbackRow).toBeNull();
 
     vi.useFakeTimers();
     vi.setSystemTime(nowMs);
@@ -513,12 +675,12 @@ describe("dailyTips/actions ZhipuAI prompt and generation helpers", () => {
       skippedUnconfigured: false,
     });
 
-    const tipsFullSkipCached = await t.mutation(
+    const tipsSelfHealFallback = await t.mutation(
       internal.dailyTips.ops.enqueueDailyPetTips,
       { tipDate: "2026-12-10" },
     );
 
-    expect(tipsFullSkipCached).toEqual({
+    expect(tipsSelfHealFallback).toEqual({
       enqueuedCount: 1,
       hasMore: false,
       skippedUnconfigured: false,
@@ -541,7 +703,7 @@ describe("dailyTips/actions ZhipuAI prompt and generation helpers", () => {
     vi.clearAllTimers();
   });
 
-  test("retries transient Zhipu failures via aiWorkpool and falls back via onDailyPetTipComplete when exhausted", async () => {
+  test("retries transient Zhipu failures via dailyTipsWorkpool and relies on runtime fallback without persisting fallback rows when exhausted", async () => {
     vi.useFakeTimers();
     const nowMs = Date.UTC(2026, 11, 15, 4, 0, 0);
 
@@ -660,9 +822,94 @@ describe("dailyTips/actions ZhipuAI prompt and generation helpers", () => {
       model: "glm-4-flash",
       title: "重试成功：布丁今日饮水",
     });
-    expect(colaTip).toMatchObject({
-      model: "fallback",
-      petName: "可乐",
+    expect(colaTip).toBeNull();
+
+    const runtimeView = await t.run(async (ctx) => {
+      return await getDailyPetTipsForOwner(ctx, {
+        address: null,
+        now: nowMs,
+        ownerId: activeOwner.userId,
+        pets: [
+          { id: petRetryOkId, name: "布丁", species: "猫" },
+          { id: petExhaustedId, name: "可乐", species: "狗" },
+        ],
+      });
     });
+
+    expect(runtimeView[0]?.title).toBe("重试成功：布丁今日饮水");
+    expect(runtimeView[1]?.petId).toBe(petExhaustedId);
+    expect(runtimeView[1]?.species).toBe("狗");
+  });
+
+  test("prunes petDailyTips older than 14 days in bounded self-rescheduling batches", async () => {
+    vi.useFakeTimers();
+    const nowMs = Date.UTC(2030, 5, 15, 4, 0, 0);
+
+    vi.setSystemTime(nowMs);
+    const t = createTestConvex();
+    const owner = await createTestUserSession(t, { now: nowMs });
+
+    const petId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("pets", {
+        age: "2岁",
+        breed: "英短",
+        name: "年糕",
+        note: "",
+        ownerId: owner.userId,
+        species: "猫",
+        updatedAt: nowMs,
+      });
+
+      const base = {
+        humidityPct: 45,
+        model: "glm-4-flash",
+        ownerId: owner.userId,
+        petId: id,
+        petName: "年糕",
+        species: "猫",
+        tags: ["补水"],
+        temperatureC: 24,
+        tip: "贴士内容",
+        title: "今日贴士",
+        updatedAt: nowMs,
+        weather: "晴",
+      };
+
+      await ctx.db.insert("petDailyTips", { ...base, tipDate: "2030-05-20" });
+      await ctx.db.insert("petDailyTips", { ...base, tipDate: "2030-05-31" });
+      await ctx.db.insert("petDailyTips", { ...base, tipDate: "2030-06-01" });
+      await ctx.db.insert("petDailyTips", { ...base, tipDate: "2030-06-15" });
+
+      return id;
+    });
+
+    const firstPass = await t.mutation(
+      internal.dailyTips.ops.pruneExpiredDailyTips,
+      { batchSize: 0 },
+    );
+
+    expect(firstPass).toEqual({ deleted: 1, hasMore: true });
+
+    await t.finishAllScheduledFunctions(() => {
+      vi.advanceTimersToNextTimer();
+    });
+
+    const remainingDates = await t.run(async (ctx) => {
+      const docs = await ctx.db
+        .query("petDailyTips")
+        .withIndex("by_pet_id_and_tip_date", (q) => q.eq("petId", petId))
+        .take(10);
+
+      return docs.map((doc) => doc.tipDate);
+    });
+
+    expect(remainingDates).toEqual(["2030-06-01", "2030-06-15"]);
+
+    const emptyPass = await t.mutation(
+      internal.dailyTips.ops.pruneExpiredDailyTips,
+      {},
+    );
+
+    expect(emptyPass).toEqual({ deleted: 0, hasMore: false });
   });
 });

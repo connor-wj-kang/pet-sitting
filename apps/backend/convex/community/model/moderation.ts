@@ -1,3 +1,5 @@
+import type { RunResult } from "@convex-dev/workpool";
+
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import type {
@@ -27,6 +29,7 @@ const ID_PATTERN = /\d{17}[\dx]/;
 const URL_PATTERN =
   /(https?:\/\/|www\.|[a-z0-9-]+\.(?:com|cn|net|org|io|me|top|xyz)\b)/i;
 const COMPACT_MODERATION_STRIP_PATTERN = /[\u200b-\u200d\ufeff\s\p{P}\p{S}]+/gu;
+const WECHAT_ENCODING_AES_KEY_PATTERN = /^[A-Za-z0-9+/]{43}$/;
 
 const VERDICT_TO_MEDIA_REVIEW_STATUS: Record<
   MachineVerdict,
@@ -114,6 +117,23 @@ export const widthNormalizeText = (value: string): string => {
   return value.normalize("NFKC").toLowerCase();
 };
 
+export const buildCommunityModerationText = (fields: {
+  content: string;
+  milestoneText?: string;
+  petBreed?: string;
+  petName?: string;
+}): string => {
+  return [
+    fields.content,
+    fields.petName ?? "",
+    fields.petBreed ?? "",
+    fields.milestoneText ?? "",
+  ]
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+    .join("\n");
+};
+
 const NORMALIZED_DEFAULT_BLOCKED_TERMS: readonly {
   normalized: string;
   term: string;
@@ -161,14 +181,6 @@ export const parseBlockedTermsEnv = (raw: string | undefined): string[] => {
     .filter((term) => term.length > 0);
 };
 
-export const getDefaultModerationPolicy = (): ModerationPolicy => {
-  return {
-    autoApproveText: false,
-    blockedTerms: [...DEFAULT_BLOCKED_TERMS],
-    requireImageReview: true,
-  };
-};
-
 export const getModerationPolicyFromEnv = (): ModerationPolicy => {
   const extraBlocked = parseBlockedTermsEnv(env.UGC_BLOCKED_TERMS);
 
@@ -185,6 +197,25 @@ export const isWeChatMachineReviewEnabled = (): boolean => {
     (env.WECHAT_APP_ID ?? "").trim().length > 0 &&
     (env.WECHAT_APP_SECRET ?? "").trim().length > 0
   );
+};
+
+export const hasWeChatCallbackConfigFromEnv = (): boolean => {
+  const token = (env.WECHAT_CONTENT_SECURITY_TOKEN ?? "").trim();
+
+  if (token.length === 0) {
+    return false;
+  }
+
+  const rawAesKey = (env.WECHAT_CONTENT_SECURITY_AES_KEY ?? "").trim();
+
+  if (
+    rawAesKey.length > 0 &&
+    !WECHAT_ENCODING_AES_KEY_PATTERN.test(rawAesKey)
+  ) {
+    return false;
+  }
+
+  return true;
 };
 
 const appendUnique = (values: string[], value: string): void => {
@@ -341,8 +372,16 @@ export const resolveNextAiReviewStatus = (
     return "REVIEWED";
   }
 
-  if (nextStatus === "APPROVED" || nextStatus === "REJECTED") {
+  if (
+    nextStatus === "APPROVED" ||
+    nextStatus === "REJECTED" ||
+    nextStatus === "MACHINE_REVIEWING"
+  ) {
     return "SKIPPED";
+  }
+
+  if (post.aiReviewStatus === "FAILED" || post.aiReviewStatus === "QUEUED") {
+    return post.aiReviewStatus;
   }
 
   return "PENDING";
@@ -378,6 +417,17 @@ export const reconcileMachinePost = async (
     counts[review.status] += 1;
   }
 
+  const expectedMediaCount =
+    post.imageStorageIds.length +
+    post.imageUrls.filter((url) => url.trim().length > 0).length;
+  const totalRecorded =
+    counts.ERROR +
+    counts.EXPIRED +
+    counts.PASS +
+    counts.PENDING +
+    counts.REVIEW +
+    counts.RISKY;
+
   let nextStatus: CommunityModerationStatus = "MACHINE_REVIEWING";
   let nextRisk: CommunityRiskLevel = "MEDIUM";
   let nextReason = "图片机器审核中";
@@ -390,14 +440,18 @@ export const reconcileMachinePost = async (
     nextReason = "图片机器审核未通过";
     nextReviewedBy = "machine";
     nextReviewedAt = now;
-  } else if (counts.PENDING > 0) {
+  } else if (counts.PENDING > 0 || totalRecorded < expectedMediaCount) {
     nextStatus = "MACHINE_REVIEWING";
   } else if (counts.REVIEW > 0 || counts.ERROR > 0 || counts.EXPIRED > 0) {
     nextStatus = "PENDING";
     nextReason = "图片机器审核结果不确定，转人工复核";
   } else if (counts.PASS > 0) {
     const policy = getModerationPolicyFromEnv();
-    const local = reviewLocalContent(policy, post.content, 0);
+    const local = reviewLocalContent(
+      policy,
+      buildCommunityModerationText(post),
+      0,
+    );
 
     if (local.action === "REJECT") {
       nextStatus = "REJECTED";
@@ -641,6 +695,47 @@ export const applyAiModerationResultTx = async (
   return { applied: true };
 };
 
+export const handleAiModerationCompleteTx = async (
+  ctx: MutationCtx,
+  args: {
+    postId: Id<"communityPosts">;
+    result: RunResult;
+  },
+): Promise<boolean> => {
+  const post = await ctx.db.get("communityPosts", args.postId);
+
+  if (post === null || post.aiReviewStatus !== "QUEUED") {
+    return false;
+  }
+
+  if (isAiReviewedPost(post)) {
+    await ctx.db.patch("communityPosts", post._id, {
+      aiReviewStatus: "REVIEWED",
+    });
+
+    return true;
+  }
+
+  if (args.result.kind === "failed") {
+    await ctx.db.patch("communityPosts", post._id, {
+      aiReviewStatus: "FAILED",
+    });
+
+    return true;
+  }
+
+  const nextAiReviewStatus: CommunityAiReviewStatus =
+    post.visibility === "PUBLIC" && post.moderationStatus === "PENDING"
+      ? "PENDING"
+      : "SKIPPED";
+
+  await ctx.db.patch("communityPosts", post._id, {
+    aiReviewStatus: nextAiReviewStatus,
+  });
+
+  return true;
+};
+
 export const collectPendingMomentsForAiTx = async (
   ctx: MutationCtx,
   limit: number,
@@ -677,6 +772,9 @@ export const collectPendingMomentsForAiTx = async (
         continue;
       }
 
+      await ctx.db.patch("communityPosts", post._id, {
+        aiReviewStatus: "QUEUED",
+      });
       postIds.push(post._id);
     }
   }

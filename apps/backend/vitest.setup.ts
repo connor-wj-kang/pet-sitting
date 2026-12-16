@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, vi } from "vitest";
 
+const DEFAULT_TEST_PII_ENCRYPTION_KEY =
+  "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 const DEFAULT_TEST_TIME_ISO = "2030-06-15T10:00:00.000Z";
 
 const resolveTestSystemTime = (): number => {
@@ -14,6 +16,7 @@ const resolveTestSystemTime = (): number => {
 };
 
 beforeEach(() => {
+  vi.stubEnv("PII_ENCRYPTION_KEY", DEFAULT_TEST_PII_ENCRYPTION_KEY);
   vi.useFakeTimers({
     now: resolveTestSystemTime(),
     toFake: ["Date"],
@@ -21,5 +24,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });

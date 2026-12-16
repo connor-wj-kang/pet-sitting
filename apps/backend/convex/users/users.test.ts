@@ -42,31 +42,19 @@ const seedOrder = async (
     studentId: Id<"users">;
   },
 ): Promise<Id<"orders">> => {
-  const taskId = await seedTask(
-    t,
-    params.ownerId,
-    {
-      latitude: null,
-      longitude: null,
-      serviceDate: "2026-12-15",
-      status: "BOOKED",
-      timeWindow: "10:00-12:00",
-    },
-    { useTriggers: false },
-  );
+  const taskId = await seedTask(t, params.ownerId, {
+    latitude: null,
+    longitude: null,
+    serviceDate: "2026-12-15",
+    status: "BOOKED",
+    timeWindow: "10:00-12:00",
+  });
 
-  return await seedOrderRecord(
-    t,
-    taskId,
-    params.ownerId,
-    params.studentId,
-    {
-      serviceDate: "2026-12-15",
-      status: params.status,
-      timeWindow: "10:00-12:00",
-    },
-    { useTriggers: false },
-  );
+  return await seedOrderRecord(t, taskId, params.ownerId, params.studentId, {
+    serviceDate: "2026-12-15",
+    status: params.status,
+    timeWindow: "10:00-12:00",
+  });
 };
 
 describe("users admin", () => {
@@ -159,7 +147,7 @@ describe("users admin", () => {
     const firstUserId = await seedUser(t, {
       accountStatus: "ACTIVE",
       avatarStorageId,
-      avatarUrl: "https://example.com/fallback.png",
+      avatarUrl: "https://thirdwx.qlogo.cn/mmopen/fallback.png",
       name: "张小红",
       phoneMask: "138****1001",
       school: "北京大学",
@@ -169,7 +157,7 @@ describe("users admin", () => {
     const secondUserId = await seedUser(t, {
       accountStatus: "DISABLED",
       avatarStorageId: null,
-      avatarUrl: "  https://example.com/second.png  ",
+      avatarUrl: "  https://wx.qlogo.cn/mmopen/second.png  ",
       disabledAt: Date.now(),
       disabledReason: "测试停用",
       name: "李同学",
@@ -200,7 +188,7 @@ describe("users admin", () => {
     await seedOrder(t, {
       ownerId: firstUserId,
       status: "IN_SERVICE",
-      studentId: firstUserId,
+      studentId: secondUserId,
     });
     await seedOrder(t, {
       ownerId: firstUserId,
@@ -210,6 +198,11 @@ describe("users admin", () => {
     await seedOrder(t, {
       ownerId: firstUserId,
       status: "DISPUTED",
+      studentId: secondUserId,
+    });
+    await seedOrder(t, {
+      ownerId: thirdUserId,
+      status: "REFUNDING",
       studentId: secondUserId,
     });
     await seedOrder(t, {
@@ -235,20 +228,26 @@ describe("users admin", () => {
     ]);
 
     const firstHydrated = all.page.find((user) => user._id === firstUserId);
-    expect(firstHydrated?.activeOrders).toBe(4);
+    expect(firstHydrated?.activeOrders).toBe(5);
     expect(firstHydrated?.resolvedAvatarUrl).toBeTypeOf("string");
     expect(firstHydrated?.resolvedAvatarUrl).not.toBe(
-      "https://example.com/fallback.png",
+      "https://thirdwx.qlogo.cn/mmopen/fallback.png",
     );
+    expect(firstHydrated).not.toHaveProperty("openId");
+    expect(firstHydrated).not.toHaveProperty("avatarStorageId");
+    expect(firstHydrated).not.toHaveProperty("serviceGeohash4");
+    expect(firstHydrated).not.toHaveProperty("serviceGeohash5");
+    expect(firstHydrated).not.toHaveProperty("serviceLatitude");
+    expect(firstHydrated).not.toHaveProperty("serviceLongitude");
 
     const secondHydrated = all.page.find((user) => user._id === secondUserId);
-    expect(secondHydrated?.activeOrders).toBe(1);
+    expect(secondHydrated?.activeOrders).toBe(4);
     expect(secondHydrated?.resolvedAvatarUrl).toBe(
-      "https://example.com/second.png",
+      "https://wx.qlogo.cn/mmopen/second.png",
     );
 
     const thirdHydrated = all.page.find((user) => user._id === thirdUserId);
-    expect(thirdHydrated?.activeOrders).toBe(2);
+    expect(thirdHydrated?.activeOrders).toBe(3);
     expect(thirdHydrated?.resolvedAvatarUrl).toBeNull();
 
     const activeOnly = await asAdmin.query(api.users.admin.list, {
@@ -271,6 +270,13 @@ describe("users admin", () => {
       search: "小红",
     });
     expect(byName.page.map((user) => user._id)).toEqual([firstUserId]);
+
+    const boundedRead = await asAdmin.query(api.users.admin.list, {
+      paginationOpts: { cursor: null, maximumRowsRead: 1, numItems: 500 },
+      search: "小红",
+    });
+    expect(boundedRead.isDone).toBe(false);
+    expect(boundedRead.page).toEqual([]);
 
     const byPhoneMask = await asAdmin.query(api.users.admin.list, {
       paginationOpts: { cursor: null, numItems: 20 },
@@ -310,9 +316,15 @@ describe("users admin", () => {
     });
     expect(fetched).toMatchObject({
       _id: firstUserId,
-      activeOrders: 4,
+      activeOrders: 5,
       name: "张小红",
     });
+    expect(fetched).not.toHaveProperty("openId");
+    expect(fetched).not.toHaveProperty("avatarStorageId");
+    expect(fetched).not.toHaveProperty("serviceGeohash4");
+    expect(fetched).not.toHaveProperty("serviceGeohash5");
+    expect(fetched).not.toHaveProperty("serviceLatitude");
+    expect(fetched).not.toHaveProperty("serviceLongitude");
 
     await t.run(async (ctx) => {
       await ctx.db.delete("users", thirdUserId);
@@ -331,6 +343,7 @@ describe("users admin", () => {
     const t = createTestConvex();
     const { asAdmin, username } = await signUpTestAdmin(t);
     const targetUserId = await seedUser(t, {
+      isSitter: true,
       name: "目标用户",
       ownerVerified: true,
       serviceLatitude: 39.993,
@@ -400,11 +413,18 @@ describe("users admin", () => {
 
     expect(disabled.accountStatus).toBe("DISABLED");
     expect(disabled.sitterLocationActive).toBe(false);
-    expect(disabled.serviceGeohash4).toHaveLength(4);
-    expect(disabled.serviceGeohash5).toHaveLength(5);
+    expect(disabled).not.toHaveProperty("openId");
+    expect(disabled).not.toHaveProperty("serviceGeohash4");
+    expect(disabled).not.toHaveProperty("serviceGeohash5");
     expect(disabled.disabledReason).toBe(exactLimitReason);
     expect(disabled.disabledAt).toBe(disabled.updatedAt);
     expect(disabled.disabledAt).toBeGreaterThanOrEqual(Date.now());
+
+    const disabledDbRow = await t.run(async (ctx) => {
+      return await ctx.db.get("users", targetUserId);
+    });
+    expect(disabledDbRow?.serviceGeohash4).toHaveLength(4);
+    expect(disabledDbRow?.serviceGeohash5).toHaveLength(5);
 
     const remainingSessions = await t.run(async (ctx) => {
       const targetSessions = [];
@@ -437,10 +457,16 @@ describe("users admin", () => {
 
     expect(enabled.accountStatus).toBe("ACTIVE");
     expect(enabled.sitterLocationActive).toBe(true);
-    expect(enabled.serviceGeohash4).toHaveLength(4);
-    expect(enabled.serviceGeohash5).toHaveLength(5);
+    expect(enabled).not.toHaveProperty("serviceGeohash4");
+    expect(enabled).not.toHaveProperty("serviceGeohash5");
     expect(enabled.disabledReason).toBe("");
     expect(enabled.disabledAt).toBeNull();
+
+    const enabledDbRow = await t.run(async (ctx) => {
+      return await ctx.db.get("users", targetUserId);
+    });
+    expect(enabledDbRow?.serviceGeohash4).toHaveLength(4);
+    expect(enabledDbRow?.serviceGeohash5).toHaveLength(5);
 
     const audits = await t.run(async (ctx) => {
       const rows = [];
@@ -530,6 +556,30 @@ describe("users admin", () => {
       },
     );
 
+    await expectConvexError(
+      asAdmin.mutation(api.users.admin.updateEarlyBird, {
+        enabled: true,
+        id: userId,
+        quota: 0,
+      }),
+      {
+        code: "VALIDATION_ERROR",
+        message: "早鸟配额必须大于 0",
+      },
+    );
+
+    await expectConvexError(
+      asAdmin.mutation(api.users.admin.updateEarlyBird, {
+        enabled: true,
+        id: userId,
+        quota: -5,
+      }),
+      {
+        code: "VALIDATION_ERROR",
+        message: "早鸟配额必须大于 0",
+      },
+    );
+
     const defaultedUndefined = await asAdmin.mutation(
       api.users.admin.updateEarlyBird,
       {
@@ -540,26 +590,6 @@ describe("users admin", () => {
     expect(defaultedUndefined.earlyBird).toBe(true);
     expect(defaultedUndefined.earlyBirdQuota).toBe(10);
     expect(defaultedUndefined.earlyBirdUsed).toBe(3);
-
-    const defaultedZero = await asAdmin.mutation(
-      api.users.admin.updateEarlyBird,
-      {
-        enabled: true,
-        id: userId,
-        quota: 0,
-      },
-    );
-    expect(defaultedZero.earlyBirdQuota).toBe(10);
-
-    const defaultedNegative = await asAdmin.mutation(
-      api.users.admin.updateEarlyBird,
-      {
-        enabled: true,
-        id: userId,
-        quota: -5,
-      },
-    );
-    expect(defaultedNegative.earlyBirdQuota).toBe(10);
 
     const customMax = await asAdmin.mutation(api.users.admin.updateEarlyBird, {
       enabled: false,
@@ -582,7 +612,7 @@ describe("users admin", () => {
       return rows;
     });
 
-    expect(audits).toHaveLength(4);
+    expect(audits).toHaveLength(2);
     expect(audits[0]).toMatchObject({
       action: "SITTER_EARLY_BIRD_UPDATED",
       actor: username,
@@ -611,7 +641,12 @@ describe("users admin", () => {
   test("updates user primaryRole and isSitter with validation and audit trail", async () => {
     const t = createTestConvex();
     const { asAdmin, username } = await signUpTestAdmin(t);
-    const userId = await seedUser(t, { name: "角色测试用户" });
+    const userId = await seedUser(t, {
+      name: "角色测试用户",
+      ownerVerified: true,
+      serviceLatitude: 39.993,
+      serviceLongitude: 116.306,
+    });
 
     await expectConvexError(
       t.mutation(api.users.admin.updateRole, {
@@ -645,6 +680,7 @@ describe("users admin", () => {
     expect(promoted.isSitter).toBe(true);
     expect(promoted.primaryRole).toBe("SITTER");
     expect(promoted.sitterRegisteredAt).toBeTypeOf("number");
+    expect(promoted.sitterLocationActive).toBe(true);
 
     const switchedBack = await asAdmin.mutation(api.users.admin.updateRole, {
       id: userId,
@@ -653,6 +689,7 @@ describe("users admin", () => {
     });
     expect(switchedBack.isSitter).toBe(false);
     expect(switchedBack.primaryRole).toBe("OWNER");
+    expect(switchedBack.sitterLocationActive).toBe(false);
 
     const audits = await t.run(async (ctx) => {
       const rows = [];

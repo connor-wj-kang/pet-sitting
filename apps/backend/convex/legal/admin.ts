@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 
-import { adminMutation, adminQuery } from "../lib/functions";
+import { adminQuery, superAdminMutation } from "../lib/functions";
 import {
   getUserAgreementData,
   resetUserAgreementTx,
@@ -16,7 +16,7 @@ export const getUserAgreement = adminQuery({
   returns: userAgreementViewValidator,
 });
 
-export const saveUserAgreement = adminMutation({
+export const saveUserAgreement = superAdminMutation({
   args: {
     content: v.string(),
     effectiveDate: v.string(),
@@ -36,7 +36,7 @@ export const saveUserAgreement = adminMutation({
   returns: userAgreementViewValidator,
 });
 
-export const resetUserAgreement = adminMutation({
+export const resetUserAgreement = superAdminMutation({
   args: {},
   handler: async (ctx) => {
     return await resetUserAgreementTx(ctx, {

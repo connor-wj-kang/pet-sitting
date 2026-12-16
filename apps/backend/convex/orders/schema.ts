@@ -10,6 +10,37 @@ import {
   taskStatusValidator,
 } from "../lib/validators";
 
+export const BID_DEADLINE_OPTIONS = [
+  { label: "15分钟", minutes: 15 },
+  { label: "30分钟", minutes: 30 },
+  { label: "60分钟", minutes: 60 },
+  { label: "2小时", minutes: 120 },
+  { label: "12小时", minutes: 720 },
+] as const;
+export const BUDGET_MAX_FEN = 200_000;
+export const BUDGET_MIN_FEN = 3000;
+export const FEEDING_SERVICE_TYPES = [
+  "喂食",
+  "换水",
+  "清理猫砂",
+  "清理生活区",
+  "拍照反馈",
+] as const;
+export const PAYMENT_TIMEOUT_MINUTES = 10;
+export const TIME_WINDOWS = [
+  "09:00-10:00",
+  "12:00-13:00",
+  "15:00-16:00",
+  "18:00-19:00",
+  "20:00-21:00",
+] as const;
+export const WALKING_SERVICE_TYPES = [
+  "牵绳遛狗",
+  "饮水补给",
+  "排便清理",
+  "拍照反馈",
+] as const;
+
 export const taskModeValidator = literals("bid", "direct", "fixed");
 
 export const bidStatusValidator = literals(
@@ -85,7 +116,6 @@ export const tasksTable = defineTable({
   status: taskStatusValidator,
   targetSitterId: v.optional(v.nullable(v.id("users"))),
   timeWindow: v.string(),
-  version: v.optional(v.number()),
   visitDays: v.number(),
   walkDurationMin: v.nullable(v.number()),
   winnerBidId: v.optional(v.nullable(v.id("bids"))),
@@ -104,9 +134,8 @@ export const tasksTable = defineTable({
   ])
   .index("by_status_and_pay_deadline_at", ["status", "payDeadlineAt"])
   .index("by_status_and_owner_id", ["status", "ownerId"])
-  .index("by_target_sitter_id", ["targetSitterId"])
-  .index("by_owner_id", ["ownerId"])
-  .index("by_order_id", ["orderId"]);
+  .index("by_target_sitter_id_and_status", ["targetSitterId", "status"])
+  .index("by_owner_id", ["ownerId"]);
 
 export const bidsTable = defineTable({
   message: v.string(),
@@ -162,9 +191,11 @@ export const ordersTable = defineTable({
   feeFen: v.number(),
   ownerFeeFen: v.number(),
   ownerId: v.id("users"),
+  ownerName: v.optional(v.string()),
   paidAt: v.nullable(v.number()),
   paymentKey: v.optional(v.string()),
   petId: v.nullable(v.id("pets")),
+  petName: v.optional(v.string()),
   pricingSnapshot: v.optional(pricingBreakdownValidator),
   ratingStars: v.nullable(v.number()),
   serviceCategory: serviceCategoryValidator,
@@ -173,17 +204,16 @@ export const ordersTable = defineTable({
   status: orderStatusValidator,
   studentFen: v.number(),
   studentId: v.id("users"),
+  studentName: v.optional(v.string()),
   taskId: v.id("tasks"),
   timeWindow: v.string(),
-  version: v.optional(v.number()),
 })
   .index("by_status", ["status"])
   .index("by_auto_confirm_at", ["autoConfirmAt"])
   .index("by_owner_id_and_status", ["ownerId", "status"])
   .index("by_student_id_and_status", ["studentId", "status"])
   .index("by_owner_and_student_and_status", ["ownerId", "studentId", "status"])
-  .index("by_task_id", ["taskId"])
-  .index("by_payment_key", ["paymentKey"]);
+  .index("by_task_id", ["taskId"]);
 
 export const agreementAcceptancesTable = defineTable({
   acceptedAt: v.number(),
@@ -197,9 +227,7 @@ export const agreementAcceptancesTable = defineTable({
   taskId: v.id("tasks"),
   userAgent: v.string(),
   userId: v.id("users"),
-})
-  .index("by_task_id_and_role_and_user_id", ["taskId", "role", "userId"])
-  .index("by_order_id", ["orderId"]);
+}).index("by_task_id_and_role_and_user_id", ["taskId", "role", "userId"]);
 
 export const orderAgreementSnapshotsTable = defineTable({
   agreementVersion: v.string(),

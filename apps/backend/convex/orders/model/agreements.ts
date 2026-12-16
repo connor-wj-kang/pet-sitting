@@ -3,13 +3,14 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { OrderAgreementSnapshotView } from "./validators";
 
 import {
-  getCurrentAgreement,
+  getRequiredAgreement,
   normalizeAgreementItems,
   validateAgreementAcceptance,
 } from "../../legal/model";
 import { createAppError } from "../../lib/errors";
 import { truncateChars } from "../../lib/text";
 import { toIsoString } from "../../lib/time";
+import { getActiveUserOrThrow } from "../../users/model";
 import {
   getOrderByRawIdOrThrow,
   MAX_CLIENT_IP_CHARS,
@@ -38,16 +39,17 @@ export const getOrderAgreementData = async (
 
   const formatAcceptance = (
     acceptance: Doc<"orderAgreementSnapshots">["ownerAcceptance"],
+    includeClientMetadata: boolean,
   ) => ({
     acceptedAt: toIsoString(acceptance.acceptedAt),
-    ...(acceptance.clientIp.length > 0
+    ...(includeClientMetadata && acceptance.clientIp.length > 0
       ? { clientIp: acceptance.clientIp }
       : {}),
     contentHash: acceptance.contentHash,
     id: acceptance.id,
     requiredItems: [...acceptance.requiredItems],
     role: acceptance.role,
-    ...(acceptance.userAgent.length > 0
+    ...(includeClientMetadata && acceptance.userAgent.length > 0
       ? { userAgent: acceptance.userAgent }
       : {}),
     userId: acceptance.userId,
@@ -56,8 +58,14 @@ export const getOrderAgreementData = async (
   return {
     content: snapshot.content,
     contentHash: snapshot.contentHash,
-    owner: formatAcceptance(snapshot.ownerAcceptance),
-    sitter: formatAcceptance(snapshot.sitterAcceptance),
+    owner: formatAcceptance(
+      snapshot.ownerAcceptance,
+      viewerId === order.ownerId,
+    ),
+    sitter: formatAcceptance(
+      snapshot.sitterAcceptance,
+      viewerId === order.studentId,
+    ),
     title: snapshot.title,
     version: snapshot.agreementVersion,
   };
@@ -77,14 +85,10 @@ export const upsertAgreementAcceptanceTx = async (
     version: string;
   },
 ): Promise<void> => {
+  await getActiveUserOrThrow(ctx, params.userId);
   validateAgreementAcceptance(params.role, params.version, params.accepted);
 
-  const definition = await getCurrentAgreement(params.role);
-
-  if (definition === null) {
-    throw createAppError("VALIDATION_ERROR", "协议角色无效");
-  }
-
+  const definition = await getRequiredAgreement(params.role);
   const requiredItems = normalizeAgreementItems(params.role, params.accepted);
   const existing = await ctx.db
     .query("agreementAcceptances")

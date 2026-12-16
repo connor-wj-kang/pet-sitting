@@ -1,22 +1,23 @@
 import { v } from "convex/values";
 
+import { internal } from "../_generated/api";
 import { internalQuery } from "../_generated/server";
 import { createAppError } from "../lib/errors";
 import { internalMutation } from "../lib/functions";
 import { rateLimiter } from "../lib/rateLimit";
 import { truncateChars } from "../lib/text";
-import { getShanghaiDateString } from "../lib/time";
+import { pruneOrphanUploadsBatchTx } from "./model";
 
 const MAX_ORIGINAL_NAME_CHARS = 128;
 
 export const checkUploadQuota = internalQuery({
   args: {
-    now: v.number(),
     ownerId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    const key = `${args.ownerId}:${getShanghaiDateString(args.now)}`;
-    const status = await rateLimiter.check(ctx, "uploadDaily", { key });
+    const status = await rateLimiter.check(ctx, "uploadDaily", {
+      key: args.ownerId,
+    });
 
     return {
       ok: status.ok,
@@ -29,10 +30,40 @@ export const checkUploadQuota = internalQuery({
   }),
 });
 
+export const reserveUploadQuota = internalMutation({
+  args: {
+    ownerId: v.id("users"),
+  },
+  handler: async (ctx, args) => {
+    const user = await ctx.db.get("users", args.ownerId);
+
+    if (!user) {
+      throw createAppError("UNAUTHORIZED", "用户不存在");
+    }
+
+    if (user.accountStatus === "DISABLED") {
+      throw createAppError("FORBIDDEN", "账号已被停用，请联系平台客服");
+    }
+
+    const limit = await rateLimiter.limit(ctx, "uploadDaily", {
+      key: args.ownerId,
+    });
+
+    if (!limit.ok) {
+      throw createAppError(
+        "RATE_LIMITED",
+        "今日图片上传次数已达上限，请明天再试",
+      );
+    }
+
+    return null;
+  },
+  returns: v.null(),
+});
+
 export const recordUpload = internalMutation({
   args: {
     mimeType: v.string(),
-    now: v.number(),
     originalName: v.string(),
     ownerId: v.id("users"),
     sizeBytes: v.number(),
@@ -49,17 +80,8 @@ export const recordUpload = internalMutation({
       throw createAppError("FORBIDDEN", "账号已被停用，请联系平台客服");
     }
 
-    const key = `${args.ownerId}:${getShanghaiDateString(args.now)}`;
-    const limit = await rateLimiter.limit(ctx, "uploadDaily", { key });
-
-    if (!limit.ok) {
-      throw createAppError(
-        "RATE_LIMITED",
-        "今日图片上传次数已达上限，请明天再试",
-      );
-    }
-
     const uploadId = await ctx.db.insert("uploads", {
+      linkedAt: null,
       mimeType: args.mimeType,
       originalName: truncateChars(
         args.originalName.trim(),
@@ -74,5 +96,35 @@ export const recordUpload = internalMutation({
   },
   returns: v.object({
     uploadId: v.id("uploads"),
+  }),
+});
+
+export const pruneOrphanUploads = internalMutation({
+  args: {
+    batchSize: v.optional(v.number()),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ deleted: number; hasMore: boolean }> => {
+    const result = await pruneOrphanUploadsBatchTx(ctx, {
+      batchSize: args.batchSize,
+      now: Date.now(),
+    });
+
+    if (result.hasMore) {
+      await ctx.scheduler.runAfter(0, internal.uploads.ops.pruneOrphanUploads, {
+        batchSize: result.batchSize,
+      });
+    }
+
+    return {
+      deleted: result.deleted,
+      hasMore: result.hasMore,
+    };
+  },
+  returns: v.object({
+    deleted: v.number(),
+    hasMore: v.boolean(),
   }),
 });

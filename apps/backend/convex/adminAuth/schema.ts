@@ -18,4 +18,4 @@ export const adminAccountsTable = defineTable({
   status: adminAccountStatusValidator,
   updatedAt: v.number(),
   username: v.optional(v.string()),
-}).index("by_status", ["status"]);
+});

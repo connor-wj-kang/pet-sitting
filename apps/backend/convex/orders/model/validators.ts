@@ -32,11 +32,13 @@ export const adminOrderItemValidator = schema
     "autoConfirmAt",
     "bidId",
     "checkInAt",
+    "ownerName",
     "paymentKey",
     "petId",
+    "petName",
     "pricingSnapshot",
     "ratingStars",
-    "version",
+    "studentName",
   )
   .extend({
     ownerName: v.string(),
@@ -95,28 +97,6 @@ export const adminOrderDetailValidator = adminOrderItemValidator.extend({
   visits: v.array(adminOrderVisitValidator),
 });
 
-export const metaValidator = v.object({
-  budgetMaxFen: v.number(),
-  budgetMinFen: v.number(),
-  communities: v.array(v.string()),
-  days: v.array(
-    v.object({
-      label: v.string(),
-      value: v.string(),
-    }),
-  ),
-  deadlines: v.array(
-    v.object({
-      label: v.string(),
-      minutes: v.number(),
-    }),
-  ),
-  feeRateBasisPoints: v.number(),
-  paymentTimeoutMinutes: v.number(),
-  serviceTypes: v.array(v.string()),
-  timeWindows: v.array(v.string()),
-});
-
 export const petSnapshotViewValidator = v.object({
   age: v.string(),
   breed: v.string(),
@@ -164,7 +144,6 @@ export const orderViewValidator = v.object({
   studentFen: v.number(),
   studentId: v.id("users"),
   taskId: v.id("tasks"),
-  version: v.number(),
 });
 
 export const settlementViewValidator = v.object({
@@ -188,7 +167,6 @@ export const settlementViewValidator = v.object({
   status: settlementStatusValidator,
   taskId: v.id("tasks"),
   updatedAt: v.string(),
-  version: v.number(),
 });
 
 export const taskVisitViewValidator = v.object({
@@ -269,7 +247,6 @@ export const taskViewValidator = v.object({
   targetSitter: v.optional(studentViewValidator),
   targetSitterId: v.optional(v.string()),
   timeWindow: v.string(),
-  version: v.number(),
   visitDays: v.number(),
   visits: v.optional(v.array(taskVisitViewValidator)),
   walkDurationMinutes: v.optional(v.number()),
@@ -314,7 +291,6 @@ export type AdminOrderItem = Infer<typeof adminOrderItemValidator>;
 export type AdminOrderVisit = Infer<typeof adminOrderVisitValidator>;
 export type BidView = Infer<typeof bidViewValidator>;
 export type FulfillmentProofView = Infer<typeof fulfillmentProofViewValidator>;
-export type MetaView = Infer<typeof metaValidator>;
 export type OrderAgreementSnapshotView = Infer<
   typeof orderAgreementSnapshotViewValidator
 >;

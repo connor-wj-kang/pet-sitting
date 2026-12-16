@@ -12,6 +12,7 @@ import {
   extractBearerToken,
   getClientMetadata,
   okData,
+  parseContentLengthHeader,
   parseFiniteQueryNumber,
   parseJsonBody,
   parseLimitQuery,
@@ -39,6 +40,7 @@ const activeUser: AuthenticatedUser = {
 
 describe("lib/http", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -159,7 +161,7 @@ describe("lib/http", () => {
     });
   });
 
-  test("extracts bearer token case-insensitively and reads client metadata headers", async () => {
+  test("extracts bearer token case-insensitively and trusts proxy IP over forged client headers", async () => {
     const domain = createDomainRouter();
 
     domain.get("/meta", (c) => {
@@ -172,7 +174,7 @@ describe("lib/http", () => {
     const app = createApiRouter();
     app.route("/v1/demo", domain);
 
-    const withCf = await app.fetch(
+    const withForgedCfOnly = await app.fetch(
       new Request("https://example.test/v1/demo/meta", {
         headers: {
           Authorization: "Bearer tok_123",
@@ -182,10 +184,28 @@ describe("lib/http", () => {
       }),
       mockActionCtx(),
     );
-    expect(await withCf.json()).toEqual({
+    expect(await withForgedCfOnly.json()).toEqual({
       data: {
-        meta: { clientIp: "1.2.3.4", userAgent: "WeChat/8.0" },
+        meta: { clientIp: "", userAgent: "WeChat/8.0" },
         token: "tok_123",
+      },
+    });
+
+    const withRealIpAndForged = await app.fetch(
+      new Request("https://example.test/v1/demo/meta", {
+        headers: {
+          Authorization: "Bearer tok_real",
+          "cf-connecting-ip": "1.2.3.4",
+          "x-forwarded-for": "5.6.7.8, 9.9.9.9",
+          "x-real-ip": "10.0.0.1",
+        },
+      }),
+      mockActionCtx(),
+    );
+    expect(await withRealIpAndForged.json()).toEqual({
+      data: {
+        meta: { clientIp: "10.0.0.1", userAgent: "" },
+        token: "tok_real",
       },
     });
 
@@ -213,26 +233,43 @@ describe("lib/http", () => {
     );
     expect(await withForwarded.json()).toEqual({
       data: {
+        meta: { clientIp: "9.9.9.9", userAgent: "" },
+        token: "",
+      },
+    });
+
+    const withTrailingEmptyForwarded = await app.fetch(
+      new Request("https://example.test/v1/demo/meta", {
+        headers: {
+          "x-forwarded-for": "5.6.7.8, , ",
+        },
+      }),
+      mockActionCtx(),
+    );
+    expect(await withTrailingEmptyForwarded.json()).toEqual({
+      data: {
         meta: { clientIp: "5.6.7.8", userAgent: "" },
         token: "",
       },
     });
 
-    const withRealIp = await app.fetch(
+    const withBlankForwarded = await app.fetch(
       new Request("https://example.test/v1/demo/meta", {
-        headers: { "x-real-ip": "10.0.0.1" },
+        headers: {
+          "x-forwarded-for": " , ",
+        },
       }),
       mockActionCtx(),
     );
-    expect(await withRealIp.json()).toEqual({
+    expect(await withBlankForwarded.json()).toEqual({
       data: {
-        meta: { clientIp: "10.0.0.1", userAgent: "" },
+        meta: { clientIp: "", userAgent: "" },
         token: "",
       },
     });
   });
 
-  test("parses required and optional JSON bodies with Zod validation", async () => {
+  test("parses required and optional JSON bodies with upfront Content-Length check and Zod validation", async () => {
     const bodySchema = z.object({
       name: z.string().min(1, "姓名不能为空"),
     });
@@ -268,6 +305,7 @@ describe("lib/http", () => {
     const invalidJson = await app.fetch(
       new Request("https://example.test/v1/demo/strict", {
         body: "{bad",
+        headers: { "content-length": "not-a-number" },
         method: "POST",
       }),
       mockActionCtx(),
@@ -317,6 +355,22 @@ describe("lib/http", () => {
     );
     expect(badOptionalSchema.status).toBe(400);
 
+    const textSpy = vi.spyOn(Request.prototype, "text");
+    const headerOversized = await app.fetch(
+      new Request("https://example.test/v1/demo/strict", {
+        body: JSON.stringify({ name: "small" }),
+        headers: { "content-length": String(1024 * 1024 + 1) },
+        method: "POST",
+      }),
+      mockActionCtx(),
+    );
+    expect(headerOversized.status).toBe(400);
+    expect(await headerOversized.json()).toEqual({
+      error: { code: "INVALID_JSON", message: "请求体过大" },
+    });
+    expect(textSpy).not.toHaveBeenCalled();
+    textSpy.mockRestore();
+
     const oversizedBody = JSON.stringify({ name: "a".repeat(1024 * 1024) });
     const oversizedStrict = await app.fetch(
       new Request("https://example.test/v1/demo/strict", {
@@ -343,7 +397,10 @@ describe("lib/http", () => {
     });
   });
 
-  test("enforces requireUserMiddleware and exposes typed c.var.currentUser", async () => {
+  test("enforces requireUserMiddleware, buckets auth timestamp to 60s floor, and exposes typed c.var.currentUser", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2030-06-15T10:00:45.678Z"));
+
     const domain = createDomainRouter();
 
     domain.get("/protected", requireUserMiddleware, (c) => {
@@ -378,19 +435,33 @@ describe("lib/http", () => {
     );
     expect(disabled.status).toBe(403);
 
+    const authQuerySpy = vi.fn().mockResolvedValue(activeUser);
     const ok = await app.fetch(
       new Request("https://example.test/v1/demo/protected", {
         headers: { Authorization: "BEARER valid_tok" },
       }),
-      mockActionCtx(async () => activeUser),
+      mockActionCtx(authQuerySpy),
     );
     expect(ok.status).toBe(200);
     expect(await ok.json()).toEqual({
       data: { userId: "user_1" },
     });
+    expect(authQuerySpy).toHaveBeenCalledWith(expect.anything(), {
+      now: Date.parse("2030-06-15T10:00:00.000Z"),
+      token: "valid_tok",
+    });
   });
 
-  test("parses finite numeric and limit query parameters safely", () => {
+  test("parses Content-Length, finite numeric, and clamped limit query parameters safely", () => {
+    expect(parseContentLengthHeader(undefined)).toBeNull();
+    expect(parseContentLengthHeader("")).toBeNull();
+    expect(parseContentLengthHeader("abc")).toBeNull();
+    expect(parseContentLengthHeader("-5")).toBeNull();
+    expect(parseContentLengthHeader("12.5")).toBeNull();
+    expect(parseContentLengthHeader("100, 200")).toBeNull();
+    expect(parseContentLengthHeader("0")).toBe(0);
+    expect(parseContentLengthHeader(" 2048 ")).toBe(2048);
+
     expect(parseFiniteQueryNumber(undefined)).toBeNull();
     expect(parseFiniteQueryNumber("")).toBeNull();
     expect(parseFiniteQueryNumber("   ")).toBeNull();
@@ -407,7 +478,8 @@ describe("lib/http", () => {
     expect(parseLimitQuery("-5", 20)).toBe(20);
     expect(parseLimitQuery("15.9", 20)).toBe(15);
     expect(parseLimitQuery("50", 20, { max: 50 })).toBe(50);
-    expect(parseLimitQuery("51", 20, { max: 50 })).toBe(20);
+    expect(parseLimitQuery("51", 20, { max: 50 })).toBe(50);
+    expect(parseLimitQuery("999", 20, { max: 50 })).toBe(50);
     expect(parseLimitQuery("0", 20, { min: 0 })).toBe(0);
     expect(parseLimitQuery("-1", 20, { min: 0 })).toBe(20);
   });

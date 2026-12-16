@@ -50,6 +50,7 @@ export const orderStatusValidator = literals(
 );
 
 export const auditActionValidator = literals(
+  "ADMIN_ACCOUNT_CREATED",
   "ADMIN_ACCOUNT_STATUS_UPDATED",
   "COMMUNITY_POST_APPROVED",
   "COMMUNITY_POST_REJECTED",
@@ -58,6 +59,7 @@ export const auditActionValidator = literals(
   "IDENTITY_PII_VIEWED",
   "IDENTITY_VERIFICATION_APPROVED",
   "IDENTITY_VERIFICATION_REJECTED",
+  "LEAD_CREATED",
   "LEAD_REMOVED",
   "LEAD_UPDATED",
   "LEGAL_DOCUMENT_UPDATED",

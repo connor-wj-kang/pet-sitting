@@ -101,8 +101,8 @@ export const SITTER_REQUIRED_ITEMS: readonly AgreementItem[] = [
   },
 ];
 
-const agreementHashCache = new Map<AgreementRole, Promise<string>>();
-let identityConsentHashPromise: null | Promise<string> = null;
+const agreementHashCache = new Map<AgreementRole, string>();
+let identityConsentHashCache: null | string = null;
 
 const normalizeAgreementRole = (role: string): AgreementRole | null => {
   const normalized = role.trim().toUpperCase();
@@ -141,7 +141,7 @@ const getAgreementContentHash = async (
   const cached = agreementHashCache.get(role);
 
   if (cached !== undefined) {
-    return await cached;
+    return cached;
   }
 
   const sortedCodes = items.map((item) => item.code).toSorted();
@@ -151,14 +151,29 @@ const getAgreementContentHash = async (
     SERVICE_AGREEMENT_CONTENT,
     ...sortedCodes,
   ].join("\n");
-  const promise = sha256Hex(payload).catch((error: unknown) => {
-    agreementHashCache.delete(role);
-    throw error;
-  });
+  const hash = await sha256Hex(payload);
 
-  agreementHashCache.set(role, promise);
+  agreementHashCache.set(role, hash);
 
-  return await promise;
+  return hash;
+};
+
+export const getRequiredAgreement = async (
+  role: AgreementRole,
+): Promise<AgreementDefinition> => {
+  const items =
+    role === AGREEMENT_ROLE_OWNER
+      ? OWNER_REQUIRED_ITEMS
+      : SITTER_REQUIRED_ITEMS;
+  const contentHash = await getAgreementContentHash(role, items);
+
+  return {
+    content: SERVICE_AGREEMENT_CONTENT,
+    contentHash,
+    requiredItems: items.map((item) => ({ ...item })),
+    title: SERVICE_AGREEMENT_TITLE,
+    version: AGREEMENT_VERSION,
+  };
 };
 
 export const getCurrentAgreement = async (
@@ -170,32 +185,21 @@ export const getCurrentAgreement = async (
     return null;
   }
 
-  const items =
-    normalizedRole === AGREEMENT_ROLE_OWNER
-      ? OWNER_REQUIRED_ITEMS
-      : SITTER_REQUIRED_ITEMS;
-  const contentHash = await getAgreementContentHash(normalizedRole, items);
-
-  return {
-    content: SERVICE_AGREEMENT_CONTENT,
-    contentHash,
-    requiredItems: items.map((item) => ({ ...item })),
-    title: SERVICE_AGREEMENT_TITLE,
-    version: AGREEMENT_VERSION,
-  };
+  return await getRequiredAgreement(normalizedRole);
 };
 
 export const getIdentityConsentHash = async (): Promise<string> => {
-  if (identityConsentHashPromise === null) {
-    identityConsentHashPromise = sha256Hex(
-      `${IDENTITY_CONSENT_VERSION}\n${IDENTITY_CONSENT_CONTENT}`,
-    ).catch((error: unknown) => {
-      identityConsentHashPromise = null;
-      throw error;
-    });
+  if (identityConsentHashCache !== null) {
+    return identityConsentHashCache;
   }
 
-  return await identityConsentHashPromise;
+  const hash = await sha256Hex(
+    `${IDENTITY_CONSENT_VERSION}\n${IDENTITY_CONSENT_CONTENT}`,
+  );
+
+  identityConsentHashCache = hash;
+
+  return hash;
 };
 
 export const validateAgreementAcceptance = (

@@ -52,6 +52,13 @@ export const upsertWeChatToken = internalMutation({
       .unique();
 
     if (existing !== null) {
+      if (
+        existing.accessToken.length > 0 &&
+        existing.expiresAt > args.expiresAt
+      ) {
+        return null;
+      }
+
       await ctx.db.patch("wechatTokens", existing._id, {
         accessToken: args.accessToken,
         expiresAt: args.expiresAt,

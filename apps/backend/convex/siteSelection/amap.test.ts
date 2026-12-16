@@ -6,9 +6,10 @@ import {
   fetchZoneAmapPoiSummary,
   getAmapClientConfigFromEnv,
   isAmapConfigured,
+  sanitizeAmapErrorMessage,
 } from "./amap";
 
-describe("lib/amap", () => {
+describe("siteSelection/amap", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
@@ -87,7 +88,7 @@ describe("lib/amap", () => {
             {
               address: "望京SOHO塔1",
               distance: "410",
-              id: "s1",
+              id: "",
               name: "萌爪宠物洗护",
             },
           ],
@@ -140,7 +141,7 @@ describe("lib/amap", () => {
       }
 
       return Response.json({
-        count: "4",
+        count: "5",
         info: "OK",
         infocode: "10000",
         pois: [
@@ -163,6 +164,7 @@ describe("lib/amap", () => {
             name: "阜通地铁站",
           },
           { address: "地铁14号线", distance: "900", id: "m4", name: "望京南" },
+          { address: "地铁站出口", distance: "950", id: "m5", name: "地铁站" },
         ],
         status: "1",
       });
@@ -195,17 +197,17 @@ describe("lib/amap", () => {
       samplePetShops: [
         { address: "望京SOHO塔1", distanceM: 410, name: "萌爪宠物洗护" },
       ],
-      subwayStationCount: 3,
+      subwayStationCount: 4,
     });
   });
 
-  test("paginates when page 1 fills page_size without a higher reported total and retries once on QPS limit", async () => {
+  test("paginates up to maxPages when pages fill page_size without a higher reported total and retries once on QPS limit", async () => {
     let hospitalPage1Attempts = 0;
 
-    const makeBatch = (prefix: string, count: number) =>
+    const makeBatch = (prefix: string, count: number, baseDistance = 0) =>
       Array.from({ length: count }, (_, idx) => ({
         address: `${prefix}-addr-${String(idx)}`,
-        distance: String((idx + 1) * 50),
+        distance: String(baseDistance + (idx + 1) * 50),
         id: `${prefix}-${String(idx)}`,
         name: `${prefix}-${String(idx)}`,
       }));
@@ -230,7 +232,7 @@ describe("lib/amap", () => {
           count: "25",
           info: "OK",
           infocode: "10000",
-          pois: makeBatch("hosp-p1", 25),
+          pois: makeBatch("hosp-p1", 25, 100),
           status: "1",
         });
       }
@@ -240,7 +242,17 @@ describe("lib/amap", () => {
           count: "10",
           info: "OK",
           infocode: "10000",
-          pois: makeBatch("hosp-p2", 10),
+          pois: makeBatch("hosp-p2", 10, 0),
+          status: "1",
+        });
+      }
+
+      if (types === "110101|110105") {
+        return Response.json({
+          count: "25",
+          info: "OK",
+          infocode: "10000",
+          pois: makeBatch(`park-p${pageNum}`, 25),
           status: "1",
         });
       }
@@ -266,6 +278,9 @@ describe("lib/amap", () => {
     expect(hospitalPage1Attempts).toBe(2);
     expect(summary.petHospitalCount).toBe(35);
     expect(summary.samplePetHospitals).toHaveLength(6);
+    expect(summary.samplePetHospitals[0]?.name).toBe("hosp-p2-0");
+    expect(summary.parkCount).toBe(75);
+    expect(summary.sampleParks).toHaveLength(4);
     expect(summary.petShopCount).toBe(0);
   });
 
@@ -323,6 +338,21 @@ describe("lib/amap", () => {
         {
           fetchFn: async () =>
             Response.json({
+              status: "0",
+            }),
+          requestDelayMs: 0,
+          retryDelayMs: 0,
+        },
+      ),
+    ).rejects.toThrow("AMap API error (200/unknown): request failed");
+
+    await expect(
+      fetchZoneAmapPoiSummary(
+        config,
+        { lat: 39.99, lng: 116.47 },
+        {
+          fetchFn: async () =>
+            Response.json({
               info: "CUQPS_HAS_EXCEEDED_THE_LIMIT",
               infocode: "10021",
               status: "0",
@@ -332,5 +362,39 @@ describe("lib/amap", () => {
         },
       ),
     ).rejects.toThrow("AMap API error (200/10021)");
+
+    await expect(
+      fetchZoneAmapPoiSummary(
+        {
+          apiBaseUrl: "https://restapi.amap.com/v5/place/around",
+          key: "secret-amap-key-999",
+        },
+        { lat: 39.99, lng: 116.47 },
+        {
+          fetchFn: async (url) => {
+            throw new Error(`network fail for ${String(url)}`);
+          },
+          requestDelayMs: 0,
+          retryDelayMs: 0,
+        },
+      ),
+    ).rejects.toThrow("network fail for [AMAP_URL]");
+
+    expect(
+      sanitizeAmapErrorMessage(
+        new Error(
+          "bad key=super-secret-123 at https://restapi.amap.com?key=super-secret-123",
+        ),
+        "super-secret-123",
+      ),
+    ).not.toContain("super-secret-123");
+    expect(sanitizeAmapErrorMessage("plain error", "   ")).toBe("plain error");
+    expect(sanitizeAmapErrorMessage("  ")).toBe("高德接口请求失败");
+    expect(sanitizeAmapErrorMessage(null)).toBe("高德接口请求失败");
+    expect(
+      sanitizeAmapErrorMessage(
+        "https://restapi.amap.com/v5/place/around?key=abc&location=1,2",
+      ),
+    ).toBe("[AMAP_URL]");
   });
 });

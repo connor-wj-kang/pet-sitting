@@ -4,7 +4,6 @@ import type { PiiKeySet } from "../../lib/piiCrypto";
 import type {
   BidView,
   FulfillmentProofView,
-  MetaView,
   OrderView,
   PetSnapshotView,
   SettlementView,
@@ -25,61 +24,65 @@ import { formatRefundView } from "../../payments/model";
 import { resolveMediaUrl, resolveMediaUrls } from "../../uploads/model";
 import { buildStudentView } from "../../users/model";
 import {
-  BUDGET_MAX_FEN,
-  BUDGET_MIN_FEN,
-  DAY_MS,
-  DEFAULT_SERVICE_AREAS,
-  FEE_RATE_BASIS_POINTS,
-  FEEDING_SERVICE_TYPES,
   getMinServiceDurationSeconds,
   HIDDEN_ADDRESS_ORDER_STATUSES,
+  isDirectTask,
   isStrictFulfillment,
   MAX_VISIT_DAYS,
   ORDER_TO_TASK_STATUS,
-  PAYMENT_TIMEOUT_MINUTES,
   PII_SCOPE_TASK_ADDRESS,
   PII_SCOPE_TASK_LOCATION,
-  TIME_WINDOWS,
 } from "./constants";
 
 type StoredPetSnapshot = NonNullable<Doc<"tasks">["petSnapshotObj"]>;
 
 type TaskViewOptions = {
   detail: boolean;
+  includePricing?: boolean;
   now: number;
   ownerView: boolean;
   piiKeys: null | PiiKeySet;
+  preloaded?: TaskViewPreloaded;
   viewOrderId?: Id<"orders"> | null;
 };
 
-export const buildMeta = (now: number): MetaView => {
-  const days: MetaView["days"] = [];
+type TaskViewPreloaded = {
+  myBidByTaskId?: ReadonlyMap<Id<"tasks">, Doc<"bids"> | null>;
+  ordersById?: ReadonlyMap<Id<"orders">, Doc<"orders">>;
+  usersById?: ReadonlyMap<Id<"users">, Doc<"users">>;
+  viewerUser?: Doc<"users">;
+};
 
-  for (let offset = 1; offset <= 5; offset += 1) {
-    const option = formatShanghaiDateOption(now + offset * DAY_MS);
+const resolvePreloadedOrder = async (
+  ctx: MutationCtx | QueryCtx,
+  orderId: Id<"orders">,
+  preloaded?: TaskViewPreloaded,
+): Promise<Doc<"orders"> | null> => {
+  const cached = preloaded?.ordersById?.get(orderId);
 
-    days.push({
-      label: `${option.label} ${option.weekday}`,
-      value: option.date,
-    });
+  if (cached !== undefined) {
+    return cached;
   }
 
-  return {
-    budgetMaxFen: BUDGET_MAX_FEN,
-    budgetMinFen: BUDGET_MIN_FEN,
-    communities: [...DEFAULT_SERVICE_AREAS],
-    days,
-    deadlines: [
-      { label: "15分钟", minutes: 15 },
-      { label: "30分钟", minutes: 30 },
-      { label: "60分钟", minutes: 60 },
-      { label: "2小时", minutes: 120 },
-    ],
-    feeRateBasisPoints: FEE_RATE_BASIS_POINTS,
-    paymentTimeoutMinutes: PAYMENT_TIMEOUT_MINUTES,
-    serviceTypes: [...FEEDING_SERVICE_TYPES],
-    timeWindows: [...TIME_WINDOWS],
-  };
+  return await ctx.db.get("orders", orderId);
+};
+
+const resolvePreloadedUser = async (
+  ctx: MutationCtx | QueryCtx,
+  userId: Id<"users">,
+  preloaded?: TaskViewPreloaded,
+): Promise<Doc<"users"> | null> => {
+  if (preloaded?.viewerUser?._id === userId) {
+    return preloaded.viewerUser;
+  }
+
+  const cached = preloaded?.usersById?.get(userId);
+
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  return await ctx.db.get("users", userId);
 };
 
 export const sanitizeTaskViewForSitter = (view: TaskView): TaskView => {
@@ -145,6 +148,7 @@ const buildBidView = async (
   task: Doc<"tasks">,
   now: number,
   preloadedStudent?: Doc<"users">,
+  includePricing = true,
 ): Promise<BidView | null> => {
   const studentDoc =
     preloadedStudent ?? (await ctx.db.get("users", bid.studentId));
@@ -155,7 +159,7 @@ const buildBidView = async (
 
   const [student, pricing] = await Promise.all([
     buildTaskStudentView(ctx, studentDoc, task, now),
-    bid.priceFen > 0
+    includePricing && bid.priceFen > 0
       ? computeOrderPricing(ctx, {
           baseAmountFen: bid.priceFen,
           ownerId: task.ownerId,
@@ -178,15 +182,28 @@ const buildBidView = async (
   };
 };
 
-const loadBidViewById = async (
+const loadWinnerStudentView = async (
   ctx: MutationCtx | QueryCtx,
-  bidId: Id<"bids">,
   task: Doc<"tasks">,
+  order: Doc<"orders"> | null,
+  winnerBidId: Id<"bids">,
   now: number,
-): Promise<BidView | null> => {
-  const bidDoc = await ctx.db.get("bids", bidId);
+  preloaded?: TaskViewPreloaded,
+): Promise<StudentView | undefined> => {
+  const winnerUserId =
+    order !== null
+      ? order.studentId
+      : ((await ctx.db.get("bids", winnerBidId))?.studentId ?? null);
 
-  return bidDoc !== null ? await buildBidView(ctx, bidDoc, task, now) : null;
+  if (winnerUserId === null) {
+    return undefined;
+  }
+
+  const winnerDoc = await resolvePreloadedUser(ctx, winnerUserId, preloaded);
+
+  return winnerDoc !== null
+    ? await buildTaskStudentView(ctx, winnerDoc, task, now)
+    : undefined;
 };
 
 const buildOrderView = (
@@ -229,7 +246,6 @@ const buildOrderView = (
     studentFen: order.studentFen,
     studentId: order.studentId,
     taskId: order.taskId,
-    version: order.version ?? 1,
   };
 };
 
@@ -263,8 +279,32 @@ const buildSettlementView = (
     status: record.status,
     taskId: record.taskId,
     updatedAt: toIsoString(record.updatedAt),
-    version: record.version ?? 1,
   };
+};
+
+const resolveDurationSeconds = (params: {
+  checkInAtMs: null | number;
+  completedAtMs: null | number;
+  isInService: boolean;
+  now: number;
+  recordedDurationSeconds: number;
+}): number => {
+  if (params.recordedDurationSeconds > 0 || params.checkInAtMs === null) {
+    return params.recordedDurationSeconds;
+  }
+
+  if (
+    params.completedAtMs !== null &&
+    params.completedAtMs > params.checkInAtMs
+  ) {
+    return Math.floor((params.completedAtMs - params.checkInAtMs) / 1000);
+  }
+
+  if (params.isInService && params.now > params.checkInAtMs) {
+    return Math.floor((params.now - params.checkInAtMs) / 1000);
+  }
+
+  return params.recordedDurationSeconds;
 };
 
 const buildTaskVisitView = async (
@@ -277,17 +317,13 @@ const buildTaskVisitView = async (
     resolveMediaUrl(ctx, visit.leavePhotoStorageId, visit.leavePhotoUrl),
     resolveMediaUrls(ctx, visit.photoStorageIds, visit.photoUrls),
   ]);
-  let durationSeconds = visit.durationSeconds;
-
-  if (durationSeconds <= 0 && visit.checkInAt !== null) {
-    if (visit.completedAt !== null && visit.completedAt > visit.checkInAt) {
-      durationSeconds = Math.floor(
-        (visit.completedAt - visit.checkInAt) / 1000,
-      );
-    } else if (visit.status === "IN_SERVICE" && now > visit.checkInAt) {
-      durationSeconds = Math.floor((now - visit.checkInAt) / 1000);
-    }
-  }
+  const durationSeconds = resolveDurationSeconds({
+    checkInAtMs: visit.checkInAt,
+    completedAtMs: visit.completedAt,
+    isInService: visit.status === "IN_SERVICE",
+    now,
+    recordedDurationSeconds: visit.durationSeconds,
+  });
 
   return {
     ...(visit.arriveDistanceM > 0
@@ -332,15 +368,13 @@ const buildFulfillmentProofView = (
 ): FulfillmentProofView => {
   const arrivedAtMs = focusVisit?.checkInAt ?? order?.checkInAt ?? null;
   const leftAtMs = focusVisit?.completedAt ?? order?.completedAt ?? null;
-  let durationSeconds = focusVisit?.durationSeconds ?? 0;
-
-  if (durationSeconds <= 0 && arrivedAtMs !== null) {
-    if (leftAtMs !== null && leftAtMs > arrivedAtMs) {
-      durationSeconds = Math.floor((leftAtMs - arrivedAtMs) / 1000);
-    } else if (task.status === "IN_SERVICE" && now > arrivedAtMs) {
-      durationSeconds = Math.floor((now - arrivedAtMs) / 1000);
-    }
-  }
+  const durationSeconds = resolveDurationSeconds({
+    checkInAtMs: arrivedAtMs,
+    completedAtMs: leftAtMs,
+    isInService: task.status === "IN_SERVICE",
+    now,
+    recordedDurationSeconds: focusVisit?.durationSeconds ?? 0,
+  });
 
   const visitPhotos = focusVisitView?.photos ?? [];
 
@@ -480,7 +514,6 @@ const buildSummaryTaskView = (
       ? { targetSitterId: task.targetSitterId }
       : {}),
     timeWindow: task.timeWindow,
-    version: task.version ?? 1,
     visitDays: task.visitDays >= 1 ? task.visitDays : 1,
     ...(task.walkDurationMin !== null && task.walkDurationMin > 0
       ? { walkDurationMinutes: task.walkDurationMin }
@@ -549,11 +582,22 @@ const hydrateParticipantVisits = async (
   taskPhotos: string[],
   now: number,
 ): Promise<{ fulfillment: FulfillmentProofView; visits: TaskVisitView[] }> => {
-  const visitDocs = await ctx.db
-    .query("taskVisits")
-    .withIndex("by_task_id_and_day_index", (q) => q.eq("taskId", task._id))
-    .order("asc")
-    .take(MAX_VISIT_DAYS);
+  const visitDocs =
+    order !== null
+      ? await ctx.db
+          .query("taskVisits")
+          .withIndex("by_order_id_and_day_index", (q) =>
+            q.eq("orderId", order._id),
+          )
+          .order("asc")
+          .take(MAX_VISIT_DAYS)
+      : await ctx.db
+          .query("taskVisits")
+          .withIndex("by_task_id_and_day_index", (q) =>
+            q.eq("taskId", task._id),
+          )
+          .order("asc")
+          .take(MAX_VISIT_DAYS);
 
   const visits = await Promise.all(
     visitDocs.map(async (visit) => await buildTaskVisitView(ctx, visit, now)),
@@ -588,9 +632,12 @@ const hydrateBidsAndWinner = async (
   options: {
     detail: boolean;
     existingPricing: TaskView["pricing"];
+    includePricing: boolean;
     now: number;
+    order: Doc<"orders"> | null;
     ownerView: boolean;
     participant: boolean;
+    preloaded?: TaskViewPreloaded;
   },
 ): Promise<{
   bids?: BidView[];
@@ -598,7 +645,16 @@ const hydrateBidsAndWinner = async (
   pricing?: TaskView["pricing"];
   winner?: StudentView;
 }> => {
-  const { detail, existingPricing, now, ownerView, participant } = options;
+  const {
+    detail,
+    existingPricing,
+    includePricing,
+    now,
+    order,
+    ownerView,
+    participant,
+    preloaded,
+  } = options;
   let bids: BidView[] | undefined;
   let myBid: BidView | undefined;
   let pricing = existingPricing;
@@ -620,24 +676,27 @@ const hydrateBidsAndWinner = async (
         const studentDoc = studentsById.get(bid.studentId);
 
         return studentDoc !== undefined
-          ? await buildBidView(ctx, bid, task, now, studentDoc)
+          ? await buildBidView(ctx, bid, task, now, studentDoc, includePricing)
           : null;
       }),
     );
 
     bids = hydratedBids.filter((item): item is BidView => item !== null);
 
-    if (task.winnerBidId !== null && task.winnerBidId !== undefined) {
+    if (
+      participant &&
+      task.winnerBidId !== null &&
+      task.winnerBidId !== undefined
+    ) {
       winnerStudent = bids.find(
         (item) => item.id === task.winnerBidId,
       )?.student;
     }
 
     if (
+      includePricing &&
       pricing === undefined &&
-      task.mode === "direct" &&
-      task.targetSitterId !== null &&
-      task.targetSitterId !== undefined &&
+      isDirectTask(task) &&
       task.budgetFen > 0
     ) {
       pricing = await computeOrderPricing(ctx, {
@@ -648,22 +707,33 @@ const hydrateBidsAndWinner = async (
       });
     }
   } else if (!ownerView) {
-    const myBidDoc = await ctx.db
-      .query("bids")
-      .withIndex("by_task_id_and_student_id", (q) =>
-        q.eq("taskId", task._id).eq("studentId", viewerId),
-      )
-      .first();
+    const myBidDoc = preloaded?.myBidByTaskId?.has(task._id)
+      ? (preloaded.myBidByTaskId.get(task._id) ?? null)
+      : await ctx.db
+          .query("bids")
+          .withIndex("by_task_id_and_student_id", (q) =>
+            q.eq("taskId", task._id).eq("studentId", viewerId),
+          )
+          .first();
 
     if (myBidDoc !== null) {
-      const built = await buildBidView(ctx, myBidDoc, task, now);
+      const built = await buildBidView(
+        ctx,
+        myBidDoc,
+        task,
+        now,
+        preloaded?.viewerUser?._id === myBidDoc.studentId
+          ? preloaded.viewerUser
+          : undefined,
+        includePricing,
+      );
 
       if (built !== null) {
         myBid = built;
       }
     }
 
-    if (pricing === undefined) {
+    if (includePricing && pricing === undefined) {
       const baseAmountFen = myBid?.priceFen ?? task.budgetFen;
 
       if (baseAmountFen > 0) {
@@ -685,12 +755,17 @@ const hydrateBidsAndWinner = async (
     task.winnerBidId !== null &&
     task.winnerBidId !== undefined
   ) {
-    const winnerBid =
+    winnerStudent =
       myBid !== undefined && myBid.id === task.winnerBidId
-        ? myBid
-        : await loadBidViewById(ctx, task.winnerBidId, task, now);
-
-    winnerStudent = winnerBid?.student;
+        ? myBid.student
+        : await loadWinnerStudentView(
+            ctx,
+            task,
+            order,
+            task.winnerBidId,
+            now,
+            preloaded,
+          );
   }
 
   return {
@@ -707,27 +782,23 @@ export const buildTaskView = async (
   viewerId: Id<"users">,
   options: TaskViewOptions,
 ): Promise<TaskView> => {
-  const { detail, now, ownerView, piiKeys } = options;
+  const { detail, now, ownerView, piiKeys, preloaded } = options;
+  const includePricing = options.includePricing ?? true;
   const targetOrderId =
     options.viewOrderId !== undefined ? options.viewOrderId : task.orderId;
-  const loadTargetSitter =
-    task.mode === "direct" &&
-    task.targetSitterId !== null &&
-    task.targetSitterId !== undefined;
+  const directTargetSitterId = isDirectTask(task) ? task.targetSitterId : null;
 
   const [petData, orderDoc, activeBidCount, targetSitterDoc] =
     await Promise.all([
       hydratePetSnapshots(ctx, task),
       targetOrderId !== null
-        ? ctx.db.get("orders", targetOrderId)
+        ? resolvePreloadedOrder(ctx, targetOrderId, preloaded)
         : Promise.resolve(null),
       bidsByTaskAggregate.count(ctx, {
         namespace: `${task._id}:ACTIVE`,
       }),
-      loadTargetSitter &&
-      task.targetSitterId !== null &&
-      task.targetSitterId !== undefined
-        ? ctx.db.get("users", task.targetSitterId)
+      directTargetSitterId !== null
+        ? resolvePreloadedUser(ctx, directTargetSitterId, preloaded)
         : Promise.resolve(null),
     ]);
 
@@ -735,11 +806,16 @@ export const buildTaskView = async (
     orderDoc !== null && orderDoc.taskId === task._id ? orderDoc : null;
   const participant =
     ownerView || (order !== null && order.studentId === viewerId);
-  const canSeeAddress =
-    ownerView ||
-    (order !== null &&
-      order.studentId === viewerId &&
-      !HIDDEN_ADDRESS_ORDER_STATUSES.has(order.status));
+  const isHistoricalOrder =
+    participant && order !== null && order._id !== task.orderId;
+  const isActiveSitterOrder =
+    order !== null &&
+    order.studentId === viewerId &&
+    !isHistoricalOrder &&
+    !HIDDEN_ADDRESS_ORDER_STATUSES.has(order.status);
+  const canSeeAddress = ownerView || isActiveSitterOrder;
+  const canSeeFulfillmentMedia =
+    (ownerView && !isHistoricalOrder) || isActiveSitterOrder;
 
   const [
     targetSitter,
@@ -757,27 +833,30 @@ export const buildTaskView = async (
           decryptPii(PII_SCOPE_TASK_LOCATION, task.locationName ?? "", piiKeys),
         ])
       : Promise.resolve(null),
-    participant
+    canSeeFulfillmentMedia
       ? resolveMediaUrls(ctx, task.photoStorageIds ?? [], task.photoUrls ?? [])
       : Promise.resolve([]),
     order !== null && participant
       ? hydrateOrderSection(ctx, order, detail)
       : Promise.resolve(null),
-    participant && order !== null && order._id !== task.orderId
-      ? ctx.db.get("users", order.studentId)
+    isHistoricalOrder
+      ? resolvePreloadedUser(ctx, order.studentId, preloaded)
       : Promise.resolve(null),
   ]);
 
   const [participantDetail, bidsSection, historicalWinner] = await Promise.all([
-    participant && detail
+    canSeeFulfillmentMedia && detail
       ? hydrateParticipantVisits(ctx, task, order, photos, now)
       : Promise.resolve(null),
     hydrateBidsAndWinner(ctx, task, viewerId, {
       detail,
       existingPricing: orderSection?.pricing,
+      includePricing,
       now,
+      order: isHistoricalOrder ? null : order,
       ownerView,
-      participant,
+      participant: participant && !isHistoricalOrder,
+      preloaded,
     }),
     historicalWinnerDoc !== null
       ? buildTaskStudentView(ctx, historicalWinnerDoc, task, now)
@@ -787,15 +866,13 @@ export const buildTaskView = async (
   const summary = buildSummaryTaskView(task, petData, activeBidCount, now);
   const addressDetail = decryptedAddress?.[0] ?? "";
   const locationName = decryptedAddress?.[1] ?? "";
-  const isHistoricalOrder =
-    participant && order !== null && order._id !== task.orderId;
 
   return {
     ...summary,
     ...(addressDetail.length > 0 ? { addressDetail } : {}),
     ...(locationName.length > 0 ? { locationName } : {}),
     ...(targetSitter !== undefined ? { targetSitter } : {}),
-    ...(participant
+    ...(participant && !isHistoricalOrder
       ? {
           ...(task.orderId !== null ? { orderId: task.orderId } : {}),
           photos,

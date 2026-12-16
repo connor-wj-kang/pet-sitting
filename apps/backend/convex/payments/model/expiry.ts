@@ -1,6 +1,6 @@
 import type { Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
-import type { ExpiredPendingPayment } from "./validators";
+import type { ExpiredPendingPaymentEntry } from "./validators";
 
 import { batchGetById, clampInt } from "../../lib/db";
 import {
@@ -9,21 +9,23 @@ import {
 } from "../../orders/model/constants";
 import { closePaymentsForOrderTx } from "./payments";
 
+const MAX_EXPIRED_PAYMENT_SCAN_FLOOR = 200;
 const REOPEN_BID_EXTENSION_MS = 30 * 60 * 1000;
 const REOPEN_MIN_LEAD_TIME_MS = 60 * 60 * 1000;
 
-export const listExpiredPendingPaymentsQuery = async (
+export const listExpiredPendingPaymentsForReconcileQuery = async (
   ctx: QueryCtx,
   params: {
     limit: number;
     now: number;
   },
-): Promise<ExpiredPendingPayment[]> => {
+): Promise<ExpiredPendingPaymentEntry[]> => {
   const clampedLimit = clampInt(params.limit <= 0 ? undefined : params.limit, {
     defaultValue: 50,
     max: 100,
     min: 1,
   });
+  const scanLimit = Math.max(clampedLimit * 4, MAX_EXPIRED_PAYMENT_SCAN_FLOOR);
   const tasks = await ctx.db
     .query("tasks")
     .withIndex("by_status_and_pay_deadline_at", (q) =>
@@ -33,7 +35,7 @@ export const listExpiredPendingPaymentsQuery = async (
         .lte("payDeadlineAt", params.now),
     )
     .order("asc")
-    .take(clampedLimit);
+    .take(scanLimit);
 
   const tasksWithOrders = tasks.flatMap((task) =>
     task.orderId !== null ? [{ orderId: task.orderId, task }] : [],
@@ -47,7 +49,13 @@ export const listExpiredPendingPaymentsQuery = async (
     const order = ordersById.get(orderId);
 
     return order !== undefined && order.status === "UNPAID"
-      ? [{ orderId: order._id, taskId: task._id }]
+      ? [
+          {
+            orderId: order._id,
+            payDeadlineAt: task.payDeadlineAt ?? 0,
+            taskId: task._id,
+          },
+        ]
       : [];
   });
   const latestPayments = await Promise.all(
@@ -61,11 +69,44 @@ export const listExpiredPendingPaymentsQuery = async (
     ),
   );
 
-  return unpaidCandidates.map((candidate, index) => ({
-    orderId: candidate.orderId,
-    outTradeNo: latestPayments[index]?.outTradeNo ?? "",
-    taskId: candidate.taskId,
-  }));
+  const dueEntries: Array<{
+    entry: ExpiredPendingPaymentEntry;
+    nextReconcileAt: number;
+    payDeadlineAt: number;
+  }> = [];
+
+  for (const [index, candidate] of unpaidCandidates.entries()) {
+    const payment = latestPayments[index] ?? null;
+
+    if (
+      payment !== null &&
+      payment.nextReconcileAt !== undefined &&
+      payment.nextReconcileAt > params.now
+    ) {
+      continue;
+    }
+
+    dueEntries.push({
+      entry: {
+        candidate: {
+          orderId: candidate.orderId,
+          outTradeNo: payment?.outTradeNo ?? "",
+          taskId: candidate.taskId,
+        },
+        paymentId: payment?._id ?? null,
+      },
+      nextReconcileAt: payment?.nextReconcileAt ?? 0,
+      payDeadlineAt: candidate.payDeadlineAt,
+    });
+  }
+
+  dueEntries.sort(
+    (a, b) =>
+      a.nextReconcileAt - b.nextReconcileAt ||
+      a.payDeadlineAt - b.payDeadlineAt,
+  );
+
+  return dueEntries.slice(0, clampedLimit).map((item) => item.entry);
 };
 
 export const expirePendingPaymentTx = async (

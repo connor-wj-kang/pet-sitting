@@ -63,7 +63,7 @@ const INITIAL_FORM: LeadFormState = {
 };
 
 const CreateLeadDialog = ({ onOpenChange, open }: CreateLeadDialogProps) => {
-  const createLead = useMutation(api.leads.public.create);
+  const createLead = useMutation(api.leads.admin.create);
   const [form, setForm] = useState<LeadFormState>(INITIAL_FORM);
   const [errorMessage, setErrorMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -255,7 +255,7 @@ const CreateLeadDialog = ({ onOpenChange, open }: CreateLeadDialogProps) => {
                 value={form.note}
               />
               <FieldDescription>
-                同一手机号 24 小时内仅允许提交一次，避免重复线索。
+                后台手动录入不受官网频率限制，并会自动记录至管理审计日志。
               </FieldDescription>
             </Field>
           </FieldGroup>

@@ -1,9 +1,11 @@
 import type { QueryStream } from "convex-helpers/server/stream";
+import type { PaginationOptions } from "convex/server";
 
 import { stream } from "convex-helpers/server/stream";
 
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import type { AdminRefundItem } from "../../payments/model";
 import type { OrderStatus } from "./constants";
 import type {
   AdminOrderDetail,
@@ -11,15 +13,15 @@ import type {
   AdminOrderVisit,
 } from "./validators";
 
-import { batchGetById } from "../../lib/db";
+import { batchGetById, clampInt } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { charLength, normalizeTrimmed, truncateChars } from "../../lib/text";
 import { formatDisputeView } from "../../marketplace/model";
 import { closePaymentsForOrderTx } from "../../payments/model/payments";
 import {
   cancelPendingSettlementsTx,
+  findActiveRefundTx,
   formatRefundView,
-  hasActiveRefundTx,
   insertRefundWithOutRefundNo,
 } from "../../payments/model/refunds";
 import schema from "../../schema";
@@ -38,6 +40,9 @@ type OrderListFilters = {
 };
 
 const ADMIN_CANCEL_REASON_MAX_CHARS = 300;
+const ADMIN_LIST_DEFAULT_PAGE_SIZE = 20;
+const ADMIN_LIST_MAX_PAGE_SIZE = 100;
+const ADMIN_LIST_MAX_ROWS_READ = 1000;
 const CANCELLABLE_ADMIN_ORDER_STATUSES = new Set<OrderStatus>([
   "DISPUTED",
   "IN_SERVICE",
@@ -46,6 +51,31 @@ const CANCELLABLE_ADMIN_ORDER_STATUSES = new Set<OrderStatus>([
   "UNPAID",
 ]);
 const PAID_PAYMENT_STATUSES = new Set(["PAID", "PAID_LATE"]);
+
+export const clampAdminPaginationOpts = (
+  paginationOpts: PaginationOptions,
+): PaginationOptions => {
+  const numItems = clampInt(paginationOpts.numItems, {
+    defaultValue: ADMIN_LIST_DEFAULT_PAGE_SIZE,
+    max: ADMIN_LIST_MAX_PAGE_SIZE,
+    min: 1,
+  });
+  const maximumRowsRead =
+    paginationOpts.maximumRowsRead !== undefined &&
+    paginationOpts.maximumRowsRead > 0
+      ? clampInt(paginationOpts.maximumRowsRead, {
+          defaultValue: ADMIN_LIST_MAX_ROWS_READ,
+          max: ADMIN_LIST_MAX_ROWS_READ,
+          min: 1,
+        })
+      : ADMIN_LIST_MAX_ROWS_READ;
+
+  return {
+    ...paginationOpts,
+    maximumRowsRead,
+    numItems,
+  };
+};
 
 export const validateAdminCancelReason = (reason: string): string => {
   const trimmed = normalizeTrimmed(reason);
@@ -154,6 +184,54 @@ export const hydrateAdminOrders = async (
   });
 };
 
+export const hydrateAdminRefunds = async (
+  ctx: MutationCtx | QueryCtx,
+  refunds: readonly Doc<"refunds">[],
+): Promise<AdminRefundItem[]> => {
+  if (refunds.length === 0) {
+    return [];
+  }
+
+  const [ordersById, paymentsById, usersById] = await Promise.all([
+    batchGetById(
+      ctx.db,
+      "orders",
+      refunds.map((refund) => refund.orderId),
+    ),
+    batchGetById(
+      ctx.db,
+      "payments",
+      refunds.map((refund) => refund.paymentId),
+    ),
+    batchGetById(
+      ctx.db,
+      "users",
+      refunds.map((refund) => refund.requestedBy),
+    ),
+  ]);
+
+  return refunds.map((refund) => ({
+    _creationTime: refund._creationTime,
+    _id: refund._id,
+    amountFen: refund.amountFen,
+    lastError: refund.lastError,
+    orderId: refund.orderId,
+    orderStatus: ordersById.get(refund.orderId)?.status ?? null,
+    outRefundNo: refund.outRefundNo,
+    paymentId: refund.paymentId,
+    paymentStatus: paymentsById.get(refund.paymentId)?.status ?? null,
+    reason: refund.reason,
+    requestedBy: refund.requestedBy,
+    requesterName: usersById.get(refund.requestedBy)?.name ?? "",
+    reviewedBy: refund.reviewedBy,
+    ...(refund.source !== undefined ? { source: refund.source } : {}),
+    status: refund.status,
+    succeededAt: refund.succeededAt,
+    totalFen: refund.totalFen,
+    updatedAt: refund.updatedAt,
+  }));
+};
+
 export const hydrateAdminOrderDetail = async (
   ctx: MutationCtx | QueryCtx,
   order: Doc<"orders">,
@@ -164,7 +242,7 @@ export const hydrateAdminOrderDetail = async (
     student,
     payment,
     visitDocs,
-    messageDocs,
+    recentMessageDocs,
     latestRefund,
     latestDispute,
     settlementDoc,
@@ -179,15 +257,13 @@ export const hydrateAdminOrderDetail = async (
       .first(),
     ctx.db
       .query("taskVisits")
-      .withIndex("by_task_id_and_day_index", (q) =>
-        q.eq("taskId", order.taskId),
-      )
+      .withIndex("by_order_id_and_day_index", (q) => q.eq("orderId", order._id))
       .order("asc")
       .take(MAX_VISIT_DAYS),
     ctx.db
       .query("orderMessages")
       .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
-      .order("asc")
+      .order("desc")
       .take(MAX_ORDER_MESSAGES_LIMIT),
     ctx.db
       .query("refunds")
@@ -205,6 +281,7 @@ export const hydrateAdminOrderDetail = async (
       .first(),
   ]);
 
+  const messageDocs = recentMessageDocs.toReversed();
   const petId = order.petId ?? task?.petId ?? null;
   const ownerName = owner?.name ?? "";
   const studentName = student?.name ?? "";
@@ -299,14 +376,45 @@ export const hydrateAdminOrderDetail = async (
   };
 };
 
+const closeOpenDisputesForOrderTx = async (
+  ctx: MutationCtx,
+  params: {
+    actor: string;
+    now: number;
+    orderId: Id<"orders">;
+    reason: string;
+  },
+): Promise<void> => {
+  const resolution = truncateChars(
+    `运营取消订单并关闭争议：${params.reason}`,
+    ADMIN_CANCEL_REASON_MAX_CHARS,
+  );
+
+  for await (const dispute of ctx.db
+    .query("disputes")
+    .withIndex("by_order_id", (q) => q.eq("orderId", params.orderId))) {
+    if (dispute.status === "OPEN" || dispute.status === "UNDER_REVIEW") {
+      await ctx.db.patch("disputes", dispute._id, {
+        resolution,
+        resolvedAt: params.now,
+        resolvedBy: params.actor,
+        status: "CLOSED",
+      });
+    }
+  }
+};
+
 export const cancelOrderByAdminTx = async (
   ctx: MutationCtx,
   params: {
+    actor: string;
     now: number;
     orderId: Id<"orders">;
     reason: string;
   },
 ): Promise<{
+  closedOrderId: Id<"orders"> | null;
+  closedOutTradeNo: null | string;
   createdRefund: boolean;
   order: Doc<"orders">;
   reason: string;
@@ -323,11 +431,15 @@ export const cancelOrderByAdminTx = async (
   }
 
   const task = await ctx.db.get("tasks", order.taskId);
-
-  await releaseStudentSlotsTx(ctx, order._id);
+  const taskMatchesOrder = task !== null && task.orderId === order._id;
 
   if (order.status === "UNPAID") {
-    await closePaymentsForOrderTx(ctx, order._id, params.now);
+    await releaseStudentSlotsTx(ctx, order._id);
+    const closedOutTradeNo = await closePaymentsForOrderTx(
+      ctx,
+      order._id,
+      params.now,
+    );
 
     const orderPatch = {
       autoConfirmAt: null,
@@ -336,7 +448,7 @@ export const cancelOrderByAdminTx = async (
 
     await ctx.db.patch("orders", order._id, orderPatch);
 
-    if (task !== null) {
+    if (taskMatchesOrder) {
       await ctx.db.patch("tasks", task._id, {
         status: "CANCELLED",
       });
@@ -350,6 +462,8 @@ export const cancelOrderByAdminTx = async (
     }
 
     return {
+      closedOrderId: order._id,
+      closedOutTradeNo,
       createdRefund: false,
       order: {
         ...order,
@@ -363,6 +477,14 @@ export const cancelOrderByAdminTx = async (
     holdReason: "运营取消订单转退款",
     now: params.now,
     orderId: order._id,
+    rejectLockedMessage: "订单结算已进入打款或已完成，无法取消订单",
+  });
+  await releaseStudentSlotsTx(ctx, order._id);
+  await closeOpenDisputesForOrderTx(ctx, {
+    actor: params.actor,
+    now: params.now,
+    orderId: order._id,
+    reason,
   });
 
   let paidPayment: Doc<"payments"> | null = null;
@@ -377,7 +499,7 @@ export const cancelOrderByAdminTx = async (
     }
   }
 
-  const hasActiveRefund = await hasActiveRefundTx(ctx, order._id);
+  const activeRefund = await findActiveRefundTx(ctx, order._id);
 
   let createdRefund = false;
   let nextStatus: "CANCELLED" | "REFUNDING" = "CANCELLED";
@@ -385,7 +507,7 @@ export const cancelOrderByAdminTx = async (
   if (paidPayment !== null) {
     nextStatus = "REFUNDING";
 
-    if (!hasActiveRefund) {
+    if (activeRefund === null) {
       await insertRefundWithOutRefundNo(ctx, {
         amountFen: paidPayment.amountFen,
         now: params.now,
@@ -393,11 +515,21 @@ export const cancelOrderByAdminTx = async (
         paymentId: paidPayment._id,
         reason: truncateChars(`运营取消订单：${reason}`, 80),
         requestedBy: order.ownerId,
+        source: "ADMIN_CANCEL",
         totalFen: paidPayment.amountFen,
       });
       createdRefund = true;
+    } else if (
+      activeRefund.status !== "SUCCESS" &&
+      activeRefund.source !== "ADMIN_CANCEL" &&
+      activeRefund.source !== "LATE_PAYMENT"
+    ) {
+      await ctx.db.patch("refunds", activeRefund._id, {
+        source: "ADMIN_CANCEL",
+        updatedAt: params.now,
+      });
     }
-  } else if (hasActiveRefund) {
+  } else if (activeRefund !== null) {
     nextStatus = "REFUNDING";
   }
 
@@ -408,13 +540,15 @@ export const cancelOrderByAdminTx = async (
 
   await ctx.db.patch("orders", order._id, orderPatch);
 
-  if (task !== null) {
+  if (taskMatchesOrder) {
     await ctx.db.patch("tasks", task._id, {
       status: nextStatus,
     });
   }
 
   return {
+    closedOrderId: null,
+    closedOutTradeNo: null,
     createdRefund,
     order: {
       ...order,
@@ -451,6 +585,9 @@ export const buildOrdersStream = (
       order.serviceDate,
       order.ownerId,
       order.studentId,
+      order.ownerName ?? "",
+      order.studentName ?? "",
+      order.petName ?? "",
     ];
 
     if (
@@ -461,11 +598,21 @@ export const buildOrdersStream = (
       return true;
     }
 
+    const needsOwner = order.ownerName === undefined;
+    const needsStudent = order.studentName === undefined;
+    const needsPet = order.petName === undefined;
+
+    if (!needsOwner && !needsStudent && !needsPet) {
+      return false;
+    }
+
     const [task, owner, student, pet] = await Promise.all([
-      ctx.db.get("tasks", order.taskId),
-      ctx.db.get("users", order.ownerId),
-      ctx.db.get("users", order.studentId),
-      order.petId !== null
+      needsPet ? ctx.db.get("tasks", order.taskId) : Promise.resolve(null),
+      needsOwner ? ctx.db.get("users", order.ownerId) : Promise.resolve(null),
+      needsStudent
+        ? ctx.db.get("users", order.studentId)
+        : Promise.resolve(null),
+      needsPet && order.petId !== null
         ? ctx.db.get("pets", order.petId)
         : Promise.resolve(null),
     ]);

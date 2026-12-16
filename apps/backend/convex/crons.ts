@@ -60,4 +60,25 @@ crons.interval(
   {},
 );
 
+crons.cron(
+  "prune expired user sessions",
+  "13 * * * *",
+  internal.users.ops.pruneExpiredSessions,
+  { batchSize: 100 },
+);
+
+crons.cron(
+  "prune orphan uploads",
+  "37 */6 * * *",
+  internal.uploads.ops.pruneOrphanUploads,
+  { batchSize: 50 },
+);
+
+crons.cron(
+  "prune expired daily pet tips",
+  "43 19 * * *",
+  internal.dailyTips.ops.pruneExpiredDailyTips,
+  { batchSize: 100 },
+);
+
 export default crons;

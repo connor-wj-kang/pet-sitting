@@ -66,6 +66,7 @@ import {
   wechatWebhookHeadersValidator,
 } from "./node/types";
 
+const MISSING_TRANSFER_FAIL_GRACE_PERIOD_MS = 10 * 60 * 1000;
 const MISSING_WECHAT_TRANSFER_FAIL_REASON =
   "微信侧未查到该笔转账单，金额已退回可提现余额";
 const WECHAT_TRADE_FAILED_STATES = new Set(["CLOSED", "PAYERROR", "REVOKED"]);
@@ -93,16 +94,25 @@ const buildTransferResultArgs = (
     fallbackOutBillNo?: string;
     now: number;
     state: string;
+    strictVerify?: boolean;
     withdrawalId?: Id<"withdrawalRequests">;
   },
 ) => {
   const failReason =
     notice.failReason.trim() || (options.fallbackFailReason ?? "").trim();
   const outBillNo = notice.outBillNo || (options.fallbackOutBillNo ?? "");
+  const openId = notice.openId.trim();
+  const includeAmount =
+    options.strictVerify === true ||
+    options.state === "SUCCESS" ||
+    notice.amountFen !== 0;
+  const includeOpenId = options.strictVerify === true || openId.length > 0;
 
   return {
+    ...(includeAmount ? { amountFen: notice.amountFen } : {}),
     ...(failReason.length > 0 ? { failReason } : {}),
     now: options.now,
+    ...(includeOpenId ? { openId } : {}),
     ...(outBillNo.length > 0 ? { outBillNo } : {}),
     ...(notice.packageInfo.length > 0
       ? { packageInfo: notice.packageInfo }
@@ -121,6 +131,7 @@ const reconcileTransfer = async (
   ctx: ActionCtx,
   client: WeChatPayClient,
   params: {
+    allowFailOnNotFound: boolean;
     operationLabel?: string;
     outBillNo: string;
     status: string;
@@ -137,17 +148,24 @@ const reconcileTransfer = async (
       isWeChatTransferNotExistError(error) &&
       params.status === "PROCESSING"
     ) {
+      if (!params.allowFailOnNotFound) {
+        return null;
+      }
+
       try {
-        return await ctx.runMutation(
+        const result = await ctx.runMutation(
           internal.marketplace.ops.applyWithdrawalTransferResult,
           {
             failReason: MISSING_WECHAT_TRANSFER_FAIL_REASON,
+            notFoundGracePeriodMs: MISSING_TRANSFER_FAIL_GRACE_PERIOD_MS,
             now: Date.now(),
             outBillNo: params.outBillNo,
             state: "FAIL",
             withdrawalId: params.withdrawalId,
           },
         );
+
+        return result.status === params.status ? null : result;
       } catch (failError) {
         if (params.throwOnError) {
           throw failError;
@@ -229,13 +247,10 @@ const closePaymentOnWeChat = async (
 
     if (shouldQuery) {
       let notice: null | WeChatPaymentNotice = null;
-      let queryFailed = false;
 
       try {
         notice = await client.queryPayment(outTradeNo);
       } catch (queryError) {
-        queryFailed = true;
-
         if (options.queryOnCloseError !== "always") {
           console.error(
             "apply payment discovered while closing order:",
@@ -276,10 +291,19 @@ const closePaymentOnWeChat = async (
         }
       }
 
-      if (queryFailed && !isWeChatOrderNotExistError(closeError)) {
+      if (notice !== null) {
+        if (WECHAT_TRADE_FAILED_STATES.has(notice.tradeState)) {
+          return {
+            closed: false,
+            latePaymentApplied: false,
+            safeToExpire: true,
+          };
+        }
+
         console.warn(
-          "close wechat payment order failed:",
+          "wechat payment still open after close failure:",
           outTradeNo,
+          notice.tradeState,
           closeError,
         );
 
@@ -290,7 +314,30 @@ const closePaymentOnWeChat = async (
         };
       }
 
-      return { closed: false, latePaymentApplied: false, safeToExpire: true };
+      const closeConfirmsClosedOrMissing =
+        isWeChatOrderNotExistError(closeError) ||
+        (closeError instanceof WeChatPayApiError &&
+          closeError.isCode("ORDERCLOSED"));
+
+      if (closeConfirmsClosedOrMissing) {
+        return {
+          closed: false,
+          latePaymentApplied: false,
+          safeToExpire: true,
+        };
+      }
+
+      console.warn(
+        "close wechat payment order failed:",
+        outTradeNo,
+        closeError,
+      );
+
+      return {
+        closed: false,
+        latePaymentApplied: false,
+        safeToExpire: false,
+      };
     }
 
     console.warn("close wechat payment order failed:", outTradeNo, closeError);
@@ -344,6 +391,24 @@ const reconcileExpiredPaymentItem = async (
   }
 };
 
+const isDeterministicWeChatClientError = (
+  error: unknown,
+): error is WeChatPayApiError => {
+  return (
+    error instanceof WeChatPayApiError &&
+    error.statusCode >= 400 &&
+    error.statusCode < 500 &&
+    error.statusCode !== 409 &&
+    error.statusCode !== 429 &&
+    !error.isCode(
+      "ALREADY_EXISTS",
+      "FREQUENCY_LIMITED",
+      "REQUEST_BLOCKED",
+      "SYSTEM_ERROR",
+    )
+  );
+};
+
 const reconcileProcessingRefundItem = async (
   ctx: ActionCtx,
   client: null | WeChatPayClient,
@@ -387,11 +452,9 @@ const reconcileProcessingRefundItem = async (
     return { reconciled: false };
   }
 
-  const amountFen = notice.amountFen > 0 ? notice.amountFen : refund.amountFen;
-
   try {
     await ctx.runMutation(internal.payments.ops.applyRefundResult, {
-      amountFen,
+      amountFen: notice.amountFen,
       now: Date.now(),
       refundId: refund.refundId,
       status: notice.status,
@@ -422,6 +485,7 @@ const reconcileInFlightTransferItem = async (
   }
 
   const updated = await reconcileTransfer(ctx, client, {
+    allowFailOnNotFound: true,
     outBillNo: transfer.outBillNo,
     status: transfer.status,
     throwOnError: false,
@@ -466,11 +530,18 @@ export const createChallenge = internalAction({
       ? params.package.slice("prepay_id=".length)
       : params.package;
 
-    await ctx.runMutation(internal.payments.ops.markPaymentPrepared, {
-      now: Date.now(),
-      paymentId: attempt.paymentId,
-      prepayId,
-    });
+    const prepared = await ctx.runMutation(
+      internal.payments.ops.markPaymentPrepared,
+      {
+        now: Date.now(),
+        paymentId: attempt.paymentId,
+        prepayId,
+      },
+    );
+
+    if (!prepared) {
+      throw createAppError("CONFLICT", "支付单状态已变化，请刷新订单后重试");
+    }
 
     return {
       orderId: attempt.orderId,
@@ -573,11 +644,7 @@ export const approveRefund = internalAction({
         totalFen: started.refund.totalFen,
       });
     } catch (error) {
-      if (
-        error instanceof WeChatPayApiError &&
-        error.statusCode >= 400 &&
-        error.statusCode < 500
-      ) {
+      if (isDeterministicWeChatClientError(error)) {
         await ctx.runMutation(internal.payments.ops.failRefund, {
           errorMessage: error.message,
           id: args.refundId,
@@ -589,12 +656,10 @@ export const approveRefund = internalAction({
       return wrapWeChatError(error, "approveRefund");
     }
 
-    const amountFen =
-      notice.amountFen > 0 ? notice.amountFen : started.refund.amountFen;
     const status = notice.status.trim().toUpperCase() || "PROCESSING";
 
     return await ctx.runMutation(internal.payments.ops.applyRefundResult, {
-      amountFen,
+      amountFen: notice.amountFen,
       now: Date.now(),
       refundId: args.refundId,
       status,
@@ -636,12 +701,7 @@ export const approveWithdrawal = internalAction({
           : {}),
       });
     } catch (error) {
-      if (
-        error instanceof WeChatPayApiError &&
-        error.statusCode >= 400 &&
-        error.statusCode < 500 &&
-        !error.isCode("ALREADY_EXISTS", "FREQUENCY_LIMITED", "SYSTEM_ERROR")
-      ) {
+      if (isDeterministicWeChatClientError(error)) {
         await ctx.runMutation(
           internal.marketplace.ops.applyWithdrawalTransferResult,
           {
@@ -682,8 +742,11 @@ export const cancelWithdrawal = internalAction({
   },
   handler: async (ctx, args): Promise<WithdrawalRecordView> => {
     const client = requireConfiguredWeChatClient();
+    const trimmedReason = (args.reason ?? "").trim();
     const ref: {
       outBillNo: string;
+      previousNote: string;
+      previousTransferState: string;
       withdrawalId: typeof args.withdrawalId;
     } = await ctx.runMutation(
       internal.marketplace.ops.markWithdrawalCancelRequested,
@@ -700,6 +763,18 @@ export const cancelWithdrawal = internalAction({
     try {
       notice = await client.cancelTransfer(ref.outBillNo);
     } catch (error) {
+      if (isDeterministicWeChatClientError(error)) {
+        await ctx.runMutation(
+          internal.marketplace.ops.rollbackWithdrawalCancelRequest,
+          {
+            now: Date.now(),
+            previousNote: ref.previousNote,
+            previousTransferState: ref.previousTransferState,
+            withdrawalId: args.withdrawalId,
+          },
+        );
+      }
+
       return wrapWeChatError(error, "cancelWithdrawal");
     }
 
@@ -707,13 +782,19 @@ export const cancelWithdrawal = internalAction({
 
     return await ctx.runMutation(
       internal.marketplace.ops.applyWithdrawalTransferResult,
-      buildTransferResultArgs(notice, {
-        fallbackFailReason: args.reason,
-        fallbackOutBillNo: ref.outBillNo,
-        now: Date.now(),
-        state,
-        withdrawalId: args.withdrawalId,
-      }),
+      {
+        ...buildTransferResultArgs(notice, {
+          fallbackFailReason: args.reason,
+          fallbackOutBillNo: ref.outBillNo,
+          now: Date.now(),
+          state,
+          withdrawalId: args.withdrawalId,
+        }),
+        cancelAudit: {
+          actor: args.actor,
+          detail: trimmedReason || `撤销微信商家转账（单号 ${ref.outBillNo}）`,
+        },
+      },
     );
   },
   returns: withdrawalRecordViewValidator,
@@ -741,6 +822,7 @@ export const syncWithdrawal = internalAction({
 
     const client = requireConfiguredWeChatClient();
     const updated = await reconcileTransfer(ctx, client, {
+      allowFailOnNotFound: true,
       operationLabel: "syncWithdrawal",
       outBillNo: current.outBillNo,
       status: current.status,
@@ -775,6 +857,7 @@ export const syncWithdrawalForSitter = internalAction({
 
       if (client !== null) {
         const updated = await reconcileTransfer(ctx, client, {
+          allowFailOnNotFound: false,
           operationLabel: "syncWithdrawalForSitter",
           outBillNo: ref.outBillNo,
           status: ref.status,
@@ -829,6 +912,7 @@ export const handleTransferNotification = internalAction({
         buildTransferResultArgs(event.notice, {
           now: Date.now(),
           state: normalizedState,
+          strictVerify: true,
         }),
       );
 
@@ -926,21 +1010,10 @@ export const handleRefundNotification = internalAction({
     }
 
     try {
-      const refund = await ctx.runQuery(
-        internal.payments.ops.getRefundByOutRefundNo,
-        {
-          outRefundNo: event.notice.outRefundNo,
-        },
-      );
-
-      if (refund === null) {
-        throw new Error(`refund not found: ${event.notice.outRefundNo}`);
-      }
-
       await ctx.runMutation(internal.payments.ops.applyRefundResult, {
         amountFen: event.notice.amountFen,
         now: Date.now(),
-        refundId: refund.id,
+        outRefundNo: event.notice.outRefundNo,
         status: normalizedStatus,
         successAt: event.notice.successAt,
         wechatRefundId: event.notice.wechatRefundId,
@@ -1033,92 +1106,5 @@ export const reconcileInFlightTransfer = internalAction({
   },
   returns: v.object({
     reconciled: v.boolean(),
-  }),
-});
-
-export const runMaintenance = internalAction({
-  args: {
-    batchSize: v.optional(v.number()),
-  },
-  handler: async (
-    ctx,
-    args,
-  ): Promise<{
-    expiredCount: number;
-    latePaymentsApplied: number;
-    reconciledRefunds: number;
-    reconciledTransfers: number;
-  }> => {
-    const client = getOptionalWeChatClient();
-    const limit = args.batchSize ?? 50;
-    const now = Date.now();
-    let expiredCount = 0;
-    let latePaymentsApplied = 0;
-    let reconciledRefunds = 0;
-    let reconciledTransfers = 0;
-
-    const expiredCandidates = await ctx.runQuery(
-      internal.payments.ops.listExpiredPendingPayments,
-      {
-        limit,
-        now,
-      },
-    );
-
-    for (const candidate of expiredCandidates) {
-      const result = await reconcileExpiredPaymentItem(ctx, client, candidate);
-
-      if (result.expired) {
-        expiredCount += 1;
-      }
-
-      if (result.latePaymentApplied) {
-        latePaymentsApplied += 1;
-      }
-    }
-
-    if (client !== null) {
-      const [processingRefunds, inFlightTransfers] = await Promise.all([
-        ctx.runQuery(internal.payments.ops.listProcessingRefunds, {
-          limit,
-        }),
-        ctx.runQuery(internal.marketplace.ops.listInFlightWithdrawalTransfers, {
-          limit,
-        }),
-      ]);
-
-      for (const refund of processingRefunds) {
-        const result = await reconcileProcessingRefundItem(ctx, client, refund);
-
-        if (result.reconciled) {
-          reconciledRefunds += 1;
-        }
-      }
-
-      for (const transfer of inFlightTransfers) {
-        const result = await reconcileInFlightTransferItem(
-          ctx,
-          client,
-          transfer,
-        );
-
-        if (result.reconciled) {
-          reconciledTransfers += 1;
-        }
-      }
-    }
-
-    return {
-      expiredCount,
-      latePaymentsApplied,
-      reconciledRefunds,
-      reconciledTransfers,
-    };
-  },
-  returns: v.object({
-    expiredCount: v.number(),
-    latePaymentsApplied: v.number(),
-    reconciledRefunds: v.number(),
-    reconciledTransfers: v.number(),
   }),
 });

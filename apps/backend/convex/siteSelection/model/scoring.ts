@@ -25,36 +25,6 @@ export type SiteSelectionDashboard = Infer<
   typeof siteSelectionDashboardValidator
 >;
 
-export type SiteSelectionDistrictStat = Infer<
-  typeof siteSelectionDistrictStatValidator
->;
-
-export type SiteSelectionNearbyCampus = Infer<
-  typeof siteSelectionNearbyCampusValidator
->;
-
-export type SiteSelectionQuadrant = Infer<
-  typeof siteSelectionQuadrantValidator
->;
-
-export type SiteSelectionScenario = "BALANCED" | "FEEDING" | "WALKING";
-
-export type SiteSelectionWeights = {
-  consumerPower: number;
-  fulfillment: number;
-  petDemand: number;
-  promoEfficiency: number;
-  studentSupply: number;
-};
-
-export type SiteSelectionZoneMerged = Infer<
-  typeof siteSelectionZoneMergedValidator
->;
-
-export type SiteSelectionZoneScored = Infer<
-  typeof siteSelectionZoneScoredValidator
->;
-
 export type ValidatedOpsOverride = {
   competitorAvgPriceYuan: null | number;
   groundPromoEaseScore: null | number;
@@ -62,16 +32,40 @@ export type ValidatedOpsOverride = {
   socialHeatScore: null | number;
 };
 
+type SiteSelectionDistrictStat = Infer<
+  typeof siteSelectionDistrictStatValidator
+>;
+
+type SiteSelectionNearbyCampus = Infer<
+  typeof siteSelectionNearbyCampusValidator
+>;
+
+type SiteSelectionQuadrant = Infer<typeof siteSelectionQuadrantValidator>;
+
+type SiteSelectionScenario = "BALANCED" | "FEEDING" | "WALKING";
+
+type SiteSelectionWeights = {
+  consumerPower: number;
+  fulfillment: number;
+  petDemand: number;
+  promoEfficiency: number;
+  studentSupply: number;
+};
+
+type SiteSelectionZoneMerged = Infer<typeof siteSelectionZoneMergedValidator>;
+
+type SiteSelectionZoneScored = Infer<typeof siteSelectionZoneScoredValidator>;
+
 type StaticZoneGeoMetrics = ReturnType<typeof computeNearbyCampuses> & {
   geohash: string;
   lat: number;
   lng: number;
 };
 
-export const MAX_OPS_NOTE_CHARS = 500;
-export const WALK_BIKE_RADIUS_KM = 3;
+const MAX_OPS_NOTE_CHARS = 500;
+const WALK_BIKE_RADIUS_KM = 3;
 
-export const SITE_SELECTION_PRESET_WEIGHTS: Record<
+const SITE_SELECTION_PRESET_WEIGHTS: Record<
   SiteSelectionScenario,
   SiteSelectionWeights
 > = {
@@ -98,7 +92,7 @@ export const SITE_SELECTION_PRESET_WEIGHTS: Record<
   },
 };
 
-export const siteSelectionNearbyCampusValidator = v.object({
+const siteSelectionNearbyCampusValidator = v.object({
   campus: v.string(),
   distanceKm: v.number(),
   distanceTier: v.union(v.literal("SUBWAY_5KM"), v.literal("WALK_BIKE")),
@@ -107,14 +101,14 @@ export const siteSelectionNearbyCampusValidator = v.object({
   name: v.string(),
 });
 
-export const siteSelectionQuadrantValidator = v.union(
+const siteSelectionQuadrantValidator = v.union(
   v.literal("CAMPUS_RECRUITMENT"),
   v.literal("HOLD"),
   v.literal("PRIORITY_LAUNCH"),
   v.literal("SUBWAY_EXPANSION"),
 );
 
-export const siteSelectionDistrictStatValidator = v.object({
+const siteSelectionDistrictStatValidator = v.object({
   avgScore: v.number(),
   district: v.string(),
   priorityLaunchCount: v.number(),
@@ -142,7 +136,7 @@ const siteSelectionZoneMergedValidator = schema
     youngPopulationIndex: v.number(),
   });
 
-export const siteSelectionZoneScoredValidator =
+const siteSelectionZoneScoredValidator =
   siteSelectionZoneMergedValidator.extend({
     consumerPowerScore: v.number(),
     demandAxisScore: v.number(),
@@ -187,15 +181,16 @@ const clampScore = (value: number): number => {
   return Math.max(0, Math.min(100, value));
 };
 
-const normalizeMinMax = (values: readonly number[]): number[] => {
-  if (values.length === 0) {
-    return [];
-  }
+const createMinMaxScaler = <T>(
+  items: readonly T[],
+  select: (item: T) => number,
+): ((value: number) => number) => {
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
 
-  let min = values[0] ?? 0;
-  let max = values[0] ?? 0;
+  for (const item of items) {
+    const val = select(item);
 
-  for (const val of values) {
     if (val < min) {
       min = val;
     }
@@ -208,28 +203,28 @@ const normalizeMinMax = (values: readonly number[]): number[] => {
   const span = max - min;
 
   if (span <= 0) {
-    return values.map(() => 50);
+    return () => 50;
   }
 
-  return values.map((val) => ((val - min) / span) * 100);
+  return (val: number) => ((val - min) / span) * 100;
 };
 
 const computeMedian = (values: readonly number[]): number => {
-  if (values.length === 0) {
+  const sorted = values.slice().sort((left, right) => left - right);
+  const mid = Math.floor(sorted.length / 2);
+  const midVal = sorted[mid];
+
+  if (midVal === undefined) {
     return 50;
   }
 
-  const sorted = values.slice().sort((left, right) => left - right);
-  const mid = Math.floor(sorted.length / 2);
-
   if (sorted.length % 2 === 1) {
-    return sorted[mid] ?? 50;
+    return midVal;
   }
 
-  const leftVal = sorted[mid - 1] ?? 50;
-  const rightVal = sorted[mid] ?? 50;
+  const leftVal = sorted[mid - 1] ?? midVal;
 
-  return (leftVal + rightVal) / 2;
+  return (leftVal + midVal) / 2;
 };
 
 export const computeNearbyCampuses = (
@@ -307,18 +302,26 @@ const computeStaticZoneGeoMetrics = (
   };
 };
 
-const STATIC_ZONE_GEO_METRICS = new Map<string, StaticZoneGeoMetrics>(
-  BEIJING_PROMOTION_ZONES.map((zone) => [
-    zone.code,
-    computeStaticZoneGeoMetrics(zone),
-  ]),
-);
+let staticZoneGeoMetricsCache: Map<string, StaticZoneGeoMetrics> | null = null;
+
+const getStaticZoneGeoMetrics = (): Map<string, StaticZoneGeoMetrics> => {
+  if (staticZoneGeoMetricsCache === null) {
+    staticZoneGeoMetricsCache = new Map<string, StaticZoneGeoMetrics>(
+      BEIJING_PROMOTION_ZONES.map((zone) => [
+        zone.code,
+        computeStaticZoneGeoMetrics(zone),
+      ]),
+    );
+  }
+
+  return staticZoneGeoMetricsCache;
+};
 
 export const mergeZoneWithSnapshot = (
   catalogZone: BeijingZoneCatalogItem,
   snapshot: Doc<"siteSelectionSnapshots"> | null,
 ): SiteSelectionZoneMerged => {
-  const cached = STATIC_ZONE_GEO_METRICS.get(catalogZone.code);
+  const cached = getStaticZoneGeoMetrics().get(catalogZone.code);
   const geoMetrics =
     cached !== undefined &&
     cached.lat === catalogZone.lat &&
@@ -415,6 +418,17 @@ export const scoreSiteSelectionZones = (
   medians: { demandAxis: number; supplyAxis: number };
   zones: SiteSelectionZoneScored[];
 } => {
+  if (zones.length === 0) {
+    return {
+      districtStats: [],
+      medians: {
+        demandAxis: 50,
+        supplyAxis: 50,
+      },
+      zones: [],
+    };
+  }
+
   const weights = customWeights ?? SITE_SELECTION_PRESET_WEIGHTS[scenario];
   const weightSum =
     weights.petDemand +
@@ -424,28 +438,30 @@ export const scoreSiteSelectionZones = (
     weights.promoEfficiency;
   const safeWeightSum = weightSum > 0 ? weightSum : 100;
 
-  const hospitalNorm = normalizeMinMax(zones.map((z) => z.petHospitalCount));
-  const shopNorm = normalizeMinMax(zones.map((z) => z.petShopCount));
-  const parkNorm = normalizeMinMax(zones.map((z) => z.parkCount));
-  const residentialNorm = normalizeMinMax(zones.map((z) => z.residentialCount));
-  const officeNorm = normalizeMinMax(zones.map((z) => z.officeCount));
-  const subwayNorm = normalizeMinMax(zones.map((z) => z.subwayStationCount));
-  const supply5kmNorm = normalizeMinMax(
-    zones.map((z) => z.rawStudentSupply5km),
+  const scaleHospital = createMinMaxScaler(zones, (z) => z.petHospitalCount);
+  const scaleShop = createMinMaxScaler(zones, (z) => z.petShopCount);
+  const scalePark = createMinMaxScaler(zones, (z) => z.parkCount);
+  const scaleResidential = createMinMaxScaler(zones, (z) => z.residentialCount);
+  const scaleOffice = createMinMaxScaler(zones, (z) => z.officeCount);
+  const scaleSubway = createMinMaxScaler(zones, (z) => z.subwayStationCount);
+  const scaleSupply5km = createMinMaxScaler(
+    zones,
+    (z) => z.rawStudentSupply5km,
   );
-  const supply3kmNorm = normalizeMinMax(
-    zones.map((z) => z.rawStudentSupply3km),
+  const scaleSupply3km = createMinMaxScaler(
+    zones,
+    (z) => z.rawStudentSupply3km,
   );
 
-  const prelim = zones.map((zone, index) => {
-    const hScore = hospitalNorm[index] ?? 50;
-    const sScore = shopNorm[index] ?? 50;
-    const pScore = parkNorm[index] ?? 50;
-    const rScore = residentialNorm[index] ?? 50;
-    const oScore = officeNorm[index] ?? 50;
-    const subScore = subwayNorm[index] ?? 50;
-    const stu5 = supply5kmNorm[index] ?? 50;
-    const stu3 = supply3kmNorm[index] ?? 50;
+  const prelim = zones.map((zone) => {
+    const hScore = scaleHospital(zone.petHospitalCount);
+    const sScore = scaleShop(zone.petShopCount);
+    const pScore = scalePark(zone.parkCount);
+    const rScore = scaleResidential(zone.residentialCount);
+    const oScore = scaleOffice(zone.officeCount);
+    const subScore = scaleSubway(zone.subwayStationCount);
+    const stu5 = scaleSupply5km(zone.rawStudentSupply5km);
+    const stu3 = scaleSupply3km(zone.rawStudentSupply3km);
 
     let petDemandScore = 0.5 * hScore + 0.3 * sScore + 0.2 * pScore;
     let consumerPowerScore =
@@ -582,11 +598,11 @@ export const scoreSiteSelectionZones = (
       scoreSum: number;
       syncedCount: number;
       topZoneName: string;
-      topZoneScore: number;
       zoneCount: number;
     }
   >();
 
+  // INVARIANT: `scored` is already sorted descending by totalScore, so the first zone seen per district is its top zone.
   for (const zone of scored) {
     const current = districtAccumulator.get(zone.district);
 
@@ -596,7 +612,6 @@ export const scoreSiteSelectionZones = (
         scoreSum: zone.totalScore,
         syncedCount: zone.poiSource === "AMAP" ? 1 : 0,
         topZoneName: zone.name,
-        topZoneScore: zone.totalScore,
         zoneCount: 1,
       });
       continue;
@@ -611,11 +626,6 @@ export const scoreSiteSelectionZones = (
 
     if (zone.poiSource === "AMAP") {
       current.syncedCount += 1;
-    }
-
-    if (zone.totalScore > current.topZoneScore) {
-      current.topZoneScore = zone.totalScore;
-      current.topZoneName = zone.name;
     }
   }
 

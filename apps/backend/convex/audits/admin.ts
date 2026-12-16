@@ -6,7 +6,11 @@ import { v } from "convex/values";
 
 import { adminQuery } from "../lib/functions";
 import { auditActionValidator } from "../lib/validators";
-import { auditLogDocValidator, buildAuditsStream } from "./model";
+import {
+  auditLogDocValidator,
+  boundAuditsPaginationOpts,
+  buildAuditsStream,
+} from "./model";
 
 export const list = adminQuery({
   args: {
@@ -20,7 +24,7 @@ export const list = adminQuery({
       action: args.action,
       resourceType: args.resourceType,
       search: args.search,
-    }).paginate(args.paginationOpts);
+    }).paginate(boundAuditsPaginationOpts(args.paginationOpts));
   },
   returns: paginationResultValidator(auditLogDocValidator),
 });

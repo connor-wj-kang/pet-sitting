@@ -22,24 +22,31 @@ const ZHIPU_HTTP_TIMEOUT_MS = 35_000;
 
 const jsonObjectSchema = z.record(z.string(), z.unknown());
 
-const trimmedStringFieldSchema = z
+export const zhipuStringFieldSchema = z
   .union([z.string(), z.number().finite()])
-  .transform((value) => String(value).trim());
+  .transform((value) => String(value).trim())
+  .catch("");
 
 const zhipuChoiceSchema = z.object({
   message: z.object({
-    content: trimmedStringFieldSchema.catch(""),
+    content: zhipuStringFieldSchema,
   }),
 });
 
 const zhipuErrorSchema = z.object({
-  message: trimmedStringFieldSchema.catch(""),
+  message: zhipuStringFieldSchema,
 });
 
 const zhipuResponseSchema = z.object({
   choices: z.array(z.unknown()).catch([]),
   error: zhipuErrorSchema.optional().catch(undefined),
 });
+
+export const nonEmptyOr = (value: string, fallback: string): string => {
+  const trimmed = value.trim();
+
+  return trimmed.length > 0 ? trimmed : fallback;
+};
 
 export const isZhipuAiConfigured = (): boolean => {
   return (env.ZHIPU_API_KEY ?? "").trim().length > 0;
@@ -98,21 +105,6 @@ export const extractModelJson = (raw: string): Record<string, unknown> => {
   }
 
   return parsed.data;
-};
-
-export const readZhipuStringField = (
-  record: Record<string, unknown>,
-  keys: readonly string[],
-): string => {
-  for (const key of keys) {
-    const parsed = trimmedStringFieldSchema.safeParse(record[key]);
-
-    if (parsed.success) {
-      return parsed.data;
-    }
-  }
-
-  return "";
 };
 
 export const callZhipuChat = async (

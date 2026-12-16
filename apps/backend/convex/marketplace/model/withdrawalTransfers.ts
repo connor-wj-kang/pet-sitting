@@ -12,7 +12,7 @@ import { batchGetById, clampInt, getDocByRawIdOrThrow } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { normalizeTrimmed, truncateChars } from "../../lib/text";
 import { getVerifiedIdentityRealNameForUser } from "../../verifications/model";
-import { hasOpenDisputeForOrder } from "./disputes";
+import { hasOpenDisputeForOrder } from "./disputeChecks";
 import { markOrderSettledTx } from "./settlements";
 import {
   assertSettlementAccountingInvariants,
@@ -78,23 +78,52 @@ export const makeWithdrawalOutBillNo = (
   return `W${tsPart}${cleanId}`;
 };
 
+const validateWithdrawalAmountConservation = (
+  withdrawal: Doc<"withdrawalRequests">,
+  settlementTotalFen: number,
+): void => {
+  const validAmounts =
+    Number.isInteger(withdrawal.amountFen) &&
+    withdrawal.amountFen > 0 &&
+    Number.isInteger(withdrawal.feeFen) &&
+    withdrawal.feeFen >= 0 &&
+    Number.isInteger(withdrawal.netAmountFen) &&
+    withdrawal.netAmountFen > 0 &&
+    withdrawal.netAmountFen === withdrawal.amountFen - withdrawal.feeFen;
+
+  if (!validAmounts || settlementTotalFen !== withdrawal.amountFen) {
+    throw createAppError("CONFLICT", "提现金额与关联结算单金额守恒校验失败");
+  }
+};
+
 const validateWithdrawalSettlementsForPayout = async (
   ctx: MutationCtx,
   withdrawal: Doc<"withdrawalRequests">,
 ): Promise<Doc<"settlementRecords">[]> => {
+  if (withdrawal.settlementIds.length === 0) {
+    throw createAppError("CONFLICT", "提现申请未关联有效结算单，无法通过提现");
+  }
+
+  const uniqueIds = new Set(withdrawal.settlementIds);
+
+  if (uniqueIds.size !== withdrawal.settlementIds.length) {
+    throw createAppError("CONFLICT", "关联结算单存在重复记录，无法通过提现");
+  }
+
   const settlementsById = await batchGetById(
     ctx.db,
     "settlementRecords",
     withdrawal.settlementIds,
   );
   const matched: Doc<"settlementRecords">[] = [];
+  let settlementTotalFen = 0;
 
-  for (const settlement of settlementsById.values()) {
-    if (settlement.withdrawalId !== withdrawal._id) {
-      continue;
-    }
+  for (const settlementId of withdrawal.settlementIds) {
+    const settlement = settlementsById.get(settlementId);
 
     if (
+      settlement === undefined ||
+      settlement.withdrawalId !== withdrawal._id ||
       settlement.status !== "PROCESSING" ||
       settlement.sitterId !== withdrawal.sitterId
     ) {
@@ -102,8 +131,11 @@ const validateWithdrawalSettlementsForPayout = async (
     }
 
     assertSettlementAccountingInvariants(settlement);
+    settlementTotalFen += settlement.sitterPayoutFen;
     matched.push(settlement);
   }
+
+  validateWithdrawalAmountConservation(withdrawal, settlementTotalFen);
 
   const openDisputeFlags = await Promise.all(
     matched.map(
@@ -141,6 +173,102 @@ const settleWithdrawalSettlementsTx = async (
     });
     await markOrderSettledTx(ctx, settlement.orderId, settlement.taskId);
   }
+};
+
+const settleConfirmedWithdrawalSettlementsTx = async (
+  ctx: MutationCtx,
+  params: {
+    channelOrderId: string;
+    now: number;
+    withdrawal: Doc<"withdrawalRequests">;
+  },
+): Promise<null | string> => {
+  const { withdrawal } = params;
+  const anomalies: string[] = [];
+
+  if (withdrawal.settlementIds.length === 0) {
+    anomalies.push("提现单缺少关联结算单");
+  }
+
+  const uniqueIds = [...new Set(withdrawal.settlementIds)];
+
+  if (uniqueIds.length !== withdrawal.settlementIds.length) {
+    anomalies.push("提现单包含重复结算单ID");
+  }
+
+  const settlementsById = await batchGetById(
+    ctx.db,
+    "settlementRecords",
+    uniqueIds,
+  );
+  let matchedTotalFen = 0;
+
+  for (const settlementId of uniqueIds) {
+    const settlement = settlementsById.get(settlementId);
+
+    if (settlement === undefined) {
+      anomalies.push(`结算单缺失:${settlementId}`);
+      continue;
+    }
+
+    if (
+      settlement.withdrawalId !== withdrawal._id ||
+      settlement.sitterId !== withdrawal.sitterId
+    ) {
+      anomalies.push(`结算单归属不匹配:${settlement._id}`);
+      continue;
+    }
+
+    if (settlement.status === "SETTLED") {
+      matchedTotalFen += settlement.sitterPayoutFen;
+      continue;
+    }
+
+    if (settlement.status !== "PROCESSING") {
+      anomalies.push(`结算单状态异常(${settlement.status}):${settlement._id}`);
+      continue;
+    }
+
+    matchedTotalFen += settlement.sitterPayoutFen;
+
+    if (await hasOpenDisputeForOrder(ctx, settlement.orderId)) {
+      anomalies.push(`放款成功但订单存在未结案争议:${settlement.orderId}`);
+    }
+
+    await ctx.db.patch("settlementRecords", settlement._id, {
+      channelOrderId: params.channelOrderId,
+      settledAt: params.now,
+      status: "SETTLED",
+      updatedAt: params.now,
+    });
+    await markOrderSettledTx(ctx, settlement.orderId, settlement.taskId);
+  }
+
+  if (
+    withdrawal.netAmountFen !== withdrawal.amountFen - withdrawal.feeFen ||
+    matchedTotalFen !== withdrawal.amountFen
+  ) {
+    anomalies.push(
+      `金额守恒异常(settlementSum=${String(matchedTotalFen)},amount=${String(withdrawal.amountFen)},fee=${String(withdrawal.feeFen)},net=${String(withdrawal.netAmountFen)})`,
+    );
+  }
+
+  if (anomalies.length === 0) {
+    return null;
+  }
+
+  const summary = truncateChars(
+    anomalies.join("; "),
+    MAX_TRANSFER_FAIL_REASON_CHARS,
+  );
+
+  console.error("withdrawal PAID settlement reconciliation anomaly:", {
+    anomaly: summary,
+    channelOrderId: params.channelOrderId,
+    withdrawalId: withdrawal._id,
+  });
+
+  return summary;
 };
 
 export const startWithdrawalTransferTx = async (
@@ -207,6 +335,7 @@ export const startWithdrawalTransferTx = async (
   const nextNote = trimmedNote.length > 0 ? trimmedNote : withdrawal.note;
 
   await ctx.db.patch("withdrawalRequests", withdrawal._id, {
+    nextReconcileAt: 0,
     note: nextNote,
     outBillNo,
     reviewedBy: params.actor,
@@ -237,8 +366,15 @@ export const startWithdrawalTransferTx = async (
 export const applyWithdrawalTransferResultTx = async (
   ctx: MutationCtx,
   params: {
+    amountFen?: number;
+    cancelAudit?: {
+      actor: string;
+      detail: string;
+    };
     failReason?: string;
+    notFoundGracePeriodMs?: number;
     now: number;
+    openId?: string;
     outBillNo?: string;
     packageInfo?: string;
     state: string;
@@ -268,14 +404,72 @@ export const applyWithdrawalTransferResultTx = async (
     throw createAppError("NOT_FOUND", "提现申请不存在");
   }
 
+  const normalizedState = params.state.trim().toUpperCase();
+
+  if (
+    (normalizedState === "SUCCESS" && params.amountFen === undefined) ||
+    (params.amountFen !== undefined &&
+      params.amountFen !== withdrawal.netAmountFen)
+  ) {
+    throw createAppError("VALIDATION_ERROR", "微信转账金额与提现净额不一致");
+  }
+
+  if (params.openId !== undefined) {
+    const sitter = await ctx.db.get("users", withdrawal.sitterId);
+    const expectedOpenId = (sitter?.openId ?? "").trim();
+    const incomingOpenId = params.openId.trim();
+
+    if (
+      incomingOpenId.length === 0 ||
+      expectedOpenId.length === 0 ||
+      incomingOpenId !== expectedOpenId
+    ) {
+      throw createAppError(
+        "VALIDATION_ERROR",
+        "微信转账收款人与提现宠护师不一致",
+      );
+    }
+  }
+
   if (TERMINAL_WITHDRAWAL_STATUSES.has(withdrawal.status)) {
+    if (
+      withdrawal.status !== "PAID" &&
+      (normalizedState === "SUCCESS" || normalizedState === "WAIT_USER_CONFIRM")
+    ) {
+      console.error(
+        "withdrawal transfer conflict: received active/success WeChat state for non-PAID terminal withdrawal",
+        {
+          currentStatus: withdrawal.status,
+          incomingState: normalizedState,
+          outBillNo: withdrawal.outBillNo ?? params.outBillNo ?? "",
+          transferBillNo: params.transferBillNo ?? "",
+          withdrawalId: withdrawal._id,
+        },
+      );
+      throw createAppError(
+        "CONFLICT",
+        `提现单已处于终态 ${withdrawal.status}，却收到微信 ${normalizedState} 状态，请立即人工核对防重复打款`,
+      );
+    }
+
     return {
       notifyEvent: null,
       withdrawal,
     };
   }
 
-  const normalizedState = params.state.trim().toUpperCase();
+  const recordCancelAuditIfPresent = async (): Promise<void> => {
+    if (params.cancelAudit !== undefined) {
+      await recordAuditLog(ctx, {
+        action: "WITHDRAWAL_CANCEL",
+        actor: params.cancelAudit.actor,
+        detail: params.cancelAudit.detail,
+        resourceId: withdrawal._id,
+        resourceType: "withdrawal",
+      });
+    }
+  };
+
   const transferBillNo =
     normalizeTrimmed(params.transferBillNo) ||
     (withdrawal.wechatTransferBillNo ?? "").trim();
@@ -285,7 +479,7 @@ export const applyWithdrawalTransferResultTx = async (
     (withdrawal.outBillNo ?? "").trim();
 
   if (normalizedState === "SUCCESS") {
-    await settleWithdrawalSettlementsTx(ctx, {
+    const anomaly = await settleConfirmedWithdrawalSettlementsTx(ctx, {
       channelOrderId: resolvedChannelOrderId,
       now: params.now,
       withdrawal,
@@ -293,8 +487,10 @@ export const applyWithdrawalTransferResultTx = async (
 
     const patch = {
       channelOrderId: resolvedChannelOrderId,
+      nextReconcileAt: undefined,
       packageInfo: "",
       processedAt: params.now,
+      ...(anomaly !== null ? { reconciliationAnomaly: anomaly } : {}),
       status: "PAID" as const,
       transferFailReason: "",
       transferState: "SUCCESS",
@@ -320,6 +516,9 @@ export const applyWithdrawalTransferResultTx = async (
       (withdrawal.packageInfo ?? "").trim();
     const patch = {
       channelOrderId: resolvedChannelOrderId,
+      ...(withdrawal.nextReconcileAt === undefined
+        ? { nextReconcileAt: 0 }
+        : {}),
       packageInfo: nextPackageInfo,
       status: "WAIT_USER_CONFIRM" as const,
       transferFailReason: "",
@@ -342,6 +541,9 @@ export const applyWithdrawalTransferResultTx = async (
   if (IN_FLIGHT_TRANSFER_STATES.has(normalizedState)) {
     const patch = {
       channelOrderId: resolvedChannelOrderId,
+      ...(withdrawal.nextReconcileAt === undefined
+        ? { nextReconcileAt: 0 }
+        : {}),
       status: "PROCESSING" as const,
       transferState: normalizedState,
       updatedAt: params.now,
@@ -349,6 +551,7 @@ export const applyWithdrawalTransferResultTx = async (
     };
 
     await ctx.db.patch("withdrawalRequests", withdrawal._id, patch);
+    await recordCancelAuditIfPresent();
 
     return {
       notifyEvent: null,
@@ -360,6 +563,18 @@ export const applyWithdrawalTransferResultTx = async (
   }
 
   if (normalizedState === "FAIL" || normalizedState === "CANCELLED") {
+    if (
+      normalizedState === "FAIL" &&
+      params.notFoundGracePeriodMs !== undefined &&
+      (withdrawal.status !== "PROCESSING" ||
+        params.now - withdrawal.updatedAt < params.notFoundGracePeriodMs)
+    ) {
+      return {
+        notifyEvent: null,
+        withdrawal,
+      };
+    }
+
     const isCancelled = normalizedState === "CANCELLED";
     const failReason = formatTransferFailReason(
       params.failReason,
@@ -369,6 +584,7 @@ export const applyWithdrawalTransferResultTx = async (
     );
     const patch = {
       channelOrderId: resolvedChannelOrderId,
+      nextReconcileAt: undefined,
       packageInfo: "",
       processedAt: params.now,
       status: isCancelled ? ("CANCELLED" as const) : ("FAILED" as const),
@@ -380,6 +596,7 @@ export const applyWithdrawalTransferResultTx = async (
 
     await ctx.db.patch("withdrawalRequests", withdrawal._id, patch);
     await releaseWithdrawalSettlementsTx(ctx, withdrawal._id, params.now);
+    await recordCancelAuditIfPresent();
 
     return {
       notifyEvent: isCancelled ? "WITHDRAWAL_CANCELLED" : "WITHDRAWAL_FAILED",
@@ -403,6 +620,8 @@ export const markWithdrawalCancelRequestedTx = async (
   },
 ): Promise<{
   outBillNo: string;
+  previousNote: string;
+  previousTransferState: string;
   withdrawalId: Id<"withdrawalRequests">;
 }> => {
   const trimmedReason = validateOptionalNote(params.reason);
@@ -431,24 +650,53 @@ export const markWithdrawalCancelRequestedTx = async (
     throw createAppError("CONFLICT", "缺少商户转账单号，无法撤销");
   }
 
+  const previousNote = withdrawal.note;
+  const previousTransferState = withdrawal.transferState ?? "";
+
   await ctx.db.patch("withdrawalRequests", withdrawal._id, {
     note: trimmedReason.length > 0 ? trimmedReason : withdrawal.note,
     transferState: "CANCELING",
     updatedAt: params.now,
   });
 
-  await recordAuditLog(ctx, {
-    action: "WITHDRAWAL_CANCEL",
-    actor: params.actor,
-    detail: trimmedReason || `撤销微信商家转账（单号 ${outBillNo}）`,
-    resourceId: withdrawal._id,
-    resourceType: "withdrawal",
-  });
-
   return {
     outBillNo,
+    previousNote,
+    previousTransferState,
     withdrawalId: withdrawal._id,
   };
+};
+
+export const rollbackWithdrawalCancelRequestTx = async (
+  ctx: MutationCtx,
+  params: {
+    now: number;
+    previousNote: string;
+    previousTransferState: string;
+    withdrawalId: Id<"withdrawalRequests">;
+  },
+): Promise<boolean> => {
+  const withdrawal = await ctx.db.get(
+    "withdrawalRequests",
+    params.withdrawalId,
+  );
+
+  if (
+    withdrawal === null ||
+    (withdrawal.status !== "WAIT_USER_CONFIRM" &&
+      withdrawal.status !== "PROCESSING") ||
+    withdrawal.transferState !== "CANCELING"
+  ) {
+    return false;
+  }
+
+  await ctx.db.patch("withdrawalRequests", withdrawal._id, {
+    note: params.previousNote,
+    transferState: params.previousTransferState,
+    updatedAt: params.now,
+  });
+
+  return true;
 };
 
 export const approveWithdrawalInTestModeTx = async (
@@ -488,6 +736,7 @@ export const approveWithdrawalInTestModeTx = async (
 
   const patch = {
     channelOrderId: resolvedChannelOrderId,
+    nextReconcileAt: undefined,
     note: nextNote,
     outBillNo,
     packageInfo: "",
@@ -520,6 +769,7 @@ export const listInFlightWithdrawalTransfersQuery = async (
   ctx: QueryCtx,
   params: {
     limit: number;
+    now: number;
   },
 ): Promise<InFlightWithdrawalTransfer[]> => {
   const clampedLimit = clampInt(params.limit, {
@@ -527,41 +777,100 @@ export const listInFlightWithdrawalTransfersQuery = async (
     max: 100,
     min: 1,
   });
-  const [processingDocs, waitConfirmDocs] = await Promise.all([
-    ctx.db
-      .query("withdrawalRequests")
-      .withIndex("by_status", (q) => q.eq("status", "PROCESSING"))
-      .order("asc")
-      .take(clampedLimit),
-    ctx.db
-      .query("withdrawalRequests")
-      .withIndex("by_status", (q) => q.eq("status", "WAIT_USER_CONFIRM"))
-      .order("asc")
-      .take(clampedLimit),
-  ]);
+  const maxScan = Math.max(clampedLimit * 4, 200);
+  const results: InFlightWithdrawalTransfer[] = [];
+  const seenIds = new Set<Id<"withdrawalRequests">>();
 
-  const candidates: InFlightWithdrawalTransfer[] = [];
+  const tryPush = (doc: Doc<"withdrawalRequests">): boolean => {
+    if (seenIds.has(doc._id)) {
+      return false;
+    }
 
-  for (const doc of [...processingDocs, ...waitConfirmDocs]) {
-    if (candidates.length >= clampedLimit) {
-      break;
+    if (doc.status !== "PROCESSING" && doc.status !== "WAIT_USER_CONFIRM") {
+      return false;
     }
 
     const outBillNo = (doc.outBillNo ?? "").trim();
 
     if (outBillNo.length === 0) {
-      continue;
+      return false;
     }
 
-    candidates.push({
+    seenIds.add(doc._id);
+    results.push({
       amountFen: doc.netAmountFen,
       outBillNo,
       status: doc.status,
       withdrawalId: doc._id,
     });
+
+    return true;
+  };
+
+  let scanned = 0;
+
+  for await (const doc of ctx.db
+    .query("withdrawalRequests")
+    .withIndex("by_next_reconcile_at", (q) =>
+      q.gte("nextReconcileAt", 0).lte("nextReconcileAt", params.now),
+    )
+    .order("asc")) {
+    scanned += 1;
+    tryPush(doc);
+
+    if (results.length >= clampedLimit || scanned >= maxScan) {
+      break;
+    }
   }
 
-  return candidates;
+  if (results.length < clampedLimit) {
+    const remaining = clampedLimit - results.length;
+    const collectLegacyForStatus = async (
+      status: "PROCESSING" | "WAIT_USER_CONFIRM",
+    ): Promise<Doc<"withdrawalRequests">[]> => {
+      const legacyDocs: Doc<"withdrawalRequests">[] = [];
+      let legacyScanned = 0;
+
+      for await (const doc of ctx.db
+        .query("withdrawalRequests")
+        .withIndex("by_status", (q) => q.eq("status", status))
+        .order("asc")) {
+        legacyScanned += 1;
+
+        if (
+          doc.nextReconcileAt === undefined &&
+          !seenIds.has(doc._id) &&
+          (doc.outBillNo ?? "").trim().length > 0
+        ) {
+          legacyDocs.push(doc);
+        }
+
+        if (legacyDocs.length >= remaining || legacyScanned >= maxScan) {
+          break;
+        }
+      }
+
+      return legacyDocs;
+    };
+
+    const [legacyProcessing, legacyWaitConfirm] = await Promise.all([
+      collectLegacyForStatus("PROCESSING"),
+      collectLegacyForStatus("WAIT_USER_CONFIRM"),
+    ]);
+    const legacyCombined = [...legacyProcessing, ...legacyWaitConfirm].sort(
+      (a, b) => a._creationTime - b._creationTime,
+    );
+
+    for (const doc of legacyCombined) {
+      if (results.length >= clampedLimit) {
+        break;
+      }
+
+      tryPush(doc);
+    }
+  }
+
+  return results;
 };
 
 export const getWithdrawalForSitterSyncQuery = async (

@@ -9,6 +9,7 @@ import { createAppError } from "../lib/errors";
 import { adminMutation, adminQuery } from "../lib/functions";
 import {
   adminUserItemValidator,
+  boundUsersPaginationOpts,
   buildUsersStream,
   computeSitterLocationIndexFields,
   getUserOrThrow,
@@ -28,7 +29,7 @@ export const list = adminQuery({
     const result = await buildUsersStream(ctx, {
       search: args.search,
       status: args.status,
-    }).paginate(args.paginationOpts);
+    }).paginate(boundUsersPaginationOpts(args.paginationOpts));
 
     const page = await Promise.all(
       result.page.map((user) => hydrateAdminUser(ctx, user)),
@@ -68,56 +69,30 @@ export const updateStatus = adminMutation({
     const validatedReason = validateDisableReason(args.status, args.reason);
     const existing = await getUserOrThrow(ctx, args.id);
     const now = Date.now();
-
-    if (args.status === "DISABLED") {
-      const patch = {
-        ...computeSitterLocationIndexFields({
-          ...existing,
-          accountStatus: "DISABLED",
-        }),
-        accountStatus: "DISABLED" as const,
-        disabledAt: now,
-        disabledReason: validatedReason,
-        updatedAt: now,
-      };
-
-      await ctx.db.patch("users", existing._id, patch);
-
-      for await (const session of ctx.db
-        .query("userSessions")
-        .withIndex("by_user_id", (q) => q.eq("userId", existing._id))) {
-        await ctx.db.delete("userSessions", session._id);
-      }
-
-      await recordAuditLog(ctx, {
-        action: "USER_DISABLED",
-        actor: ctx.admin.actor,
-        detail: validatedReason,
-        resourceId: existing._id,
-        resourceType: "user",
-      });
-
-      return await hydrateAdminUser(ctx, {
-        ...existing,
-        ...patch,
-      });
-    }
-
+    const isDisabling = args.status === "DISABLED";
     const patch = {
       ...computeSitterLocationIndexFields({
         ...existing,
-        accountStatus: "ACTIVE",
+        accountStatus: args.status,
       }),
-      accountStatus: "ACTIVE" as const,
-      disabledAt: null,
-      disabledReason: "",
+      accountStatus: args.status,
+      disabledAt: isDisabling ? now : null,
+      disabledReason: isDisabling ? validatedReason : "",
       updatedAt: now,
     };
 
     await ctx.db.patch("users", existing._id, patch);
 
+    if (isDisabling) {
+      for await (const session of ctx.db
+        .query("userSessions")
+        .withIndex("by_user_id", (q) => q.eq("userId", existing._id))) {
+        await ctx.db.delete("userSessions", session._id);
+      }
+    }
+
     await recordAuditLog(ctx, {
-      action: "USER_ENABLED",
+      action: isDisabling ? "USER_DISABLED" : "USER_ENABLED",
       actor: ctx.admin.actor,
       detail: validatedReason,
       resourceId: existing._id,
@@ -183,6 +158,10 @@ export const updateRole = adminMutation({
     const existing = await getUserOrThrow(ctx, args.id);
     const now = Date.now();
     const patch = {
+      ...computeSitterLocationIndexFields({
+        ...existing,
+        isSitter: args.isSitter,
+      }),
       isSitter: args.isSitter,
       primaryRole: args.primaryRole,
       ...(args.isSitter

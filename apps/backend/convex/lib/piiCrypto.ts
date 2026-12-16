@@ -1,7 +1,7 @@
 import { decodeBase64 as decodeBase64Raw } from "hono/utils/encode";
 
 import { env } from "../_generated/server";
-import { bytesToHex, encodeUtf8, hmacSha256Bytes } from "./crypto";
+import { bytesToHex, encodeUtf8, hmacSha256Bytes, sha256Hex } from "./crypto";
 import { createAppError } from "./errors";
 import { bytesToBase64Url } from "./session";
 
@@ -22,8 +22,12 @@ const TEXT_DECODER = new TextDecoder();
 
 let cachedKeySet: null | {
   cacheKey: string;
-  promise: Promise<PiiKeySet>;
+  keySet: PiiKeySet;
 } = null;
+
+const isTestModeEnabled = (): boolean => {
+  return (env.IS_TEST ?? "").trim().toLowerCase() === "true";
+};
 
 const decodeBase64 = (raw: string): null | Uint8Array<ArrayBuffer> => {
   if (raw.length === 0 || !BASE64_PATTERN.test(raw)) {
@@ -41,7 +45,9 @@ const decodeBase64 = (raw: string): null | Uint8Array<ArrayBuffer> => {
 
   try {
     return decodeBase64Raw(padded);
-  } catch {
+  } catch (error: unknown) {
+    console.error("Failed to decode base64 PII payload:", error);
+
     return null;
   }
 };
@@ -130,23 +136,38 @@ export const getConfiguredPiiKeySet = async (): Promise<null | PiiKeySet> => {
   const cacheKey = `${encryptionKey}\0${lookupKey}`;
 
   if (cachedKeySet?.cacheKey === cacheKey) {
-    return await cachedKeySet.promise;
+    return cachedKeySet.keySet;
   }
 
-  const promise = createPiiKeySet(encryptionKey, lookupKey).catch(
-    (error: unknown) => {
-      if (cachedKeySet?.cacheKey === cacheKey) {
-        cachedKeySet = null;
-      }
+  cachedKeySet = null;
 
-      throw error;
-    },
-  );
+  try {
+    const keySet = await createPiiKeySet(encryptionKey, lookupKey);
 
-  cachedKeySet = { cacheKey, promise };
+    cachedKeySet = { cacheKey, keySet };
 
-  return await promise;
+    return keySet;
+  } catch (error: unknown) {
+    console.error("Failed to initialize PII key set:", error);
+
+    throw error;
+  }
 };
+
+export const requireConfiguredPiiKeySet =
+  async (): Promise<null | PiiKeySet> => {
+    const keySet = await getConfiguredPiiKeySet();
+
+    if (keySet !== null) {
+      return keySet;
+    }
+
+    if (isTestModeEnabled()) {
+      return null;
+    }
+
+    throw createAppError("INTERNAL_ERROR", "PII 加密密钥未配置");
+  };
 
 export const encryptPii = async (
   scope: string,
@@ -179,6 +200,26 @@ export const encryptPii = async (
   payload.set(sealedBytes, nonce.byteLength);
 
   return `${ENCRYPTED_PREFIX}${bytesToBase64Url(payload)}`;
+};
+
+export const encryptPiiValue = async (
+  scope: string,
+  value: string,
+  keySet: null | PiiKeySet,
+): Promise<string> => {
+  if (value.length === 0) {
+    return "";
+  }
+
+  if (keySet !== null) {
+    return await encryptPii(scope, value, keySet);
+  }
+
+  if (isTestModeEnabled()) {
+    return value;
+  }
+
+  throw createAppError("INTERNAL_ERROR", "PII 加密密钥未配置");
 };
 
 export const decryptPii = async (
@@ -218,7 +259,9 @@ export const decryptPii = async (
     );
 
     return TEXT_DECODER.decode(decryptedBuffer);
-  } catch {
+  } catch (error: unknown) {
+    console.error("Failed to decrypt PII payload:", error);
+
     throw createAppError("INTERNAL_ERROR", "PII 解密失败");
   }
 };
@@ -241,4 +284,20 @@ export const lookupPii = async (
   const signature = await crypto.subtle.sign("HMAC", keySet.hmacKey, message);
 
   return bytesToHex(new Uint8Array(signature));
+};
+
+export const computePiiLookupHash = async (
+  scope: string,
+  normalized: string,
+  keySet: null | PiiKeySet,
+): Promise<string> => {
+  if (keySet !== null) {
+    return await lookupPii(scope, normalized, keySet);
+  }
+
+  if (isTestModeEnabled()) {
+    return await sha256Hex(`${scope}\0${normalized}`);
+  }
+
+  throw createAppError("INTERNAL_ERROR", "PII 加密密钥未配置");
 };

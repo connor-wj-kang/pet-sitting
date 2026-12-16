@@ -114,7 +114,27 @@ describe("migrated admin domains (local backend)", () => {
     const legalHttpResponse = await fetch(`${siteUrl}/v1/legal/user-agreement`);
 
     expect(legalHttpResponse.status).toBe(200);
-    expect(await legalHttpResponse.json()).toEqual({ data: savedAgreement });
+    expect(legalHttpResponse.headers.get("cache-control")).toBe(
+      "public, max-age=300",
+    );
+    expect(legalHttpResponse.headers.get("etag")).toBe(
+      `"${savedAgreement.contentHash}"`,
+    );
+
+    expect(await legalHttpResponse.json()).toEqual({
+      data: {
+        content: savedAgreement.content,
+        contentHash: savedAgreement.contentHash,
+        docKey: savedAgreement.docKey,
+        effectiveDate: savedAgreement.effectiveDate,
+        operatorName: savedAgreement.operatorName,
+        serviceContact: savedAgreement.serviceContact,
+        summary: savedAgreement.summary,
+        title: savedAgreement.title,
+        updatedAt: savedAgreement.updatedAt,
+        version: savedAgreement.version,
+      },
+    });
 
     const audits = await admin.query(externalApi.audits.admin.list, {
       paginationOpts: { cursor: null, numItems: 50 },

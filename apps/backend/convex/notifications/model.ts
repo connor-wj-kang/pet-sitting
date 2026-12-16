@@ -2,10 +2,11 @@ import type { Infer } from "convex/values";
 
 import { v } from "convex/values";
 
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
 import { env } from "../_generated/server";
+import { createAppError } from "../lib/errors";
 import { charLength, truncateChars } from "../lib/text";
 import { formatShanghaiDateTime } from "../lib/time";
 import {
@@ -34,6 +35,7 @@ export const DEFAULT_SUBSCRIBE_TEMPLATES: SubscribeTemplateMap = {
   UNREAD_MESSAGE: "yvP5esEMdox4jMtCgHr6XzMLTL0TyAw7fVs77W-KBC4",
 };
 
+export const MAX_SUBSCRIBE_RESULTS_ENTRIES = 10;
 export const MAX_SUBSCRIPTION_QUOTA = 100;
 
 const MAX_WECHAT_THING_CHARS = 20;
@@ -85,6 +87,19 @@ const readEnvTemplateId = (
   const trimmed = (raw ?? "").trim();
 
   return trimmed.length > 0 ? trimmed : fallback;
+};
+
+export const isNonDeliverableOpenId = (openId: string): boolean => {
+  const trimmed = openId.trim();
+
+  return trimmed.length === 0 || trimmed.startsWith("dev:");
+};
+
+export const isWeChatSubscribeConfigured = (): boolean => {
+  return (
+    (env.WECHAT_APP_ID ?? "").trim().length > 0 &&
+    (env.WECHAT_APP_SECRET ?? "").trim().length > 0
+  );
 };
 
 export const getSubscribeTemplateIdsFromEnv = (): SubscribeTemplateMap => ({
@@ -225,6 +240,12 @@ export const recordUserSubscriptionsTx = async (
   acceptedKeys: NotificationTemplateKey[];
   quotas: SubscribeQuotaMap;
 }> => {
+  const entries = Object.entries(params.results);
+
+  if (entries.length > MAX_SUBSCRIBE_RESULTS_ENTRIES) {
+    throw createAppError("VALIDATION_ERROR", "单次最多提交 10 条订阅结果");
+  }
+
   const templates = getSubscribeTemplateIdsFromEnv();
   const idToKey = new Map<string, NotificationTemplateKey>([
     [templates.AUDIT_RESULT, "AUDIT_RESULT"],
@@ -232,9 +253,12 @@ export const recordUserSubscriptionsTx = async (
     [templates.UNREAD_MESSAGE, "UNREAD_MESSAGE"],
   ]);
 
-  const acceptedKeys: NotificationTemplateKey[] = [];
+  const deduplicated = new Map<
+    NotificationTemplateKey,
+    { status: string; templateId: string }
+  >();
 
-  for (const [rawTemplateId, rawStatus] of Object.entries(params.results)) {
+  for (const [rawTemplateId, rawStatus] of entries) {
     const templateId = rawTemplateId.trim();
     const templateKey = idToKey.get(templateId);
 
@@ -248,15 +272,34 @@ export const recordUserSubscriptionsTx = async (
       continue;
     }
 
-    const existing = await ctx.db
-      .query("notificationSubscriptions")
-      .withIndex("by_user_id_and_template_key", (q) =>
-        q.eq("userId", params.userId).eq("templateKey", templateKey),
-      )
-      .unique();
+    deduplicated.set(templateKey, { status, templateId });
+  }
 
-    const accepted = isAcceptedSubscribeStatus(status);
-    const banned = status === "ban";
+  const existingByKey = new Map<
+    NotificationTemplateKey,
+    Doc<"notificationSubscriptions">
+  >();
+  const quotas: SubscribeQuotaMap = {
+    AUDIT_RESULT: 0,
+    ORDER_STATUS: 0,
+    UNREAD_MESSAGE: 0,
+  };
+
+  for await (const row of ctx.db
+    .query("notificationSubscriptions")
+    .withIndex("by_user_id_and_template_key", (q) =>
+      q.eq("userId", params.userId),
+    )) {
+    existingByKey.set(row.templateKey, row);
+    quotas[row.templateKey] = row.remainingCount;
+  }
+
+  const acceptedKeys: NotificationTemplateKey[] = [];
+
+  for (const [templateKey, entry] of deduplicated.entries()) {
+    const existing = existingByKey.get(templateKey) ?? null;
+    const accepted = isAcceptedSubscribeStatus(entry.status);
+    const banned = entry.status === "ban";
     const currentCount = existing?.remainingCount ?? 0;
     let nextRemaining = currentCount;
 
@@ -269,24 +312,24 @@ export const recordUserSubscriptionsTx = async (
 
     if (existing !== null) {
       await ctx.db.patch("notificationSubscriptions", existing._id, {
-        lastStatus: status,
+        lastStatus: entry.status,
         remainingCount: nextRemaining,
-        templateId,
+        templateId: entry.templateId,
         updatedAt: params.now,
       });
     } else {
       await ctx.db.insert("notificationSubscriptions", {
-        lastStatus: status,
+        lastStatus: entry.status,
         remainingCount: nextRemaining,
-        templateId,
+        templateId: entry.templateId,
         templateKey,
         updatedAt: params.now,
         userId: params.userId,
       });
     }
-  }
 
-  const quotas = await readUserQuotas(ctx, params.userId);
+    quotas[templateKey] = nextRemaining;
+  }
 
   acceptedKeys.sort();
 
@@ -307,6 +350,10 @@ export const claimAndQueueNotificationTx = async (
     userId: Id<"users">;
   },
 ): Promise<Id<"notificationDeliveries"> | null> => {
+  if (!isWeChatSubscribeConfigured()) {
+    return null;
+  }
+
   const subscription = await ctx.db
     .query("notificationSubscriptions")
     .withIndex("by_user_id_and_template_key", (q) =>
@@ -320,7 +367,11 @@ export const claimAndQueueNotificationTx = async (
 
   const user = await ctx.db.get("users", params.userId);
 
-  if (user === null || user.accountStatus !== "ACTIVE") {
+  if (
+    user === null ||
+    user.accountStatus !== "ACTIVE" ||
+    isNonDeliverableOpenId(user.openId)
+  ) {
     return null;
   }
 
@@ -382,6 +433,7 @@ export const markDeliveryResultTx = async (
     errcode: number;
     errmsg: string;
     now: number;
+    refundUserQuota?: boolean;
     resetUserQuota: boolean;
     status: NotificationDeliveryStatus;
   },
@@ -391,7 +443,7 @@ export const markDeliveryResultTx = async (
     params.deliveryId,
   );
 
-  if (delivery === null) {
+  if (delivery === null || delivery.status !== "QUEUED") {
     return false;
   }
 
@@ -402,7 +454,7 @@ export const markDeliveryResultTx = async (
     updatedAt: params.now,
   });
 
-  if (params.resetUserQuota) {
+  if (params.resetUserQuota || params.refundUserQuota === true) {
     const subscription = await ctx.db
       .query("notificationSubscriptions")
       .withIndex("by_user_id_and_template_key", (q) =>
@@ -410,12 +462,31 @@ export const markDeliveryResultTx = async (
       )
       .unique();
 
-    if (subscription !== null && subscription.remainingCount > 0) {
-      await ctx.db.patch("notificationSubscriptions", subscription._id, {
-        lastStatus: "reject",
-        remainingCount: 0,
-        updatedAt: params.now,
-      });
+    if (subscription !== null) {
+      if (params.resetUserQuota) {
+        if (
+          subscription.remainingCount > 0 &&
+          subscription.updatedAt <= delivery.createdAt
+        ) {
+          await ctx.db.patch("notificationSubscriptions", subscription._id, {
+            lastStatus: "reject",
+            remainingCount: 0,
+            updatedAt: params.now,
+          });
+        }
+      } else if (
+        subscription.lastStatus !== "ban" &&
+        subscription.remainingCount < MAX_SUBSCRIPTION_QUOTA &&
+        subscription.updatedAt <= delivery.createdAt
+      ) {
+        await ctx.db.patch("notificationSubscriptions", subscription._id, {
+          remainingCount: Math.min(
+            MAX_SUBSCRIPTION_QUOTA,
+            subscription.remainingCount + 1,
+          ),
+          updatedAt: params.now,
+        });
+      }
     }
   }
 

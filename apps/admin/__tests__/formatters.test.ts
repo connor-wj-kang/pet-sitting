@@ -127,9 +127,14 @@ describe("formatters", () => {
   });
 
   test("getAuditActionLabel maps known audit actions and falls back to raw action", () => {
+    expect(getAuditActionLabel("ADMIN_ACCOUNT_CREATED")).toBe("创建管理员账号");
+    expect(getAuditActionLabel("ADMIN_ACCOUNT_STATUS_UPDATED")).toBe(
+      "管理员账号变更",
+    );
     expect(getAuditActionLabel("FEE_RULE_UPDATED")).toBe("更新费率配置");
     expect(getAuditActionLabel("LEGAL_DOCUMENT_UPDATED")).toBe("更新用户协议");
     expect(getAuditActionLabel("IDENTITY_PII_VIEWED")).toBe("查看实名证件号");
+    expect(getAuditActionLabel("LEAD_CREATED")).toBe("新建试点线索");
     expect(getAuditActionLabel("SETTLEMENT_COMPLETED")).toBe("托管结算放款");
     expect(getAuditActionLabel("WITHDRAWAL_APPROVE")).toBe("提现审核打款");
     expect(getAuditActionLabel("USER_DISABLED")).toBe("停用用户账号");

@@ -5,11 +5,12 @@ import type { TaskView } from "./validators";
 import { createAppError } from "../../lib/errors";
 import { getConfiguredPiiKeySet } from "../../lib/piiCrypto";
 import { closePaymentsForOrderTx } from "../../payments/model";
+import { getActiveUserOrThrow } from "../../users/model";
 import {
   getTaskByRawIdOrThrow,
-  NON_REOPENABLE_ORDER_STATUSES,
   releaseStudentSlotsTx,
   REOPEN_BID_DURATION_MS,
+  REOPEN_MIN_LEAD_TIME_MS,
   transitionOrderBidsTx,
 } from "./constants";
 import { buildTaskView } from "./views";
@@ -32,14 +33,20 @@ const closeUnpaidTaskOrderTx = async (
   const order = await ctx.db.get("orders", params.orderId);
 
   if (order !== null) {
-    if (NON_REOPENABLE_ORDER_STATUSES.has(order.status)) {
+    if (order.status === "UNPAID") {
+      await ctx.db.patch("orders", order._id, {
+        autoConfirmAt: null,
+        status: "CANCELLED",
+      });
+    } else if (order.status === "CANCELLED") {
+      if ((order.autoConfirmAt ?? null) !== null) {
+        await ctx.db.patch("orders", order._id, {
+          autoConfirmAt: null,
+        });
+      }
+    } else {
       throw createAppError("CONFLICT", params.paidErrorMessage);
     }
-
-    await ctx.db.patch("orders", order._id, {
-      autoConfirmAt: null,
-      status: "CANCELLED",
-    });
   }
 
   await releaseStudentSlotsTx(ctx, params.orderId);
@@ -64,7 +71,8 @@ export const reopenTaskTx = async (
   closedOutTradeNo: null | string;
   task: TaskView;
 }> => {
-  const [task, piiKeys] = await Promise.all([
+  const [, task, piiKeys] = await Promise.all([
+    getActiveUserOrThrow(ctx, params.ownerId),
     getTaskByRawIdOrThrow(ctx, params.taskId),
     getConfiguredPiiKeySet(),
   ]);
@@ -75,6 +83,10 @@ export const reopenTaskTx = async (
 
   if (task.status !== "PENDING_PAYMENT") {
     throw createAppError("CONFLICT", "仅待付款任务可重新竞价");
+  }
+
+  if (task.startAt <= params.now + REOPEN_MIN_LEAD_TIME_MS) {
+    throw createAppError("CONFLICT", "距离服务开始不足 1 小时，无法重新竞价");
   }
 
   const { closedOrderId, closedOutTradeNo } = await closeUnpaidTaskOrderTx(
@@ -143,7 +155,8 @@ export const cancelTaskTx = async (
   closedOutTradeNo: null | string;
   task: TaskView;
 }> => {
-  const [task, piiKeys] = await Promise.all([
+  const [, task, piiKeys] = await Promise.all([
+    getActiveUserOrThrow(ctx, params.ownerId),
     getTaskByRawIdOrThrow(ctx, params.taskId),
     getConfiguredPiiKeySet(),
   ]);

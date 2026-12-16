@@ -1,14 +1,18 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { bytesToHex, encodeUtf8, hmacSha256Bytes, sha256Hex } from "./crypto";
+import { parseAppError } from "./errors";
 import {
+  computePiiLookupHash,
   createPiiKeySet,
   decryptPii,
   encryptPii,
+  encryptPiiValue,
   getConfiguredPiiKeySet,
   isEncryptedPii,
   lookupPii,
   parsePiiKey,
+  requireConfiguredPiiKeySet,
 } from "./piiCrypto";
 import {
   bytesToBase64Url,
@@ -25,6 +29,7 @@ const HEX_KEY_B =
 describe("lib/session and lib/piiCrypto", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   test("generates base64url session tokens and deterministic SHA-256 / HMAC digests", async () => {
@@ -71,6 +76,9 @@ describe("lib/session and lib/piiCrypto", () => {
   });
 
   test("encrypts, decrypts, and computes deterministic lookup hashes with scope AAD", async () => {
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
     const keySet = await createPiiKeySet(HEX_KEY_A);
     const keySetSeparateHash = await createPiiKeySet(HEX_KEY_A, HEX_KEY_B);
 
@@ -89,6 +97,8 @@ describe("lib/session and lib/piiCrypto", () => {
     );
 
     await expect(decryptPii("wrong_scope", cipher, keySet)).rejects.toThrow();
+    expect(consoleErrorSpy).toHaveBeenCalled();
+
     await expect(decryptPii("id_number", cipher, null)).rejects.toThrow();
     await expect(
       decryptPii("id_number", "enc:v1:short", keySet),
@@ -117,7 +127,12 @@ describe("lib/session and lib/piiCrypto", () => {
     expect(digest1).not.toBe(digestOtherKey);
   });
 
-  test("caches getConfiguredPiiKeySet per env key pair and invalidates on env changes", async () => {
+  test("caches resolved getConfiguredPiiKeySet per env key pair and invalidates on env changes", async () => {
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    vi.stubEnv("PII_ENCRYPTION_KEY", "");
     expect(await getConfiguredPiiKeySet()).toBeNull();
 
     vi.stubEnv("PII_ENCRYPTION_KEY", HEX_KEY_A);
@@ -137,8 +152,56 @@ describe("lib/session and lib/piiCrypto", () => {
 
     vi.stubEnv("PII_ENCRYPTION_KEY", "invalid-short-key");
     await expect(getConfiguredPiiKeySet()).rejects.toThrow();
+    expect(consoleErrorSpy).toHaveBeenCalled();
 
     vi.stubEnv("PII_ENCRYPTION_KEY", "");
     expect(await getConfiguredPiiKeySet()).toBeNull();
+  });
+
+  test("fails closed when PII_ENCRYPTION_KEY is unset outside IS_TEST=true and falls back only in IS_TEST=true", async () => {
+    const keySet = await requireConfiguredPiiKeySet();
+    expect(keySet).not.toBeNull();
+
+    const encrypted = await encryptPiiValue(
+      "id_number",
+      "11010519491231002X",
+      keySet,
+    );
+    expect(isEncryptedPii(encrypted)).toBe(true);
+    expect(await encryptPiiValue("id_number", "", keySet)).toBe("");
+
+    const keyedHash = await computePiiLookupHash(
+      "id_number",
+      "11010519491231002X",
+      keySet,
+    );
+    expect(keyedHash).toMatch(/^[0-9a-f]{64}$/);
+
+    vi.stubEnv("PII_ENCRYPTION_KEY", "");
+    vi.stubEnv("IS_TEST", "false");
+
+    await expect(requireConfiguredPiiKeySet()).rejects.toSatisfy(
+      (error: unknown) => parseAppError(error)?.code === "INTERNAL_ERROR",
+    );
+    await expect(
+      encryptPiiValue("id_number", "11010519491231002X", null),
+    ).rejects.toSatisfy(
+      (error: unknown) => parseAppError(error)?.code === "INTERNAL_ERROR",
+    );
+    await expect(
+      computePiiLookupHash("id_number", "11010519491231002X", null),
+    ).rejects.toSatisfy(
+      (error: unknown) => parseAppError(error)?.code === "INTERNAL_ERROR",
+    );
+
+    vi.stubEnv("IS_TEST", "true");
+
+    expect(await requireConfiguredPiiKeySet()).toBeNull();
+    expect(await encryptPiiValue("id_number", "11010519491231002X", null)).toBe(
+      "11010519491231002X",
+    );
+    expect(
+      await computePiiLookupHash("id_number", "11010519491231002X", null),
+    ).toBe(await sha256Hex("id_number\u000011010519491231002X"));
   });
 });

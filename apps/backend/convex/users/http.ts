@@ -5,6 +5,7 @@ import { createAppError } from "../lib/errors";
 import {
   createDomainRouter,
   extractBearerToken,
+  getClientMetadata,
   okData,
   parseFiniteQueryNumber,
   parseJsonBody,
@@ -59,9 +60,7 @@ const sitterProfileFieldsSchema = z.object({
 
 const registerSitterRequestSchema = sitterProfileFieldsSchema.strict();
 
-const updateSitterProfileRequestSchema = sitterProfileFieldsSchema.extend({
-  intro: z.string().optional().default(""),
-});
+const updateSitterProfileRequestSchema = sitterProfileFieldsSchema;
 
 const updateLocationRequestSchema = z.object({
   latitude: z.number(),
@@ -69,10 +68,41 @@ const updateLocationRequestSchema = z.object({
   radiusKm: z.number().optional(),
 });
 
+const MAX_LOGIN_FALLBACK_KEY_LENGTH = 128;
+
+const resolveLoginRateLimitKey = (
+  clientIp: string,
+  body: { code: string; deviceId: string },
+): string => {
+  if (clientIp.length > 0) {
+    return `ip:${clientIp}`;
+  }
+
+  const device = body.deviceId.trim();
+
+  if (device.length > 0) {
+    return `device:${device.slice(0, MAX_LOGIN_FALLBACK_KEY_LENGTH)}`;
+  }
+
+  const code = body.code.trim();
+
+  if (code.length > 0) {
+    return `code:${code.slice(0, MAX_LOGIN_FALLBACK_KEY_LENGTH)}`;
+  }
+
+  return "anonymous";
+};
+
 export const usersHttp = createDomainRouter();
 
 usersHttp.post("/auth/wechat/login", async (c) => {
   const body = await parseJsonBody(c, loginRequestSchema);
+  const { clientIp } = getClientMetadata(c);
+
+  await c.env.runMutation(internal.users.ops.reserveLoginQuota, {
+    key: resolveLoginRateLimitKey(clientIp, body),
+  });
+
   const openId = await resolveWeChatLoginOpenId({
     code: body.code,
     config: getEnvWeChatAuthConfig(),
@@ -222,6 +252,7 @@ usersHttp.get("/sitters/nearby", requireUserMiddleware, async (c) => {
     lng,
     now: Date.now(),
     radiusKm,
+    viewerId: c.var.currentUser._id,
   });
 
   return okData(c, sitters, 200);
@@ -241,9 +272,18 @@ usersHttp.get("/sitters/match", requireUserMiddleware, async (c) => {
 });
 
 usersHttp.get("/sitters/:id/reviews", requireUserMiddleware, async (c) => {
+  const requestedRole = c.req.query("role")?.trim().toUpperCase();
+
+  if (
+    requestedRole !== undefined &&
+    requestedRole.length > 0 &&
+    requestedRole !== "OWNER"
+  ) {
+    throw createAppError("FORBIDDEN", "仅支持查看宠主对宠护师的公开评价");
+  }
+
   const reviews = await c.env.runQuery(internal.users.ops.getSitterReviews, {
     limit: parseLimitQuery(c.req.query("limit"), 20),
-    role: c.req.query("role") ?? "OWNER",
     targetId: c.req.param("id"),
     viewerId: c.var.currentUser._id,
   });

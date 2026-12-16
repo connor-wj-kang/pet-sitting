@@ -10,6 +10,8 @@ import {
   callZhipuChat,
   extractModelJson,
   getZhipuClientConfigFromEnv,
+  nonEmptyOr,
+  zhipuStringFieldSchema,
 } from "../lib/zhipu";
 import { buildFallbackTipUpsertArgs, dailyPetTipJobValidator } from "./model";
 
@@ -33,11 +35,6 @@ export type ZhipuDailyTipResult = {
   title: string;
 };
 
-const zhipuStringFieldSchema = z
-  .union([z.string(), z.number().finite()])
-  .transform((value) => String(value).trim())
-  .catch("");
-
 const zhipuDailyTipResponseSchema = z.object({
   tags: z.array(z.unknown()).catch([]),
   tip: zhipuStringFieldSchema,
@@ -59,12 +56,6 @@ export const DAILY_PET_TIP_SYSTEM_PROMPT = `你是「喂宠到家」的宠物日
   "tip": "48-88个汉字，包含今日温湿度背景与1-2个可执行的具体照护小动作，读起来像朋友叮嘱",
   "tags": ["2-4字关键词1", "2-4字关键词2"]
 }`;
-
-const nonEmptyOr = (value: string, fallback: string): string => {
-  const trimmed = value.trim();
-
-  return trimmed.length > 0 ? trimmed : fallback;
-};
 
 export const buildDailyPetTipUserPrompt = (
   input: DailyTipPromptInput,
@@ -127,7 +118,7 @@ export const generateDailyPetTipForPet = internalAction({
     args,
   ): Promise<{
     model: string;
-    source: "ai" | "fallback";
+    source: "ai" | "fallback" | "skipped";
     tipDate: string;
     title: string;
   }> => {
@@ -136,16 +127,37 @@ export const generateDailyPetTipForPet = internalAction({
     if (config === null) {
       const fallbackArgs = buildFallbackTipUpsertArgs(args);
 
-      await ctx.runMutation(
-        internal.dailyTips.ops.upsertDailyPetTip,
-        fallbackArgs,
-      );
-
       return {
         model: fallbackArgs.model,
         source: "fallback",
         tipDate: args.tipDate,
         title: fallbackArgs.title,
+      };
+    }
+
+    const generationState = await ctx.runQuery(
+      internal.dailyTips.ops.getPetTipGenerationState,
+      {
+        petId: args.petId,
+        tipDate: args.tipDate,
+      },
+    );
+
+    if (!generationState.petExists) {
+      return {
+        model: "skipped",
+        source: "skipped",
+        tipDate: args.tipDate,
+        title: "",
+      };
+    }
+
+    if (!(args.force ?? false) && generationState.existingAiTip !== null) {
+      return {
+        model: generationState.existingAiTip.model,
+        source: "ai",
+        tipDate: args.tipDate,
+        title: generationState.existingAiTip.title,
       };
     }
 
@@ -162,21 +174,33 @@ export const generateDailyPetTipForPet = internalAction({
       weather: args.weather,
     });
 
-    await ctx.runMutation(internal.dailyTips.ops.upsertDailyPetTip, {
-      humidityPct: args.humidityPct,
-      model: generated.model,
-      now: args.now,
-      ownerId: args.ownerId,
-      petId: args.petId,
-      petName: args.petName,
-      species: args.species,
-      tags: generated.tags,
-      temperatureC: args.temperatureC,
-      tip: generated.tip,
-      tipDate: args.tipDate,
-      title: generated.title,
-      weather: args.weather,
-    });
+    const upserted = await ctx.runMutation(
+      internal.dailyTips.ops.upsertDailyPetTip,
+      {
+        humidityPct: args.humidityPct,
+        model: generated.model,
+        now: args.now,
+        ownerId: args.ownerId,
+        petId: args.petId,
+        petName: args.petName,
+        species: args.species,
+        tags: generated.tags,
+        temperatureC: args.temperatureC,
+        tip: generated.tip,
+        tipDate: args.tipDate,
+        title: generated.title,
+        weather: args.weather,
+      },
+    );
+
+    if (upserted.skipped) {
+      return {
+        model: "skipped",
+        source: "skipped",
+        tipDate: args.tipDate,
+        title: "",
+      };
+    }
 
     return {
       model: generated.model,
@@ -187,7 +211,7 @@ export const generateDailyPetTipForPet = internalAction({
   },
   returns: v.object({
     model: v.string(),
-    source: literals("ai", "fallback"),
+    source: literals("ai", "fallback", "skipped"),
     tipDate: v.string(),
     title: v.string(),
   }),

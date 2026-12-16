@@ -11,6 +11,10 @@ import { charLength, normalizeTrimmed } from "../../lib/text";
 import { parseShanghaiDateStartMs } from "../../lib/time";
 import { legalDocumentKeyValidator } from "../schema";
 
+export type PublicUserAgreementView = Infer<
+  typeof publicUserAgreementViewValidator
+>;
+
 export type UserAgreementInput = {
   content: string;
   effectiveDate: string;
@@ -55,6 +59,11 @@ export const userAgreementViewValidator = v.object({
   updatedBy: v.string(),
   version: v.string(),
 });
+
+export const publicUserAgreementViewValidator = userAgreementViewValidator.omit(
+  "isCustomized",
+  "updatedBy",
+);
 
 export const DEFAULT_USER_AGREEMENT: UserAgreementInput = {
   content: `欢迎使用「喂宠到家」（含微信小程序、官方网站 www.homepet.app 及关联服务，以下统称“本平台”）。请您在注册、登录、发布或承接上门宠物照护任务、参与社区互动及使用本平台任何功能前，仔细阅读并充分理解本《用户服务协议》（以下简称“本协议”）的全部内容。
@@ -176,7 +185,7 @@ const toUserAgreementView = (
   };
 };
 
-let defaultUserAgreementHashPromise: null | Promise<string> = null;
+let defaultUserAgreementHashCache: null | string = null;
 
 export const validateUserAgreementInput = (
   input: UserAgreementInput,
@@ -200,16 +209,13 @@ export const validateUserAgreementInput = (
         `${rule.label}需在 ${String(rule.min)}–${String(rule.max)} 字之间`,
       );
     }
+  }
 
-    if (
-      rule.field === "version" &&
-      parseShanghaiDateStartMs(normalized.effectiveDate) === null
-    ) {
-      throw createAppError(
-        "VALIDATION_ERROR",
-        "生效日期格式不正确，请使用 YYYY-MM-DD 格式",
-      );
-    }
+  if (parseShanghaiDateStartMs(normalized.effectiveDate) === null) {
+    throw createAppError(
+      "VALIDATION_ERROR",
+      "生效日期格式不正确，请使用 YYYY-MM-DD 格式",
+    );
   }
 
   return normalized;
@@ -233,16 +239,15 @@ export const computeUserAgreementHash = async (
 };
 
 const getDefaultUserAgreementHash = async (): Promise<string> => {
-  if (defaultUserAgreementHashPromise === null) {
-    defaultUserAgreementHashPromise = computeUserAgreementHash(
-      DEFAULT_USER_AGREEMENT,
-    ).catch((error: unknown) => {
-      defaultUserAgreementHashPromise = null;
-      throw error;
-    });
+  if (defaultUserAgreementHashCache !== null) {
+    return defaultUserAgreementHashCache;
   }
 
-  return await defaultUserAgreementHashPromise;
+  const hash = await computeUserAgreementHash(DEFAULT_USER_AGREEMENT);
+
+  defaultUserAgreementHashCache = hash;
+
+  return hash;
 };
 
 const buildDefaultUserAgreementView = async (): Promise<UserAgreementView> => {
@@ -273,6 +278,25 @@ export const getUserAgreementData = async (
     ...doc,
     isCustomized: true,
   });
+};
+
+export const getPublicUserAgreementData = async (
+  ctx: MutationCtx | QueryCtx,
+): Promise<PublicUserAgreementView> => {
+  const view = await getUserAgreementData(ctx);
+
+  return {
+    content: view.content,
+    contentHash: view.contentHash,
+    docKey: view.docKey,
+    effectiveDate: view.effectiveDate,
+    operatorName: view.operatorName,
+    serviceContact: view.serviceContact,
+    summary: view.summary,
+    title: view.title,
+    updatedAt: view.updatedAt,
+    version: view.version,
+  };
 };
 
 export const saveUserAgreementTx = async (

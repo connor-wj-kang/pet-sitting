@@ -5,6 +5,7 @@ import { getShanghaiDateString } from "./time";
 import {
   bidsByTaskAggregate,
   clearAllAggregates,
+  ordersByOwnerStatusAggregate,
   ordersByShanghaiDateAggregate,
   ordersByStudentStatusAggregate,
   ownerTasksByStatusAggregate,
@@ -162,6 +163,11 @@ describe("lib/triggers aggregates", () => {
         }),
       ).toBe(1);
       expect(
+        await ordersByOwnerStatusAggregate.count(ctx, {
+          namespace: `${owner.userId}:COMPLETED`,
+        }),
+      ).toBe(1);
+      expect(
         await ordersByStudentStatusAggregate.sum(ctx, {
           namespace: `${sitter.userId}:COMPLETED`,
         }),
@@ -169,6 +175,16 @@ describe("lib/triggers aggregates", () => {
 
       await ctx.db.patch("orders", orderId, { community: "朗润园二期" });
       await ctx.db.patch("orders", orderId, { status: "SETTLED" });
+      expect(
+        await ordersByOwnerStatusAggregate.count(ctx, {
+          namespace: `${owner.userId}:COMPLETED`,
+        }),
+      ).toBe(0);
+      expect(
+        await ordersByOwnerStatusAggregate.count(ctx, {
+          namespace: `${owner.userId}:SETTLED`,
+        }),
+      ).toBe(1);
       expect(
         await ordersByStudentStatusAggregate.sum(ctx, {
           namespace: `${sitter.userId}:COMPLETED`,
@@ -267,6 +283,11 @@ describe("lib/triggers aggregates", () => {
       expect(
         await ordersByShanghaiDateAggregate.count(ctx, {
           namespace: orderDateKey,
+        }),
+      ).toBe(0);
+      expect(
+        await ordersByOwnerStatusAggregate.count(ctx, {
+          namespace: `${owner.userId}:SETTLED`,
         }),
       ).toBe(0);
       expect(

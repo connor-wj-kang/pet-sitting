@@ -10,12 +10,9 @@ import type { FetchLike } from "../wechat/client";
 import type {
   AiModerationDecision,
   ApplyAiModerationResult,
-  ApplyMachineTextReviewResult,
-  CommunityPostView,
   CommunityRiskLevel,
   MachineVerdict,
   PostForAiModeration,
-  PostForMachineReview,
   WeChatSuggest,
 } from "./model";
 
@@ -26,6 +23,8 @@ import {
   callZhipuChat,
   extractModelJson,
   getZhipuClientConfigFromEnv,
+  nonEmptyOr,
+  zhipuStringFieldSchema,
 } from "../lib/zhipu";
 import {
   callWeChatApiWithTokenRetry,
@@ -36,17 +35,22 @@ import {
 } from "../wechat/client";
 import {
   aiModerationDecisionValidator,
-  communityPostViewValidator,
-  MACHINE_MEDIA_REVIEW_TTL_MS,
+  hasWeChatCallbackConfigFromEnv,
+  higherRisk,
+  machineVerdictValidator,
+  MAX_COMMUNITY_IMAGES,
   normalizeSuggest,
   suggestToMachineVerdict,
 } from "./model";
+
+export { hasWeChatCallbackConfigFromEnv };
 
 export type MomentModerationPromptInput = {
   content: string;
   imageCount: number;
   milestoneText: string;
   mood: string;
+  petBreed?: string;
   petName: string;
 };
 
@@ -95,8 +99,8 @@ const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
 const DEFAULT_CALLBACK_MAX_AGE_MS = 10 * 60 * 1000;
 const DEFAULT_WECHAT_SCENE = 3;
 const HTTP_OR_DATA_IMAGE_PATTERN = /^(?:https?:\/\/|data:image\/)/i;
-const HTTP_URL_PATTERN = /^https?:\/\/\S+$/i;
 const INTEGER_PATTERN = /^\d+$/;
+const MAX_CALLBACK_BODY_BYTES = 64 * 1024;
 const MAX_ZHIPU_VISION_IMAGES = 4;
 const TEXT_DECODER = new TextDecoder();
 const WECHAT_AES_BLOCK_BYTES = 16;
@@ -175,18 +179,18 @@ const callbackPayloadSchema = z.object({
 });
 
 const zhipuModerationResponseSchema = z.object({
-  decision: weChatStringSchema.transform((value): AiModerationDecision => {
+  decision: zhipuStringFieldSchema.transform((value): AiModerationDecision => {
     const upper = value.toUpperCase();
 
     return upper === "APPROVE" || upper === "REJECT" ? upper : "MANUAL_REVIEW";
   }),
-  reason: weChatStringSchema,
-  riskLevel: weChatStringSchema.transform((value): CommunityRiskLevel => {
+  reason: zhipuStringFieldSchema,
+  riskLevel: zhipuStringFieldSchema.transform((value): CommunityRiskLevel => {
     const upper = value.toUpperCase();
 
     return upper === "HIGH" || upper === "LOW" ? upper : "MEDIUM";
   }),
-  userFacingNote: weChatStringSchema,
+  userFacingNote: zhipuStringFieldSchema,
 });
 
 export const MOMENT_MODERATION_SYSTEM_PROMPT = `你是「喂宠到家 · 毛孩子时光册」的内容安全审核助手。
@@ -213,12 +217,6 @@ export const MOMENT_MODERATION_SYSTEM_PROMPT = `你是「喂宠到家 · 毛孩�
   "userFacingNote": "当 decision 为 REJECT 时，给主人看的温和修改提示（15-40字）；APPROVE 或 MANUAL_REVIEW 时返回空字符串"
 }`;
 
-const nonEmptyOr = (value: string, fallback: string): string => {
-  const trimmed = value.trim();
-
-  return trimmed.length > 0 ? trimmed : fallback;
-};
-
 export const getWeChatSecurityClientConfigFromEnv =
   (): null | WeChatSecurityClientConfig => {
     const base = readWeChatAppConfigFromEnv(
@@ -227,25 +225,6 @@ export const getWeChatSecurityClientConfigFromEnv =
 
     return base === null ? null : { ...base, scene: DEFAULT_WECHAT_SCENE };
   };
-
-export const hasWeChatCallbackConfigFromEnv = (): boolean => {
-  const token = (env.WECHAT_CONTENT_SECURITY_TOKEN ?? "").trim();
-
-  if (token.length === 0) {
-    return false;
-  }
-
-  const rawAesKey = (env.WECHAT_CONTENT_SECURITY_AES_KEY ?? "").trim();
-
-  if (
-    rawAesKey.length > 0 &&
-    !WECHAT_ENCODING_AES_KEY_PATTERN.test(rawAesKey)
-  ) {
-    return false;
-  }
-
-  return true;
-};
 
 export const computeWeChatSignature = async (
   ...parts: string[]
@@ -495,17 +474,47 @@ export const verifyAndParseWeChatCallback = async (
 
   verifyTimestampWindow(timestamp, nowMs, config.maxAgeMs);
 
-  const envelope = parseCallbackBodyObject(rawBody);
-  const parsedEnvelope = callbackEnvelopeSchema.parse(envelope);
-  const encrypted = parsedEnvelope.Encrypt ?? parsedEnvelope.encrypt ?? "";
   const encryptType = (params.encryptType ?? "").trim().toLowerCase();
-  let payload = envelope;
+  const msgSignature = (params.msgSignature ?? "").trim();
+  const signature = (params.signature ?? "").trim();
 
-  if (encryptType === "aes" || encrypted.length > 0) {
-    if (!config.aesKey) {
+  if (config.aesKey !== undefined) {
+    if (encryptType !== "aes") {
+      throw new Error(
+        "encrypted callback is required when EncodingAESKey is configured",
+      );
+    }
+
+    if (msgSignature.length === 0) {
+      throw new Error("invalid callback msg_signature");
+    }
+  } else {
+    if (encryptType === "aes") {
       throw new Error("encrypted callback received without an EncodingAESKey");
     }
 
+    const expected = await computeWeChatSignature(
+      config.token,
+      timestamp,
+      nonce,
+    );
+
+    if (!timingSafeEqualStrings(expected, signature)) {
+      throw new Error("invalid callback signature");
+    }
+  }
+
+  if (encodeUtf8(rawBody).byteLength > MAX_CALLBACK_BODY_BYTES) {
+    throw new Error("callback body exceeds size limit");
+  }
+
+  const envelope = parseCallbackBodyObject(rawBody);
+  const parsedEnvelope = callbackEnvelopeSchema.parse(envelope);
+  const encrypted = parsedEnvelope.Encrypt ?? parsedEnvelope.encrypt ?? "";
+  let decryptedAppId = "";
+  let payload = envelope;
+
+  if (config.aesKey !== undefined) {
     if (encrypted.length === 0) {
       throw new Error("encrypted callback payload is empty");
     }
@@ -517,7 +526,7 @@ export const verifyAndParseWeChatCallback = async (
       encrypted,
     );
 
-    if (!timingSafeEqualStrings(expected, (params.msgSignature ?? "").trim())) {
+    if (!timingSafeEqualStrings(expected, msgSignature)) {
       throw new Error("invalid callback msg_signature");
     }
 
@@ -525,44 +534,36 @@ export const verifyAndParseWeChatCallback = async (
 
     if (
       config.appId.length > 0 &&
-      decrypted.appId.length > 0 &&
       decrypted.appId.toLowerCase() !== config.appId.toLowerCase()
     ) {
       throw new Error("encrypted callback appid does not match");
     }
 
+    decryptedAppId = decrypted.appId;
     payload = parseCallbackBodyObject(decrypted.message);
-  } else {
-    const expected = await computeWeChatSignature(
-      config.token,
-      timestamp,
-      nonce,
-    );
-
-    if (!timingSafeEqualStrings(expected, (params.signature ?? "").trim())) {
-      throw new Error("invalid callback signature");
-    }
+  } else if (encrypted.length > 0) {
+    throw new Error("encrypted callback received without an EncodingAESKey");
   }
 
   const decoded = callbackPayloadSchema.parse(payload);
   const msgType = decoded.MsgType ?? decoded.msgType ?? "";
   const event = decoded.Event ?? decoded.event ?? "";
-  const appId = decoded.appid ?? decoded.AppID ?? decoded.appId ?? "";
+  const bodyAppId = decoded.appid ?? decoded.AppID ?? decoded.appId ?? "";
+  const appId = bodyAppId.length > 0 ? bodyAppId : decryptedAppId;
   const traceId = decoded.trace_id ?? decoded.traceId ?? "";
   const errcode = decoded.errcode ?? decoded.errCode ?? 0;
   const errmsg = decoded.errmsg ?? decoded.errMsg ?? "";
 
-  if (msgType.length > 0 && msgType.toLowerCase() !== "event") {
+  if (msgType.toLowerCase() !== "event") {
     throw new Error("callback message is not an event");
   }
 
-  if (event.length > 0 && event !== "wxa_media_check") {
+  if (event !== "wxa_media_check") {
     throw new Error("callback event is not wxa_media_check");
   }
 
   if (
     config.appId.length > 0 &&
-    appId.length > 0 &&
     appId.toLowerCase() !== config.appId.toLowerCase()
   ) {
     throw new Error("callback appid does not match");
@@ -652,6 +653,44 @@ export const checkWeChatText = async (
   };
 };
 
+export const submitWeChatImage = async (
+  ctx: Pick<ActionCtx, "runMutation" | "runQuery">,
+  config: WeChatSecurityClientConfig,
+  openId: string,
+  imageUrl: string,
+  nowMs: number,
+  fetchFn: FetchLike = fetch,
+): Promise<{ traceId: string; url: string }> => {
+  const response = weChatMediaCheckResponseSchema.parse(
+    await callWeChatSecurityApi(
+      ctx,
+      config,
+      "/wxa/media_check_async",
+      {
+        media_type: 2,
+        media_url: imageUrl,
+        openid: openId,
+        scene: config.scene,
+        version: 2,
+      },
+      nowMs,
+      fetchFn,
+    ),
+  );
+
+  if (response.errcode !== 0) {
+    throw new Error(
+      `wechat media_check_async: ${String(response.errcode)} ${response.errmsg}`,
+    );
+  }
+
+  if (response.trace_id.length === 0) {
+    throw new Error("wechat media_check_async returned an empty trace id");
+  }
+
+  return { traceId: response.trace_id, url: imageUrl };
+};
+
 export const submitWeChatImages = async (
   ctx: Pick<ActionCtx, "runMutation" | "runQuery">,
   config: WeChatSecurityClientConfig,
@@ -663,34 +702,9 @@ export const submitWeChatImages = async (
   const submissions: { traceId: string; url: string }[] = [];
 
   for (const imageUrl of imageUrls) {
-    const response = weChatMediaCheckResponseSchema.parse(
-      await callWeChatSecurityApi(
-        ctx,
-        config,
-        "/wxa/media_check_async",
-        {
-          media_type: 2,
-          media_url: imageUrl,
-          openid: openId,
-          scene: config.scene,
-          version: 2,
-        },
-        nowMs,
-        fetchFn,
-      ),
+    submissions.push(
+      await submitWeChatImage(ctx, config, openId, imageUrl, nowMs, fetchFn),
     );
-
-    if (response.errcode !== 0) {
-      throw new Error(
-        `wechat media_check_async: ${String(response.errcode)} ${response.errmsg}`,
-      );
-    }
-
-    if (response.trace_id.length === 0) {
-      throw new Error("wechat media_check_async returned an empty trace id");
-    }
-
-    submissions.push({ traceId: response.trace_id, url: imageUrl });
   }
 
   return submissions;
@@ -700,43 +714,31 @@ export const buildMomentModerationUserPrompt = (
   input: MomentModerationPromptInput,
 ): string => {
   const content = nonEmptyOr(input.content, "（无文字，纯图片分享）");
-
-  return [
+  const lines = [
     `情绪印记：${input.mood}`,
     `关联毛孩子：${nonEmptyOr(input.petName, "未填写")}`,
+  ];
+
+  if (input.petBreed !== undefined && input.petBreed.trim().length > 0) {
+    lines.push(`宠物品种：${input.petBreed.trim()}`);
+  }
+
+  lines.push(
     `里程碑标签：${nonEmptyOr(input.milestoneText, "无")}`,
     `附带图片数量：${String(input.imageCount)} 张`,
     `正文内容：${content}`,
     "请结合文字与所有附带图片综合判断，并严格输出审核结果 JSON。",
-  ].join("\n");
+  );
+
+  return lines.join("\n");
 };
 
-export const moderateMomentWithZhipu = async (
+const moderateSingleZhipuBatch = async (
   config: ZhipuClientConfig,
-  input: MomentModerationPromptInput,
-  imageUrls: readonly string[],
-  fetchFn: ZhipuFetchLike = fetch,
+  model: string,
+  userContent: unknown,
+  fetchFn: ZhipuFetchLike,
 ): Promise<ZhipuModerationResult> => {
-  const promptText = buildMomentModerationUserPrompt(input);
-  const validImages = imageUrls
-    .map((url) => url.trim())
-    .filter((url) => HTTP_OR_DATA_IMAGE_PATTERN.test(url))
-    .slice(0, MAX_ZHIPU_VISION_IMAGES);
-
-  let model = config.textModel;
-  let userContent: unknown = promptText;
-
-  if (validImages.length > 0) {
-    model = config.visionModel;
-    userContent = [
-      { text: promptText, type: "text" },
-      ...validImages.map((url) => ({
-        image_url: { url },
-        type: "image_url",
-      })),
-    ];
-  }
-
   const raw = await callZhipuChat(
     config,
     {
@@ -758,126 +760,202 @@ export const moderateMomentWithZhipu = async (
   };
 };
 
-export const runMachineReview = internalAction({
-  args: {
-    openId: v.string(),
-    postId: v.id("communityPosts"),
-  },
-  handler: async (ctx, args): Promise<CommunityPostView | null> => {
-    const now = Date.now();
-    const postInfo: null | PostForMachineReview = await ctx.runQuery(
-      internal.community.ops.getPostForMachineReview,
-      {
-        postId: args.postId,
-      },
+export const moderateMomentWithZhipu = async (
+  config: ZhipuClientConfig,
+  input: MomentModerationPromptInput,
+  imageUrls: readonly string[],
+  fetchFn: ZhipuFetchLike = fetch,
+): Promise<ZhipuModerationResult> => {
+  const promptText = buildMomentModerationUserPrompt(input);
+  const validImages = imageUrls
+    .map((url) => url.trim())
+    .filter((url) => HTTP_OR_DATA_IMAGE_PATTERN.test(url));
+
+  if (validImages.length === 0) {
+    return await moderateSingleZhipuBatch(
+      config,
+      config.textModel,
+      promptText,
+      fetchFn,
+    );
+  }
+
+  const imagesToCheck = validImages.slice(0, MAX_COMMUNITY_IMAGES);
+  const hasUncheckedImages = validImages.length > imagesToCheck.length;
+  const imageChunks: string[][] = [];
+
+  for (
+    let index = 0;
+    index < imagesToCheck.length;
+    index += MAX_ZHIPU_VISION_IMAGES
+  ) {
+    imageChunks.push(
+      imagesToCheck.slice(index, index + MAX_ZHIPU_VISION_IMAGES),
+    );
+  }
+
+  let finalDecision: AiModerationDecision = "APPROVE";
+  let worstRisk: CommunityRiskLevel = "LOW";
+  let finalReason = "";
+
+  for (const [chunkIndex, chunk] of imageChunks.entries()) {
+    const batchPrompt =
+      imageChunks.length > 1
+        ? `${promptText}\n当前为第 ${String(chunkIndex + 1)}/${String(imageChunks.length)} 批图片审核（本批 ${String(chunk.length)} 张）。`
+        : promptText;
+    const result = await moderateSingleZhipuBatch(
+      config,
+      config.visionModel,
+      [
+        { text: batchPrompt, type: "text" },
+        ...chunk.map((url) => ({
+          image_url: { url },
+          type: "image_url",
+        })),
+      ],
+      fetchFn,
     );
 
-    if (postInfo === null) {
-      return null;
+    worstRisk = higherRisk(worstRisk, result.riskLevel);
+
+    if (result.decision === "REJECT") {
+      return {
+        ...result,
+        riskLevel: worstRisk,
+      };
     }
 
-    const fallback = async (reason: string): Promise<CommunityPostView> => {
-      const updated: ApplyMachineTextReviewResult = await ctx.runMutation(
-        internal.community.ops.applyMachineTextReview,
-        {
-          now,
-          postId: args.postId,
-          reasons: [reason],
-          verdict: "UNKNOWN",
-        },
-      );
+    if (result.decision === "MANUAL_REVIEW") {
+      finalDecision = "MANUAL_REVIEW";
 
-      return updated.post;
+      if (result.reason.length > 0) {
+        finalReason = result.reason;
+      }
+    } else if (finalDecision === "APPROVE" && finalReason.length === 0) {
+      finalReason = result.reason;
+    }
+  }
+
+  if (hasUncheckedImages) {
+    return {
+      decision: "MANUAL_REVIEW",
+      model: config.visionModel,
+      reason:
+        finalReason.length > 0
+          ? `${finalReason}；部分图片未完成AI视觉审核，转人工复核`
+          : "图片数量超出AI单次审核上限，转人工复核",
+      riskLevel: higherRisk(worstRisk, "MEDIUM"),
+      userFacingNote: "",
     };
+  }
 
+  return {
+    decision: finalDecision,
+    model: config.visionModel,
+    reason: finalReason,
+    riskLevel: worstRisk,
+    userFacingNote: "",
+  };
+};
+
+export const checkMachineTextStep = internalAction({
+  args: {
+    content: v.string(),
+    openId: v.string(),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<
+    | { checkedAt: number; kind: "fallback"; reason: string }
+    | { checkedAt: number; kind: "verdict"; verdict: MachineVerdict }
+  > => {
+    const checkedAt = Date.now();
     const clientConfig = getWeChatSecurityClientConfigFromEnv();
 
     if (clientConfig === null) {
-      return await fallback("机器审核配置不完整，转人工复核");
+      return {
+        checkedAt,
+        kind: "fallback" as const,
+        reason: "机器审核配置不完整，转人工复核",
+      };
     }
 
-    let verdict: MachineVerdict = "PASS";
-
-    if (postInfo.content.trim().length > 0) {
-      try {
-        const textResult = await checkWeChatText(
-          ctx,
-          clientConfig,
-          args.openId,
-          postInfo.content,
-          now,
-        );
-
-        verdict = suggestToMachineVerdict(textResult.suggest);
-      } catch (error) {
-        console.warn("WeChat text security check failed:", error);
-
-        return await fallback("文字机器审核服务暂时不可用，转人工复核");
-      }
+    if (args.content.trim().length === 0) {
+      return {
+        checkedAt,
+        kind: "verdict" as const,
+        verdict: "PASS" as const,
+      };
     }
 
-    const textApplied: ApplyMachineTextReviewResult = await ctx.runMutation(
-      internal.community.ops.applyMachineTextReview,
-      {
-        now,
-        postId: args.postId,
-        verdict,
-      },
+    const textResult = await checkWeChatText(
+      ctx,
+      clientConfig,
+      args.openId,
+      args.content,
+      checkedAt,
     );
 
-    if (!textApplied.needsImages) {
-      return textApplied.post;
-    }
-
-    if (!hasWeChatCallbackConfigFromEnv()) {
-      return await fallback("图片机器审核未配置回调验签，转人工复核");
-    }
-
-    const urls = textApplied.submissionImages.map((item) => item.url.trim());
-
-    if (urls.some((url) => !HTTP_URL_PATTERN.test(url))) {
-      return await fallback("图片机器审核未配置公网访问地址，转人工复核");
-    }
-
-    let submitted: { traceId: string; url: string }[];
-
-    try {
-      submitted = await submitWeChatImages(
-        ctx,
-        clientConfig,
-        args.openId,
-        urls,
-        now,
-      );
-    } catch (error) {
-      console.warn("WeChat image security submission failed:", error);
-
-      return await fallback("图片机器审核提交失败，转人工复核");
-    }
-
-    if (submitted.length !== textApplied.submissionImages.length) {
-      return await fallback("图片机器审核返回结果不完整，转人工复核");
-    }
-
-    const submissions = textApplied.submissionImages.map((item, index) => ({
-      imagePath: item.imagePath,
-      storageId: item.storageId,
-      traceId: submitted[index]?.traceId ?? "",
-    }));
-
-    const marked: CommunityPostView = await ctx.runMutation(
-      internal.community.ops.markMachineReviewing,
-      {
-        expiresAt: now + MACHINE_MEDIA_REVIEW_TTL_MS,
-        now,
-        postId: args.postId,
-        submissions,
-      },
-    );
-
-    return marked;
+    return {
+      checkedAt,
+      kind: "verdict" as const,
+      verdict: suggestToMachineVerdict(textResult.suggest),
+    };
   },
-  returns: v.union(communityPostViewValidator, v.null()),
+  returns: v.union(
+    v.object({
+      checkedAt: v.number(),
+      kind: v.literal("fallback"),
+      reason: v.string(),
+    }),
+    v.object({
+      checkedAt: v.number(),
+      kind: v.literal("verdict"),
+      verdict: machineVerdictValidator,
+    }),
+  ),
+});
+
+export const submitSingleMachineImage = internalAction({
+  args: {
+    expiresAt: v.number(),
+    imagePath: v.string(),
+    openId: v.string(),
+    postId: v.id("communityPosts"),
+    storageId: v.union(v.id("_storage"), v.null()),
+    url: v.string(),
+  },
+  handler: async (ctx, args): Promise<{ traceId: string }> => {
+    const clientConfig = getWeChatSecurityClientConfigFromEnv();
+
+    if (clientConfig === null) {
+      throw new Error("WeChat content security config missing");
+    }
+
+    const now = Date.now();
+    const submitted = await submitWeChatImage(
+      ctx,
+      clientConfig,
+      args.openId,
+      args.url,
+      now,
+    );
+
+    await ctx.runMutation(internal.community.ops.recordMachineMediaSubmission, {
+      expiresAt: args.expiresAt,
+      imagePath: args.imagePath,
+      now: Date.now(),
+      postId: args.postId,
+      storageId: args.storageId,
+      traceId: submitted.traceId,
+    });
+
+    return { traceId: submitted.traceId };
+  },
+  returns: v.object({
+    traceId: v.string(),
+  }),
 });
 
 export const moderateMomentWithAi = internalAction({
@@ -924,6 +1002,7 @@ export const moderateMomentWithAi = internalAction({
         imageCount: post.imageUrls.length,
         milestoneText: post.milestoneText,
         mood: post.mood,
+        petBreed: post.petBreed,
         petName: post.petName,
       },
       post.imageUrls,

@@ -2,18 +2,26 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import type { TaskView } from "./validators";
 
+import { clampInt } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { getConfiguredPiiKeySet } from "../../lib/piiCrypto";
 import {
   hasOpenDisputeForOrder,
   markSettlementEligibleTx,
 } from "../../marketplace/model";
+import { getActiveUserOrThrow } from "../../users/model";
 import {
   getOrderByRawIdOrThrow,
   releaseStudentSlotsTx,
   transitionOrderBidsTx,
 } from "./constants";
 import { buildTaskView } from "./views";
+
+const CRON_BATCH_SIZE_BOUNDS = {
+  defaultValue: 50,
+  max: 100,
+  min: 1,
+} as const;
 
 export const finalizeOrderCompletionTx = async (
   ctx: MutationCtx,
@@ -86,8 +94,9 @@ export const confirmOrderTx = async (
     orderId: string;
     ownerId: Id<"users">;
   },
-): Promise<TaskView> => {
-  const [order, piiKeys] = await Promise.all([
+): Promise<{ changed: boolean; task: TaskView }> => {
+  const [, order, piiKeys] = await Promise.all([
+    getActiveUserOrThrow(ctx, params.ownerId),
     getOrderByRawIdOrThrow(ctx, params.orderId),
     getConfiguredPiiKeySet(),
   ]);
@@ -103,12 +112,15 @@ export const confirmOrderTx = async (
       throw createAppError("NOT_FOUND", "任务不存在");
     }
 
-    return await buildTaskView(ctx, task, params.ownerId, {
-      detail: true,
-      now: params.now,
-      ownerView: true,
-      piiKeys,
-    });
+    return {
+      changed: false,
+      task: await buildTaskView(ctx, task, params.ownerId, {
+        detail: true,
+        now: params.now,
+        ownerView: true,
+        piiKeys,
+      }),
+    };
   }
 
   if (order.status !== "PENDING_CONFIRM") {
@@ -124,28 +136,32 @@ export const confirmOrderTx = async (
     order,
   });
 
-  return await buildTaskView(ctx, updatedTask, params.ownerId, {
-    detail: true,
-    now: params.now,
-    ownerView: true,
-    piiKeys,
-  });
+  return {
+    changed: true,
+    task: await buildTaskView(ctx, updatedTask, params.ownerId, {
+      detail: true,
+      now: params.now,
+      ownerView: true,
+      piiKeys,
+    }),
+  };
 };
 
 export const expireBiddingTasksBatchTx = async (
   ctx: MutationCtx,
   now: number,
-  batchSize = 50,
+  batchSize?: number,
 ): Promise<{ expired: number; hasMore: boolean }> => {
+  const safeBatchSize = clampInt(batchSize, CRON_BATCH_SIZE_BOUNDS);
   const candidates = await ctx.db
     .query("tasks")
     .withIndex("by_status_and_bid_deadline_at", (q) =>
       q.eq("status", "BIDDING").lte("bidDeadlineAt", now),
     )
-    .take(batchSize + 1);
+    .take(safeBatchSize + 1);
 
-  const hasMore = candidates.length > batchSize;
-  const batch = candidates.slice(0, batchSize);
+  const hasMore = candidates.length > safeBatchSize;
+  const batch = candidates.slice(0, safeBatchSize);
   let expired = 0;
 
   for (const task of batch) {
@@ -163,17 +179,18 @@ export const expireBiddingTasksBatchTx = async (
 export const autoConfirmOrdersBatchTx = async (
   ctx: MutationCtx,
   now: number,
-  batchSize = 25,
+  batchSize?: number,
 ): Promise<{ confirmed: number; hasMore: boolean; skipped: number }> => {
+  const safeBatchSize = clampInt(batchSize, CRON_BATCH_SIZE_BOUNDS);
   const candidates = await ctx.db
     .query("orders")
     .withIndex("by_auto_confirm_at", (q) =>
       q.gte("autoConfirmAt", 0).lte("autoConfirmAt", now),
     )
-    .take(batchSize + 1);
+    .take(safeBatchSize + 1);
 
-  const hasMore = candidates.length > batchSize;
-  const batch = candidates.slice(0, batchSize);
+  const hasMore = candidates.length > safeBatchSize;
+  const batch = candidates.slice(0, safeBatchSize);
   let confirmed = 0;
   let skipped = 0;
 

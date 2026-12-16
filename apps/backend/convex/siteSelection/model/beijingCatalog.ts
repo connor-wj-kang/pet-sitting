@@ -1,25 +1,3 @@
-export type BeijingCampusCatalogItem = {
-  campus: string;
-  district: BeijingDistrictName;
-  estimatedStudents: number;
-  id: string;
-  lat: number;
-  lng: number;
-  name: string;
-};
-
-export type BeijingDistrictName =
-  | "东城区"
-  | "丰台区"
-  | "大兴区"
-  | "昌平区"
-  | "朝阳区"
-  | "海淀区"
-  | "石景山区"
-  | "西城区"
-  | "通州区"
-  | "顺义区";
-
 export type BeijingZoneCatalogItem = {
   baselineOfficeCount: number;
   baselineParkCount: number;
@@ -37,18 +15,27 @@ export type BeijingZoneCatalogItem = {
   youngPopulationIndex: number;
 };
 
-export const BEIJING_DISTRICT_NAMES: readonly BeijingDistrictName[] = [
-  "朝阳区",
-  "海淀区",
-  "丰台区",
-  "昌平区",
-  "东城区",
-  "西城区",
-  "通州区",
-  "大兴区",
-  "石景山区",
-  "顺义区",
-];
+type BeijingCampusCatalogItem = {
+  campus: string;
+  district: BeijingDistrictName;
+  estimatedStudents: number;
+  id: string;
+  lat: number;
+  lng: number;
+  name: string;
+};
+
+type BeijingDistrictName =
+  | "东城区"
+  | "丰台区"
+  | "大兴区"
+  | "昌平区"
+  | "朝阳区"
+  | "海淀区"
+  | "石景山区"
+  | "西城区"
+  | "通州区"
+  | "顺义区";
 
 /**
  * Authoritative L2 Beijing university campus catalog (main & major branch campuses,

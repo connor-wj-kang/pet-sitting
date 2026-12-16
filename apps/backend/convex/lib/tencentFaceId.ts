@@ -56,25 +56,131 @@ const detectAuthResponseSchema = z.object({
   }),
 });
 
+const CHINA_ID_NUMBER_PATTERN = /(?<!\d)\d{17}[\dXx](?!\d)/g;
+
+const detectInfoTextSchema = z.object({
+  CompareLibType: z.string().optional(),
+  Comparemsg: z.string().optional(),
+  Comparestatus: z.number().optional(),
+  ErrCode: z.number().optional(),
+  ErrMsg: z.string().optional(),
+  LiveMsg: z.string().optional(),
+  Livemsg: z.string().optional(),
+  LivenessMode: z.number().optional(),
+  LiveStatus: z.number().optional(),
+  Livestatus: z.number().optional(),
+  Sim: z.string().optional(),
+});
+
 const detectInfoResponseSchema = z.object({
   Response: z.object({
     Error: tcErrorSchema.optional(),
-    Text: z
-      .object({
-        Comparemsg: z.string().optional(),
-        Comparestatus: z.number().optional(),
-        ErrCode: z.number().optional(),
-        ErrMsg: z.string().optional(),
-        IdCard: z.string().optional(),
-        Livemsg: z.string().optional(),
-        Livestatus: z.number().optional(),
-        Name: z.string().optional(),
-        Sim: z.string().optional(),
-      })
-      .nullable()
-      .optional(),
+    RequestId: z.string().optional(),
+    Text: detectInfoTextSchema.nullable().optional(),
   }),
 });
+
+type DetectInfoPayload = z.infer<typeof detectInfoResponseSchema>["Response"];
+type DetectInfoText = z.infer<typeof detectInfoTextSchema>;
+
+const redactTelemetryMessage = (value: string): string => {
+  return value.replaceAll(CHINA_ID_NUMBER_PATTERN, "[REDACTED_ID]");
+};
+
+const pickRedactedDetectInfoText = (
+  text: DetectInfoText,
+): Record<string, number | string> => {
+  const summary: Record<string, number | string> = {};
+  const liveStatus = text.Livestatus ?? text.LiveStatus;
+  const liveMsg = text.Livemsg ?? text.LiveMsg;
+
+  if (text.CompareLibType !== undefined) {
+    summary.CompareLibType = text.CompareLibType;
+  }
+
+  if (text.Comparemsg !== undefined) {
+    summary.Comparemsg = redactTelemetryMessage(text.Comparemsg);
+  }
+
+  if (text.Comparestatus !== undefined) {
+    summary.Comparestatus = text.Comparestatus;
+  }
+
+  if (text.ErrCode !== undefined) {
+    summary.ErrCode = text.ErrCode;
+  }
+
+  if (text.ErrMsg !== undefined) {
+    summary.ErrMsg = redactTelemetryMessage(text.ErrMsg);
+  }
+
+  if (liveMsg !== undefined) {
+    summary.LiveMsg = redactTelemetryMessage(liveMsg);
+  }
+
+  if (text.LivenessMode !== undefined) {
+    summary.LivenessMode = text.LivenessMode;
+  }
+
+  if (liveStatus !== undefined) {
+    summary.LiveStatus = liveStatus;
+  }
+
+  if (text.Sim !== undefined) {
+    summary.Sim = text.Sim;
+  }
+
+  return summary;
+};
+
+export const buildRedactedDetectInfoJson = (
+  resp: DetectInfoPayload,
+): string => {
+  const responseSummary: Record<string, unknown> = {};
+
+  if (resp.Error !== undefined) {
+    responseSummary.Error = {
+      Code: resp.Error.Code,
+      Message: redactTelemetryMessage(resp.Error.Message),
+    };
+  }
+
+  if (resp.RequestId !== undefined) {
+    responseSummary.RequestId = resp.RequestId;
+  }
+
+  if (resp.Text === null) {
+    responseSummary.Text = null;
+  } else if (resp.Text !== undefined) {
+    responseSummary.Text = pickRedactedDetectInfoText(resp.Text);
+  }
+
+  return JSON.stringify({ Response: responseSummary });
+};
+
+export const sanitizeFaceIdProviderResultJson = (rawResult: string): string => {
+  const trimmed = rawResult.trim();
+
+  if (trimmed.length === 0) {
+    return "";
+  }
+
+  let decoded: unknown;
+
+  try {
+    decoded = JSON.parse(trimmed);
+  } catch {
+    return "";
+  }
+
+  const parsed = detectInfoResponseSchema.safeParse(decoded);
+
+  if (!parsed.success) {
+    return "";
+  }
+
+  return buildRedactedDetectInfoJson(parsed.data.Response);
+};
 
 const parseTencentResponse = <T>(
   rawText: string,
@@ -320,6 +426,7 @@ export const callTencentGetDetectResult = async (params: {
     detectInfoResponseSchema,
     "GetDetectInfoEnhanced",
   );
+  const redactedJson = buildRedactedDetectInfoJson(resp);
 
   if (resp.Error !== undefined) {
     const code = resp.Error.Code;
@@ -329,14 +436,14 @@ export const callTencentGetDetectResult = async (params: {
         bizToken,
         passed: false,
         pending: true,
-        rawJson: rawText,
+        rawJson: redactedJson,
         reason: "人脸核身尚未完成，请先在腾讯慧眼页面完成认证",
         similarity: 0,
       };
     }
 
     throw new Error(
-      `tencent faceid GetDetectInfoEnhanced ${code}: ${resp.Error.Message}`,
+      `tencent faceid GetDetectInfoEnhanced ${code}: ${redactTelemetryMessage(resp.Error.Message)}`,
     );
   }
 
@@ -347,7 +454,7 @@ export const callTencentGetDetectResult = async (params: {
       bizToken,
       passed: false,
       pending: true,
-      rawJson: rawText,
+      rawJson: redactedJson,
       reason: "人脸核身结果尚未生成，请稍后再查",
       similarity: 0,
     };
@@ -356,7 +463,8 @@ export const callTencentGetDetectResult = async (params: {
   const parsedSim = txt.Sim ? Number.parseFloat(txt.Sim) : 0;
   const similarity = Number.isFinite(parsedSim) ? parsedSim : 0;
   const errCode = txt.ErrCode ?? -1;
-  const liveStatus = txt.Livestatus ?? -1;
+  const liveStatus = txt.Livestatus ?? txt.LiveStatus ?? -1;
+  const liveMsg = (txt.Livemsg ?? txt.LiveMsg ?? "").trim();
   const compareStatus = txt.Comparestatus ?? -1;
 
   if (errCode === 0 && liveStatus === 0 && compareStatus === 0) {
@@ -364,7 +472,7 @@ export const callTencentGetDetectResult = async (params: {
       bizToken,
       passed: true,
       pending: false,
-      rawJson: rawText,
+      rawJson: redactedJson,
       reason: "",
       similarity,
     };
@@ -372,8 +480,8 @@ export const callTencentGetDetectResult = async (params: {
 
   const reasons: string[] = [];
 
-  if (liveStatus !== 0 && (txt.Livemsg ?? "").trim().length > 0) {
-    reasons.push((txt.Livemsg ?? "").trim());
+  if (liveStatus !== 0 && liveMsg.length > 0) {
+    reasons.push(liveMsg);
   }
 
   if (compareStatus !== 0 && (txt.Comparemsg ?? "").trim().length > 0) {
@@ -392,8 +500,8 @@ export const callTencentGetDetectResult = async (params: {
     bizToken,
     passed: false,
     pending: false,
-    rawJson: rawText,
-    reason: reasons.join("；"),
+    rawJson: redactedJson,
+    reason: redactTelemetryMessage(reasons.join("；")),
     similarity,
   };
 };

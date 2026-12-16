@@ -17,4 +17,5 @@ export const petDailyTipsTable = defineTable({
   weather: v.string(),
 })
   .index("by_pet_id_and_tip_date", ["petId", "tipDate"])
-  .index("by_owner_id_and_tip_date", ["ownerId", "tipDate"]);
+  .index("by_owner_id_and_tip_date", ["ownerId", "tipDate"])
+  .index("by_tip_date", ["tipDate"]);

@@ -21,6 +21,8 @@ import {
   DEFAULT_FEE_RULES,
   formatDisputeView,
   getWithdrawalPolicyLimits,
+  hydrateDispute,
+  listInFlightWithdrawalTransfersQuery,
   normalizeServiceCategoryInput,
 } from "./model";
 
@@ -94,7 +96,6 @@ const seedOrderWithSettlement = async (
         startAt: options.now + 7_200_000,
         status: taskStatus,
         timeWindow: "09:00-10:00",
-        version: 1,
       }),
     );
 
@@ -123,7 +124,6 @@ const seedOrderWithSettlement = async (
         status: orderStatus,
         studentFen: sitterPayoutFen,
         timeWindow: "09:00-10:00",
-        version: 1,
       }),
     );
 
@@ -149,7 +149,6 @@ const seedOrderWithSettlement = async (
         status: settlementStatus,
         taskId,
         updatedAt: options.now,
-        version: 1,
       }),
     );
 
@@ -1111,5 +1110,1251 @@ describe("marketplace non-admin ops and http routes", () => {
     expect(disputedEarnings.pendingFen).toBe(4250);
     expect(disputedEarnings.totalFen).toBe(4250);
     expect(disputedEarnings.availableFen).toBe(0);
+  });
+
+  test("enforces transfer amount/openId checks, NOT_FOUND grace period, terminal conflict alarms, and non-blocking PAID settlement reconciliation", async () => {
+    const baseNow = Date.now();
+    const t = createTestConvex();
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {
+      return;
+    });
+    const owner = await createTestUserSession(t, {
+      now: baseNow,
+      user: { ownerVerified: true },
+    });
+    const sitter = await createTestUserSession(t, {
+      now: baseNow,
+      user: { openId: "wx_sitter_real_001", ownerVerified: true },
+    });
+
+    const createProcessingWithdrawal = async (options?: {
+      amountFen?: number;
+      feeFen?: number;
+      netAmountFen?: number;
+      outBillNo?: string;
+      status?:
+        | "CANCELLED"
+        | "FAILED"
+        | "PAID"
+        | "PROCESSING"
+        | "REJECTED"
+        | "WAIT_USER_CONFIRM";
+      updatedAt?: number;
+    }) => {
+      const seeded = await seedOrderWithSettlement(t, {
+        baseAmountFen: 6000,
+        eligibleAt: baseNow - 30 * 3_600_000,
+        now: baseNow,
+        orderStatus: "COMPLETED",
+        ownerId: owner.userId,
+        settlementStatus: "PROCESSING",
+        sitterId: sitter.userId,
+        sitterPayoutFen: 5100,
+      });
+      const amountFen = options?.amountFen ?? 5100;
+      const feeFen = options?.feeFen ?? 0;
+      const netAmountFen = options?.netAmountFen ?? amountFen - feeFen;
+      const withdrawalId = await t.run(async (ctx) => {
+        const wdId = await ctx.db.insert("withdrawalRequests", {
+          amountFen,
+          channel: "WECHAT_CHANGE",
+          channelOrderId: "",
+          feeFen,
+          netAmountFen,
+          note: "",
+          outBillNo: options?.outBillNo ?? `W_test_${seeded.orderId}`,
+          processedAt: null,
+          settlementIds: [seeded.settlementId],
+          sitterId: sitter.userId,
+          status: options?.status ?? "PROCESSING",
+          updatedAt: options?.updatedAt ?? baseNow,
+        });
+
+        await ctx.db.patch("settlementRecords", seeded.settlementId, {
+          withdrawalId: wdId,
+        });
+
+        return wdId;
+      });
+
+      return { ...seeded, netAmountFen, withdrawalId };
+    };
+
+    const graceWd = await createProcessingWithdrawal({
+      outBillNo: "W_grace_check_1",
+      updatedAt: baseNow,
+    });
+
+    const withinGrace = await t.mutation(
+      internal.marketplace.ops.applyWithdrawalTransferResult,
+      {
+        failReason: "missing",
+        notFoundGracePeriodMs: 10 * 60 * 1000,
+        now: baseNow + 9 * 60 * 1000,
+        outBillNo: "W_grace_check_1",
+        state: "FAIL",
+        withdrawalId: graceWd.withdrawalId,
+      },
+    );
+    expect(withinGrace.status).toBe("PROCESSING");
+    const lockedSettlement = await t.run(
+      async (ctx) =>
+        await ctx.db.get("settlementRecords", graceWd.settlementId),
+    );
+    expect(lockedSettlement?.status).toBe("PROCESSING");
+    expect(lockedSettlement?.withdrawalId).toBe(graceWd.withdrawalId);
+
+    const afterGrace = await t.mutation(
+      internal.marketplace.ops.applyWithdrawalTransferResult,
+      {
+        failReason: "missing",
+        notFoundGracePeriodMs: 10 * 60 * 1000,
+        now: baseNow + 10 * 60 * 1000,
+        outBillNo: "W_grace_check_1",
+        state: "FAIL",
+        withdrawalId: graceWd.withdrawalId,
+      },
+    );
+    expect(afterGrace.status).toBe("FAILED");
+    const unlockedSettlement = await t.run(
+      async (ctx) =>
+        await ctx.db.get("settlementRecords", graceWd.settlementId),
+    );
+    expect(unlockedSettlement).toMatchObject({
+      status: "ELIGIBLE",
+      withdrawalId: null,
+    });
+
+    const idempotentFail = await t.mutation(
+      internal.marketplace.ops.applyWithdrawalTransferResult,
+      {
+        failReason: "duplicate fail",
+        now: baseNow + 11 * 60 * 1000,
+        outBillNo: "W_grace_check_1",
+        state: "FAIL",
+        withdrawalId: graceWd.withdrawalId,
+      },
+    );
+    expect(idempotentFail.status).toBe("FAILED");
+
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.applyWithdrawalTransferResult, {
+        amountFen: graceWd.netAmountFen,
+        now: baseNow + 12 * 60 * 1000,
+        openId: sitter.openId,
+        outBillNo: "W_grace_check_1",
+        state: "SUCCESS",
+        transferBillNo: "wx_tb_conflict_1",
+      }),
+      { code: "CONFLICT" },
+    );
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.applyWithdrawalTransferResult, {
+        amountFen: graceWd.netAmountFen,
+        now: baseNow + 12 * 60 * 1000,
+        openId: sitter.openId,
+        outBillNo: "W_grace_check_1",
+        state: "WAIT_USER_CONFIRM",
+      }),
+      { code: "CONFLICT" },
+    );
+    expect(errorSpy).toHaveBeenCalled();
+
+    const cancelledWd = await createProcessingWithdrawal({
+      outBillNo: "W_cancelled_conflict_1",
+      status: "CANCELLED",
+    });
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.applyWithdrawalTransferResult, {
+        amountFen: cancelledWd.netAmountFen,
+        now: baseNow + 1000,
+        openId: sitter.openId,
+        outBillNo: "W_cancelled_conflict_1",
+        state: "SUCCESS",
+      }),
+      { code: "CONFLICT" },
+    );
+
+    const waitConfirmWd = await createProcessingWithdrawal({
+      outBillNo: "W_wait_confirm_grace_1",
+      status: "WAIT_USER_CONFIRM",
+      updatedAt: baseNow - 60 * 60 * 1000,
+    });
+    const staleNotFoundOnWait = await t.mutation(
+      internal.marketplace.ops.applyWithdrawalTransferResult,
+      {
+        failReason: "stale not found",
+        notFoundGracePeriodMs: 10 * 60 * 1000,
+        now: baseNow,
+        outBillNo: "W_wait_confirm_grace_1",
+        state: "FAIL",
+        withdrawalId: waitConfirmWd.withdrawalId,
+      },
+    );
+    expect(staleNotFoundOnWait.status).toBe("WAIT_USER_CONFIRM");
+
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.applyWithdrawalTransferResult, {
+        now: baseNow + 1000,
+        openId: sitter.openId,
+        outBillNo: "W_wait_confirm_grace_1",
+        state: "SUCCESS",
+      }),
+      { code: "VALIDATION_ERROR", message: "微信转账金额与提现净额不一致" },
+    );
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.applyWithdrawalTransferResult, {
+        amountFen: waitConfirmWd.netAmountFen + 1,
+        now: baseNow + 1000,
+        openId: sitter.openId,
+        outBillNo: "W_wait_confirm_grace_1",
+        state: "SUCCESS",
+      }),
+      { code: "VALIDATION_ERROR", message: "微信转账金额与提现净额不一致" },
+    );
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.applyWithdrawalTransferResult, {
+        amountFen: waitConfirmWd.netAmountFen,
+        now: baseNow + 1000,
+        openId: "wx_wrong_sitter_openid",
+        outBillNo: "W_wait_confirm_grace_1",
+        state: "SUCCESS",
+      }),
+      { code: "VALIDATION_ERROR", message: "微信转账收款人与提现宠护师不一致" },
+    );
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.applyWithdrawalTransferResult, {
+        amountFen: waitConfirmWd.netAmountFen,
+        now: baseNow + 1000,
+        openId: "   ",
+        outBillNo: "W_wait_confirm_grace_1",
+        state: "SUCCESS",
+      }),
+      { code: "VALIDATION_ERROR", message: "微信转账收款人与提现宠护师不一致" },
+    );
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.applyWithdrawalTransferResult, {
+        amountFen: waitConfirmWd.netAmountFen,
+        now: baseNow + 1000,
+        openId: sitter.openId,
+        outBillNo: "W_wait_confirm_grace_1",
+        state: "UNKNOWN_STATE",
+      }),
+      { code: "VALIDATION_ERROR" },
+    );
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("disputes", {
+        category: "SERVICE_ISSUE",
+        description: "打款发起后才提起的争议",
+        evidenceStorageIds: [],
+        evidenceUrls: [],
+        openedBy: owner.userId,
+        openedRole: "OWNER",
+        orderId: waitConfirmWd.orderId,
+        resolution: "",
+        resolvedAt: null,
+        resolvedBy: "",
+        status: "OPEN",
+        taskId: waitConfirmWd.taskId,
+      });
+    });
+
+    const paidWithDispute = await t.mutation(
+      internal.marketplace.ops.applyWithdrawalTransferResult,
+      {
+        amountFen: waitConfirmWd.netAmountFen,
+        now: baseNow + 2000,
+        openId: sitter.openId,
+        outBillNo: "W_wait_confirm_grace_1",
+        state: "SUCCESS",
+        transferBillNo: "wx_tb_paid_dispute",
+      },
+    );
+    expect(paidWithDispute.status).toBe("PAID");
+
+    const postDisputePaid = await t.run(async (ctx) => ({
+      order: await ctx.db.get("orders", waitConfirmWd.orderId),
+      settlement: await ctx.db.get(
+        "settlementRecords",
+        waitConfirmWd.settlementId,
+      ),
+      withdrawal: await ctx.db.get(
+        "withdrawalRequests",
+        waitConfirmWd.withdrawalId,
+      ),
+    }));
+    expect(postDisputePaid.settlement?.status).toBe("SETTLED");
+    expect(postDisputePaid.order?.status).toBe("SETTLED");
+    expect(postDisputePaid.withdrawal?.reconciliationAnomaly).toContain(
+      "未结案争议",
+    );
+
+    const idempotentPaid = await t.mutation(
+      internal.marketplace.ops.applyWithdrawalTransferResult,
+      {
+        amountFen: waitConfirmWd.netAmountFen,
+        now: baseNow + 3000,
+        openId: sitter.openId,
+        outBillNo: "W_wait_confirm_grace_1",
+        state: "SUCCESS",
+        transferBillNo: "wx_tb_paid_dispute",
+      },
+    );
+    expect(idempotentPaid.status).toBe("PAID");
+
+    const anomalyWd = await createProcessingWithdrawal({
+      outBillNo: "W_anomaly_mix_1",
+    });
+    const extraSettled = await seedOrderWithSettlement(t, {
+      baseAmountFen: 6000,
+      eligibleAt: baseNow - 30 * 3_600_000,
+      now: baseNow,
+      orderStatus: "SETTLED",
+      ownerId: owner.userId,
+      settlementStatus: "SETTLED",
+      sitterId: sitter.userId,
+      sitterPayoutFen: 5100,
+    });
+    const detachedRec = await seedOrderWithSettlement(t, {
+      baseAmountFen: 6000,
+      eligibleAt: baseNow - 30 * 3_600_000,
+      now: baseNow,
+      orderStatus: "COMPLETED",
+      ownerId: owner.userId,
+      settlementStatus: "PROCESSING",
+      sitterId: sitter.userId,
+      sitterPayoutFen: 5100,
+    });
+    const wrongStateRec = await seedOrderWithSettlement(t, {
+      baseAmountFen: 6000,
+      eligibleAt: baseNow - 30 * 3_600_000,
+      now: baseNow,
+      orderStatus: "COMPLETED",
+      ownerId: owner.userId,
+      settlementStatus: "ELIGIBLE",
+      sitterId: sitter.userId,
+      sitterPayoutFen: 5100,
+    });
+    const deletedRec = await seedOrderWithSettlement(t, {
+      baseAmountFen: 6000,
+      eligibleAt: baseNow - 30 * 3_600_000,
+      now: baseNow,
+      orderStatus: "COMPLETED",
+      ownerId: owner.userId,
+      settlementStatus: "PROCESSING",
+      sitterId: sitter.userId,
+      sitterPayoutFen: 5100,
+    });
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("settlementRecords", extraSettled.settlementId, {
+        withdrawalId: anomalyWd.withdrawalId,
+      });
+      await ctx.db.patch("settlementRecords", wrongStateRec.settlementId, {
+        withdrawalId: anomalyWd.withdrawalId,
+      });
+      await ctx.db.delete("settlementRecords", deletedRec.settlementId);
+      await ctx.db.patch("withdrawalRequests", anomalyWd.withdrawalId, {
+        settlementIds: [
+          anomalyWd.settlementId,
+          anomalyWd.settlementId,
+          extraSettled.settlementId,
+          detachedRec.settlementId,
+          wrongStateRec.settlementId,
+          deletedRec.settlementId,
+        ],
+      });
+    });
+
+    const paidWithAnomalies = await t.mutation(
+      internal.marketplace.ops.applyWithdrawalTransferResult,
+      {
+        amountFen: anomalyWd.netAmountFen,
+        now: baseNow + 4000,
+        openId: sitter.openId,
+        outBillNo: "W_anomaly_mix_1",
+        state: "SUCCESS",
+        transferBillNo: "wx_tb_anomaly_mix",
+      },
+    );
+    expect(paidWithAnomalies.status).toBe("PAID");
+    const anomalyDoc = await t.run(async (ctx) => ({
+      primarySettlement: await ctx.db.get(
+        "settlementRecords",
+        anomalyWd.settlementId,
+      ),
+      withdrawal: await ctx.db.get(
+        "withdrawalRequests",
+        anomalyWd.withdrawalId,
+      ),
+    }));
+    expect(anomalyDoc.primarySettlement?.status).toBe("SETTLED");
+    expect(anomalyDoc.withdrawal?.reconciliationAnomaly).toContain("重复");
+    expect(anomalyDoc.withdrawal?.reconciliationAnomaly).toContain("缺失");
+    expect(anomalyDoc.withdrawal?.reconciliationAnomaly).toContain(
+      "归属不匹配",
+    );
+    expect(anomalyDoc.withdrawal?.reconciliationAnomaly).toContain("状态异常");
+    expect(anomalyDoc.withdrawal?.reconciliationAnomaly).toContain(
+      "金额守恒异常",
+    );
+
+    const failLabelWd = await createProcessingWithdrawal({
+      outBillNo: "W_fail_label_1",
+    });
+    const mappedFail = await t.mutation(
+      internal.marketplace.ops.applyWithdrawalTransferResult,
+      {
+        failReason: "NAME_MISMATCH",
+        now: baseNow + 5000,
+        outBillNo: "W_fail_label_1",
+        state: "FAIL",
+        withdrawalId: failLabelWd.withdrawalId,
+      },
+    );
+    expect(mappedFail.transferFailReason).toContain("实名姓名不一致");
+
+    const emptyReasonWd = await createProcessingWithdrawal({
+      outBillNo: "W_empty_reason_1",
+    });
+    const fallbackFail = await t.mutation(
+      internal.marketplace.ops.applyWithdrawalTransferResult,
+      {
+        failReason: "   ",
+        now: baseNow + 5100,
+        outBillNo: "W_empty_reason_1",
+        state: "CANCELLED",
+        withdrawalId: emptyReasonWd.withdrawalId,
+      },
+    );
+    expect(fallbackFail.status).toBe("CANCELLED");
+    expect(fallbackFail.transferFailReason).toContain("转账已撤销");
+
+    const inFlightUpdateWd = await createProcessingWithdrawal({
+      outBillNo: "W_in_flight_update_1",
+    });
+    const waitConfirmFirst = await t.mutation(
+      internal.marketplace.ops.applyWithdrawalTransferResult,
+      {
+        amountFen: inFlightUpdateWd.netAmountFen,
+        now: baseNow + 5200,
+        openId: sitter.openId,
+        outBillNo: "W_in_flight_update_1",
+        packageInfo: "pkg_1",
+        state: "WAIT_USER_CONFIRM",
+      },
+    );
+    expect(waitConfirmFirst.status).toBe("WAIT_USER_CONFIRM");
+    const waitConfirmRepeat = await t.mutation(
+      internal.marketplace.ops.applyWithdrawalTransferResult,
+      {
+        amountFen: inFlightUpdateWd.netAmountFen,
+        now: baseNow + 5300,
+        openId: sitter.openId,
+        outBillNo: "W_in_flight_update_1",
+        state: "WAIT_USER_CONFIRM",
+      },
+    );
+    expect(waitConfirmRepeat.status).toBe("WAIT_USER_CONFIRM");
+
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.applyWithdrawalTransferResult, {
+        now: baseNow + 5400,
+        outBillNo: "W_does_not_exist",
+        state: "FAIL",
+      }),
+      { code: "NOT_FOUND", message: "提现申请不存在" },
+    );
+
+    const devSitter = await createTestUserSession(t, {
+      now: baseNow,
+      user: { openId: "dev:local_sitter", ownerVerified: true },
+    });
+    const devSeed = await seedOrderWithSettlement(t, {
+      baseAmountFen: 6000,
+      eligibleAt: baseNow - 30 * 3_600_000,
+      now: baseNow,
+      orderStatus: "COMPLETED",
+      ownerId: owner.userId,
+      settlementStatus: "PROCESSING",
+      sitterId: devSitter.userId,
+      sitterPayoutFen: 5100,
+    });
+    const highSeed = await seedOrderWithSettlement(t, {
+      baseAmountFen: 200_000,
+      eligibleAt: baseNow - 30 * 3_600_000,
+      now: baseNow,
+      orderStatus: "COMPLETED",
+      ownerId: owner.userId,
+      settlementStatus: "PROCESSING",
+      sitterId: sitter.userId,
+      sitterPayoutFen: 200_000,
+    });
+    const edgeIds = await t.run(async (ctx) => {
+      const devWdId = await ctx.db.insert("withdrawalRequests", {
+        amountFen: 5100,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 0,
+        netAmountFen: 5100,
+        note: "",
+        processedAt: null,
+        settlementIds: [devSeed.settlementId],
+        sitterId: devSitter.userId,
+        status: "PENDING",
+        updatedAt: baseNow,
+      });
+      await ctx.db.patch("settlementRecords", devSeed.settlementId, {
+        withdrawalId: devWdId,
+      });
+
+      const highUnverifiedWdId = await ctx.db.insert("withdrawalRequests", {
+        amountFen: 200_000,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 0,
+        netAmountFen: 200_000,
+        note: "",
+        processedAt: null,
+        settlementIds: [highSeed.settlementId],
+        sitterId: sitter.userId,
+        status: "PENDING",
+        updatedAt: baseNow,
+      });
+      await ctx.db.patch("settlementRecords", highSeed.settlementId, {
+        withdrawalId: highUnverifiedWdId,
+      });
+
+      const noOutBillProcessingId = await ctx.db.insert("withdrawalRequests", {
+        amountFen: 5100,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 0,
+        netAmountFen: 5100,
+        note: "",
+        outBillNo: "",
+        processedAt: null,
+        settlementIds: [],
+        sitterId: sitter.userId,
+        status: "PROCESSING",
+        updatedAt: baseNow,
+      });
+
+      const missingSitterId = await ctx.db.insert("withdrawalRequests", {
+        amountFen: 5100,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 0,
+        netAmountFen: 5100,
+        note: "",
+        processedAt: null,
+        settlementIds: [],
+        sitterId: devSitter.userId,
+        status: "PENDING",
+        updatedAt: baseNow,
+      });
+      const deletedWdId = await ctx.db.insert("withdrawalRequests", {
+        amountFen: 5100,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 0,
+        netAmountFen: 5100,
+        note: "",
+        processedAt: null,
+        settlementIds: [],
+        sitterId: sitter.userId,
+        status: "PENDING",
+        updatedAt: baseNow,
+      });
+      await ctx.db.delete("withdrawalRequests", deletedWdId);
+
+      return {
+        deletedWdId,
+        devWdId,
+        highUnverifiedWdId,
+        missingSitterId,
+        noOutBillProcessingId,
+      };
+    });
+
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.startWithdrawalTransfer, {
+        actor: "admin",
+        now: baseNow,
+        withdrawalId: edgeIds.deletedWdId,
+      }),
+      { code: "NOT_FOUND" },
+    );
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.startWithdrawalTransfer, {
+        actor: "admin",
+        now: baseNow,
+        withdrawalId: inFlightUpdateWd.withdrawalId,
+      }),
+      { code: "CONFLICT" },
+    );
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.startWithdrawalTransfer, {
+        actor: "admin",
+        now: baseNow,
+        withdrawalId: edgeIds.devWdId,
+      }),
+      {
+        code: "CONFLICT",
+        message: "该账号未使用真实微信登录，无法发起微信商家转账",
+      },
+    );
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.startWithdrawalTransfer, {
+        actor: "admin",
+        now: baseNow,
+        withdrawalId: edgeIds.highUnverifiedWdId,
+      }),
+      {
+        code: "CONFLICT",
+        message: "单笔提现满 2000 元须校验实名姓名，当前缺少已核验实名记录",
+      },
+    );
+
+    await t.run(async (ctx) => {
+      await ctx.db.delete("users", devSitter.userId);
+    });
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.startWithdrawalTransfer, {
+        actor: "admin",
+        now: baseNow,
+        withdrawalId: edgeIds.missingSitterId,
+      }),
+      { code: "NOT_FOUND", message: "提现对应的宠护师账号不存在" },
+    );
+
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.markWithdrawalCancelRequested, {
+        actor: "admin",
+        now: baseNow,
+        withdrawalId: edgeIds.deletedWdId,
+      }),
+      { code: "NOT_FOUND" },
+    );
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.markWithdrawalCancelRequested, {
+        actor: "admin",
+        now: baseNow,
+        withdrawalId: edgeIds.highUnverifiedWdId,
+      }),
+      { code: "CONFLICT" },
+    );
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.markWithdrawalCancelRequested, {
+        actor: "admin",
+        now: baseNow,
+        withdrawalId: edgeIds.noOutBillProcessingId,
+      }),
+      { code: "CONFLICT", message: "缺少商户转账单号，无法撤销" },
+    );
+    const defaultCancelReq = await t.mutation(
+      internal.marketplace.ops.markWithdrawalCancelRequested,
+      {
+        actor: "admin",
+        now: baseNow + 6000,
+        withdrawalId: inFlightUpdateWd.withdrawalId,
+      },
+    );
+    expect(defaultCancelReq.outBillNo).toBe("W_in_flight_update_1");
+
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.approveWithdrawalInTestMode, {
+        actor: "admin",
+        now: baseNow,
+        withdrawalId: inFlightUpdateWd.withdrawalId,
+      }),
+      { code: "CONFLICT" },
+    );
+
+    const extraInFlight = await createProcessingWithdrawal({
+      outBillNo: "W_in_flight_limit_2",
+    });
+    expect(extraInFlight.withdrawalId).toBeTruthy();
+
+    const limitedInFlight = await t.run(
+      async (ctx) =>
+        await listInFlightWithdrawalTransfersQuery(ctx, {
+          limit: 1,
+          now: baseNow + 10_000,
+        }),
+    );
+    expect(limitedInFlight).toHaveLength(1);
+    const defaultInFlight = await t.run(
+      async (ctx) =>
+        await listInFlightWithdrawalTransfersQuery(ctx, {
+          limit: 50,
+          now: baseNow + 10_000,
+        }),
+    );
+    expect(defaultInFlight.length).toBeGreaterThanOrEqual(2);
+    expect(
+      defaultInFlight.some(
+        (item) => item.withdrawalId === edgeIds.noOutBillProcessingId,
+      ),
+    ).toBe(false);
+  });
+
+  test("enforces Wave 2 settlement sweep pagination, 30-settlement withdrawal cap, accurate earnings formula, pricing preview IDOR, openDispute refund guard, and cancel rollback", async () => {
+    const baseNow = Date.now();
+    vi.useFakeTimers();
+    vi.setSystemTime(baseNow);
+    const t = createTestConvex();
+
+    const owner = await createTestUserSession(t, {
+      now: baseNow,
+      user: { ownerVerified: true },
+    });
+    const otherOwner = await createTestUserSession(t, {
+      now: baseNow,
+      user: { ownerVerified: true },
+    });
+    const sitter = await createTestUserSession(t, {
+      now: baseNow,
+      user: { ownerVerified: true },
+    });
+
+    await seedOrderWithSettlement(t, {
+      now: baseNow,
+      orderStatus: "COMPLETED",
+      ownerId: otherOwner.userId,
+      settlementStatus: "SETTLED",
+      sitterId: sitter.userId,
+    });
+
+    const idorAsOwner = await t.query(internal.marketplace.ops.previewPricing, {
+      baseAmountFen: 10_000,
+      currentUserId: owner.userId,
+      ownerId: otherOwner.userId,
+      serviceCategory: "FEEDING",
+      sitterId: sitter.userId,
+    });
+    expect(idorAsOwner.repeatOrderCount).toBe(0);
+
+    const idorAsSitterUnrelated = await t.query(
+      internal.marketplace.ops.previewPricing,
+      {
+        baseAmountFen: 10_000,
+        currentUserId: sitter.userId,
+        ownerId: otherOwner.userId,
+        serviceCategory: "FEEDING",
+        sitterId: sitter.userId,
+      },
+    );
+    expect(idorAsSitterUnrelated.repeatOrderCount).toBe(0);
+
+    const bidTaskId = await t.run(async (ctx) => {
+      const taskId = await ctx.db.insert(
+        "tasks",
+        makeTaskDoc(otherOwner.userId, { status: "BIDDING" }),
+      );
+      await ctx.db.insert("bids", {
+        message: "可以接单",
+        priceFen: 10_000,
+        revision: 1,
+        status: "ACTIVE",
+        studentId: sitter.userId,
+        taskId,
+        updatedAt: baseNow,
+      });
+
+      return taskId;
+    });
+    expect(bidTaskId).toBeTruthy();
+
+    const sitterWithBidPreview = await t.query(
+      internal.marketplace.ops.previewPricing,
+      {
+        baseAmountFen: 10_000,
+        currentUserId: sitter.userId,
+        ownerId: otherOwner.userId,
+        serviceCategory: "FEEDING",
+        sitterId: sitter.userId,
+      },
+    );
+    expect(sitterWithBidPreview.repeatOrderCount).toBe(1);
+
+    const directSitter = await createTestUserSession(t, {
+      now: baseNow,
+      user: { ownerVerified: true },
+    });
+    await seedOrderWithSettlement(t, {
+      now: baseNow,
+      orderStatus: "COMPLETED",
+      ownerId: otherOwner.userId,
+      settlementStatus: "SETTLED",
+      sitterId: directSitter.userId,
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.insert(
+        "tasks",
+        makeTaskDoc(otherOwner.userId, {
+          mode: "direct",
+          status: "BIDDING",
+          targetSitterId: directSitter.userId,
+        }),
+      );
+    });
+
+    const httpClient = createDomainRouterClient(t, marketplaceHttp);
+    const sitterDirectHttpPreview = await httpClient.post(
+      "/v1/pricing/preview",
+      {
+        body: {
+          baseAmountFen: 10_000,
+          ownerId: otherOwner.userId,
+          serviceCategory: "FEEDING",
+          sitterId: directSitter.userId,
+        },
+        token: directSitter.token,
+      },
+    );
+    expect(sitterDirectHttpPreview.status).toBe(200);
+    expect(sitterDirectHttpPreview.json).toMatchObject({
+      data: { repeatOrderCount: 1 },
+    });
+
+    const ownerNoSitterHttpPreview = await httpClient.post(
+      "/v1/pricing/preview",
+      {
+        body: {
+          baseAmountFen: 10_000,
+          ownerId: otherOwner.userId,
+          serviceCategory: "FEEDING",
+        },
+        token: owner.token,
+      },
+    );
+    expect(ownerNoSitterHttpPreview.status).toBe(200);
+    expect(ownerNoSitterHttpPreview.json).toMatchObject({
+      data: { repeatOrderCount: 0 },
+    });
+
+    const refundBlockingOrder = await seedOrderWithSettlement(t, {
+      now: baseNow,
+      orderStatus: "PAID",
+      ownerId: owner.userId,
+      settlementStatus: "NOT_READY",
+      sitterId: sitter.userId,
+      taskStatus: "BOOKED",
+    });
+    await t.run(async (ctx) => {
+      const pid = await ctx.db.insert("payments", {
+        amountFen: 6360,
+        lastError: "",
+        orderId: refundBlockingOrder.orderId,
+        outTradeNo: `zoo_blk_${refundBlockingOrder.orderId}`,
+        paidAt: baseNow,
+        status: "PAID",
+        updatedAt: baseNow,
+        wechatTransactionId: `wx_blk_${refundBlockingOrder.orderId}`,
+      });
+      await ctx.db.insert("refunds", {
+        amountFen: 6360,
+        lastError: "",
+        orderId: refundBlockingOrder.orderId,
+        outRefundNo: `zooR_blk_${refundBlockingOrder.orderId}`,
+        paymentId: pid,
+        reason: "退款中",
+        requestedBy: owner.userId,
+        reviewedBy: "",
+        status: "REQUESTED",
+        succeededAt: null,
+        totalFen: 6360,
+        updatedAt: baseNow,
+      });
+    });
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.openDispute, {
+        actorId: owner.userId,
+        description: "尝试并发发起争议",
+        now: baseNow,
+        orderId: refundBlockingOrder.orderId,
+      }),
+      { code: "CONFLICT", message: "该订单已有处理中的退款申请，无法发起争议" },
+    );
+
+    const orphanTaskOrder = await seedOrderWithSettlement(t, {
+      now: baseNow,
+      orderStatus: "PAID",
+      ownerId: owner.userId,
+      settlementStatus: "NOT_READY",
+      sitterId: sitter.userId,
+      taskStatus: "BOOKED",
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.delete("tasks", orphanTaskOrder.taskId);
+    });
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.openDispute, {
+        actorId: owner.userId,
+        description: "孤立任务",
+        now: baseNow,
+        orderId: orphanTaskOrder.orderId,
+      }),
+      { code: "NOT_FOUND", message: "订单不存在" },
+    );
+
+    const earningsSitter = await createTestUserSession(t, {
+      now: baseNow,
+      user: { ownerVerified: true },
+    });
+    vi.stubEnv("WITHDRAWAL_COOLING_HOURS", "6");
+    vi.stubEnv("WITHDRAWAL_MIN_FEN", "5050");
+    vi.stubEnv("WITHDRAWAL_MAX_DAILY_FEN", "10050");
+
+    await seedOrderWithSettlement(t, {
+      baseAmountFen: 6000,
+      eligibleAt: null,
+      now: baseNow,
+      orderStatus: "COMPLETED",
+      ownerId: owner.userId,
+      settlementStatus: "NOT_READY",
+      sitterId: earningsSitter.userId,
+      sitterPayoutFen: 5100,
+    });
+    await seedOrderWithSettlement(t, {
+      baseAmountFen: 6000,
+      eligibleAt: baseNow - 7 * 3_600_000,
+      now: baseNow,
+      orderStatus: "COMPLETED",
+      ownerId: owner.userId,
+      settlementStatus: "FAILED",
+      sitterId: earningsSitter.userId,
+      sitterPayoutFen: 5100,
+    });
+    await seedOrderWithSettlement(t, {
+      baseAmountFen: 6000,
+      eligibleAt: baseNow - 7 * 3_600_000,
+      now: baseNow,
+      orderStatus: "COMPLETED",
+      ownerId: owner.userId,
+      settlementStatus: "ELIGIBLE",
+      sitterId: earningsSitter.userId,
+      sitterPayoutFen: 5000,
+    });
+    await t.run(async (ctx) => {
+      for (let idx = 0; idx < 22; idx += 1) {
+        await ctx.db.insert("withdrawalRequests", {
+          amountFen: 5000,
+          channel: "WECHAT_CHANGE",
+          channelOrderId: "",
+          feeFen: 0,
+          netAmountFen: 5000,
+          note: "",
+          processedAt: baseNow,
+          settlementIds: [],
+          sitterId: earningsSitter.userId,
+          status: "REJECTED",
+          updatedAt: baseNow,
+        });
+      }
+    });
+
+    const eightDaysLater = baseNow + 8 * 86_400_000;
+    const accurateEarnings = await t.query(
+      internal.marketplace.ops.getStudentEarnings,
+      {
+        now: eightDaysLater,
+        studentId: earningsSitter.userId,
+      },
+    );
+    expect(accurateEarnings.availableFen).toBe(5000);
+    expect(accurateEarnings.pendingFen).toBe(10_200);
+    expect(accurateEarnings.policy.scheduleText).toContain("验收后 6 小时");
+    expect(accurateEarnings.policy.scheduleText).toContain("满 ¥50.50");
+    expect(accurateEarnings.withdrawals).toHaveLength(20);
+    expect(accurateEarnings.policy.weeklyUsed).toBe(0);
+
+    const missingUser = await createTestUserSession(t, { now: baseNow });
+    await t.run(async (ctx) => {
+      await ctx.db.delete("users", missingUser.userId);
+    });
+    await expectConvexError(
+      t.query(internal.marketplace.ops.getStudentEarnings, {
+        now: eightDaysLater,
+        studentId: missingUser.userId,
+      }),
+      { code: "NOT_FOUND", message: "用户不存在" },
+    );
+
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.requestWithdrawal, {
+        now: eightDaysLater,
+        sitterId: earningsSitter.userId,
+      }),
+      {
+        code: "VALIDATION_ERROR",
+        message: "可提现余额需满 ¥50.50 方可提现（当前可提 ¥50.00）",
+      },
+    );
+
+    vi.stubEnv("WITHDRAWAL_COOLING_HOURS", "0");
+    vi.stubEnv("WITHDRAWAL_MIN_FEN", "100");
+    vi.stubEnv("WITHDRAWAL_MAX_DAILY_FEN", "500000");
+
+    const batchSitter = await createTestUserSession(t, {
+      now: baseNow,
+      user: { ownerVerified: true },
+    });
+    for (let idx = 0; idx < 35; idx += 1) {
+      await seedOrderWithSettlement(t, {
+        baseAmountFen: 2000,
+        eligibleAt: baseNow - 1000,
+        now: baseNow,
+        orderStatus: "COMPLETED",
+        ownerId: owner.userId,
+        settlementStatus: "ELIGIBLE",
+        sitterId: batchSitter.userId,
+        sitterPayoutFen: 1700,
+      });
+    }
+    const cappedBatchWd = await t.mutation(
+      internal.marketplace.ops.requestWithdrawal,
+      {
+        now: baseNow,
+        sitterId: batchSitter.userId,
+      },
+    );
+    expect(cappedBatchWd.settlementIds).toHaveLength(30);
+    expect(cappedBatchWd.amountFen).toBe(30 * 1700);
+
+    const remainingEligible = await t.run(
+      async (ctx) =>
+        await ctx.db
+          .query("settlementRecords")
+          .withIndex("by_sitter_id_and_status_and_eligible_at", (q) =>
+            q.eq("sitterId", batchSitter.userId).eq("status", "ELIGIBLE"),
+          )
+          .take(20),
+    );
+    expect(remainingEligible).toHaveLength(5);
+
+    const rollbackWdId = await t.run(async (ctx) => {
+      return await ctx.db.insert("withdrawalRequests", {
+        amountFen: 5000,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 0,
+        netAmountFen: 5000,
+        note: "原备注",
+        outBillNo: "W_rollback_unit",
+        processedAt: null,
+        settlementIds: [],
+        sitterId: batchSitter.userId,
+        status: "WAIT_USER_CONFIRM",
+        transferState: "WAIT_USER_CONFIRM",
+        updatedAt: baseNow,
+      });
+    });
+    const cancelRef = await t.mutation(
+      internal.marketplace.ops.markWithdrawalCancelRequested,
+      {
+        actor: "admin",
+        now: baseNow + 100,
+        reason: "尝试撤销",
+        withdrawalId: rollbackWdId,
+      },
+    );
+    expect(cancelRef.previousTransferState).toBe("WAIT_USER_CONFIRM");
+    expect(
+      await t.mutation(
+        internal.marketplace.ops.rollbackWithdrawalCancelRequest,
+        {
+          now: baseNow + 200,
+          previousNote: cancelRef.previousNote,
+          previousTransferState: cancelRef.previousTransferState,
+          withdrawalId: rollbackWdId,
+        },
+      ),
+    ).toBe(true);
+    expect(
+      await t.mutation(
+        internal.marketplace.ops.rollbackWithdrawalCancelRequest,
+        {
+          now: baseNow + 300,
+          previousNote: cancelRef.previousNote,
+          previousTransferState: cancelRef.previousTransferState,
+          withdrawalId: rollbackWdId,
+        },
+      ),
+    ).toBe(false);
+
+    const sweepT = createTestConvex();
+    const sweepOwner = await createTestUserSession(sweepT, { now: baseNow });
+    const sweepSitter = await createTestUserSession(sweepT, { now: baseNow });
+
+    for (let idx = 0; idx < 55; idx += 1) {
+      await seedOrderWithSettlement(sweepT, {
+        eligibleAt: null,
+        now: baseNow,
+        orderStatus: "PAID",
+        ownerId: sweepOwner.userId,
+        settlementStatus: "NOT_READY",
+        sitterId: sweepSitter.userId,
+        taskStatus: "BOOKED",
+      });
+    }
+    const lateCompletedA = await seedOrderWithSettlement(sweepT, {
+      eligibleAt: null,
+      now: baseNow,
+      orderStatus: "COMPLETED",
+      ownerId: sweepOwner.userId,
+      settlementStatus: "NOT_READY",
+      sitterId: sweepSitter.userId,
+    });
+    const lateCompletedB = await seedOrderWithSettlement(sweepT, {
+      eligibleAt: null,
+      now: baseNow,
+      orderStatus: "COMPLETED",
+      ownerId: sweepOwner.userId,
+      settlementStatus: "NOT_READY",
+      sitterId: sweepSitter.userId,
+    });
+
+    const noContinue = await sweepT.mutation(
+      internal.marketplace.ops.releaseEligibleSettlements,
+      { batchSize: 50, remainingPages: 0 },
+    );
+    expect(noContinue.checked).toBe(50);
+    expect(noContinue.hasMore).toBe(true);
+    expect(noContinue.released).toBe(0);
+
+    const fullSweep = await sweepT.mutation(
+      internal.marketplace.ops.releaseEligibleSettlements,
+      { batchSize: 50 },
+    );
+    expect(fullSweep.hasMore).toBe(true);
+    await sweepT.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const sweptRecords = await sweepT.run(async (ctx) => ({
+      a: await ctx.db.get("settlementRecords", lateCompletedA.settlementId),
+      b: await ctx.db.get("settlementRecords", lateCompletedB.settlementId),
+    }));
+    expect(sweptRecords.a?.status).toBe("ELIGIBLE");
+    expect(sweptRecords.b?.status).toBe("ELIGIBLE");
+  });
+
+  test("enforces Wave 3 withdrawalSync rate limit and DISABLED guards on openDispute and requestWithdrawal", async () => {
+    const baseNow = Date.now();
+    vi.setSystemTime(baseNow);
+    const t = createTestConvex();
+
+    const owner = await createTestUserSession(t, { now: baseNow });
+    const sitter = await createTestUserSession(t, {
+      now: baseNow,
+      user: { ownerVerified: true },
+    });
+    const orderGraph = await seedOrderWithSettlement(t, {
+      eligibleAt: baseNow - 48 * 3_600_000,
+      now: baseNow,
+      orderStatus: "COMPLETED",
+      ownerId: owner.userId,
+      settlementStatus: "ELIGIBLE",
+      sitterId: sitter.userId,
+    });
+
+    const runAction = vi.fn().mockResolvedValue({
+      amountFen: 5000,
+      channel: "WECHAT_CHANGE",
+      createdAt: new Date(baseNow).toISOString(),
+      feeFen: 0,
+      id: "wd_stub",
+      netAmountFen: 5000,
+      settlementIds: [],
+      sitterId: sitter.userId,
+      status: "PROCESSING",
+    });
+    const httpClient = createDomainRouterClient(t, marketplaceHttp, {
+      runAction,
+    });
+
+    for (let index = 0; index < 15; index += 1) {
+      const okRes = await httpClient.post(
+        "/v1/student/withdrawals/wd_stub/sync",
+        { token: sitter.token },
+      );
+      expect(okRes.status).toBe(200);
+    }
+
+    const rateLimitedRes = await httpClient.post(
+      "/v1/student/withdrawals/wd_stub/sync",
+      { token: sitter.token },
+    );
+    expect(rateLimitedRes.status).toBe(429);
+    expect(rateLimitedRes.json).toMatchObject({
+      error: { code: "RATE_LIMITED" },
+    });
+    expect(runAction).toHaveBeenCalledTimes(15);
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("users", owner.userId, { accountStatus: "DISABLED" });
+      await ctx.db.patch("users", sitter.userId, { accountStatus: "DISABLED" });
+    });
+
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.openDispute, {
+        actorId: owner.userId,
+        description: "被停用账号尝试发起争议",
+        now: baseNow,
+        orderId: orderGraph.orderId,
+      }),
+      { code: "FORBIDDEN", message: "账号已被停用，请联系平台客服" },
+    );
+
+    await expectConvexError(
+      t.mutation(internal.marketplace.ops.requestWithdrawal, {
+        now: baseNow,
+        sitterId: sitter.userId,
+      }),
+      { code: "FORBIDDEN", message: "账号已被停用，请联系平台客服" },
+    );
+
+    const activeOwner = await createTestUserSession(t, { now: baseNow });
+    const activeSitter = await createTestUserSession(t, { now: baseNow });
+    const cancelledSettlementGraph = await seedOrderWithSettlement(t, {
+      eligibleAt: null,
+      now: baseNow,
+      orderStatus: "PAID",
+      ownerId: activeOwner.userId,
+      settlementStatus: "CANCELLED",
+      sitterId: activeSitter.userId,
+    });
+    const openedDispute = await t.mutation(
+      internal.marketplace.ops.openDispute,
+      {
+        actorId: activeOwner.userId,
+        description: "测试已取消结算单跳过冻结",
+        now: baseNow,
+        orderId: cancelledSettlementGraph.orderId,
+      },
+    );
+    const hydratedWithoutPrefetch = await t.run(async (ctx) => {
+      const disputeDoc = await ctx.db.get("disputes", openedDispute.id);
+
+      if (disputeDoc === null) {
+        throw new Error("Expected dispute");
+      }
+
+      const hydratedNormal = await hydrateDispute(ctx, disputeDoc);
+
+      await ctx.db.delete("orders", cancelledSettlementGraph.orderId);
+      await ctx.db.delete("users", activeOwner.userId);
+      const hydratedMissingRelations = await hydrateDispute(ctx, disputeDoc);
+
+      return { hydratedMissingRelations, hydratedNormal };
+    });
+    expect(hydratedWithoutPrefetch.hydratedNormal.orderStatus).toBe("DISPUTED");
+    expect(hydratedWithoutPrefetch.hydratedMissingRelations.orderStatus).toBe(
+      null,
+    );
+    expect(hydratedWithoutPrefetch.hydratedMissingRelations.openerName).toBe(
+      "",
+    );
   });
 });

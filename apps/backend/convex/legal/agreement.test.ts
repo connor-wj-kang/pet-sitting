@@ -29,7 +29,12 @@ describe("legal/agreement", () => {
     expect(sitter?.contentHash).not.toBe(owner?.contentHash);
 
     expect(unknown).toBeNull();
-    expect(await getIdentityConsentHash()).toMatch(/^[0-9a-f]{64}$/);
+    const consentHash = await getIdentityConsentHash();
+    expect(consentHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(await getIdentityConsentHash()).toBe(consentHash);
+
+    const ownerCached = await getCurrentAgreement("OWNER");
+    expect(ownerCached?.contentHash).toBe(owner?.contentHash);
   });
 
   test("validates and normalizes accepted required items", () => {

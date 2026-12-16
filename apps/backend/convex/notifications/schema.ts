@@ -43,6 +43,4 @@ export const notificationDeliveriesTable = defineTable({
   templateKey: notificationTemplateKeyValidator,
   updatedAt: v.number(),
   userId: v.id("users"),
-})
-  .index("by_user_id_and_created_at", ["userId", "createdAt"])
-  .index("by_status_and_created_at", ["status", "createdAt"]);
+});

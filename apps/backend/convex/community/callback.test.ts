@@ -156,19 +156,24 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
   test("verifies URL handshake and parses plain/encrypted XML and JSON callbacks", async () => {
     const nowSec = 1_800_000_000;
     const nowMs = nowSec * 1000;
-    const config = {
+    const aesConfig = {
       aesKey: AES_KEY_RAW,
+      appId: "wx-test",
+      maxAgeMs: 10 * 60 * 1000,
+      token: "callback-token",
+    };
+    const plainConfig = {
       appId: "wx-test",
       maxAgeMs: 10 * 60 * 1000,
       token: "callback-token",
     };
     const timestamp = String(nowSec);
     const nonce = "nonce-1";
-    const sig = await computeWeChatSignature(config.token, timestamp, nonce);
+    const sig = await computeWeChatSignature(aesConfig.token, timestamp, nonce);
 
     expect(
       await verifyWeChatCallbackUrl(
-        config,
+        aesConfig,
         { echostr: "echo-ok", nonce, signature: sig, timestamp },
         nowMs,
       ),
@@ -176,28 +181,28 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
 
     await expect(
       verifyWeChatCallbackUrl(
-        config,
+        aesConfig,
         { nonce, signature: sig, timestamp },
         nowMs,
       ),
     ).rejects.toThrow(/missing/);
     await expect(
       verifyWeChatCallbackUrl(
-        config,
+        aesConfig,
         { echostr: "echo", nonce, signature: "bad", timestamp },
         nowMs,
       ),
     ).rejects.toThrow(/signature/);
     await expect(
       verifyWeChatCallbackUrl(
-        config,
+        aesConfig,
         { echostr: "echo", nonce, signature: sig, timestamp: "not-a-number" },
         nowMs,
       ),
     ).rejects.toThrow(/timestamp/);
     await expect(
       verifyWeChatCallbackUrl(
-        config,
+        aesConfig,
         {
           echostr: "echo",
           nonce,
@@ -220,7 +225,7 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
 
     expect(
       await verifyAndParseWeChatCallback(
-        config,
+        plainConfig,
         { nonce, signature: sig, timestamp },
         plainXml,
         nowMs,
@@ -247,7 +252,7 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
 
     expect(
       await verifyAndParseWeChatCallback(
-        config,
+        plainConfig,
         { nonce, signature: sig, timestamp },
         plainJson,
         nowMs,
@@ -258,8 +263,25 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
       traceId: "trace-json-1",
     });
 
+    await expect(
+      verifyAndParseWeChatCallback(
+        aesConfig,
+        { nonce, signature: sig, timestamp },
+        plainXml,
+        nowMs,
+      ),
+    ).rejects.toThrow(/encrypted callback is required/);
+    await expect(
+      verifyAndParseWeChatCallback(
+        aesConfig,
+        { encryptType: "raw", nonce, signature: sig, timestamp },
+        plainJson,
+        nowMs,
+      ),
+    ).rejects.toThrow(/encrypted callback is required/);
+
     const innerXml =
-      "<xml><Event><![CDATA[wxa_media_check]]></Event><appid><![CDATA[wx-test]]></appid>" +
+      "<xml><MsgType><![CDATA[event]]></MsgType><Event><![CDATA[wxa_media_check]]></Event><appid><![CDATA[wx-test]]></appid>" +
       "<trace_id><![CDATA[trace-aes-xml]]></trace_id><errcode>0</errcode>" +
       "<result><suggest><![CDATA[risky]]></suggest><label>20002</label></result></xml>";
     const encryptedXmlPayload = encryptWeChatMessage(
@@ -269,7 +291,7 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
       32,
     );
     const msgSigXml = await computeWeChatSignature(
-      config.token,
+      aesConfig.token,
       timestamp,
       nonce,
       encryptedXmlPayload,
@@ -277,7 +299,7 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
 
     expect(
       await verifyAndParseWeChatCallback(
-        config,
+        aesConfig,
         {
           encryptType: "aes",
           msgSignature: msgSigXml,
@@ -288,16 +310,32 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
         nowMs,
       ),
     ).toMatchObject({
+      appId: "wx-test",
       label: 20002,
       suggest: "risky",
       traceId: "trace-aes-xml",
     });
+
+    await expect(
+      verifyAndParseWeChatCallback(
+        aesConfig,
+        {
+          msgSignature: msgSigXml,
+          nonce,
+          signature: sig,
+          timestamp,
+        },
+        `<xml><Encrypt><![CDATA[${encryptedXmlPayload}]]></Encrypt></xml>`,
+        nowMs,
+      ),
+    ).rejects.toThrow(/encrypted callback is required/);
 
     const innerJson = JSON.stringify({
       appid: "wx-test",
       errcode: 500,
       errmsg: "timeout",
       Event: "wxa_media_check",
+      MsgType: "event",
       result: { label: 100, suggest: "pass" },
       trace_id: "trace-aes-json",
     });
@@ -308,7 +346,7 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
       16,
     );
     const msgSigJson = await computeWeChatSignature(
-      config.token,
+      aesConfig.token,
       timestamp,
       nonce,
       encryptedJsonPayload,
@@ -316,7 +354,7 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
 
     expect(
       await verifyAndParseWeChatCallback(
-        config,
+        aesConfig,
         {
           encryptType: "aes",
           msgSignature: msgSigJson,
@@ -333,16 +371,115 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
       traceId: "trace-aes-json",
     });
 
+    const innerJsonWithoutBodyAppId = JSON.stringify({
+      errcode: 0,
+      errmsg: "ok",
+      Event: "wxa_media_check",
+      MsgType: "event",
+      result: { label: 100, suggest: "pass" },
+      trace_id: "trace-aes-no-body-appid",
+    });
+    const encryptedWithoutBodyAppId = encryptWeChatMessage(
+      AES_KEY_RAW,
+      innerJsonWithoutBodyAppId,
+      "wx-test",
+      16,
+    );
+    const msgSigWithoutBodyAppId = await computeWeChatSignature(
+      aesConfig.token,
+      timestamp,
+      nonce,
+      encryptedWithoutBodyAppId,
+    );
+
+    expect(
+      await verifyAndParseWeChatCallback(
+        aesConfig,
+        {
+          encryptType: "aes",
+          msgSignature: msgSigWithoutBodyAppId,
+          nonce,
+          timestamp,
+        },
+        JSON.stringify({ Encrypt: encryptedWithoutBodyAppId }),
+        nowMs,
+      ),
+    ).toMatchObject({
+      appId: "wx-test",
+      suggest: "pass",
+      traceId: "trace-aes-no-body-appid",
+    });
+
+    const encryptedEmptyAppId = encryptWeChatMessage(
+      AES_KEY_RAW,
+      innerXml,
+      "",
+      16,
+    );
+    const msgSigEmptyAppId = await computeWeChatSignature(
+      aesConfig.token,
+      timestamp,
+      nonce,
+      encryptedEmptyAppId,
+    );
+
+    await expect(
+      verifyAndParseWeChatCallback(
+        aesConfig,
+        {
+          encryptType: "aes",
+          msgSignature: msgSigEmptyAppId,
+          nonce,
+          timestamp,
+        },
+        `<xml><Encrypt><![CDATA[${encryptedEmptyAppId}]]></Encrypt></xml>`,
+        nowMs,
+      ),
+    ).rejects.toThrow(/appid/);
+
+    const innerWrongBodyAppId = JSON.stringify({
+      appid: "wx-spoofed",
+      Event: "wxa_media_check",
+      MsgType: "event",
+      trace_id: "trace-spoofed-appid",
+    });
+    const encryptedWrongBodyAppId = encryptWeChatMessage(
+      AES_KEY_RAW,
+      innerWrongBodyAppId,
+      "wx-test",
+      16,
+    );
+    const msgSigWrongBodyAppId = await computeWeChatSignature(
+      aesConfig.token,
+      timestamp,
+      nonce,
+      encryptedWrongBodyAppId,
+    );
+
+    await expect(
+      verifyAndParseWeChatCallback(
+        aesConfig,
+        {
+          encryptType: "aes",
+          msgSignature: msgSigWrongBodyAppId,
+          nonce,
+          timestamp,
+        },
+        JSON.stringify({ Encrypt: encryptedWrongBodyAppId }),
+        nowMs,
+      ),
+    ).rejects.toThrow(/appid/);
+
     expect(() => parseCallbackBodyObject("   ")).toThrow(/empty/);
     expect(() => parseCallbackBodyObject("[]")).toThrow(/object/);
     expect(() => parseCallbackBodyObject("<xml><broken>")).toThrow(/XML/);
 
     await expect(
-      verifyAndParseWeChatCallback(config, { timestamp }, plainXml, nowMs),
+      verifyAndParseWeChatCallback(aesConfig, { timestamp }, plainXml, nowMs),
     ).rejects.toThrow(/missing/);
     await expect(
       verifyAndParseWeChatCallback(
-        { appId: "wx-test", maxAgeMs: 60_000, token: "callback-token" },
+        plainConfig,
         { encryptType: "aes", msgSignature: msgSigXml, nonce, timestamp },
         `<xml><Encrypt>${encryptedXmlPayload}</Encrypt></xml>`,
         nowMs,
@@ -350,7 +487,15 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
     ).rejects.toThrow(/EncodingAESKey/);
     await expect(
       verifyAndParseWeChatCallback(
-        config,
+        plainConfig,
+        { nonce, signature: sig, timestamp },
+        `<xml><Encrypt>${encryptedXmlPayload}</Encrypt></xml>`,
+        nowMs,
+      ),
+    ).rejects.toThrow(/EncodingAESKey/);
+    await expect(
+      verifyAndParseWeChatCallback(
+        aesConfig,
         { encryptType: "aes", msgSignature: msgSigXml, nonce, timestamp },
         "<xml></xml>",
         nowMs,
@@ -358,7 +503,7 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
     ).rejects.toThrow(/empty/);
     await expect(
       verifyAndParseWeChatCallback(
-        config,
+        aesConfig,
         { encryptType: "aes", msgSignature: "bad", nonce, timestamp },
         `<xml><Encrypt>${encryptedXmlPayload}</Encrypt></xml>`,
         nowMs,
@@ -366,7 +511,7 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
     ).rejects.toThrow(/msg_signature/);
     await expect(
       verifyAndParseWeChatCallback(
-        { ...config, appId: "wx-other" },
+        { ...aesConfig, appId: "wx-other" },
         { encryptType: "aes", msgSignature: msgSigXml, nonce, timestamp },
         `<xml><Encrypt>${encryptedXmlPayload}</Encrypt></xml>`,
         nowMs,
@@ -374,7 +519,7 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
     ).rejects.toThrow(/appid/);
     await expect(
       verifyAndParseWeChatCallback(
-        config,
+        plainConfig,
         { nonce, signature: "bad", timestamp },
         plainXml,
         nowMs,
@@ -382,27 +527,62 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
     ).rejects.toThrow(/signature/);
     await expect(
       verifyAndParseWeChatCallback(
-        config,
+        plainConfig,
         { nonce, signature: sig, timestamp },
-        JSON.stringify({ MsgType: "text", trace_id: "t1" }),
+        JSON.stringify({
+          appid: "wx-test",
+          Event: "wxa_media_check",
+          MsgType: "text",
+          trace_id: "t1",
+        }),
         nowMs,
       ),
     ).rejects.toThrow(/not an event/);
     await expect(
       verifyAndParseWeChatCallback(
-        config,
+        plainConfig,
         { nonce, signature: sig, timestamp },
-        JSON.stringify({ Event: "other_event", trace_id: "t1" }),
+        JSON.stringify({
+          appid: "wx-test",
+          Event: "wxa_media_check",
+          trace_id: "t1",
+        }),
+        nowMs,
+      ),
+    ).rejects.toThrow(/not an event/);
+    await expect(
+      verifyAndParseWeChatCallback(
+        plainConfig,
+        { nonce, signature: sig, timestamp },
+        JSON.stringify({
+          appid: "wx-test",
+          Event: "other_event",
+          MsgType: "event",
+          trace_id: "t1",
+        }),
         nowMs,
       ),
     ).rejects.toThrow(/wxa_media_check/);
     await expect(
       verifyAndParseWeChatCallback(
-        config,
+        plainConfig,
+        { nonce, signature: sig, timestamp },
+        JSON.stringify({
+          appid: "wx-test",
+          MsgType: "event",
+          trace_id: "t1",
+        }),
+        nowMs,
+      ),
+    ).rejects.toThrow(/wxa_media_check/);
+    await expect(
+      verifyAndParseWeChatCallback(
+        plainConfig,
         { nonce, signature: sig, timestamp },
         JSON.stringify({
           appid: "wx-wrong",
           Event: "wxa_media_check",
+          MsgType: "event",
           trace_id: "t1",
         }),
         nowMs,
@@ -410,12 +590,73 @@ describe("community/actions V8 WeChat callback crypto and XML/JSON helpers", () 
     ).rejects.toThrow(/appid/);
     await expect(
       verifyAndParseWeChatCallback(
-        config,
+        plainConfig,
         { nonce, signature: sig, timestamp },
-        JSON.stringify({ Event: "wxa_media_check" }),
+        JSON.stringify({
+          Event: "wxa_media_check",
+          MsgType: "event",
+          trace_id: "t1",
+        }),
+        nowMs,
+      ),
+    ).rejects.toThrow(/appid/);
+    await expect(
+      verifyAndParseWeChatCallback(
+        plainConfig,
+        { nonce, signature: sig, timestamp },
+        JSON.stringify({
+          appid: "wx-test",
+          Event: "wxa_media_check",
+          MsgType: "event",
+        }),
         nowMs,
       ),
     ).rejects.toThrow(/trace_id/);
+
+    await expect(
+      verifyAndParseWeChatCallback(
+        plainConfig,
+        { nonce, signature: "bad", timestamp },
+        "<xml><broken>",
+        nowMs,
+      ),
+    ).rejects.toThrow(/invalid callback signature/);
+
+    await expect(
+      verifyAndParseWeChatCallback(
+        plainConfig,
+        { encryptType: "aes", nonce, signature: sig, timestamp },
+        "<xml><broken>",
+        nowMs,
+      ),
+    ).rejects.toThrow(/EncodingAESKey/);
+
+    await expect(
+      verifyAndParseWeChatCallback(
+        aesConfig,
+        { encryptType: "raw", nonce, signature: sig, timestamp },
+        "<xml><broken>",
+        nowMs,
+      ),
+    ).rejects.toThrow(/encrypted callback is required/);
+
+    await expect(
+      verifyAndParseWeChatCallback(
+        aesConfig,
+        { encryptType: "aes", msgSignature: "   ", nonce, timestamp },
+        "<xml><broken>",
+        nowMs,
+      ),
+    ).rejects.toThrow(/msg_signature/);
+
+    await expect(
+      verifyAndParseWeChatCallback(
+        plainConfig,
+        { nonce, signature: sig, timestamp },
+        "a".repeat(64 * 1024 + 1),
+        nowMs,
+      ),
+    ).rejects.toThrow(/size limit/);
   });
 
   test("reads callback config cleanly from env", () => {
@@ -523,22 +764,53 @@ describe("community/actions V8 callback internalActions end-to-end with convex-t
       }),
     ).toEqual({ body: "fail", status: 403 });
 
+    const missingTraceXml = `<xml>
+      <MsgType><![CDATA[event]]></MsgType>
+      <Event><![CDATA[wxa_media_check]]></Event>
+      <appid><![CDATA[wx-test]]></appid>
+      <trace_id><![CDATA[missing]]></trace_id>
+    </xml>`;
+
     expect(
       await t.action(internal.community.actions.handleContentSecurityCallback, {
-        body: "<xml><Event>wxa_media_check</Event><trace_id>missing</trace_id></xml>",
+        body: missingTraceXml,
         encryptType: "",
         msgSignature: "",
         nonce,
-        signature: "wrong",
+        signature: sig,
+        timestamp,
+      }),
+    ).toEqual({ body: "fail", status: 403 });
+
+    const encryptedMissingTrace = encryptWeChatMessage(
+      AES_KEY_RAW,
+      missingTraceXml,
+      "wx-test",
+      32,
+    );
+    const missingTraceMsgSig = await computeWeChatSignature(
+      "cb-token",
+      timestamp,
+      nonce,
+      encryptedMissingTrace,
+    );
+
+    expect(
+      await t.action(internal.community.actions.handleContentSecurityCallback, {
+        body: `<xml><Encrypt><![CDATA[${encryptedMissingTrace}]]></Encrypt></xml>`,
+        encryptType: "aes",
+        msgSignature: "wrong",
+        nonce,
+        signature: sig,
         timestamp,
       }),
     ).toEqual({ body: "fail", status: 403 });
 
     expect(
       await t.action(internal.community.actions.handleContentSecurityCallback, {
-        body: "<xml><Event>wxa_media_check</Event><trace_id>missing</trace_id></xml>",
-        encryptType: "",
-        msgSignature: "",
+        body: `<xml><Encrypt><![CDATA[${encryptedMissingTrace}]]></Encrypt></xml>`,
+        encryptType: "aes",
+        msgSignature: missingTraceMsgSig,
         nonce,
         signature: sig,
         timestamp,
@@ -600,6 +872,30 @@ describe("community/actions V8 callback internalActions end-to-end with convex-t
         signature: sig,
         timestamp,
       }),
+    ).toEqual({ body: "fail", status: 403 });
+
+    const encryptedLiveCallback = encryptWeChatMessage(
+      AES_KEY_RAW,
+      xmlCallback,
+      "wx-test",
+      32,
+    );
+    const liveCallbackMsgSig = await computeWeChatSignature(
+      "cb-token",
+      timestamp,
+      nonce,
+      encryptedLiveCallback,
+    );
+
+    expect(
+      await t.action(internal.community.actions.handleContentSecurityCallback, {
+        body: `<xml><Encrypt><![CDATA[${encryptedLiveCallback}]]></Encrypt></xml>`,
+        encryptType: "aes",
+        msgSignature: liveCallbackMsgSig,
+        nonce,
+        signature: sig,
+        timestamp,
+      }),
     ).toEqual({ body: "success", status: 200 });
 
     const updated = await t.query(internal.community.ops.getPostDetail, {
@@ -609,6 +905,56 @@ describe("community/actions V8 callback internalActions end-to-end with convex-t
 
     expect(updated.moderationStatus).toBe("PENDING");
     expect(updated.moderationReason).toBe("图片机审通过，等待人工复核");
+
+    vi.stubEnv("WECHAT_CONTENT_SECURITY_AES_KEY", "");
+    const plainPost = await t.mutation(internal.community.ops.createPost, {
+      authorId: userId,
+      content: "明文模式猫猫照片",
+      images: [`storage:${storageId}`],
+      now: nowMs,
+    });
+
+    await t.mutation(internal.community.ops.markMachineReviewing, {
+      expiresAt: nowMs + 30 * 60 * 1000,
+      now: nowMs,
+      postId: plainPost.post.id,
+      submissions: [
+        {
+          imagePath: `storage:${storageId}`,
+          storageId,
+          traceId: "trace-plain-1",
+        },
+      ],
+    });
+
+    const plainModeCallback = `<xml>
+      <MsgType><![CDATA[event]]></MsgType>
+      <Event><![CDATA[wxa_media_check]]></Event>
+      <appid><![CDATA[wx-test]]></appid>
+      <trace_id><![CDATA[trace-plain-1]]></trace_id>
+      <errcode>0</errcode>
+      <errmsg><![CDATA[ok]]></errmsg>
+      <result><suggest><![CDATA[pass]]></suggest><label>100</label></result>
+    </xml>`;
+
+    expect(
+      await t.action(internal.community.actions.handleContentSecurityCallback, {
+        body: plainModeCallback,
+        encryptType: "",
+        msgSignature: "",
+        nonce,
+        signature: sig,
+        timestamp,
+      }),
+    ).toEqual({ body: "success", status: 200 });
+
+    const updatedPlain = await t.query(internal.community.ops.getPostDetail, {
+      id: plainPost.post.id,
+      viewerId: userId,
+    });
+
+    expect(updatedPlain.moderationStatus).toBe("PENDING");
+    expect(updatedPlain.moderationReason).toBe("图片机审通过，等待人工复核");
     expect(warnSpy).toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalled();
   });

@@ -13,6 +13,7 @@ import {
   parseWeChatClientConfig,
   weChatApiStatusSchema,
 } from "../wechat/client";
+import { isNonDeliverableOpenId } from "./model";
 
 export type WeChatMiniProgramState = "developer" | "formal" | "trial";
 
@@ -108,12 +109,6 @@ export const sendWeChatSubscribeMessage = async (
 const isRetryableWeChatErrcode = (errcode: number): boolean =>
   errcode === -1 || errcode === 45009;
 
-const isNonDeliverableOpenId = (openId: string): boolean => {
-  const trimmed = openId.trim();
-
-  return trimmed.length === 0 || trimmed.startsWith("dev:");
-};
-
 export const runDeliverSubscribeMessage = async (
   ctx: Pick<ActionCtx, "runMutation" | "runQuery">,
   params: {
@@ -138,7 +133,7 @@ export const runDeliverSubscribeMessage = async (
     };
   }
 
-  if (delivery.status === "SENT" || delivery.status === "SKIPPED") {
+  if (delivery.status !== "QUEUED") {
     return {
       errcode: 0,
       errmsg: "already finalized",
@@ -147,13 +142,17 @@ export const runDeliverSubscribeMessage = async (
   }
 
   const recordAndReturn = async (
-    outcome: DeliveryOutcome & { resetUserQuota?: boolean },
+    outcome: DeliveryOutcome & {
+      refundUserQuota?: boolean;
+      resetUserQuota?: boolean;
+    },
   ): Promise<DeliveryOutcome> => {
     await ctx.runMutation(internal.notifications.ops.markDeliveryResult, {
       deliveryId: params.deliveryId,
       errcode: outcome.errcode,
       errmsg: outcome.errmsg,
       now: params.nowMs,
+      refundUserQuota: outcome.refundUserQuota ?? false,
       resetUserQuota: outcome.resetUserQuota ?? false,
       status: outcome.status,
     });
@@ -169,6 +168,7 @@ export const runDeliverSubscribeMessage = async (
     return await recordAndReturn({
       errcode: 0,
       errmsg: "wechat subscribe credentials not configured",
+      refundUserQuota: true,
       status: "SKIPPED",
     });
   }
@@ -177,6 +177,7 @@ export const runDeliverSubscribeMessage = async (
     return await recordAndReturn({
       errcode: 0,
       errmsg: "recipient has dev or empty openId",
+      refundUserQuota: true,
       status: "SKIPPED",
     });
   }

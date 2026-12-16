@@ -10,18 +10,24 @@ import type {
 } from "./validators";
 
 import { recordAuditLog } from "../../lib/audit";
-import { getDocByRawIdOrThrow } from "../../lib/db";
+import { batchGetById, getDocByRawIdOrThrow } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { charLength, normalizeTrimmed, truncateChars } from "../../lib/text";
 import { toIsoString, toNullableIsoString } from "../../lib/time";
 import { releaseStudentSlotsTx } from "../../orders/model/constants";
 import {
   cancelPendingSettlementsTx,
+  findActiveRefundTx,
   hasActiveRefundTx,
   insertRefundWithOutRefundNo,
 } from "../../payments/model/refunds";
 import { resolveMediaUrls, resolveOwnedStorageIds } from "../../uploads/model";
+import { getActiveUserOrThrow } from "../../users/model/profile";
+import { hasOpenDisputeForOrder } from "./disputeChecks";
+import { markSettlementEligibleTx } from "./settlements";
 import { MAX_NOTE_CHARS } from "./validators";
+
+export { hasOpenDisputeForOrder };
 
 const DEFAULT_DISPUTE_CATEGORY = "SERVICE_ISSUE";
 const DISPUTABLE_ORDER_STATUSES = new Set<Doc<"orders">["status"]>([
@@ -71,6 +77,61 @@ export const hydrateDispute = async (
     status: dispute.status,
     taskId: dispute.taskId,
   };
+};
+
+export const hydrateDisputes = async (
+  ctx: MutationCtx | QueryCtx,
+  disputes: readonly Doc<"disputes">[],
+): Promise<Infer<typeof adminDisputeItemValidator>[]> => {
+  if (disputes.length === 0) {
+    return [];
+  }
+
+  const [openersById, ordersById, resolvedEvidenceLists] = await Promise.all([
+    batchGetById(
+      ctx.db,
+      "users",
+      disputes.map((dispute) => dispute.openedBy),
+    ),
+    batchGetById(
+      ctx.db,
+      "orders",
+      disputes.map((dispute) => dispute.orderId),
+    ),
+    Promise.all(
+      disputes.map(
+        async (dispute) =>
+          await resolveMediaUrls(
+            ctx,
+            dispute.evidenceStorageIds,
+            dispute.evidenceUrls,
+          ),
+      ),
+    ),
+  ]);
+
+  return disputes.map((dispute, index) => {
+    const order = ordersById.get(dispute.orderId);
+
+    return {
+      _creationTime: dispute._creationTime,
+      _id: dispute._id,
+      category: dispute.category,
+      description: dispute.description,
+      openedBy: dispute.openedBy,
+      openedRole: dispute.openedRole,
+      openerName: openersById.get(dispute.openedBy)?.name ?? "",
+      orderAmountFen: order?.amountFen ?? 0,
+      orderId: dispute.orderId,
+      orderStatus: order?.status ?? null,
+      resolution: dispute.resolution,
+      resolvedAt: dispute.resolvedAt,
+      resolvedBy: dispute.resolvedBy,
+      resolvedEvidenceUrls: resolvedEvidenceLists[index] ?? [],
+      status: dispute.status,
+      taskId: dispute.taskId,
+    };
+  });
 };
 
 export const validateDisputeResolution = (resolution: string): string => {
@@ -131,36 +192,43 @@ export const resolveDisputeTx = async (
   let nextOrder: Doc<"orders">;
 
   if (params.action === "RELEASE") {
+    const wasPreviouslyConfirmed = order.confirmedAt !== null;
     const confirmedAt = order.confirmedAt ?? params.now;
 
     await ctx.db.patch("orders", order._id, {
+      autoConfirmAt: null,
       confirmedAt,
       status: "COMPLETED",
     });
     nextOrder = {
       ...order,
+      autoConfirmAt: null,
       confirmedAt,
       status: "COMPLETED",
     };
 
-    await ctx.db.patch("tasks", task._id, { status: "COMPLETED" });
-    await releaseStudentSlotsTx(ctx, order._id);
+    if (task.orderId === order._id) {
+      await ctx.db.patch("tasks", task._id, { status: "COMPLETED" });
+    }
 
-    for await (const settlement of ctx.db
-      .query("settlementRecords")
-      .withIndex("by_order_id", (q) => q.eq("orderId", order._id))) {
-      if (
-        settlement.status === "ON_HOLD" ||
-        settlement.status === "NOT_READY"
-      ) {
-        await ctx.db.patch("settlementRecords", settlement._id, {
-          eligibleAt: settlement.eligibleAt ?? params.now,
-          holdReason: "",
-          status: "ELIGIBLE",
+    if (!wasPreviouslyConfirmed) {
+      const sitter = await ctx.db.get("users", order.studentId);
+
+      if (sitter !== null) {
+        await ctx.db.patch("users", sitter._id, {
+          doneCount: sitter.doneCount + 1,
           updatedAt: params.now,
         });
       }
     }
+
+    await releaseStudentSlotsTx(ctx, order._id);
+    await markSettlementEligibleTx(ctx, {
+      allowFromOnHold: true,
+      now: params.now,
+      orderId: order._id,
+      sitterId: order.studentId,
+    });
   } else {
     const cancelHoldReason = truncateChars(
       `争议裁决退款：${resolution}`,
@@ -173,38 +241,65 @@ export const resolveDisputeTx = async (
       orderId: order._id,
       rejectLockedMessage: "订单结算已进入打款或已完成，无法裁决退款",
     });
+    await releaseStudentSlotsTx(ctx, order._id);
 
-    await ctx.db.patch("orders", order._id, { status: "PAID" });
-    nextOrder = {
-      ...order,
-      status: "PAID",
-    };
+    let paidPayment: Doc<"payments"> | null = null;
 
-    await ctx.db.patch("tasks", task._id, { status: "BOOKED" });
-
-    const payment = await ctx.db
+    for await (const payment of ctx.db
       .query("payments")
       .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
-      .order("desc")
-      .first();
+      .order("desc")) {
+      if (payment.status === "PAID") {
+        paidPayment = payment;
+        break;
+      }
+    }
 
-    if (
-      payment !== null &&
-      order.amountFen > 0 &&
-      !(await hasActiveRefundTx(ctx, order._id))
-    ) {
-      await insertRefundWithOutRefundNo(ctx, {
-        amountFen: order.amountFen,
-        now: params.now,
-        orderId: order._id,
-        paymentId: payment._id,
-        reason: truncateChars(
-          `争议裁决退款：${resolution}`,
-          MAX_REFUND_REASON_CHARS,
-        ),
-        requestedBy: order.ownerId,
-        totalFen: order.amountFen,
-      });
+    const activeRefund = await findActiveRefundTx(ctx, order._id);
+    const hasPaidPayment = paidPayment !== null && paidPayment.amountFen > 0;
+    const nextOrderStatus: "CANCELLED" | "REFUNDING" =
+      hasPaidPayment || activeRefund !== null ? "REFUNDING" : "CANCELLED";
+
+    if (paidPayment !== null && paidPayment.amountFen > 0) {
+      if (activeRefund === null) {
+        await insertRefundWithOutRefundNo(ctx, {
+          amountFen: paidPayment.amountFen,
+          now: params.now,
+          orderId: order._id,
+          paymentId: paidPayment._id,
+          reason: truncateChars(
+            `争议裁决退款：${resolution}`,
+            MAX_REFUND_REASON_CHARS,
+          ),
+          requestedBy: order.ownerId,
+          source: "DISPUTE_REFUND",
+          totalFen: paidPayment.amountFen,
+        });
+      } else if (
+        activeRefund.status !== "SUCCESS" &&
+        activeRefund.source !== "ADMIN_CANCEL" &&
+        activeRefund.source !== "LATE_PAYMENT" &&
+        activeRefund.source !== "DISPUTE_REFUND"
+      ) {
+        await ctx.db.patch("refunds", activeRefund._id, {
+          source: "DISPUTE_REFUND",
+          updatedAt: params.now,
+        });
+      }
+    }
+
+    await ctx.db.patch("orders", order._id, {
+      autoConfirmAt: null,
+      status: nextOrderStatus,
+    });
+    nextOrder = {
+      ...order,
+      autoConfirmAt: null,
+      status: nextOrderStatus,
+    };
+
+    if (task.orderId === order._id) {
+      await ctx.db.patch("tasks", task._id, { status: nextOrderStatus });
     }
   }
 
@@ -223,21 +318,6 @@ export const resolveDisputeTx = async (
     },
     order: nextOrder,
   };
-};
-
-export const hasOpenDisputeForOrder = async (
-  ctx: MutationCtx | QueryCtx,
-  orderId: Id<"orders">,
-): Promise<boolean> => {
-  for await (const dispute of ctx.db
-    .query("disputes")
-    .withIndex("by_order_id", (q) => q.eq("orderId", orderId))) {
-    if (dispute.status === "OPEN" || dispute.status === "UNDER_REVIEW") {
-      return true;
-    }
-  }
-
-  return false;
 };
 
 export const formatDisputeView = async (
@@ -281,6 +361,8 @@ export const openDisputeTx = async (
     orderId: string;
   },
 ): Promise<DisputeView> => {
+  await getActiveUserOrThrow(ctx, params.actorId);
+
   const category = (params.category ?? "").trim() || DEFAULT_DISPUTE_CATEGORY;
 
   if (charLength(category) > MAX_DISPUTE_CATEGORY_CHARS) {
@@ -332,6 +414,13 @@ export const openDisputeTx = async (
 
   if (await hasOpenDisputeForOrder(ctx, order._id)) {
     throw createAppError("CONFLICT", "该订单已有处理中的争议工单");
+  }
+
+  if (await hasActiveRefundTx(ctx, order._id)) {
+    throw createAppError(
+      "CONFLICT",
+      "该订单已有处理中的退款申请，无法发起争议",
+    );
   }
 
   const orderSettlements: Doc<"settlementRecords">[] = [];

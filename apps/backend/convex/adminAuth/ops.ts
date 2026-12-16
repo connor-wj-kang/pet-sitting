@@ -1,6 +1,5 @@
 import { v } from "convex/values";
 
-import { components } from "../_generated/api";
 import { internalQuery } from "../_generated/server";
 import { requireAdmin } from "../lib/auth";
 import { internalMutation } from "../lib/functions";
@@ -43,10 +42,6 @@ export const onSignIn = internalMutation({
   },
   handler: async (ctx, args) => {
     await recordAdminSignInTx(ctx, {
-      lookupUsername: async (userId) =>
-        await ctx.runQuery(components.authUsername.public.getUsername, {
-          userId,
-        }),
       now: Date.now(),
       userId: args.userId,
     });

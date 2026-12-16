@@ -180,7 +180,7 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
     const fetchFn: FetchLike = vi.fn(async (input) => {
       const url = String(input);
 
-      if (url.includes("/cgi-bin/token")) {
+      if (/\/cgi-bin\/(?:stable_)?token/.test(url)) {
         return Response.json({ access_token: "new_tok", expires_in: 7200 });
       }
 
@@ -232,7 +232,7 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
         },
         now,
         vi.fn(async (input) => {
-          if (String(input).includes("/cgi-bin/token")) {
+          if (/\/cgi-bin\/(?:stable_)?token/.test(String(input))) {
             return Response.json({ access_token: "new_tok", expires_in: 7200 });
           }
 
@@ -313,9 +313,28 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
       status: "SENT",
     });
 
-    const { ctx: noConfigCtx } = createMockActionCtx({
-      delivery: SAMPLE_DELIVERY,
+    const { ctx: finalizedFailedCtx, mutationCalls: finalizedFailedMutations } =
+      createMockActionCtx({
+        delivery: { ...SAMPLE_DELIVERY, status: "FAILED" },
+      });
+
+    expect(
+      await runDeliverSubscribeMessage(finalizedFailedCtx, {
+        config: BASE_CONFIG,
+        deliveryId: DELIVERY_ID,
+        nowMs: now,
+      }),
+    ).toEqual({
+      errcode: 0,
+      errmsg: "already finalized",
+      status: "FAILED",
     });
+    expect(finalizedFailedMutations).toHaveLength(0);
+
+    const { ctx: noConfigCtx, mutationCalls: noConfigMutations } =
+      createMockActionCtx({
+        delivery: SAMPLE_DELIVERY,
+      });
 
     expect(
       await runDeliverSubscribeMessage(noConfigCtx, {
@@ -328,10 +347,16 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
       errmsg: "wechat subscribe credentials not configured",
       status: "SKIPPED",
     });
-
-    const { ctx: devOpenIdCtx } = createMockActionCtx({
-      delivery: { ...SAMPLE_DELIVERY, openId: "dev:device_123" },
+    expect(noConfigMutations[0]?.args).toMatchObject({
+      refundUserQuota: true,
+      resetUserQuota: false,
+      status: "SKIPPED",
     });
+
+    const { ctx: devOpenIdCtx, mutationCalls: devOpenIdMutations } =
+      createMockActionCtx({
+        delivery: { ...SAMPLE_DELIVERY, openId: "dev:device_123" },
+      });
 
     expect(
       await runDeliverSubscribeMessage(devOpenIdCtx, {
@@ -342,6 +367,11 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
     ).toEqual({
       errcode: 0,
       errmsg: "recipient has dev or empty openId",
+      status: "SKIPPED",
+    });
+    expect(devOpenIdMutations[0]?.args).toMatchObject({
+      refundUserQuota: true,
+      resetUserQuota: false,
       status: "SKIPPED",
     });
 
@@ -376,14 +406,16 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
       }),
     ).toEqual({ errcode: 43101, errmsg: "user refuse", status: "SKIPPED" });
     expect(refusedMutations[0]?.args).toMatchObject({
+      refundUserQuota: false,
       resetUserQuota: true,
       status: "SKIPPED",
     });
 
-    const { ctx: permFailCtx } = createMockActionCtx({
-      cachedToken: { accessToken: "tok", expiresAt: now + 3_600_000 },
-      delivery: SAMPLE_DELIVERY,
-    });
+    const { ctx: permFailCtx, mutationCalls: permFailMutations } =
+      createMockActionCtx({
+        cachedToken: { accessToken: "tok", expiresAt: now + 3_600_000 },
+        delivery: SAMPLE_DELIVERY,
+      });
 
     expect(
       await runDeliverSubscribeMessage(permFailCtx, {
@@ -397,6 +429,11 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
     ).toEqual({
       errcode: 47003,
       errmsg: "argument invalid",
+      status: "FAILED",
+    });
+    expect(permFailMutations[0]?.args).toMatchObject({
+      refundUserQuota: false,
+      resetUserQuota: false,
       status: "FAILED",
     });
 
@@ -438,29 +475,47 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
     expect(netMutations).toHaveLength(0);
   });
 
-  test("executes deliverSubscribeMessage and onDeliveryComplete terminal failure recording end-to-end", async () => {
+  test("executes deliverSubscribeMessage and onDeliveryComplete terminal failure & cancel recording end-to-end", async () => {
     const now = Date.UTC(2026, 11, 12, 10, 0, 0);
 
     vi.setSystemTime(now);
+    vi.stubEnv("WECHAT_APP_ID", "wx_e2e_id");
+    vi.stubEnv("WECHAT_APP_SECRET", "wx_e2e_secret");
+    vi.stubEnv("WECHAT_SUBSCRIBE_API_BASE_URL", "https://wx.mock");
+
     const t = createTestConvex();
     const { userId } = await createTestUserSession(t, {
       now,
       user: { name: "订阅测试用户", openId: "wx_real_openid_e2e" },
     });
+    const { userId: cancelUserId } = await createTestUserSession(t, {
+      now,
+      user: { name: "取消测试用户", openId: "wx_real_openid_cancel" },
+    });
+    const { userId: netFailUserId } = await createTestUserSession(t, {
+      now,
+      user: { name: "网络失败用户", openId: "wx_real_openid_netfail" },
+    });
 
     await t.mutation(internal.notifications.ops.recordSubscriptions, {
       now,
-      results: {
-        [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept",
-      },
+      results: { [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept" },
       userId,
     });
     await t.mutation(internal.notifications.ops.recordSubscriptions, {
       now,
-      results: {
-        [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept",
-      },
+      results: { [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept" },
       userId,
+    });
+    await t.mutation(internal.notifications.ops.recordSubscriptions, {
+      now,
+      results: { [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept" },
+      userId: cancelUserId,
+    });
+    await t.mutation(internal.notifications.ops.recordSubscriptions, {
+      now,
+      results: { [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept" },
+      userId: netFailUserId,
     });
 
     const deliveryId = await t.run(async (ctx) => {
@@ -495,7 +550,44 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
       });
     });
 
-    if (deliveryId === null || failedDeliveryId === null) {
+    const canceledDeliveryId = await t.run(async (ctx) => {
+      return await dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_CHECKED_IN",
+        now,
+        page: "pages/owner/order/index?id=order_cancel",
+        payload: buildOrderStatusPayload({
+          hint: "任务取消测试",
+          now,
+          serviceName: "上门喂养",
+          status: "已上门签到",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: cancelUserId,
+      });
+    });
+
+    const netFailedDeliveryId = await t.run(async (ctx) => {
+      return await dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_CHECKED_IN",
+        now,
+        page: "pages/owner/order/index?id=order_netfail",
+        payload: buildOrderStatusPayload({
+          hint: "网络超时测试",
+          now,
+          serviceName: "上门喂养",
+          status: "已上门签到",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: netFailUserId,
+      });
+    });
+
+    if (
+      deliveryId === null ||
+      failedDeliveryId === null ||
+      canceledDeliveryId === null ||
+      netFailedDeliveryId === null
+    ) {
       throw new Error("Expected delivery IDs");
     }
 
@@ -503,13 +595,10 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
       await cancelAllWorkpools(ctx);
     });
 
-    vi.stubEnv("WECHAT_APP_ID", "wx_e2e_id");
-    vi.stubEnv("WECHAT_APP_SECRET", "wx_e2e_secret");
-    vi.stubEnv("WECHAT_SUBSCRIBE_API_BASE_URL", "https://wx.mock");
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string | URL) => {
-        if (String(url).includes("/cgi-bin/token")) {
+        if (/\/cgi-bin\/(?:stable_)?token/.test(String(url))) {
           return Response.json({ access_token: "e2e_tok", expires_in: 7200 });
         }
 
@@ -534,16 +623,26 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
       workId: MOCK_WORK_ID,
     });
     await t.mutation(internal.notifications.ops.onDeliveryComplete, {
-      context: { deliveryId: failedDeliveryId },
+      context: { deliveryId: canceledDeliveryId },
       result: { kind: "canceled" },
       workId: MOCK_WORK_ID,
     });
 
-    const queuedBeforeFailure = await t.run(async (ctx) => {
-      return await ctx.db.get("notificationDeliveries", failedDeliveryId);
+    const canceledRow = await t.run(async (ctx) => {
+      return await ctx.db.get("notificationDeliveries", canceledDeliveryId);
     });
-
-    expect(queuedBeforeFailure?.status).toBe("QUEUED");
+    expect(canceledRow).toMatchObject({
+      errcode: -1,
+      errmsg: "wechat subscribe delivery canceled",
+      status: "FAILED",
+    });
+    expect(
+      (
+        await t.query(internal.notifications.ops.getSubscribeConfig, {
+          userId: cancelUserId,
+        })
+      ).quotas.ORDER_STATUS,
+    ).toBe(1);
 
     await t.mutation(internal.notifications.ops.onDeliveryComplete, {
       context: { deliveryId: failedDeliveryId },
@@ -567,6 +666,13 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
       errmsg: "wechat subscribe retryable error 45009: freq limit",
       status: "FAILED",
     });
+    expect(
+      (
+        await t.query(internal.notifications.ops.getSubscribeConfig, {
+          userId,
+        })
+      ).quotas.ORDER_STATUS,
+    ).toBe(1);
 
     await t.mutation(internal.notifications.ops.onDeliveryComplete, {
       context: { deliveryId: failedDeliveryId },
@@ -577,14 +683,38 @@ describe("notifications/actions V8 WeChat subscribe client", () => {
       workId: MOCK_WORK_ID,
     });
 
-    const networkFailedRow = await t.run(async (ctx) => {
+    const unchangedFailedRow = await t.run(async (ctx) => {
       return await ctx.db.get("notificationDeliveries", failedDeliveryId);
     });
-
-    expect(networkFailedRow).toMatchObject({
-      errcode: -1,
-      errmsg: "socket timeout",
+    expect(unchangedFailedRow).toMatchObject({
+      errcode: 45009,
+      errmsg: "wechat subscribe retryable error 45009: freq limit",
       status: "FAILED",
     });
+
+    await t.mutation(internal.notifications.ops.onDeliveryComplete, {
+      context: { deliveryId: netFailedDeliveryId },
+      result: {
+        error: "",
+        kind: "failed",
+      },
+      workId: MOCK_WORK_ID,
+    });
+
+    const networkFailedRow = await t.run(async (ctx) => {
+      return await ctx.db.get("notificationDeliveries", netFailedDeliveryId);
+    });
+    expect(networkFailedRow).toMatchObject({
+      errcode: -1,
+      errmsg: "wechat subscribe send failed",
+      status: "FAILED",
+    });
+    expect(
+      (
+        await t.query(internal.notifications.ops.getSubscribeConfig, {
+          userId: netFailUserId,
+        })
+      ).quotas.ORDER_STATUS,
+    ).toBe(1);
   });
 });

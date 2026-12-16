@@ -5,25 +5,29 @@ import type { TaskView } from "./validators";
 import {
   AGREEMENT_ROLE_OWNER,
   AGREEMENT_ROLE_SITTER,
-  getCurrentAgreement,
+  getRequiredAgreement,
   validateAgreementAcceptance,
 } from "../../legal/model";
 import { createAppError } from "../../lib/errors";
-import { haversineDistanceKm, isValidCoord } from "../../lib/geo";
 import { getConfiguredPiiKeySet } from "../../lib/piiCrypto";
 import { charLength, normalizeTrimmed } from "../../lib/text";
+import { bidsByTaskAggregate } from "../../lib/triggers";
 import { computeOrderPricing } from "../../marketplace/model";
 import {
   effectiveAcceptedCategories,
   effectiveMaxDogWeight,
-  effectiveServiceRadiusKm,
-  getUserOrThrow,
+  getActiveUserOrThrow,
 } from "../../users/model";
 import { upsertAgreementAcceptanceTx } from "./agreements";
 import {
   ACTIVE_ORDER_STATUSES,
+  assertSitterWithinTaskRadius,
   computeReservationSlots,
+  extractPetName,
   getTaskByRawIdOrThrow,
+  isDirectTask,
+  isTargetedDirectTask,
+  MAX_ACTIVE_BIDS_PER_TASK,
   MAX_BID_MESSAGE_CHARS,
   MAX_BID_REVISIONS,
   MIN_BID_FEN,
@@ -83,7 +87,7 @@ export const submitBidTx = async (
   );
 
   const [student, task, piiKeys] = await Promise.all([
-    getUserOrThrow(ctx, params.studentId),
+    getActiveUserOrThrow(ctx, params.studentId),
     getTaskByRawIdOrThrow(ctx, params.taskId),
     getConfiguredPiiKeySet(),
   ]);
@@ -104,20 +108,14 @@ export const submitBidTx = async (
     throw createAppError("CONFLICT", "报价已截止");
   }
 
-  const isDirectTask =
-    task.mode === "direct" &&
-    task.targetSitterId !== null &&
-    task.targetSitterId !== undefined;
-
-  if (isDirectTask && task.targetSitterId !== params.studentId) {
+  if (isDirectTask(task) && task.targetSitterId !== params.studentId) {
     throw createAppError(
       "FORBIDDEN",
       "该任务为指定直约单，仅被指定宠护师可响应",
     );
   }
 
-  const isTargetedDirect =
-    isDirectTask && task.targetSitterId === params.studentId;
+  const isTargetedDirect = isTargetedDirectTask(task, params.studentId);
 
   if (!effectiveAcceptedCategories(student).includes(task.serviceCategory)) {
     throw createAppError("FORBIDDEN", "你的服务偏好未开启该品类");
@@ -131,27 +129,13 @@ export const submitBidTx = async (
   }
 
   if (!isTargetedDirect) {
-    const studentLat = student.serviceLatitude ?? 0;
-    const studentLng = student.serviceLongitude ?? 0;
-
-    if (!isValidCoord(studentLat, studentLng)) {
-      throw createAppError("LOCATION_REQUIRED", "请先开启定位后再报价");
-    }
-
-    const taskLat = task.latitude ?? 0;
-    const taskLng = task.longitude ?? 0;
-
-    if (!isValidCoord(taskLat, taskLng)) {
-      throw createAppError("CONFLICT", "该任务缺少有效服务位置，无法报价");
-    }
-
-    const radius = effectiveServiceRadiusKm(student);
-
-    if (
-      haversineDistanceKm(studentLat, studentLng, taskLat, taskLng) > radius
-    ) {
-      throw createAppError("FORBIDDEN", "任务距离超过接单范围");
-    }
+    assertSitterWithinTaskRadius(student, task, {
+      invalidTaskCoordError: {
+        code: "CONFLICT",
+        message: "该任务缺少有效服务位置，无法报价",
+      },
+      locationRequiredMessage: "请先开启定位后再报价",
+    });
   }
 
   let priceFen = params.priceFen ?? 0;
@@ -224,6 +208,14 @@ export const submitBidTx = async (
       updatedAt: params.now,
     });
   } else {
+    const activeBidCount = await bidsByTaskAggregate.count(ctx, {
+      namespace: `${task._id}:ACTIVE`,
+    });
+
+    if (activeBidCount >= MAX_ACTIVE_BIDS_PER_TASK) {
+      throw createAppError("CONFLICT", "该任务当前报价人数已满");
+    }
+
     bidId = await ctx.db.insert("bids", {
       message,
       priceFen,
@@ -274,12 +266,13 @@ export const declineDirectTaskTx = async (
     taskId: string;
   },
 ): Promise<TaskView> => {
-  const [task, piiKeys] = await Promise.all([
+  const [, task, piiKeys] = await Promise.all([
+    getActiveUserOrThrow(ctx, params.studentId),
     getTaskByRawIdOrThrow(ctx, params.taskId),
     getConfiguredPiiKeySet(),
   ]);
 
-  if (task.mode !== "direct" || task.targetSitterId !== params.studentId) {
+  if (!isTargetedDirectTask(task, params.studentId)) {
     throw createAppError("FORBIDDEN", "无权操作该直约邀请");
   }
 
@@ -325,7 +318,14 @@ const finalizeTaskOrderTx = async (
   },
 ): Promise<Doc<"tasks">> => {
   const { bidId, now, ownerId, priceFen, studentId, task } = params;
-  const sitter = await ctx.db.get("users", studentId);
+  const [owner, sitter] = await Promise.all([
+    ctx.db.get("users", ownerId),
+    ctx.db.get("users", studentId),
+  ]);
+
+  if (owner === null || owner.accountStatus === "DISABLED") {
+    throw createAppError("CONFLICT", "该宠主账号状态异常");
+  }
 
   if (
     sitter === null ||
@@ -337,8 +337,8 @@ const finalizeTaskOrderTx = async (
 
   const [ownerDef, sitterDef, ownerAcceptance, sitterAcceptance] =
     await Promise.all([
-      getCurrentAgreement(AGREEMENT_ROLE_OWNER),
-      getCurrentAgreement(AGREEMENT_ROLE_SITTER),
+      getRequiredAgreement(AGREEMENT_ROLE_OWNER),
+      getRequiredAgreement(AGREEMENT_ROLE_SITTER),
       ctx.db
         .query("agreementAcceptances")
         .withIndex("by_task_id_and_role_and_user_id", (q) =>
@@ -360,8 +360,6 @@ const finalizeTaskOrderTx = async (
     ]);
 
   if (
-    ownerDef === null ||
-    sitterDef === null ||
     ownerAcceptance === null ||
     sitterAcceptance === null ||
     ownerAcceptance.agreementVersion !== ownerDef.version ||
@@ -416,9 +414,11 @@ const finalizeTaskOrderTx = async (
     feeFen: pricing.platformRevenueFen,
     ownerFeeFen: pricing.ownerFeeFen,
     ownerId,
+    ownerName: owner.name,
     paidAt: null,
     paymentKey: "",
     petId: task.petId,
+    petName: extractPetName(task),
     pricingSnapshot: pricing,
     ratingStars: null,
     serviceCategory: task.serviceCategory,
@@ -427,6 +427,7 @@ const finalizeTaskOrderTx = async (
     status: "UNPAID",
     studentFen: pricing.sitterPayoutFen,
     studentId,
+    studentName: sitter.name,
     taskId: task._id,
     timeWindow: task.timeWindow,
   });
@@ -508,7 +509,8 @@ export const awardTaskTx = async (
     taskId: string;
   },
 ): Promise<TaskView> => {
-  const [task, piiKeys] = await Promise.all([
+  const [, task, piiKeys] = await Promise.all([
+    getActiveUserOrThrow(ctx, params.ownerId),
     getTaskByRawIdOrThrow(ctx, params.taskId),
     getConfiguredPiiKeySet(),
   ]);

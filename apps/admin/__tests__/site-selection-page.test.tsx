@@ -1,5 +1,5 @@
 import { api } from "@pet-sitting/backend/api-spec";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
 import SiteSelectionPage from "@/app/(console)/site-selection/page";
@@ -137,9 +137,11 @@ describe("SiteSelectionPage", () => {
       );
     }
 
-    expect(
-      client.getActionCalls(api.siteSelection.admin.syncZonesFromAmap),
-    ).toHaveLength(1);
+    await waitFor(() => {
+      expect(
+        client.getActionCalls(api.siteSelection.admin.syncZonesFromAmap),
+      ).toHaveLength(1);
+    });
 
     await user.click(screen.getByRole("button", { name: /同步高德 POI/ }));
     const batchMenuItem = await screen.findByRole("menuitem", {
@@ -147,9 +149,11 @@ describe("SiteSelectionPage", () => {
     });
 
     await user.click(batchMenuItem);
-    expect(
-      client.getActionCalls(api.siteSelection.admin.syncZonesFromAmap).length,
-    ).toBeGreaterThanOrEqual(2);
+    await waitFor(() => {
+      expect(
+        client.getActionCalls(api.siteSelection.admin.syncZonesFromAmap).length,
+      ).toBeGreaterThanOrEqual(2);
+    });
   });
 
   test("shows unconfigured AMap notice and empty filter state gracefully", async () => {
@@ -175,8 +179,10 @@ describe("SiteSelectionPage", () => {
         }),
         mockAction(api.siteSelection.admin.syncZonesFromAmap, () => ({
           failedZones: [],
+          queuedCount: 0,
           syncedAt: Date.now(),
           syncedCount: 0,
+          workflowId: null,
         })),
       ],
     });

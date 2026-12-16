@@ -11,7 +11,7 @@ import {
 import { batchGetById } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { encodeGeohash, isValidCoord } from "../../lib/geo";
-import { getConfiguredPiiKeySet } from "../../lib/piiCrypto";
+import { requireConfiguredPiiKeySet } from "../../lib/piiCrypto";
 import { charLength, normalizeTrimmed } from "../../lib/text";
 import {
   formatShanghaiDateOption,
@@ -21,7 +21,8 @@ import {
 } from "../../lib/time";
 import {
   effectiveAcceptedCategories,
-  getUserOrThrow,
+  effectiveMaxDogWeight,
+  getActiveUserOrThrow,
   loadDecryptedOwnerAddressDetail,
   MAX_WALK_DOG_WEIGHT_KG,
   upsertOwnerAddressRecordTx,
@@ -41,6 +42,7 @@ import {
   MAX_ADVANCE_DAYS,
   MAX_NOTE_CHARS,
   MAX_PETS_PER_TASK,
+  MAX_SERVICE_DATE_TEXT_CHARS,
   MAX_VISIT_DAYS,
   MIN_ADVANCE_HOURS,
   MINUTE_MS,
@@ -185,9 +187,15 @@ const validateWalkingOptions = (
     throw createAppError("VALIDATION_ERROR", "上门遛狗服务需选择狗狗宠物档案");
   }
 
-  const weight = rawDogWeightKg ?? 0;
+  if (
+    rawDogWeightKg === undefined ||
+    !Number.isFinite(rawDogWeightKg) ||
+    rawDogWeightKg <= 0
+  ) {
+    throw createAppError("VALIDATION_ERROR", "请填写有效的狗狗体重（0–15kg）");
+  }
 
-  if (weight < 0 || weight > MAX_WALK_DOG_WEIGHT_KG) {
+  if (rawDogWeightKg > MAX_WALK_DOG_WEIGHT_KG) {
     throw createAppError(
       "VALIDATION_ERROR",
       "首期上门遛狗仅支持 15kg 及以下温顺中小型犬",
@@ -206,13 +214,14 @@ const validateWalkingOptions = (
     );
   }
 
-  return { dogWeightKg: weight, walkDurationMin: duration };
+  return { dogWeightKg: rawDogWeightKg, walkDurationMin: duration };
 };
 
 const validateDirectTargetSitter = async (
   ctx: MutationCtx,
   ownerId: Id<"users">,
   category: ServiceCategory,
+  dogWeightKg: null | number,
   rawTargetSitterId: string | undefined,
 ): Promise<Id<"users">> => {
   const trimmedTargetSitter = normalizeTrimmed(rawTargetSitterId);
@@ -237,12 +246,24 @@ const validateDirectTargetSitter = async (
     throw createAppError("VALIDATION_ERROR", "指定的宠护师不存在");
   }
 
+  if (sitter.accountStatus === "DISABLED") {
+    throw createAppError("CONFLICT", "该宠护师账号状态异常");
+  }
+
   if (!sitter.ownerVerified) {
     throw createAppError("CONFLICT", "该宠护师尚未完成实名认证");
   }
 
   if (!effectiveAcceptedCategories(sitter).includes(category)) {
     throw createAppError("CONFLICT", "该宠护师暂未开启该服务品类");
+  }
+
+  if (
+    category === "WALKING" &&
+    dogWeightKg !== null &&
+    dogWeightKg > effectiveMaxDogWeight(sitter)
+  ) {
+    throw createAppError("CONFLICT", "狗狗体重超出该宠护师可接上限");
   }
 
   return sitter._id;
@@ -383,10 +404,15 @@ const validatePublishSchedule = (
     );
   }
 
+  const rawServiceDateText = normalizeTrimmed(params.serviceDateText);
+
+  if (charLength(rawServiceDateText) > MAX_SERVICE_DATE_TEXT_CHARS) {
+    throw createAppError("VALIDATION_ERROR", "服务日期文案不能超过 40 字");
+  }
+
   const dateOption = formatShanghaiDateOption(startDateMs);
   const serviceDateText =
-    normalizeTrimmed(params.serviceDateText) ||
-    `${dateOption.label} ${dateOption.weekday}`;
+    rawServiceDateText || `${dateOption.label} ${dateOption.weekday}`;
 
   return { bidDeadlineAt, serviceDateText, startAt, startDateMs, visitDays };
 };
@@ -395,7 +421,7 @@ export const publishTaskTx = async (
   ctx: MutationCtx,
   params: PublishTaskParams,
 ): Promise<TaskView> => {
-  const owner = await getUserOrThrow(ctx, params.ownerId);
+  const owner = await getActiveUserOrThrow(ctx, params.ownerId);
 
   if (!owner.ownerVerified) {
     throw createAppError("FORBIDDEN", "请先完成 18+ 实名认证后再发布任务");
@@ -424,7 +450,7 @@ export const publishTaskTx = async (
     params.walkDurationMinutes,
   );
 
-  const services = nonEmptyStrings(params.services);
+  const services = [...new Set(nonEmptyStrings(params.services))];
 
   if (services.length === 0) {
     throw createAppError("VALIDATION_ERROR", "请至少选择一项服务");
@@ -462,6 +488,7 @@ export const publishTaskTx = async (
           ctx,
           params.ownerId,
           normalizedCategory,
+          dogWeightKg,
           params.targetSitterId,
         )
       : null;
@@ -490,7 +517,7 @@ export const publishTaskTx = async (
     params.agreementItems,
   );
 
-  const piiKeys = await getConfiguredPiiKeySet();
+  const piiKeys = await requireConfiguredPiiKeySet();
   const { addressDetail, community, locationName } =
     await resolvePublishAddress(ctx, params, piiKeys);
   const note = normalizeTrimmed(params.note) || "请按清单完成照护并拍照反馈。";

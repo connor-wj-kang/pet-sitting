@@ -5,6 +5,7 @@ import { defineTrackedAggregate } from "./helpers";
 
 type BidsByTaskNamespace = `${Id<"tasks">}:${BidStatus}`;
 type BidStatus = Doc<"bids">["status"];
+type OrdersByOwnerStatusNamespace = `${Id<"users">}:${OrderStatus}`;
 type OrdersByStudentStatusNamespace = `${Id<"users">}:${OrderStatus}`;
 type OrderStatus = Doc<"orders">["status"];
 type OwnerTasksNamespace = `${Id<"users">}:${TaskStatus}`;
@@ -38,6 +39,15 @@ export const ordersByShanghaiDateAggregate = defineTrackedAggregate<
   immutableNamespace: true,
   name: "ordersByShanghaiDate",
   namespace: (doc) => getShanghaiDateString(doc._creationTime),
+  table: "orders",
+});
+
+export const ordersByOwnerStatusAggregate = defineTrackedAggregate<
+  "orders",
+  OrdersByOwnerStatusNamespace
+>({
+  name: "ordersByOwnerStatus",
+  namespace: (doc) => `${doc.ownerId}:${doc.status}`,
   table: "orders",
 });
 

@@ -22,8 +22,11 @@ import {
   ensureDefaultFeeRulesTx,
   feeRuleDocValidator,
   hydrateDispute,
+  hydrateDisputes,
   hydrateSettlement,
+  hydrateSettlements,
   hydrateWithdrawal,
+  hydrateWithdrawals,
   listFeeRulesSorted,
   rejectWithdrawalTx,
   resolveDisputeTx,
@@ -97,9 +100,7 @@ export const listDisputes = adminQuery({
 
     return {
       ...result,
-      page: await Promise.all(
-        result.page.map(async (dispute) => await hydrateDispute(ctx, dispute)),
-      ),
+      page: await hydrateDisputes(ctx, result.page),
     };
   },
   returns: paginationResultValidator(adminDisputeItemValidator),
@@ -168,9 +169,7 @@ export const listSettlements = adminQuery({
 
     return {
       ...result,
-      page: await Promise.all(
-        result.page.map(async (record) => await hydrateSettlement(ctx, record)),
-      ),
+      page: await hydrateSettlements(ctx, result.page),
     };
   },
   returns: paginationResultValidator(adminSettlementItemValidator),
@@ -217,11 +216,7 @@ export const listWithdrawals = adminQuery({
 
     return {
       ...result,
-      page: await Promise.all(
-        result.page.map(
-          async (withdrawal) => await hydrateWithdrawal(ctx, withdrawal),
-        ),
-      ),
+      page: await hydrateWithdrawals(ctx, result.page),
     };
   },
   returns: paginationResultValidator(adminWithdrawalItemValidator),

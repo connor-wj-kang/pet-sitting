@@ -6,6 +6,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
 import { recordAuditLog } from "../lib/audit";
+import { getCachedAdminUsername, resolveAdminUsername } from "../lib/auth";
 import { createAppError } from "../lib/errors";
 import { charLength } from "../lib/text";
 import {
@@ -18,10 +19,6 @@ export type AdminAccountRole = Doc<"adminAccounts">["role"];
 export type AdminAccountStatus = Doc<"adminAccounts">["status"];
 
 export type AdminProfile = Infer<typeof adminProfileValidator>;
-
-export type LookupAdminUsername = (
-  userId: Id<"adminAccounts">,
-) => Promise<null | string>;
 
 type AdminProfileAccount = Pick<
   Doc<"adminAccounts">,
@@ -65,30 +62,14 @@ export const toAdminProfile = (
   };
 };
 
-export const getCachedAdminUsername = (
-  account: Pick<Doc<"adminAccounts">, "username">,
-): null | string => {
-  return account.username !== undefined && account.username.length > 0
-    ? account.username
-    : null;
-};
-
-export const resolveAdminUsername = async (
-  account: Pick<Doc<"adminAccounts">, "_id" | "username">,
-  lookupUsername: LookupAdminUsername,
-): Promise<null | string> => {
-  return getCachedAdminUsername(account) ?? (await lookupUsername(account._id));
-};
-
 export const listAdminAccounts = async (
   ctx: QueryCtx,
-  lookupUsername: LookupAdminUsername,
 ): Promise<AdminProfile[]> => {
   const accounts = await ctx.db.query("adminAccounts").order("desc").take(50);
 
   return await Promise.all(
     accounts.map(async (account) => {
-      const username = await resolveAdminUsername(account, lookupUsername);
+      const username = await resolveAdminUsername(ctx, account);
 
       return toAdminProfile(account, username);
     }),
@@ -163,7 +144,7 @@ export const createOperatorTx = async (
   await params.markUserIdCreated(accountId);
 
   await recordAuditLog(ctx, {
-    action: "ADMIN_ACCOUNT_STATUS_UPDATED",
+    action: "ADMIN_ACCOUNT_CREATED",
     actor: params.actor,
     detail: `创建管理员账号 ${normalizedUsername}（${params.role}）`,
     resourceId: accountId,
@@ -189,7 +170,6 @@ export const updateAdminAccountStatusTx = async (
     actor: string;
     currentAdminId: Id<"adminAccounts">;
     id: Id<"adminAccounts">;
-    lookupUsername: LookupAdminUsername;
     now: number;
     revokeUserSessions: (userId: Id<"adminAccounts">) => Promise<void>;
     status: AdminAccountStatus;
@@ -224,7 +204,7 @@ export const updateAdminAccountStatusTx = async (
     });
   }
 
-  const username = await resolveAdminUsername(target, params.lookupUsername);
+  const username = await resolveAdminUsername(ctx, target);
 
   return toAdminProfile({ ...target, status: params.status }, username);
 };
@@ -255,7 +235,6 @@ export const createBootstrapAdminAccountTx = async (
 export const recordAdminSignInTx = async (
   ctx: MutationCtx,
   params: {
-    lookupUsername: LookupAdminUsername;
     now: number;
     userId: Id<"adminAccounts">;
   },
@@ -267,10 +246,7 @@ export const recordAdminSignInTx = async (
   }
 
   const cachedUsername = getCachedAdminUsername(account);
-  const resolvedUsername = await resolveAdminUsername(
-    account,
-    params.lookupUsername,
-  );
+  const resolvedUsername = await resolveAdminUsername(ctx, account);
 
   await ctx.db.patch("adminAccounts", params.userId, {
     lastSignInAt: params.now,

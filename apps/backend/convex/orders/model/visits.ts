@@ -5,23 +5,34 @@ import type { TaskView } from "./validators";
 import { createAppError } from "../../lib/errors";
 import { haversineDistanceKm, isValidCoord } from "../../lib/geo";
 import { getConfiguredPiiKeySet } from "../../lib/piiCrypto";
-import { normalizeTrimmed } from "../../lib/text";
+import { charLength, normalizeTrimmed } from "../../lib/text";
+import {
+  getShanghaiDateString,
+  parseShanghaiDateStartMs,
+  parseShanghaiDateTimeMs,
+} from "../../lib/time";
 import {
   resolveOwnedStorageId,
   resolveOwnedStorageIds,
 } from "../../uploads/model";
+import { getActiveUserOrThrow } from "../../users/model";
 import {
   AUTO_CONFIRM_DELAY_MS,
   getMinServiceDurationSeconds,
   getOrderByRawIdOrThrow,
+  HOUR_MS,
   isStrictFulfillment,
   MAX_CHECKIN_DISTANCE_KM,
+  MAX_CHECKLIST_ITEM_CHARS,
+  MAX_CHECKLIST_ITEMS,
   MAX_PHOTOS_PER_COMPLETE,
   MAX_VISIT_DAYS,
   MIN_PHOTOS_PER_COMPLETE,
   nonEmptyStrings,
 } from "./constants";
 import { buildSitterTaskView } from "./views";
+
+const CHECK_IN_EARLY_WINDOW_MS = 2 * HOUR_MS;
 
 type FulfillmentEvidenceMessages = {
   farFromTask: string;
@@ -116,15 +127,107 @@ const validateFulfillmentEvidence = async (
   };
 };
 
-const loadTaskVisits = async (
+const loadOrderVisits = async (
   ctx: MutationCtx,
-  taskId: Id<"tasks">,
+  orderId: Id<"orders">,
 ): Promise<Doc<"taskVisits">[]> => {
   return await ctx.db
     .query("taskVisits")
-    .withIndex("by_task_id_and_day_index", (q) => q.eq("taskId", taskId))
+    .withIndex("by_order_id_and_day_index", (q) => q.eq("orderId", orderId))
     .order("asc")
     .take(MAX_VISIT_DAYS);
+};
+
+const resolveEarliestCheckInAt = (
+  task: Pick<Doc<"tasks">, "startAt">,
+  targetVisit: null | Pick<Doc<"taskVisits">, "timeWindow" | "visitDate">,
+): { earliestCheckInAt: number; visitDate: string } => {
+  if (targetVisit !== null) {
+    const dayStartMs = parseShanghaiDateStartMs(targetVisit.visitDate);
+
+    if (dayStartMs !== null) {
+      const scheduledStartMs = parseShanghaiDateTimeMs(
+        targetVisit.visitDate,
+        targetVisit.timeWindow,
+      );
+
+      return {
+        earliestCheckInAt:
+          scheduledStartMs !== null
+            ? Math.max(dayStartMs, scheduledStartMs - CHECK_IN_EARLY_WINDOW_MS)
+            : dayStartMs,
+        visitDate: targetVisit.visitDate,
+      };
+    }
+  }
+
+  return {
+    earliestCheckInAt: task.startAt - CHECK_IN_EARLY_WINDOW_MS,
+    visitDate: getShanghaiDateString(task.startAt),
+  };
+};
+
+const assertVisitCheckInSchedule = (
+  task: Pick<Doc<"tasks">, "startAt">,
+  targetVisit: null | Pick<
+    Doc<"taskVisits">,
+    "dayIndex" | "timeWindow" | "visitDate"
+  >,
+  now: number,
+): void => {
+  const { earliestCheckInAt, visitDate } = resolveEarliestCheckInAt(
+    task,
+    targetVisit,
+  );
+
+  if (now < earliestCheckInAt) {
+    const targetLabel =
+      targetVisit !== null
+        ? `第 ${String(targetVisit.dayIndex)} 天（${visitDate}）`
+        : visitDate;
+
+    throw createAppError(
+      "CONFLICT",
+      `尚未到达${targetLabel}预约服务签到时间，请于预约开始前 2 小时内签到`,
+    );
+  }
+};
+
+const assertVisitCompleteSchedule = (
+  task: Pick<Doc<"tasks">, "startAt">,
+  targetVisit: null | Pick<
+    Doc<"taskVisits">,
+    "dayIndex" | "timeWindow" | "visitDate"
+  >,
+  checkInAtMs: null | number,
+  now: number,
+): number => {
+  if (checkInAtMs === null) {
+    throw createAppError("CONFLICT", "请先到场签到");
+  }
+
+  if (now < checkInAtMs) {
+    throw createAppError("CONFLICT", "完工时间不能早于签到时间");
+  }
+
+  const { earliestCheckInAt, visitDate } = resolveEarliestCheckInAt(
+    task,
+    targetVisit,
+  );
+
+  if (now < earliestCheckInAt) {
+    const targetLabel =
+      targetVisit !== null
+        ? `第 ${String(targetVisit.dayIndex)} 天（${visitDate}）`
+        : visitDate;
+
+    throw createAppError(
+      "CONFLICT",
+      `尚未到达${targetLabel}预约服务时间，无法提交完工`,
+    );
+  }
+
+  return checkInAtMs;
 };
 
 const resolveRequestedDayIndex = (
@@ -190,6 +293,63 @@ const mergePhotoStorageIds = (
   return merged;
 };
 
+const sameStringArray = (
+  left: readonly string[],
+  right: readonly string[],
+): boolean => {
+  return (
+    left.length === right.length &&
+    left.every((item, index) => item === right[index])
+  );
+};
+
+const normalizeChecklistDone = (
+  values: readonly string[] | undefined,
+): string[] => {
+  const items = nonEmptyStrings(values);
+
+  if (items.length > MAX_CHECKLIST_ITEMS) {
+    throw createAppError("VALIDATION_ERROR", "照护清单最多 20 项");
+  }
+
+  const deduped: string[] = [];
+  const seen = new Set<string>();
+
+  for (const item of items) {
+    if (charLength(item) > MAX_CHECKLIST_ITEM_CHARS) {
+      throw createAppError("VALIDATION_ERROR", "单项照护清单不能超过 64 字");
+    }
+
+    if (!seen.has(item)) {
+      seen.add(item);
+      deduped.push(item);
+    }
+  }
+
+  return deduped;
+};
+
+const assertNoUnfinishedEarlierVisit = (
+  visits: readonly Doc<"taskVisits">[],
+  targetVisit: Doc<"taskVisits">,
+): void => {
+  const unfinishedEarlier = visits.find(
+    (visit) =>
+      visit.dayIndex < targetVisit.dayIndex && visit.status !== "COMPLETED",
+  );
+
+  if (unfinishedEarlier === undefined) {
+    return;
+  }
+
+  throw createAppError(
+    "CONFLICT",
+    unfinishedEarlier.status === "IN_SERVICE"
+      ? `请先完成第 ${String(unfinishedEarlier.dayIndex)} 天离场完工，再签到第 ${String(targetVisit.dayIndex)} 天`
+      : `请按顺序先完成第 ${String(unfinishedEarlier.dayIndex)} 天上门签到`,
+  );
+};
+
 export const checkInOrderTx = async (
   ctx: MutationCtx,
   params: {
@@ -201,8 +361,9 @@ export const checkInOrderTx = async (
     orderId: string;
     studentId: Id<"users">;
   },
-): Promise<TaskView> => {
-  const [order, piiKeys] = await Promise.all([
+): Promise<{ changed: boolean; task: TaskView }> => {
+  const [, order, piiKeys] = await Promise.all([
+    getActiveUserOrThrow(ctx, params.studentId),
     getOrderByRawIdOrThrow(ctx, params.orderId),
     getConfiguredPiiKeySet(),
   ]);
@@ -217,7 +378,12 @@ export const checkInOrderTx = async (
     throw createAppError("NOT_FOUND", "任务不存在");
   }
 
-  const sitterViewOptions = { detail: true, now: params.now, piiKeys };
+  const sitterViewOptions = {
+    detail: true,
+    now: params.now,
+    piiKeys,
+    viewOrderId: order._id,
+  };
   const evidence = await validateFulfillmentEvidence(ctx, {
     latitude: params.latitude,
     longitude: params.longitude,
@@ -233,15 +399,18 @@ export const checkInOrderTx = async (
     order.status === "COMPLETED" ||
     order.status === "SETTLED"
   ) {
-    return await buildSitterTaskView(
-      ctx,
-      task,
-      params.studentId,
-      sitterViewOptions,
-    );
+    return {
+      changed: false,
+      task: await buildSitterTaskView(
+        ctx,
+        task,
+        params.studentId,
+        sitterViewOptions,
+      ),
+    };
   }
 
-  const visits = await loadTaskVisits(ctx, task._id);
+  const visits = await loadOrderVisits(ctx, order._id);
   const targetVisit = resolveRequestedDayIndex(
     visits,
     params.dayIndex,
@@ -253,54 +422,47 @@ export const checkInOrderTx = async (
       throw createAppError("CONFLICT", "订单状态已变化，请刷新后重试");
     }
 
-    if (targetVisit !== null) {
-      if (targetVisit.status === "IN_SERVICE") {
-        return await buildSitterTaskView(
+    if (targetVisit === null || targetVisit.status === "IN_SERVICE") {
+      return {
+        changed: false,
+        task: await buildSitterTaskView(
           ctx,
           task,
           params.studentId,
           sitterViewOptions,
-        );
-      }
-
-      if (targetVisit.status === "COMPLETED") {
-        throw createAppError(
-          "CONFLICT",
-          `第 ${String(targetVisit.dayIndex)} 天服务已完成，无需重复签到`,
-        );
-      }
-
-      const unfinishedEarlier = visits.find(
-        (visit) =>
-          visit.dayIndex < targetVisit.dayIndex && visit.status !== "COMPLETED",
-      );
-
-      if (unfinishedEarlier !== undefined) {
-        throw createAppError(
-          "CONFLICT",
-          unfinishedEarlier.status === "IN_SERVICE"
-            ? `请先完成第 ${String(unfinishedEarlier.dayIndex)} 天离场完工，再签到第 ${String(targetVisit.dayIndex)} 天`
-            : `请按顺序先完成第 ${String(unfinishedEarlier.dayIndex)} 天上门签到`,
-        );
-      }
-
-      await ctx.db.patch("taskVisits", targetVisit._id, {
-        arriveDistanceM: evidence.distanceM,
-        arrivePhotoStorageId: evidence.photoStorageId,
-        arrivePhotoUrl: "",
-        checkInAt: params.now,
-        checkInLat: evidence.latitude,
-        checkInLng: evidence.longitude,
-        status: "IN_SERVICE",
-      });
+        ),
+      };
     }
 
-    return await buildSitterTaskView(
-      ctx,
-      task,
-      params.studentId,
-      sitterViewOptions,
-    );
+    if (targetVisit.status === "COMPLETED") {
+      throw createAppError(
+        "CONFLICT",
+        `第 ${String(targetVisit.dayIndex)} 天服务已完成，无需重复签到`,
+      );
+    }
+
+    assertNoUnfinishedEarlierVisit(visits, targetVisit);
+    assertVisitCheckInSchedule(task, targetVisit, params.now);
+
+    await ctx.db.patch("taskVisits", targetVisit._id, {
+      arriveDistanceM: evidence.distanceM,
+      arrivePhotoStorageId: evidence.photoStorageId,
+      arrivePhotoUrl: "",
+      checkInAt: params.now,
+      checkInLat: evidence.latitude,
+      checkInLng: evidence.longitude,
+      status: "IN_SERVICE",
+    });
+
+    return {
+      changed: true,
+      task: await buildSitterTaskView(
+        ctx,
+        task,
+        params.studentId,
+        sitterViewOptions,
+      ),
+    };
   }
 
   if (order.status !== "PAID") {
@@ -312,18 +474,10 @@ export const checkInOrderTx = async (
   }
 
   if (targetVisit !== null) {
-    const unfinishedEarlier = visits.find(
-      (visit) =>
-        visit.dayIndex < targetVisit.dayIndex && visit.status !== "COMPLETED",
-    );
-
-    if (unfinishedEarlier !== undefined) {
-      throw createAppError(
-        "CONFLICT",
-        `请按顺序先完成第 ${String(unfinishedEarlier.dayIndex)} 天上门签到`,
-      );
-    }
+    assertNoUnfinishedEarlierVisit(visits, targetVisit);
   }
+
+  assertVisitCheckInSchedule(task, targetVisit, params.now);
 
   await ctx.db.patch("orders", order._id, {
     checkInAt: params.now,
@@ -348,12 +502,15 @@ export const checkInOrderTx = async (
     });
   }
 
-  return await buildSitterTaskView(
-    ctx,
-    { ...task, ...taskPatch },
-    params.studentId,
-    sitterViewOptions,
-  );
+  return {
+    changed: true,
+    task: await buildSitterTaskView(
+      ctx,
+      { ...task, ...taskPatch },
+      params.studentId,
+      sitterViewOptions,
+    ),
+  };
 };
 
 export const updateVisitChecklistTx = async (
@@ -366,7 +523,8 @@ export const updateVisitChecklistTx = async (
     studentId: Id<"users">;
   },
 ): Promise<TaskView> => {
-  const [order, piiKeys] = await Promise.all([
+  const [, order, piiKeys] = await Promise.all([
+    getActiveUserOrThrow(ctx, params.studentId),
     getOrderByRawIdOrThrow(ctx, params.orderId),
     getConfiguredPiiKeySet(),
   ]);
@@ -385,9 +543,13 @@ export const updateVisitChecklistTx = async (
     throw createAppError("NOT_FOUND", "任务不存在");
   }
 
-  const visits = await loadTaskVisits(ctx, task._id);
+  if (task.orderId !== order._id || task.status !== "IN_SERVICE") {
+    throw createAppError("CONFLICT", "订单状态已变化，请刷新后重试");
+  }
+
+  const visits = await loadOrderVisits(ctx, order._id);
   const visit = resolveRequestedDayIndex(visits, params.dayIndex, "checklist");
-  const done = nonEmptyStrings(params.checklistDone);
+  const done = normalizeChecklistDone(params.checklistDone);
 
   if (visit !== null) {
     if (visit.status === "COMPLETED") {
@@ -401,13 +563,16 @@ export const updateVisitChecklistTx = async (
       );
     }
 
-    await ctx.db.patch("taskVisits", visit._id, { checklistDone: done });
+    if (!sameStringArray(visit.checklistDone, done)) {
+      await ctx.db.patch("taskVisits", visit._id, { checklistDone: done });
+    }
   }
 
   return await buildSitterTaskView(ctx, task, params.studentId, {
     detail: true,
     now: params.now,
     piiKeys,
+    viewOrderId: order._id,
   });
 };
 
@@ -424,8 +589,9 @@ export const completeOrderTx = async (
     photos: readonly string[];
     studentId: Id<"users">;
   },
-): Promise<TaskView> => {
-  const [order, piiKeys] = await Promise.all([
+): Promise<{ changed: boolean; task: TaskView }> => {
+  const [, order, piiKeys] = await Promise.all([
+    getActiveUserOrThrow(ctx, params.studentId),
     getOrderByRawIdOrThrow(ctx, params.orderId),
     getConfiguredPiiKeySet(),
   ]);
@@ -440,19 +606,27 @@ export const completeOrderTx = async (
     throw createAppError("NOT_FOUND", "任务不存在");
   }
 
-  const sitterViewOptions = { detail: true, now: params.now, piiKeys };
+  const sitterViewOptions = {
+    detail: true,
+    now: params.now,
+    piiKeys,
+    viewOrderId: order._id,
+  };
 
   if (
     order.status === "PENDING_CONFIRM" ||
     order.status === "COMPLETED" ||
     order.status === "SETTLED"
   ) {
-    return await buildSitterTaskView(
-      ctx,
-      task,
-      params.studentId,
-      sitterViewOptions,
-    );
+    return {
+      changed: false,
+      task: await buildSitterTaskView(
+        ctx,
+        task,
+        params.studentId,
+        sitterViewOptions,
+      ),
+    };
   }
 
   if (order.status !== "IN_SERVICE") {
@@ -463,7 +637,7 @@ export const completeOrderTx = async (
     throw createAppError("CONFLICT", "订单状态已变化，请刷新后重试");
   }
 
-  const visits = await loadTaskVisits(ctx, task._id);
+  const visits = await loadOrderVisits(ctx, order._id);
   const targetVisit = resolveRequestedDayIndex(
     visits,
     params.dayIndex,
@@ -472,12 +646,15 @@ export const completeOrderTx = async (
 
   if (targetVisit !== null) {
     if (targetVisit.status === "COMPLETED") {
-      return await buildSitterTaskView(
-        ctx,
-        task,
-        params.studentId,
-        sitterViewOptions,
-      );
+      return {
+        changed: false,
+        task: await buildSitterTaskView(
+          ctx,
+          task,
+          params.studentId,
+          sitterViewOptions,
+        ),
+      };
     }
 
     if (targetVisit.status !== "IN_SERVICE") {
@@ -489,11 +666,13 @@ export const completeOrderTx = async (
   }
 
   const strict = isStrictFulfillment();
-  const checkInAtMs = targetVisit?.checkInAt ?? order.checkInAt ?? null;
-  const durationSeconds =
-    checkInAtMs !== null && params.now > checkInAtMs
-      ? Math.floor((params.now - checkInAtMs) / 1000)
-      : 0;
+  const checkInAtMs = assertVisitCompleteSchedule(
+    task,
+    targetVisit,
+    targetVisit?.checkInAt ?? order.checkInAt ?? null,
+    params.now,
+  );
+  const durationSeconds = Math.floor((params.now - checkInAtMs) / 1000);
   const minSeconds = getMinServiceDurationSeconds(
     task.serviceCategory,
     task.walkDurationMin ?? 0,
@@ -508,6 +687,13 @@ export const completeOrderTx = async (
     );
   }
 
+  const photoRefs = nonEmptyStrings(params.photos);
+
+  if (photoRefs.length > MAX_PHOTOS_PER_COMPLETE) {
+    throw createAppError("VALIDATION_ERROR", "服务凭证最多 9 张");
+  }
+
+  const checklistDone = normalizeChecklistDone(params.checklistDone);
   const evidence = await validateFulfillmentEvidence(ctx, {
     latitude: params.leaveLatitude,
     longitude: params.leaveLongitude,
@@ -520,19 +706,13 @@ export const completeOrderTx = async (
 
   const { imageStorageIds: photoStorageIds } = await resolveOwnedStorageIds(
     ctx,
-    nonEmptyStrings(params.photos),
+    photoRefs,
     params.studentId,
   );
 
   if (photoStorageIds.length < MIN_PHOTOS_PER_COMPLETE) {
     throw createAppError("VALIDATION_ERROR", "完工需上传至少 2 张现场过程凭证");
   }
-
-  if (photoStorageIds.length > MAX_PHOTOS_PER_COMPLETE) {
-    throw createAppError("VALIDATION_ERROR", "服务凭证最多 9 张");
-  }
-
-  const checklistDone = nonEmptyStrings(params.checklistDone);
 
   if (targetVisit !== null) {
     await ctx.db.patch("taskVisits", targetVisit._id, {
@@ -578,12 +758,15 @@ export const completeOrderTx = async (
 
     await ctx.db.patch("tasks", task._id, taskPatch);
 
-    return await buildSitterTaskView(
-      ctx,
-      { ...task, ...taskPatch },
-      params.studentId,
-      sitterViewOptions,
-    );
+    return {
+      changed: true,
+      task: await buildSitterTaskView(
+        ctx,
+        { ...task, ...taskPatch },
+        params.studentId,
+        sitterViewOptions,
+      ),
+    };
   }
 
   const taskPatch = {
@@ -593,10 +776,13 @@ export const completeOrderTx = async (
 
   await ctx.db.patch("tasks", task._id, taskPatch);
 
-  return await buildSitterTaskView(
-    ctx,
-    { ...task, ...taskPatch },
-    params.studentId,
-    sitterViewOptions,
-  );
+  return {
+    changed: true,
+    task: await buildSitterTaskView(
+      ctx,
+      { ...task, ...taskPatch },
+      params.studentId,
+      sitterViewOptions,
+    ),
+  };
 };

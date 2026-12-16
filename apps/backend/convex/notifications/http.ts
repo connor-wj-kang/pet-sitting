@@ -8,9 +8,27 @@ import {
   requireUserMiddleware,
 } from "../lib/http";
 
-const recordSubscriptionsBodySchema = z.object({
-  results: z.record(z.string(), z.string()),
-});
+const MAX_SUBSCRIBE_FIELD_CHARS = 128;
+const MAX_SUBSCRIBE_RESULTS_ENTRIES = 10;
+const PRINTABLE_ASCII_KEY_PATTERN = /^[ -~]+$/;
+
+const subscribeRequestSchema = z
+  .object({
+    results: z
+      .record(
+        z
+          .string()
+          .max(MAX_SUBSCRIBE_FIELD_CHARS)
+          .regex(PRINTABLE_ASCII_KEY_PATTERN, "订阅模板参数无效"),
+        z.string().max(MAX_SUBSCRIBE_FIELD_CHARS),
+      )
+      .refine(
+        (results) =>
+          Object.keys(results).length <= MAX_SUBSCRIBE_RESULTS_ENTRIES,
+        "单次最多提交 10 条订阅结果",
+      ),
+  })
+  .strict();
 
 export const notificationsHttp = createDomainRouter();
 
@@ -33,7 +51,7 @@ notificationsHttp.post(
   "/notifications/subscribe",
   requireUserMiddleware,
   async (c) => {
-    const body = await parseJsonBody(c, recordSubscriptionsBodySchema);
+    const body = await parseJsonBody(c, subscribeRequestSchema);
     const result = await c.env.runMutation(
       internal.notifications.ops.recordSubscriptions,
       {

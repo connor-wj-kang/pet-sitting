@@ -7,7 +7,9 @@ import {
   IDENTITY_CONSENT_CONTENT,
   IDENTITY_CONSENT_VERSION,
 } from "../legal/model";
+import { createAppError } from "../lib/errors";
 import { internalMutation } from "../lib/functions";
+import { rateLimiter } from "../lib/rateLimit";
 import { studentViewValidator } from "../users/model";
 import {
   completeFaceIdVerificationTx,
@@ -61,6 +63,14 @@ export const submitStudentVerification = internalMutation({
     userId: v.id("users"),
   },
   handler: async (ctx, args) => {
+    const limit = await rateLimiter.limit(ctx, "studentVerificationSubmit", {
+      key: args.userId,
+    });
+
+    if (!limit.ok) {
+      throw createAppError("RATE_LIMITED", "操作过于频繁，请稍后再试");
+    }
+
     return await submitStudentVerificationTx(ctx, args);
   },
   returns: studentViewValidator,
@@ -91,7 +101,7 @@ export const getIdentityVerification = internalQuery({
   }),
 });
 
-export const validateIdentityRequest = internalQuery({
+export const validateIdentityRequest = internalMutation({
   args: {
     consent: v.boolean(),
     consentVersion: v.string(),
@@ -101,6 +111,14 @@ export const validateIdentityRequest = internalQuery({
     userId: v.id("users"),
   },
   handler: async (ctx, args) => {
+    const limit = await rateLimiter.limit(ctx, "faceIdStart", {
+      key: args.userId,
+    });
+
+    if (!limit.ok) {
+      throw createAppError("RATE_LIMITED", "操作过于频繁，请稍后再试");
+    }
+
     const validated = await validateIdentityRequestTx(ctx, {
       ...args,
       allowReplacePendingFaceId: true,

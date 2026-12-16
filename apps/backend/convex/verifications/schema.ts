@@ -43,7 +43,7 @@ export const studentVerificationsTable = defineTable({
   .index("by_chsi_code_hash", ["chsiCodeHash"]);
 
 export const identityVerificationsTable = defineTable({
-  bizToken: v.string(),
+  bizToken: v.optional(v.string()),
   clientIp: v.optional(v.string()),
   consentHash: v.optional(v.string()),
   consentVersion: v.string(),

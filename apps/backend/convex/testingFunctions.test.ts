@@ -54,7 +54,17 @@ describe("testingFunctions", () => {
 
     expect(bootstrapAfter).toEqual({ needsSetup: true });
 
-    const { asAdmin: freshAdmin } = await signUpTestAdmin(t);
+    const oldSessionAfterClear = await asAdmin.query(
+      api.adminAuth.admin.me,
+      {},
+    );
+
+    expect(oldSessionAfterClear).toBeNull();
+
+    const { asAdmin: freshAdmin } = await signUpTestAdmin(t, {
+      password: "NewStr0ng!AdminPass2027",
+      username: "admin",
+    });
     const overviewAfter = await freshAdmin.query(api.overview.admin.get, {
       dayStartMs: 0,
     });

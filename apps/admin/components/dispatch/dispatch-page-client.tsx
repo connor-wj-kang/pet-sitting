@@ -73,7 +73,10 @@ const LIMIT_OPTIONS: readonly { label: string; value: LimitOptionValue }[] = [
   { label: "最多 100 单", value: "100" },
 ];
 
-const getCurrentTimestampMs = (): number => Date.now();
+const AS_OF_BUCKET_MS = 60_000;
+
+const getCurrentTimestampMs = (): number =>
+  Math.floor(Date.now() / AS_OF_BUCKET_MS) * AS_OF_BUCKET_MS;
 
 const calculateMatchRate = (assigned: number, taskCount: number): number => {
   if (taskCount <= 0) {

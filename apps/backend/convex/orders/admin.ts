@@ -12,6 +12,7 @@ import { recordAuditLog } from "../lib/audit";
 import { createAppError } from "../lib/errors";
 import { adminAction, adminMutation, adminQuery } from "../lib/functions";
 import { orderStatusValidator } from "../lib/validators";
+import { paymentWorkpool } from "../lib/workpool";
 import { dispatchSubscribeNotification } from "../notifications/dispatch";
 import {
   buildOrderStatusPayload,
@@ -33,8 +34,10 @@ import {
   adminOrderItemValidator,
   buildOrdersStream,
   cancelOrderByAdminTx,
+  clampAdminPaginationOpts,
   hydrateAdminOrderDetail,
   hydrateAdminOrders,
+  hydrateAdminRefunds,
 } from "./model";
 
 export const listOrders = adminQuery({
@@ -44,10 +47,11 @@ export const listOrders = adminQuery({
     status: v.optional(orderStatusValidator),
   },
   handler: async (ctx, args) => {
+    const paginationOpts = clampAdminPaginationOpts(args.paginationOpts);
     const result = await buildOrdersStream(ctx, {
       search: args.search,
       status: args.status,
-    }).paginate(args.paginationOpts);
+    }).paginate(paginationOpts);
 
     const page = await hydrateAdminOrders(ctx, result.page);
 
@@ -83,10 +87,24 @@ export const cancelOrder = adminMutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     const result = await cancelOrderByAdminTx(ctx, {
+      actor: ctx.admin.actor,
       now,
       orderId: args.id,
       reason: args.reason,
     });
+
+    if (result.closedOrderId !== null) {
+      await paymentWorkpool.enqueueAction(
+        ctx,
+        internal.payments.node.closeOrderPayment,
+        {
+          orderId: result.closedOrderId,
+          ...(result.closedOutTradeNo !== null
+            ? { outTradeNo: result.closedOutTradeNo }
+            : {}),
+        },
+      );
+    }
 
     await recordAuditLog(ctx, {
       action: "ORDER_CANCELLED_BY_ADMIN",
@@ -149,6 +167,7 @@ export const listRefunds = adminQuery({
   },
   handler: async (ctx, args) => {
     const { status } = args;
+    const paginationOpts = clampAdminPaginationOpts(args.paginationOpts);
     const result = await (
       status !== undefined
         ? ctx.db
@@ -156,11 +175,9 @@ export const listRefunds = adminQuery({
             .withIndex("by_status", (q) => q.eq("status", status))
             .order("asc")
         : ctx.db.query("refunds").order("asc")
-    ).paginate(args.paginationOpts);
+    ).paginate(paginationOpts);
 
-    const page = await Promise.all(
-      result.page.map(async (refund) => await hydrateAdminRefund(ctx, refund)),
-    );
+    const page = await hydrateAdminRefunds(ctx, result.page);
 
     return {
       ...result,

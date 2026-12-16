@@ -214,12 +214,23 @@ describe("orders HTTP router", () => {
     const metaData = metaResp.body.data as {
       communities: string[];
       days: { label: string; value: string }[];
+      deadlines: { label: string; minutes: number }[];
       serviceTypes: string[];
       timeWindows: string[];
+      walkingServiceTypes: string[];
     };
     expect(metaData.days).toHaveLength(5);
     expect(metaData.days[0]?.value).toBe("2026-12-11");
     expect(metaData.communities).toEqual([]);
+    expect(metaData.deadlines.map((item) => item.minutes)).toEqual([
+      15, 30, 60, 120, 720,
+    ]);
+    expect(metaData.walkingServiceTypes).toEqual([
+      "牵绳遛狗",
+      "饮水补给",
+      "排便清理",
+      "拍照反馈",
+    ]);
 
     const ownerAgree = await callOrdersHttp(t, {
       path: "/v1/agreements/current",
@@ -385,6 +396,10 @@ describe("orders HTTP router", () => {
         message: "可以多陪玩",
         priceFen: 5800,
       },
+      headers: {
+        "user-agent": "SitterUA/1.0",
+        "x-real-ip": "5.6.7.8",
+      },
       method: "POST",
       path: `/v1/tasks/${createdTask.id}/bids`,
       token: winner.token,
@@ -442,11 +457,61 @@ describe("orders HTTP router", () => {
     });
     expect(orderAgreementOwner.status).toBe(200);
     expect(orderAgreementOwner.headers["cache-control"]).toBe("no-store");
-    expect(orderAgreementOwner.body.data).toMatchObject({
+    const ownerAgreementData = orderAgreementOwner.body.data as {
+      owner: {
+        clientIp?: string;
+        role: string;
+        userAgent?: string;
+        userId: string;
+      };
+      sitter: {
+        clientIp?: string;
+        role: string;
+        userAgent?: string;
+        userId: string;
+      };
+      version: string;
+    };
+    expect(ownerAgreementData).toMatchObject({
       owner: { clientIp: "1.2.3.4", role: "OWNER", userId: owner.userId },
       sitter: { role: "SITTER", userId: winner.userId },
       version: AGREEMENT_VERSION,
     });
+    expect(ownerAgreementData.sitter.clientIp).toBeUndefined();
+    expect(ownerAgreementData.sitter.userAgent).toBeUndefined();
+
+    const orderAgreementSitter = await callOrdersHttp(t, {
+      path: `/v1/orders/${awarded.orderId}/agreement`,
+      token: winner.token,
+    });
+    expect(orderAgreementSitter.status).toBe(200);
+    const sitterAgreementData = orderAgreementSitter.body.data as {
+      owner: {
+        clientIp?: string;
+        role: string;
+        userAgent?: string;
+        userId: string;
+      };
+      sitter: {
+        clientIp?: string;
+        role: string;
+        userAgent?: string;
+        userId: string;
+      };
+      version: string;
+    };
+    expect(sitterAgreementData).toMatchObject({
+      owner: { role: "OWNER", userId: owner.userId },
+      sitter: {
+        clientIp: "5.6.7.8",
+        role: "SITTER",
+        userAgent: "SitterUA/1.0",
+        userId: winner.userId,
+      },
+      version: AGREEMENT_VERSION,
+    });
+    expect(sitterAgreementData.owner.clientIp).toBeUndefined();
+    expect(sitterAgreementData.owner.userAgent).toBeUndefined();
 
     const agreementForbidden = await callOrdersHttp(t, {
       path: `/v1/orders/${awarded.orderId}/agreement`,
@@ -593,6 +658,21 @@ describe("orders HTTP router", () => {
       token: winner.token,
     });
     expect(externalPhotoCheckIn.status).toBe(400);
+
+    const prematureDay1CheckIn = await callOrdersHttp(t, {
+      body: {
+        arrivePhoto: arriveUpload.path,
+        dayIndex: 1,
+        latitude: 39.9999,
+        longitude: 116.327,
+      },
+      method: "POST",
+      path: `/v1/orders/${awarded.orderId}/checkin`,
+      token: winner.token,
+    });
+    expect(prematureDay1CheckIn.status).toBe(409);
+
+    vi.setSystemTime(new Date("2026-12-12T01:00:00.000Z"));
 
     const checkInOk = await callOrdersHttp(t, {
       body: {
@@ -829,6 +909,21 @@ describe("orders HTTP router", () => {
       token: winner.token,
     });
     expect(day2CompleteBeforeCheckIn.status).toBe(409);
+
+    const prematureDay2CheckIn = await callOrdersHttp(t, {
+      body: {
+        arrivePhoto: arriveUpload.path,
+        dayIndex: 2,
+        latitude: 39.9999,
+        longitude: 116.327,
+      },
+      method: "POST",
+      path: `/v1/orders/${awarded.orderId}/checkin`,
+      token: winner.token,
+    });
+    expect(prematureDay2CheckIn.status).toBe(409);
+
+    vi.setSystemTime(new Date("2026-12-13T01:00:00.000Z"));
 
     const day2CheckIn = await callOrdersHttp(t, {
       body: {
@@ -1315,6 +1410,8 @@ describe("orders HTTP router", () => {
     expect(allTasks.status).toBe(200);
     expect(allTasks.body.data as unknown[]).toHaveLength(2);
 
+    vi.setSystemTime(new Date("2026-12-12T07:00:00.000Z"));
+
     const relaxedCheckIn = await callOrdersHttp(t, {
       method: "POST",
       path: `/v1/orders/${relaxedOrderId}/checkin`,
@@ -1348,6 +1445,52 @@ describe("orders HTTP router", () => {
       token: owner.token,
     });
     expect(unknownField.status).toBe(400);
+
+    const rejectedIdentityFields = await Promise.all([
+      callOrdersHttp(t, {
+        body: {
+          ...buildValidTaskBody(petId, { mode: "fixed" }),
+          ownerId: owner.userId,
+        },
+        method: "POST",
+        path: "/v1/tasks",
+        token: owner.token,
+      }),
+      callOrdersHttp(t, {
+        body: {
+          agreementAccepted: true,
+          agreementItems: SITTER_AGREEMENT_ITEMS,
+          agreementVersion: AGREEMENT_VERSION,
+          priceFen: 8000,
+          studentId: sitter.userId,
+        },
+        method: "POST",
+        path: `/v1/tasks/${taskId}/bids`,
+        token: sitter.token,
+      }),
+      callOrdersHttp(t, {
+        body: { bidId, ownerId: owner.userId },
+        method: "POST",
+        path: `/v1/tasks/${taskId}/award`,
+        token: owner.token,
+      }),
+      callOrdersHttp(t, {
+        body: { photos: [p1.path, p2.path], studentId: sitter.userId },
+        method: "POST",
+        path: `/v1/orders/${relaxedOrderId}/complete`,
+        token: sitter.token,
+      }),
+      callOrdersHttp(t, {
+        body: { ownerId: owner.userId, stars: 5 },
+        method: "POST",
+        path: `/v1/orders/${relaxedOrderId}/rate`,
+        token: owner.token,
+      }),
+    ]);
+
+    for (const rejected of rejectedIdentityFields) {
+      expect(rejected.status).toBe(400);
+    }
 
     const opsReopenPaidCheck = await t
       .mutation(internal.orders.ops.cancelTask, {

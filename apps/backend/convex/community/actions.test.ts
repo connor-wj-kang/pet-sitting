@@ -5,6 +5,7 @@ import type { ActionCtx } from "../_generated/server";
 import type { FetchLike } from "../wechat/client";
 
 import { internal } from "../_generated/api";
+import { clearAllWorkflows, workflow } from "../lib/workflow";
 import { createTestConvex, createTestUserSession } from "../test.setup";
 import {
   buildMomentModerationUserPrompt,
@@ -65,7 +66,7 @@ describe("community/actions V8 WeChat security & ZhipuAI helpers", () => {
     expect(hasWeChatCallbackConfigFromEnv()).toBe(true);
   });
 
-  test("builds moderation prompt and runs text/vision moderation via ZhipuAI", async () => {
+  test("builds moderation prompt with petBreed and runs text/vision moderation via ZhipuAI", async () => {
     const emptyModPrompt = buildMomentModerationUserPrompt({
       content: "   ",
       imageCount: 1,
@@ -76,6 +77,18 @@ describe("community/actions V8 WeChat security & ZhipuAI helpers", () => {
 
     expect(emptyModPrompt).toContain("（无文字，纯图片分享）");
     expect(emptyModPrompt).toContain("未填写");
+    expect(emptyModPrompt).not.toContain("宠物品种：");
+
+    const breedPrompt = buildMomentModerationUserPrompt({
+      content: "年糕过生日",
+      imageCount: 0,
+      milestoneText: "2岁",
+      mood: "BIRTHDAY",
+      petBreed: "英短蓝猫",
+      petName: "年糕",
+    });
+
+    expect(breedPrompt).toContain("宠物品种：英短蓝猫");
 
     const zhipuConfig = {
       apiKey: "k",
@@ -84,7 +97,7 @@ describe("community/actions V8 WeChat security & ZhipuAI helpers", () => {
       visionModel: "glm-4v-flash",
     };
 
-    let capturedVisionContentLength = 0;
+    const capturedVisionContentLengths: number[] = [];
     const visionOut = await moderateMomentWithZhipu(
       zhipuConfig,
       {
@@ -92,6 +105,7 @@ describe("community/actions V8 WeChat security & ZhipuAI helpers", () => {
         imageCount: 5,
         milestoneText: "2岁",
         mood: "BIRTHDAY",
+        petBreed: "英短",
         petName: "年糕",
       },
       [
@@ -109,9 +123,9 @@ describe("community/actions V8 WeChat security & ZhipuAI helpers", () => {
         };
         const userContent = body.messages[1]?.content;
 
-        capturedVisionContentLength = Array.isArray(userContent)
-          ? userContent.length
-          : 0;
+        capturedVisionContentLengths.push(
+          Array.isArray(userContent) ? userContent.length : 0,
+        );
 
         return Response.json({
           choices: [
@@ -133,7 +147,186 @@ describe("community/actions V8 WeChat security & ZhipuAI helpers", () => {
       riskLevel: "LOW",
       userFacingNote: "",
     });
-    expect(capturedVisionContentLength).toBe(5);
+    expect(capturedVisionContentLengths).toEqual([5, 2]);
+
+    const nineImages = Array.from(
+      { length: 9 },
+      (_, idx) => `https://img.test/nine-${String(idx + 1)}.jpg`,
+    );
+    const nineChunkLengths: number[] = [];
+    const nineReviewOut = await moderateMomentWithZhipu(
+      zhipuConfig,
+      {
+        content: "九宫格记录",
+        imageCount: 9,
+        milestoneText: "",
+        mood: "DAILY",
+        petName: "年糕",
+      },
+      nineImages,
+      async (_url, init) => {
+        const body = JSON.parse(readRequestBody(init)) as {
+          messages: { content: unknown }[];
+        };
+        const batchIndex = nineChunkLengths.length;
+
+        nineChunkLengths.push(
+          Array.isArray(body.messages[1]?.content)
+            ? body.messages[1].content.length
+            : 0,
+        );
+
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content:
+                  batchIndex === 1
+                    ? '{"decision":"MANUAL_REVIEW","riskLevel":"MEDIUM","reason":"第2批画面模糊","userFacingNote":""}'
+                    : '{"decision":"APPROVE","riskLevel":"LOW","reason":"正常宠物照","userFacingNote":""}',
+              },
+            },
+          ],
+        });
+      },
+    );
+
+    expect(nineChunkLengths).toEqual([5, 5, 2]);
+    expect(nineReviewOut).toEqual({
+      decision: "MANUAL_REVIEW",
+      model: "glm-4v-flash",
+      reason: "第2批画面模糊",
+      riskLevel: "MEDIUM",
+      userFacingNote: "",
+    });
+
+    let rejectCalls = 0;
+    const rejectShortCircuit = await moderateMomentWithZhipu(
+      zhipuConfig,
+      {
+        content: "九宫格违规",
+        imageCount: 9,
+        milestoneText: "",
+        mood: "DAILY",
+        petName: "年糕",
+      },
+      nineImages,
+      async () => {
+        rejectCalls += 1;
+
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content:
+                  rejectCalls === 2
+                    ? '{"decision":"REJECT","riskLevel":"HIGH","reason":"第2批含违规图","userFacingNote":"请更换图片"}'
+                    : '{"decision":"APPROVE","riskLevel":"LOW","reason":"正常","userFacingNote":""}',
+              },
+            },
+          ],
+        });
+      },
+    );
+
+    expect(rejectCalls).toBe(2);
+    expect(rejectShortCircuit).toEqual({
+      decision: "REJECT",
+      model: "glm-4v-flash",
+      reason: "第2批含违规图",
+      riskLevel: "HIGH",
+      userFacingNote: "请更换图片",
+    });
+
+    const tenImages = [...nineImages, "https://img.test/extra-10.jpg"];
+    let tenCalls = 0;
+    const uncheckedEscalation = await moderateMomentWithZhipu(
+      zhipuConfig,
+      {
+        content: "超额图片",
+        imageCount: 10,
+        milestoneText: "",
+        mood: "DAILY",
+        petName: "年糕",
+      },
+      tenImages,
+      async () => {
+        tenCalls += 1;
+
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content:
+                  '{"decision":"APPROVE","riskLevel":"LOW","reason":"前9张正常","userFacingNote":""}',
+              },
+            },
+          ],
+        });
+      },
+    );
+
+    expect(tenCalls).toBe(3);
+    expect(uncheckedEscalation.decision).toBe("MANUAL_REVIEW");
+    expect(uncheckedEscalation.riskLevel).toBe("MEDIUM");
+    expect(uncheckedEscalation.reason).toContain("未完成AI视觉审核");
+
+    const uncheckedEmptyReason = await moderateMomentWithZhipu(
+      zhipuConfig,
+      {
+        content: "超额图片无理由",
+        imageCount: 10,
+        milestoneText: "",
+        mood: "DAILY",
+        petName: "年糕",
+      },
+      tenImages,
+      async () =>
+        Response.json({
+          choices: [
+            {
+              message: {
+                content:
+                  '{"decision":"APPROVE","riskLevel":"LOW","reason":"","userFacingNote":""}',
+              },
+            },
+          ],
+        }),
+    );
+
+    expect(uncheckedEmptyReason.decision).toBe("MANUAL_REVIEW");
+    expect(uncheckedEmptyReason.reason).toContain("超出AI单次审核上限");
+
+    const singleChunkOut = await moderateMomentWithZhipu(
+      zhipuConfig,
+      {
+        content: "单图记录",
+        imageCount: 1,
+        milestoneText: "",
+        mood: "DAILY",
+        petName: "年糕",
+      },
+      ["https://img.test/single.jpg"],
+      async () =>
+        Response.json({
+          choices: [
+            {
+              message: {
+                content:
+                  '{"decision":"APPROVE","riskLevel":"LOW","reason":"单图正常","userFacingNote":""}',
+              },
+            },
+          ],
+        }),
+    );
+
+    expect(singleChunkOut).toEqual({
+      decision: "APPROVE",
+      model: "glm-4v-flash",
+      reason: "单图正常",
+      riskLevel: "LOW",
+      userFacingNote: "",
+    });
 
     const textOnlyMod = await moderateMomentWithZhipu(
       zhipuConfig,
@@ -195,14 +388,14 @@ describe("community/actions V8 WeChat security & ZhipuAI helpers", () => {
       appSecret: "wx-sec",
       scene: 3,
     };
-    const now = 1_800_000_000_000;
+    const now = Date.UTC(2030, 5, 15, 10, 0, 0);
     let tokenCalls = 0;
     let msgCalls = 0;
 
     const retryFetch: FetchLike = async (url) => {
       const target = String(url);
 
-      if (target.includes("/cgi-bin/token")) {
+      if (target.includes("/cgi-bin/stable_token")) {
         tokenCalls += 1;
 
         return Response.json({
@@ -300,15 +493,17 @@ describe("community/actions V8 WeChat security & ZhipuAI helpers", () => {
   });
 });
 
-describe("community/actions V8 internalActions end-to-end with convex-test", () => {
+describe("community/workflows & actions durable machine review and AI moderation", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  test("executes runMachineReview across missing post, missing creds, text failure, image submission, and fallbacks", async () => {
-    const nowMs = 1_800_000_000_000;
+  test("executes communityMachineReviewWorkflow across missing post, missing creds, retries, early callbacks, and fallbacks", async () => {
+    vi.useFakeTimers();
+    const nowMs = Date.UTC(2030, 5, 15, 10, 0, 0);
 
     vi.setSystemTime(nowMs - 10 * 24 * 60 * 60 * 1000);
     const t = createTestConvex();
@@ -318,112 +513,142 @@ describe("community/actions V8 internalActions end-to-end with convex-test", () 
 
     vi.setSystemTime(nowMs);
     const { openId, userId } = await createTestUserSession(t, { now: nowMs });
-    const warnSpy = vi
-      .spyOn(console, "warn")
-      .mockImplementation(() => undefined);
 
-    const { deletedPostId, storageId } = await t.run(async (ctx) => {
-      const id = await ctx.storage.store(
-        new Blob(["img"], { type: "image/jpeg" }),
-      );
+    const { deletedPostId, olderStorageId1, olderStorageId2 } = await t.run(
+      async (ctx) => {
+        const s1 = await ctx.storage.store(
+          new Blob(["img1"], { type: "image/jpeg" }),
+        );
+        const s2 = await ctx.storage.store(
+          new Blob(["img2"], { type: "image/jpeg" }),
+        );
 
-      await ctx.db.insert("uploads", {
-        mimeType: "image/jpeg",
-        originalName: "dog.jpg",
-        ownerId: userId,
-        sizeBytes: 3,
-        storageId: id,
-      });
+        await ctx.db.insert("uploads", {
+          mimeType: "image/jpeg",
+          originalName: "p1.jpg",
+          ownerId: olderUser.userId,
+          sizeBytes: 4,
+          storageId: s1,
+        });
+        await ctx.db.insert("uploads", {
+          mimeType: "image/jpeg",
+          originalName: "p2.jpg",
+          ownerId: olderUser.userId,
+          sizeBytes: 4,
+          storageId: s2,
+        });
 
-      const tempPost = await ctx.db.insert("communityPosts", {
-        authorId: userId,
-        content: "temp",
-        hugCount: 0,
-        imageStorageIds: [],
-        imageUrls: [],
-        milestoneText: "",
-        moderationReason: "",
-        moderationRisk: "LOW",
-        moderationStatus: "PENDING",
-        mood: "DAILY",
-        petBreed: "",
-        petName: "",
-        reviewedAt: null,
-        reviewedBy: "",
-        reviewNote: "",
-        riskPriority: 2,
-        visibility: "PUBLIC",
-      });
+        const tempPost = await ctx.db.insert("communityPosts", {
+          authorId: userId,
+          content: "temp",
+          hugCount: 0,
+          imageStorageIds: [],
+          imageUrls: [],
+          milestoneText: "",
+          moderationReason: "",
+          moderationRisk: "LOW",
+          moderationStatus: "PENDING",
+          mood: "DAILY",
+          petBreed: "",
+          petName: "",
+          reviewedAt: null,
+          reviewedBy: "",
+          reviewNote: "",
+          riskPriority: 2,
+          visibility: "PUBLIC",
+        });
 
-      await ctx.db.delete("communityPosts", tempPost);
+        await ctx.db.delete("communityPosts", tempPost);
 
-      return { deletedPostId: tempPost, storageId: id };
-    });
-
-    expect(
-      await t.action(internal.community.actions.runMachineReview, {
-        openId,
-        postId: deletedPostId,
-      }),
-    ).toBeNull();
-
-    const createPending = async (
-      content: string,
-      images: string[] = [],
-    ): Promise<Id<"communityPosts">> => {
-      const created = await t.mutation(internal.community.ops.createPost, {
-        authorId: userId,
-        content,
-        images,
-        now: nowMs - 8 * 24 * 60 * 60 * 1000,
-      });
-
-      return created.post.id;
-    };
-
-    const olderStorageId = await t.run(async (ctx) => {
-      const id = await ctx.storage.store(
-        new Blob(["pic"], { type: "image/jpeg" }),
-      );
-
-      await ctx.db.insert("uploads", {
-        mimeType: "image/jpeg",
-        originalName: "p.jpg",
-        ownerId: olderUser.userId,
-        sizeBytes: 3,
-        storageId: id,
-      });
-
-      return id;
-    });
-
-    const createOlderPost = async (
-      content: string,
-      images: string[] = [],
-    ): Promise<Id<"communityPosts">> => {
-      const created = await t.mutation(internal.community.ops.createPost, {
-        authorId: olderUser.userId,
-        content,
-        images,
-        now: nowMs,
-      });
-
-      return created.post.id;
-    };
-
-    vi.stubEnv("WECHAT_APP_ID", "");
-    vi.stubEnv("WECHAT_APP_SECRET", "");
-    const noCredsPostId = await createPending("无凭据测试");
-    const noCredsResult = await t.action(
-      internal.community.actions.runMachineReview,
-      {
-        openId,
-        postId: noCredsPostId,
+        return {
+          deletedPostId: tempPost,
+          olderStorageId1: s1,
+          olderStorageId2: s2,
+        };
       },
     );
 
-    expect(noCredsResult?.moderationStatus).toBe("PENDING");
-    expect(noCredsResult?.moderationReason).toContain("配置不完整");
+    const runWorkflow = async (
+      targetPostId: Id<"communityPosts">,
+      targetOpenId: string,
+    ) => {
+      const workflowId = await t.run(async (ctx) => {
+        return await workflow.start(
+          ctx,
+          internal.community.workflows.communityMachineReviewWorkflow,
+          {
+            openId: targetOpenId,
+            postId: targetPostId,
+          },
+        );
+      });
+
+      await t.finishAllScheduledFunctions(() => {
+        vi.advanceTimersToNextTimer();
+      });
+
+      return await t.run(async (ctx) => {
+        return {
+          post: await ctx.db.get("communityPosts", targetPostId),
+          status: await workflow.status(ctx, workflowId),
+        };
+      });
+    };
+
+    const insertPending = async (fields: {
+      content: string;
+      imageStorageIds?: Id<"_storage">[];
+      imageUrls?: string[];
+    }): Promise<Id<"communityPosts">> => {
+      return await t.run(async (ctx) => {
+        return await ctx.db.insert("communityPosts", {
+          aiReviewStatus: "SKIPPED",
+          authorId: olderUser.userId,
+          content: fields.content,
+          hugCount: 0,
+          imageStorageIds: fields.imageStorageIds ?? [],
+          imageUrls: fields.imageUrls ?? [],
+          milestoneText: "",
+          moderationReason: "等待机器审核",
+          moderationRisk: "MEDIUM",
+          moderationStatus: "PENDING",
+          mood: "HAPPY",
+          petBreed: "",
+          petName: "",
+          reviewedAt: null,
+          reviewedBy: "",
+          reviewNote: "",
+          riskPriority: 1,
+          visibility: "PUBLIC",
+        });
+      });
+    };
+
+    const missingResult = await runWorkflow(deletedPostId, openId);
+
+    expect(missingResult.status).toEqual({
+      result: { moderationStatus: null, submittedImages: 0 },
+      type: "completed",
+    });
+
+    vi.stubEnv("WECHAT_APP_ID", "");
+    vi.stubEnv("WECHAT_APP_SECRET", "");
+    const noCredsPostId = await insertPending({ content: "无凭据测试" });
+    const noCredsOut = await runWorkflow(noCredsPostId, olderUser.openId);
+
+    expect(noCredsOut.post?.moderationStatus).toBe("PENDING");
+    expect(noCredsOut.post?.moderationReason).toContain("配置不完整");
+
+    await expect(
+      t.action(internal.community.actions.submitSingleMachineImage, {
+        expiresAt: nowMs + 60_000,
+        imagePath: `storage:${olderStorageId1}`,
+        openId: olderUser.openId,
+        postId: noCredsPostId,
+        storageId: olderStorageId1,
+        url: "https://cdn.test/1.jpg",
+      }),
+    ).rejects.toThrow(/config missing/);
 
     vi.stubEnv("WECHAT_APP_ID", "wx-app");
     vi.stubEnv("WECHAT_APP_SECRET", "wx-secret");
@@ -431,28 +656,34 @@ describe("community/actions V8 internalActions end-to-end with convex-test", () 
     vi.stubEnv("UGC_MACHINE_REVIEW_ENABLED", "true");
     vi.stubEnv("UGC_AUTO_APPROVE_TEXT", "true");
 
+    let textFailAttempts = 0;
+
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response("error", { status: 500 })),
-    );
-    const failTextPostId = await createOlderPost("接口失败");
-    const failTextResult = await t.action(
-      internal.community.actions.runMachineReview,
-      {
-        openId: olderUser.openId,
-        postId: failTextPostId,
-      },
+      vi.fn(async (url: string | URL) => {
+        if (String(url).includes("/cgi-bin/stable_token")) {
+          return Response.json({ access_token: "tok-run", expires_in: 7200 });
+        }
+
+        textFailAttempts += 1;
+
+        return new Response("error", { status: 500 });
+      }),
     );
 
-    expect(failTextResult?.moderationStatus).toBe("PENDING");
-    expect(failTextResult?.moderationReason).toContain("暂时不可用");
+    const failTextPostId = await insertPending({ content: "接口失败" });
+    const failTextOut = await runWorkflow(failTextPostId, olderUser.openId);
+
+    expect(textFailAttempts).toBe(3);
+    expect(failTextOut.post?.moderationStatus).toBe("PENDING");
+    expect(failTextOut.post?.moderationReason).toContain("暂时不可用");
 
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string | URL) => {
         const target = String(url);
 
-        if (target.includes("/cgi-bin/token")) {
+        if (target.includes("/cgi-bin/stable_token")) {
           return Response.json({ access_token: "tok-run", expires_in: 7200 });
         }
 
@@ -464,46 +695,49 @@ describe("community/actions V8 internalActions end-to-end with convex-test", () 
           });
         }
 
-        return Response.json({ errcode: 0, trace_id: "media-trace-1" });
+        return Response.json({ errcode: 0, trace_id: "media-trace-unused" });
       }),
     );
 
     vi.stubEnv("WECHAT_CONTENT_SECURITY_TOKEN", "");
-    const noCallbackPostId = await createOlderPost("有图无回调配置", [
-      `storage:${olderStorageId}`,
-    ]);
-    const noCallbackResult = await t.action(
-      internal.community.actions.runMachineReview,
-      {
-        openId: olderUser.openId,
-        postId: noCallbackPostId,
-      },
-    );
+    const noCallbackPostId = await insertPending({
+      content: "有图无回调配置",
+      imageStorageIds: [olderStorageId1],
+    });
+    const noCallbackOut = await runWorkflow(noCallbackPostId, olderUser.openId);
 
-    expect(noCallbackResult?.moderationStatus).toBe("PENDING");
-    expect(noCallbackResult?.moderationReason).toContain("回调验签");
+    expect(noCallbackOut.post?.moderationStatus).toBe("PENDING");
+    expect(noCallbackOut.post?.moderationReason).toContain("回调验签");
 
     vi.stubEnv("WECHAT_CONTENT_SECURITY_TOKEN", "cb-token");
     vi.stubEnv("WECHAT_CONTENT_SECURITY_AES_KEY", "");
-    const fullImgPostId = await createOlderPost("带图机审成功", [
-      `storage:${olderStorageId}`,
-    ]);
-    const fullImgResult = await t.action(
-      internal.community.actions.runMachineReview,
-      {
-        openId: olderUser.openId,
-        postId: fullImgPostId,
-      },
-    );
 
-    expect(fullImgResult?.moderationStatus).toBe("MACHINE_REVIEWING");
+    const badUrlPostId = await insertPending({
+      content: "",
+      imageUrls: ["/relative/not-public.jpg"],
+    });
+    const badUrlOut = await runWorkflow(badUrlPostId, olderUser.openId);
+
+    expect(badUrlOut.post?.moderationStatus).toBe("PENDING");
+    expect(badUrlOut.post?.moderationReason).toContain("公网访问地址");
+
+    const textOnlyPostId = await insertPending({ content: "纯文本自动通过" });
+    const textOnlyOut = await runWorkflow(textOnlyPostId, olderUser.openId);
+
+    expect(textOnlyOut.post?.moderationStatus).toBe("APPROVED");
+    expect(textOnlyOut.post?.reviewedBy).toBe("machine");
+    expect(textOnlyOut.post?.reviewedAt).toBeTruthy();
+
+    vi.stubEnv("UGC_REQUIRE_IMAGE_REVIEW", "false");
+    let mediaCallCount = 0;
+    let secondImageAttempts = 0;
 
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string | URL) => {
         const target = String(url);
 
-        if (target.includes("/cgi-bin/token")) {
+        if (target.includes("/cgi-bin/stable_token")) {
           return Response.json({ access_token: "tok-run", expires_in: 7200 });
         }
 
@@ -511,7 +745,149 @@ describe("community/actions V8 internalActions end-to-end with convex-test", () 
           return Response.json({
             errcode: 0,
             result: { label: 100, suggest: "pass" },
-            trace_id: "txt-2",
+            trace_id: "txt-multi",
+          });
+        }
+
+        mediaCallCount += 1;
+
+        if (mediaCallCount === 1) {
+          return Response.json({ errcode: 0, trace_id: "wf-img-trace-1" });
+        }
+
+        secondImageAttempts += 1;
+
+        if (secondImageAttempts === 1) {
+          return new Response("temporary 503", { status: 503 });
+        }
+
+        return Response.json({ errcode: 0, trace_id: "wf-img-trace-2" });
+      }),
+    );
+
+    const createdMulti = await t.mutation(internal.community.ops.createPost, {
+      authorId: olderUser.userId,
+      content: "双图工作流机审",
+      images: [`storage:${olderStorageId1}`, `storage:${olderStorageId2}`],
+      now: Date.now(),
+    });
+
+    expect(createdMulti.needsMachineReview).toBe(true);
+
+    await t.finishAllScheduledFunctions(() => {
+      vi.advanceTimersToNextTimer();
+    });
+
+    expect(secondImageAttempts).toBe(2);
+
+    const reviewsAfterSubmit = await t.run(async (ctx) => {
+      return await ctx.db
+        .query("communityMediaReviews")
+        .withIndex("by_post_id_and_status", (q) =>
+          q.eq("postId", createdMulti.post.id),
+        )
+        .take(5);
+    });
+
+    expect(reviewsAfterSubmit.map((r) => r.traceId).sort()).toEqual([
+      "wf-img-trace-1",
+      "wf-img-trace-2",
+    ]);
+
+    const postReviewing = await t.run(async (ctx) => {
+      return await ctx.db.get("communityPosts", createdMulti.post.id);
+    });
+
+    expect(postReviewing?.moderationStatus).toBe("MACHINE_REVIEWING");
+
+    const callbackNow = (reviewsAfterSubmit[0]?.expiresAt ?? Date.now()) - 1000;
+    const firstCb = await t.mutation(
+      internal.community.ops.handleMachineMediaResult,
+      {
+        errcode: 0,
+        errmsg: "ok",
+        label: 100,
+        now: callbackNow,
+        traceId: "wf-img-trace-1",
+        verdict: "PASS",
+      },
+    );
+
+    expect(firstCb.postStatus).toBe("MACHINE_REVIEWING");
+
+    const secondCb = await t.mutation(
+      internal.community.ops.handleMachineMediaResult,
+      {
+        errcode: 0,
+        errmsg: "ok",
+        label: 100,
+        now: callbackNow + 500,
+        traceId: "wf-img-trace-2",
+        verdict: "PASS",
+      },
+    );
+
+    expect(secondCb.postStatus).toBe("APPROVED");
+
+    const earlyRacePostId = await insertPending({
+      content: "首图回调早于次图提交",
+      imageStorageIds: [olderStorageId1, olderStorageId2],
+    });
+
+    await t.mutation(internal.community.ops.beginMachineImageReview, {
+      postId: earlyRacePostId,
+    });
+    await t.mutation(internal.community.ops.recordMachineMediaSubmission, {
+      expiresAt: Date.now() + 60_000,
+      imagePath: `storage:${olderStorageId1}`,
+      now: Date.now(),
+      postId: earlyRacePostId,
+      storageId: olderStorageId1,
+      traceId: "early-cb-1",
+    });
+
+    const dupRecord = await t.mutation(
+      internal.community.ops.recordMachineMediaSubmission,
+      {
+        expiresAt: Date.now() + 60_000,
+        imagePath: `storage:${olderStorageId1}`,
+        now: Date.now(),
+        postId: earlyRacePostId,
+        storageId: olderStorageId1,
+        traceId: "early-cb-1",
+      },
+    );
+
+    expect(dupRecord.recorded).toBe(false);
+
+    const earlyCbResult = await t.mutation(
+      internal.community.ops.handleMachineMediaResult,
+      {
+        errcode: 0,
+        errmsg: "ok",
+        label: 100,
+        now: Date.now(),
+        traceId: "early-cb-1",
+        verdict: "PASS",
+      },
+    );
+
+    expect(earlyCbResult.postStatus).toBe("MACHINE_REVIEWING");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL) => {
+        const target = String(url);
+
+        if (target.includes("/cgi-bin/stable_token")) {
+          return Response.json({ access_token: "tok-run", expires_in: 7200 });
+        }
+
+        if (target.includes("/wxa/msg_sec_check")) {
+          return Response.json({
+            errcode: 0,
+            result: { label: 100, suggest: "pass" },
+            trace_id: "txt-img-fail",
           });
         }
 
@@ -519,85 +895,21 @@ describe("community/actions V8 internalActions end-to-end with convex-test", () 
       }),
     );
 
-    const imgSubmitFailPostId = await createOlderPost("图片提交失败", [
-      `storage:${olderStorageId}`,
-    ]);
-    const imgSubmitFailRes = await t.action(
-      internal.community.actions.runMachineReview,
-      {
-        openId: olderUser.openId,
-        postId: imgSubmitFailPostId,
-      },
-    );
-
-    expect(imgSubmitFailRes?.moderationStatus).toBe("PENDING");
-    expect(imgSubmitFailRes?.moderationReason).toContain("提交失败");
-
-    const textOnlyPostId = await t.run(async (ctx) => {
-      return await ctx.db.insert("communityPosts", {
-        authorId: olderUser.userId,
-        content: "纯文本自动通过",
-        hugCount: 0,
-        imageStorageIds: [],
-        imageUrls: [],
-        milestoneText: "",
-        moderationReason: "等待机器审核",
-        moderationRisk: "MEDIUM",
-        moderationStatus: "PENDING",
-        mood: "HAPPY",
-        petBreed: "",
-        petName: "",
-        reviewedAt: null,
-        reviewedBy: "",
-        reviewNote: "",
-        riskPriority: 1,
-        visibility: "PUBLIC",
-      });
+    const imgSubmitFailPostId = await insertPending({
+      content: "图片提交失败",
+      imageStorageIds: [olderStorageId1],
     });
-
-    const textApproved = await t.action(
-      internal.community.actions.runMachineReview,
-      {
-        openId: olderUser.openId,
-        postId: textOnlyPostId,
-      },
+    const imgSubmitFailOut = await runWorkflow(
+      imgSubmitFailPostId,
+      olderUser.openId,
     );
 
-    expect(textApproved?.moderationStatus).toBe("APPROVED");
+    expect(imgSubmitFailOut.post?.moderationStatus).toBe("PENDING");
+    expect(imgSubmitFailOut.post?.moderationReason).toContain("提交失败");
 
-    const badUrlPostId = await t.run(async (ctx) => {
-      return await ctx.db.insert("communityPosts", {
-        authorId: olderUser.userId,
-        content: "",
-        hugCount: 0,
-        imageStorageIds: [],
-        imageUrls: ["/relative/not-public.jpg"],
-        milestoneText: "",
-        moderationReason: "等待机器审核",
-        moderationRisk: "MEDIUM",
-        moderationStatus: "PENDING",
-        mood: "DAILY",
-        petBreed: "",
-        petName: "",
-        reviewedAt: null,
-        reviewedBy: "",
-        reviewNote: "",
-        riskPriority: 1,
-        visibility: "PUBLIC",
-      });
+    await t.run(async (ctx) => {
+      await clearAllWorkflows(ctx);
     });
-
-    const badUrlRes = await t.action(
-      internal.community.actions.runMachineReview,
-      {
-        openId: olderUser.openId,
-        postId: badUrlPostId,
-      },
-    );
-
-    expect(badUrlRes?.moderationReason).toContain("公网访问地址");
-    expect(storageId).toBeTruthy();
-    expect(warnSpy).toHaveBeenCalled();
   });
 
   test("executes moderateMomentWithAi end-to-end and marks aiReviewStatus REVIEWED", async () => {

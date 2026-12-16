@@ -195,6 +195,7 @@ const STATUS_BADGE_VARIANTS: Record<string, SemanticBadgeVariant> = {
 };
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
+  ADMIN_ACCOUNT_CREATED: "创建管理员账号",
   ADMIN_ACCOUNT_STATUS_UPDATED: "管理员账号变更",
   COMMUNITY_POST_APPROVED: "动态审核通过",
   COMMUNITY_POST_REJECTED: "动态审核驳回",
@@ -203,6 +204,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   IDENTITY_PII_VIEWED: "查看实名证件号",
   IDENTITY_VERIFICATION_APPROVED: "实名核验通过",
   IDENTITY_VERIFICATION_REJECTED: "实名核验驳回",
+  LEAD_CREATED: "新建试点线索",
   LEAD_REMOVED: "删除试点线索",
   LEAD_UPDATED: "更新试点线索",
   LEGAL_DOCUMENT_UPDATED: "更新用户协议",

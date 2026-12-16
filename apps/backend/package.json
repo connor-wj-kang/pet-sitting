@@ -34,6 +34,7 @@
     "@convex-dev/auth": "^2.1.0",
     "@convex-dev/rate-limiter": "^0.4.3",
     "@convex-dev/sharded-counter": "^0.2.4",
+    "@convex-dev/workflow": "^0.5.1",
     "@convex-dev/workpool": "^0.5.1",
     "@noble/ciphers": "^2.5.0",
     "convex": "^1.51.2",

@@ -128,7 +128,6 @@ const createInitialMockUsers = (): UserItem[] => [
     acceptedCategories: [],
     accountStatus: "ACTIVE",
     activeOrders: 2,
-    avatarStorageId: null,
     avatarUrl: "",
     disabledAt: null,
     disabledReason: "",
@@ -140,14 +139,11 @@ const createInitialMockUsers = (): UserItem[] => [
     locationUpdatedAt: BASE_TIMESTAMP - DAY_MS,
     maxDogWeightKg: 15,
     name: "林宠主",
-    openId: "openid_mock_01",
     ownerVerified: false,
     phoneMask: "138****8001",
     rating: 0,
     resolvedAvatarUrl: null,
     school: "",
-    serviceLatitude: null,
-    serviceLongitude: null,
     serviceRadiusKm: 5,
     studentStatus: "PENDING",
     studentVerified: false,
@@ -160,7 +156,6 @@ const createInitialMockUsers = (): UserItem[] => [
     acceptedCategories: ["FEEDING", "WALKING"],
     accountStatus: "ACTIVE",
     activeOrders: 1,
-    avatarStorageId: null,
     avatarUrl: "",
     disabledAt: null,
     disabledReason: "",
@@ -172,14 +167,11 @@ const createInitialMockUsers = (): UserItem[] => [
     locationUpdatedAt: BASE_TIMESTAMP - 2 * HOUR_MS,
     maxDogWeightKg: 20,
     name: "周同学",
-    openId: "openid_mock_02",
     ownerVerified: true,
     phoneMask: "139****9002",
     rating: 4.9,
     resolvedAvatarUrl: null,
     school: "北京大学",
-    serviceLatitude: 39.9929,
-    serviceLongitude: 116.3059,
     serviceRadiusKm: 5,
     studentStatus: "VERIFIED",
     studentVerified: true,
@@ -785,7 +777,7 @@ export const createDefaultMockConvexClient = () => {
     };
   });
 
-  client.setMutation(api.leads.public.create, (args) => {
+  client.setMutation(api.leads.admin.create, (args) => {
     const phone = normalizePhone(args.phone);
 
     if (!CHINA_MOBILE_REGEX.test(phone)) {
@@ -798,6 +790,8 @@ export const createDefaultMockConvexClient = () => {
     const now = Date.now();
     const id = `lead_mock_${String(nextSequence).padStart(3, "0")}` as LeadId;
     nextSequence += 1;
+    const name = args.name.trim();
+    const source = (args.source ?? "").trim() || "admin";
 
     const created: LeadDocument = {
       _creationTime: now,
@@ -805,21 +799,26 @@ export const createDefaultMockConvexClient = () => {
       adminNote: "",
       community: (args.community ?? "").trim(),
       contactedAt: null,
-      name: args.name.trim(),
+      name,
       note: (args.note ?? "").trim(),
       phone,
       role: args.role,
-      source: (args.source ?? "").trim() || "website",
+      source,
       status: "NEW",
       updatedAt: now,
     };
 
     leads = [created, ...leads];
+    appendAudit(
+      "LEAD_CREATED",
+      "lead",
+      id,
+      `手动录入线索 ${name}（${args.role}，来源：${source}）`,
+    );
     client.invalidateQueries();
 
     return {
       id,
-      message: "已收到申请，运营将尽快与您联系",
       status: "NEW" as const,
     };
   });
@@ -2317,6 +2316,27 @@ export const createDefaultMockConvexClient = () => {
     return { skippedKeys, updatedCount };
   });
 
+  let amapWorkflowSeq = 0;
+  const amapSyncStatuses = new Map<
+    string,
+    {
+      failedZones: { reason: string; zoneCode: string }[];
+      status: "completed";
+      syncedAt: number;
+      syncedCount: number;
+    }
+  >();
+
+  client.setQueryResolver(api.siteSelection.admin.getAmapSyncStatus, (args) => {
+    const found = amapSyncStatuses.get(args.workflowId);
+
+    if (found) {
+      return found;
+    }
+
+    return { status: "canceled" as const };
+  });
+
   client.setAction(api.siteSelection.admin.syncZonesFromAmap, (args) => {
     const now = Date.now();
     let syncedCount = 0;
@@ -2362,6 +2382,18 @@ export const createDefaultMockConvexClient = () => {
       syncedCount += 1;
     }
 
+    const workflowId =
+      syncedCount > 0 ? `mock-amap-wf-${String(++amapWorkflowSeq)}` : null;
+
+    if (workflowId !== null) {
+      amapSyncStatuses.set(workflowId, {
+        failedZones,
+        status: "completed",
+        syncedAt: now,
+        syncedCount,
+      });
+    }
+
     if (syncedCount > 0) {
       appendAudit(
         "SITE_SELECTION_SYNCED",
@@ -2372,7 +2404,13 @@ export const createDefaultMockConvexClient = () => {
       client.invalidateQueries();
     }
 
-    return { failedZones, syncedAt: now, syncedCount };
+    return {
+      failedZones,
+      queuedCount: syncedCount,
+      syncedAt: now,
+      syncedCount: 0,
+      workflowId,
+    };
   });
 
   return client;

@@ -1,3 +1,5 @@
+import type { KeyObject } from "node:crypto";
+
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 
@@ -35,6 +37,7 @@ import {
 } from "./crypto.node";
 import { WeChatPayApiError } from "./types";
 
+const CONTENT_LENGTH_PATTERN = /^\d+$/;
 const DEFAULT_TRANSFER_REMARK = "上门宠物照护劳务报酬结算";
 const DEFAULT_WECHAT_PAY_API_BASE_URL = "https://api.mch.weixin.qq.com";
 const MAX_NOTIFICATION_SKEW_SECONDS = 300;
@@ -58,11 +61,7 @@ const TRANSFER_USER_RECV_PERCEPTION = "劳务报酬";
 const WECHAT_PAY_HTTP_TIMEOUT_MS = 10_000;
 
 const lenientString = z.string().catch("");
-const lenientFiniteInt = z
-  .number()
-  .finite()
-  .transform((value) => Math.trunc(value))
-  .catch(0);
+const strictPositiveInt = z.number().int().positive();
 
 const jsonObjectSchema = z.record(z.string(), z.unknown());
 
@@ -93,7 +92,7 @@ const wechatJsapiResponseSchema = z.object({
 });
 
 const wechatPaymentPayloadSchema = z.object({
-  amount: z.object({ total: lenientFiniteInt }).catch({ total: 0 }),
+  amount: z.object({ total: strictPositiveInt.optional() }).optional(),
   appid: lenientString,
   mchid: lenientString,
   out_trade_no: lenientString,
@@ -103,7 +102,7 @@ const wechatPaymentPayloadSchema = z.object({
 });
 
 const wechatRefundResponseSchema = z.object({
-  amount: z.object({ refund: lenientFiniteInt }).catch({ refund: 0 }),
+  amount: z.object({ refund: strictPositiveInt.optional() }).optional(),
   out_refund_no: lenientString,
   refund_id: lenientString,
   status: lenientString,
@@ -111,7 +110,7 @@ const wechatRefundResponseSchema = z.object({
 });
 
 const wechatRefundNotificationSchema = z.object({
-  amount: z.object({ refund: lenientFiniteInt }).catch({ refund: 0 }),
+  amount: z.object({ refund: strictPositiveInt.optional() }).optional(),
   mchid: lenientString,
   out_refund_no: lenientString,
   refund_id: lenientString,
@@ -127,7 +126,7 @@ const wechatTransferPayloadSchema = z.object({
   out_bill_no: lenientString,
   package_info: lenientString,
   state: lenientString,
-  transfer_amount: lenientFiniteInt,
+  transfer_amount: strictPositiveInt.optional(),
   transfer_bill_no: lenientString,
   update_time: lenientString,
 });
@@ -146,6 +145,12 @@ export const createWeChatPayClient = (
   const mchId = config.mchId.trim();
   const merchantSerialNo = config.merchantSerialNo.trim();
   const platformSerialNo = config.platformSerialNo.trim();
+  const platformSecondarySerialNo = (
+    config.platformSecondarySerialNo ?? ""
+  ).trim();
+  const platformSecondaryPublicKeyPem = (
+    config.platformSecondaryPublicKeyPem ?? ""
+  ).trim();
   const paymentNotifyUrl = config.paymentNotifyUrl.trim();
   const refundNotifyUrl = config.refundNotifyUrl.trim();
   const transferNotifyUrl =
@@ -161,12 +166,39 @@ export const createWeChatPayClient = (
     throw new Error("WECHAT_PAY_API_V3_KEY must be exactly 32 bytes");
   }
 
+  if (
+    platformSecondarySerialNo.length > 0 !==
+    platformSecondaryPublicKeyPem.length > 0
+  ) {
+    throw new Error(
+      "platform secondary serial and public key must both be configured",
+    );
+  }
+
   const merchantPrivateKey = parseWeChatPayPrivateKey(
     config.merchantPrivateKeyPem,
   );
   const platformPublicKey = parseWeChatPayPublicKey(
     config.platformPublicKeyPem,
   );
+  const platformPublicKeys = new Map<string, KeyObject>([
+    [platformSerialNo.toLowerCase(), platformPublicKey],
+  ]);
+
+  if (
+    platformSecondarySerialNo.length > 0 &&
+    platformSecondaryPublicKeyPem.length > 0
+  ) {
+    const secondarySerialLower = platformSecondarySerialNo.toLowerCase();
+
+    if (!platformPublicKeys.has(secondarySerialLower)) {
+      platformPublicKeys.set(
+        secondarySerialLower,
+        parseWeChatPayPublicKey(platformSecondaryPublicKeyPem),
+      );
+    }
+  }
+
   const fetchFn = deps.fetchFn ?? fetch;
   const nowFn = deps.nowFn ?? (() => Date.now());
   const nonceFn =
@@ -191,7 +223,9 @@ export const createWeChatPayClient = (
       throw new Error(`missing wechat pay ${contextLabel} signature headers`);
     }
 
-    if (serial.toLowerCase() !== platformSerialNo.toLowerCase()) {
+    const verifyingKey = platformPublicKeys.get(serial.toLowerCase());
+
+    if (verifyingKey === undefined) {
       throw new Error(`unexpected wechat pay platform serial: ${serial}`);
     }
 
@@ -210,7 +244,7 @@ export const createWeChatPayClient = (
 
     const message = `${timestamp}\n${nonce}\n${rawBody}\n`;
 
-    if (!verifyRsaSha256(platformPublicKey, message, signature)) {
+    if (!verifyRsaSha256(verifyingKey, message, signature)) {
       throw new Error(`invalid wechat pay ${contextLabel} signature`);
     }
   };
@@ -253,6 +287,17 @@ export const createWeChatPayClient = (
       method,
       signal: AbortSignal.timeout(WECHAT_PAY_HTTP_TIMEOUT_MS),
     });
+    const declaredContentLength = (
+      response.headers.get("content-length") ?? ""
+    ).trim();
+
+    if (
+      CONTENT_LENGTH_PATTERN.test(declaredContentLength) &&
+      Number(declaredContentLength) > MAX_RESPONSE_BYTES
+    ) {
+      throw new Error("wechat pay response exceeded 2 MiB limit");
+    }
+
     const rawResponseText = await response.text();
 
     if (Buffer.byteLength(rawResponseText, "utf8") > MAX_RESPONSE_BYTES) {
@@ -352,7 +397,7 @@ export const createWeChatPayClient = (
     const parsed = wechatPaymentPayloadSchema.parse(payload);
 
     return {
-      amountFen: parsed.amount.total,
+      amountFen: parsed.amount?.total ?? 0,
       appId: parsed.appid,
       mchId: parsed.mchid,
       outTradeNo: parsed.out_trade_no,
@@ -368,7 +413,7 @@ export const createWeChatPayClient = (
     const parsed = wechatRefundResponseSchema.parse(payload);
 
     return {
-      amountFen: parsed.amount.refund,
+      amountFen: parsed.amount?.refund ?? 0,
       outRefundNo: parsed.out_refund_no,
       status: parsed.status,
       successAt: parseWeChatTime(parsed.success_time),
@@ -382,7 +427,7 @@ export const createWeChatPayClient = (
     const parsed = wechatTransferPayloadSchema.parse(payload);
 
     return {
-      amountFen: parsed.transfer_amount,
+      amountFen: parsed.transfer_amount ?? 0,
       failReason: parsed.fail_reason,
       mchId: parsed.mch_id,
       openId: parsed.openid,
@@ -419,7 +464,7 @@ export const createWeChatPayClient = (
     },
 
     createJsapi: async (attempt: PaymentAttempt): Promise<PaymentParams> => {
-      if (attempt.amountFen <= 0) {
+      if (!Number.isInteger(attempt.amountFen) || attempt.amountFen <= 0) {
         throw new Error("payment amount must be positive");
       }
 
@@ -463,6 +508,8 @@ export const createWeChatPayClient = (
       request: WeChatRefundRequest,
     ): Promise<WeChatRefundNotice> => {
       if (
+        !Number.isInteger(request.refundFen) ||
+        !Number.isInteger(request.totalFen) ||
         request.refundFen <= 0 ||
         request.totalFen <= 0 ||
         request.refundFen > request.totalFen
@@ -488,9 +535,12 @@ export const createWeChatPayClient = (
         throw new Error("wechat refund returned another out_refund_no");
       }
 
+      if (notice.amountFen !== request.refundFen) {
+        throw new Error("wechat refund returned a mismatched refund amount");
+      }
+
       return {
         ...notice,
-        amountFen: notice.amountFen > 0 ? notice.amountFen : request.refundFen,
         outRefundNo: resolvedOutRefundNo,
       };
     },
@@ -498,6 +548,10 @@ export const createWeChatPayClient = (
     createTransfer: async (
       request: WeChatTransferRequest,
     ): Promise<WeChatTransferNotice> => {
+      if (transferNotifyUrl.length === 0) {
+        throw new Error("wechat transfer notify_url is required");
+      }
+
       if (
         !Number.isInteger(request.amountFen) ||
         request.amountFen < MIN_TRANSFER_AMOUNT_FEN
@@ -537,9 +591,7 @@ export const createWeChatPayClient = (
         "/v3/fund-app/mch-transfer/transfer-bills",
         {
           appid: appId,
-          ...(transferNotifyUrl.length > 0
-            ? { notify_url: transferNotifyUrl }
-            : {}),
+          notify_url: transferNotifyUrl,
           openid: openId,
           out_bill_no: outBillNo,
           transfer_amount: request.amountFen,
@@ -563,9 +615,18 @@ export const createWeChatPayClient = (
         throw new Error("wechat transfer returned another out_bill_no");
       }
 
+      if (
+        (notice.amountFen !== 0 ||
+          notice.state.trim().toUpperCase() === "SUCCESS") &&
+        notice.amountFen !== request.amountFen
+      ) {
+        throw new Error(
+          "wechat transfer returned a mismatched transfer_amount",
+        );
+      }
+
       return {
         ...notice,
-        amountFen: notice.amountFen > 0 ? notice.amountFen : request.amountFen,
         openId: notice.openId || openId,
         outBillNo: resolvedOutBillNo,
       };
@@ -594,15 +655,16 @@ export const createWeChatPayClient = (
     ): WeChatRefundEvent => {
       const { eventType, payload } = decodeNotification(headers, rawBody);
       const parsed = wechatRefundNotificationSchema.parse(payload);
+      const payloadMchId = parsed.mchid.trim();
 
-      if (parsed.mchid.length > 0 && parsed.mchid !== mchId) {
+      if (payloadMchId.length === 0 || payloadMchId !== mchId) {
         throw new Error("refund notification is for another merchant");
       }
 
       return {
         eventType,
         notice: {
-          amountFen: parsed.amount.refund,
+          amountFen: parsed.amount?.refund ?? 0,
           outRefundNo: parsed.out_refund_no,
           status: parsed.refund_status,
           successAt: parseWeChatTime(parsed.success_time),
@@ -617,8 +679,9 @@ export const createWeChatPayClient = (
     ): WeChatTransferEvent => {
       const { eventType, payload } = decodeNotification(headers, rawBody);
       const notice = parseTransferObject(payload);
+      const payloadMchId = notice.mchId.trim();
 
-      if (notice.mchId.length > 0 && notice.mchId !== mchId) {
+      if (payloadMchId.length === 0 || payloadMchId !== mchId) {
         throw new Error("transfer notification is for another merchant");
       }
 
@@ -660,6 +723,11 @@ export const createWeChatPayClient = (
       const canonicalPath = `/v3/fund-app/mch-transfer/transfer-bills/out-bill-no/${encodeURIComponent(outBillNo)}`;
       const payload = await requestJson("GET", canonicalPath);
       const notice = parseTransferObject(payload);
+      const payloadMchId = notice.mchId.trim();
+
+      if (payloadMchId.length > 0 && payloadMchId !== mchId) {
+        throw new Error("wechat transfer query returned another merchant");
+      }
 
       if (notice.outBillNo.length > 0 && notice.outBillNo !== outBillNo) {
         throw new Error("wechat transfer query returned another out_bill_no");

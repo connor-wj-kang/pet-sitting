@@ -1,3 +1,4 @@
+import type { PaginationOptions } from "convex/server";
 import type { Infer } from "convex/values";
 
 import { literals } from "convex-helpers/validators";
@@ -5,6 +6,7 @@ import { v } from "convex/values";
 import { z } from "zod";
 
 import type { Doc } from "../../_generated/dataModel";
+import type { communityAiReviewStatusValidator } from "../schema";
 
 import { clampInt } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
@@ -17,7 +19,9 @@ import {
   mediaReviewStatusValidator,
 } from "../schema";
 
-export type CommunityAiReviewStatus = "PENDING" | "REVIEWED" | "SKIPPED";
+export type CommunityAiReviewStatus = Infer<
+  typeof communityAiReviewStatusValidator
+>;
 
 export type CommunityModerationStatus =
   Doc<"communityPosts">["moderationStatus"];
@@ -56,6 +60,9 @@ export const MACHINE_MEDIA_REVIEW_TTL_MS = 30 * 60 * 1000;
 export const MAX_COMMUNITY_CONTENT_CHARS = 500;
 export const MAX_COMMUNITY_IMAGES = 9;
 export const MAX_COMMUNITY_MILESTONE_CHARS = 24;
+export const MAX_COMMUNITY_PET_LABEL_CHARS = 32;
+export const MAX_COMMUNITY_PAGE_ITEMS = 100;
+export const MAX_COMMUNITY_PAGINATION_ROWS_READ = 1000;
 export const DEFAULT_EXPIRE_BATCH_SIZE = 50;
 export const MAX_EXPIRE_BATCH_SIZE = 100;
 export const DEFAULT_AI_SWEEP_LIMIT = 20;
@@ -191,6 +198,26 @@ export type ApplyMachineTextReviewResult = Infer<
   typeof applyMachineTextReviewResultValidator
 >;
 
+export const beginMachineImageReviewResultValidator = v.object({
+  expiresAt: v.number(),
+  ready: v.boolean(),
+  status: communityModerationStatusValidator,
+  submissionImages: v.array(submissionImageInfoValidator),
+});
+
+export type BeginMachineImageReviewResult = Infer<
+  typeof beginMachineImageReviewResultValidator
+>;
+
+export const recordMachineMediaSubmissionResultValidator = v.object({
+  postStatus: v.union(communityModerationStatusValidator, v.null()),
+  recorded: v.boolean(),
+});
+
+export type RecordMachineMediaSubmissionResult = Infer<
+  typeof recordMachineMediaSubmissionResultValidator
+>;
+
 export const handleMachineMediaResultValidator = v.object({
   postStatus: v.union(communityModerationStatusValidator, v.null()),
   reviewStatus: mediaReviewStatusValidator,
@@ -206,6 +233,7 @@ export const postForAiModerationValidator = v.object({
   imageUrls: v.array(v.string()),
   milestoneText: v.string(),
   mood: communityMoodValidator,
+  petBreed: v.string(),
   petName: v.string(),
   postId: v.id("communityPosts"),
 });
@@ -307,11 +335,36 @@ export const clampBatchSize = (
   fallback: number,
   max: number,
 ): number => {
-  return clampInt(raw !== undefined && raw >= 1 ? raw : undefined, {
+  return clampInt(raw, {
     defaultValue: fallback,
     max,
     min: 1,
   });
+};
+
+export const clampCommunityPaginationOpts = (
+  paginationOpts: PaginationOptions,
+): PaginationOptions => {
+  const numItems = clampInt(paginationOpts.numItems, {
+    defaultValue: 20,
+    max: MAX_COMMUNITY_PAGE_ITEMS,
+    min: 1,
+  });
+  const maximumRowsRead =
+    paginationOpts.maximumRowsRead !== undefined &&
+    Number.isFinite(paginationOpts.maximumRowsRead) &&
+    paginationOpts.maximumRowsRead >= 1
+      ? Math.min(
+          Math.trunc(paginationOpts.maximumRowsRead),
+          MAX_COMMUNITY_PAGINATION_ROWS_READ,
+        )
+      : MAX_COMMUNITY_PAGINATION_ROWS_READ;
+
+  return {
+    ...paginationOpts,
+    maximumRowsRead,
+    numItems,
+  };
 };
 
 export const validatePostRejectReason = (reason: string): string => {

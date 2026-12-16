@@ -8,6 +8,7 @@ import type {
 } from "./validators";
 
 import { recordAuditLog } from "../../lib/audit";
+import { batchGetById } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import {
   assertSettlementAccountingInvariants,
@@ -43,6 +44,7 @@ const BPS_DENOMINATOR = 10_000;
 const COMPLETED_REPEAT_ORDER_STATUSES = ["COMPLETED", "SETTLED"] as const;
 const MAX_EARLY_BIRD_QUOTA = 100;
 const MAX_FEE_BPS = 3000;
+const MAX_SHARED_RELATIONS_SCAN = 50;
 const MIN_PRICING_BASE_AMOUNT_FEN = 2000;
 const SERVICE_CATEGORIES = [
   "FEEDING",
@@ -74,11 +76,35 @@ export const validateFeeRuleInput = (input: FeeRuleInput): FeeRuleInput => {
     throw createAppError("VALIDATION_ERROR", "费用封顶或保底需为非负整数");
   }
 
+  if (input.ownerFeeCapFen > 0 && input.ownerFeeMinFen > input.ownerFeeCapFen) {
+    throw createAppError("VALIDATION_ERROR", "主人服务费保底不能高于封顶");
+  }
+
+  if (
+    input.repeatTier3OwnerFeeCapFen > 0 &&
+    input.ownerFeeMinFen > input.repeatTier3OwnerFeeCapFen
+  ) {
+    throw createAppError(
+      "VALIDATION_ERROR",
+      "主人服务费保底不能高于复购三档封顶",
+    );
+  }
+
   if (
     !isNonNegativeInteger(input.repeatTier2MinOrders) ||
     !isNonNegativeInteger(input.repeatTier3MinOrders)
   ) {
     throw createAppError("VALIDATION_ERROR", "复购阶梯门槛单数需为非负整数");
+  }
+
+  if (
+    input.repeatTier3MinOrders > 0 &&
+    input.repeatTier3MinOrders <= input.repeatTier2MinOrders
+  ) {
+    throw createAppError(
+      "VALIDATION_ERROR",
+      "复购三档门槛单数需大于二档门槛单数",
+    );
   }
 
   if (!isIntegerInRange(input.earlyBirdQuota, 0, MAX_EARLY_BIRD_QUOTA)) {
@@ -134,16 +160,17 @@ export const calculatePricingPreview = ({
     ownerFeeFen = ownerFeeCapFen;
   }
 
-  let sitterFeeFen = earlyBirdEligible
-    ? 0
-    : Math.floor((baseAmountFen * sitterFeeBps) / BPS_DENOMINATOR);
-  let earlyBirdApplied = false;
+  let sitterFeeFen: number;
+  let earlyBirdApplied: boolean;
 
   if (earlyBirdEligible) {
     sitterFeeBps = 0;
     sitterFeeFen = 0;
     earlyBirdApplied = true;
     tierLabel = "早鸟宠护师 0 佣金";
+  } else {
+    sitterFeeFen = Math.floor((baseAmountFen * sitterFeeBps) / BPS_DENOMINATOR);
+    earlyBirdApplied = false;
   }
 
   const ownerPayFen = baseAmountFen + ownerFeeFen;
@@ -385,6 +412,45 @@ export const computeOrderPricing = async (
   };
 };
 
+const hasSharedTaskOrBid = async (
+  ctx: QueryCtx,
+  ownerId: Id<"users">,
+  sitterId: Id<"users">,
+): Promise<boolean> => {
+  const [targetedTasks, sitterBids] = await Promise.all([
+    ctx.db
+      .query("tasks")
+      .withIndex("by_target_sitter_id_and_status", (q) =>
+        q.eq("targetSitterId", sitterId),
+      )
+      .order("desc")
+      .take(MAX_SHARED_RELATIONS_SCAN),
+    ctx.db
+      .query("bids")
+      .withIndex("by_student_id", (q) => q.eq("studentId", sitterId))
+      .order("desc")
+      .take(MAX_SHARED_RELATIONS_SCAN),
+  ]);
+
+  if (targetedTasks.some((task) => task.ownerId === ownerId)) {
+    return true;
+  }
+
+  if (sitterBids.length === 0) {
+    return false;
+  }
+
+  const bidTasksById = await batchGetById(
+    ctx.db,
+    "tasks",
+    sitterBids.map((bid) => bid.taskId),
+  );
+
+  return sitterBids.some(
+    (bid) => bidTasksById.get(bid.taskId)?.ownerId === ownerId,
+  );
+};
+
 export const previewPricingQuery = async (
   ctx: QueryCtx,
   params: {
@@ -403,21 +469,38 @@ export const previewPricingQuery = async (
   }
 
   const serviceCategory = normalizeServiceCategoryInput(params.serviceCategory);
-  const rawOwnerId = (params.ownerId ?? "").trim();
-  const resolvedOwnerId =
-    rawOwnerId.length > 0
-      ? (ctx.db.normalizeId("users", rawOwnerId) ?? undefined)
-      : params.currentUserId;
   const rawSitterId = (params.sitterId ?? "").trim();
-  const resolvedSitterId =
+  const requestedSitterId =
     rawSitterId.length > 0
       ? (ctx.db.normalizeId("users", rawSitterId) ?? undefined)
       : undefined;
+  const rawOwnerId = (params.ownerId ?? "").trim();
+  const requestedOwnerId =
+    rawOwnerId.length > 0
+      ? (ctx.db.normalizeId("users", rawOwnerId) ?? undefined)
+      : undefined;
+
+  let resolvedOwnerId: Id<"users"> | undefined;
+
+  if (
+    requestedSitterId === undefined ||
+    requestedSitterId !== params.currentUserId
+  ) {
+    resolvedOwnerId = params.currentUserId;
+  } else if (
+    requestedOwnerId !== undefined &&
+    requestedOwnerId !== params.currentUserId &&
+    (await hasSharedTaskOrBid(ctx, requestedOwnerId, params.currentUserId))
+  ) {
+    resolvedOwnerId = requestedOwnerId;
+  } else {
+    resolvedOwnerId = undefined;
+  }
 
   return await computeOrderPricing(ctx, {
     baseAmountFen: params.baseAmountFen,
     ownerId: resolvedOwnerId,
     serviceCategory,
-    sitterId: resolvedSitterId,
+    sitterId: requestedSitterId,
   });
 };

@@ -4,16 +4,16 @@ import { internalQuery } from "../_generated/server";
 import {
   agreementDefinitionValidator,
   getCurrentAgreement as getCurrentAgreementDefinition,
-  getUserAgreementData,
-  userAgreementViewValidator,
+  getPublicUserAgreementData,
+  publicUserAgreementViewValidator,
 } from "./model";
 
 export const getUserAgreement = internalQuery({
   args: {},
   handler: async (ctx) => {
-    return await getUserAgreementData(ctx);
+    return await getPublicUserAgreementData(ctx);
   },
-  returns: userAgreementViewValidator,
+  returns: publicUserAgreementViewValidator,
 });
 
 export const getCurrentAgreement = internalQuery({

@@ -1,14 +1,21 @@
 import { v } from "convex/values";
 
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 
 import { clampInt } from "../lib/db";
+import { createAppError } from "../lib/errors";
 import {
   DEFAULT_DISPATCH_RADIUS_KM,
   haversineDistanceKm,
   isValidCoord,
 } from "../lib/geo";
+import {
+  effectiveAcceptedCategories,
+  effectiveMaxDogWeight,
+  effectiveServiceRadiusKm,
+  resolveEffectiveIsSitter,
+} from "../users/model";
 
 export type DispatchCandidate<
   TDemandId extends string = string,
@@ -35,9 +42,12 @@ export type DispatchComparisonSummary<
 };
 
 export type DispatchDemand<TId extends string = string> = {
+  dogWeightKg?: null | number;
   id: TId;
   latitude: number;
   longitude: number;
+  ownerId?: string;
+  serviceCategory?: ServiceCategory;
 };
 
 export type DispatchRawAssignment<
@@ -64,12 +74,17 @@ export type DispatchRawStrategyResult<
 export type DispatchStrategy = "GREEDY" | "KM";
 
 export type DispatchSupply<TId extends string = string> = {
+  acceptedCategories?: readonly ServiceCategory[];
   doneCount: number;
   id: TId;
   latitude: number;
   longitude: number;
+  maxDogWeightKg?: number;
   rating: number;
+  serviceRadiusKm?: number;
 };
+
+type ServiceCategory = Doc<"tasks">["serviceCategory"];
 
 export const DEFAULT_DISPATCH_LIMIT = 50;
 export const MAX_DISPATCH_LIMIT = 100;
@@ -191,14 +206,41 @@ export const buildDispatchCandidates = <
         continue;
       }
 
+      if (demand.ownerId !== undefined && demand.ownerId === supply.id) {
+        continue;
+      }
+
+      if (
+        demand.serviceCategory !== undefined &&
+        supply.acceptedCategories !== undefined &&
+        !supply.acceptedCategories.includes(demand.serviceCategory)
+      ) {
+        continue;
+      }
+
+      if (
+        demand.serviceCategory === "WALKING" &&
+        demand.dogWeightKg !== undefined &&
+        demand.dogWeightKg !== null &&
+        demand.dogWeightKg > 0 &&
+        supply.maxDogWeightKg !== undefined &&
+        demand.dogWeightKg > supply.maxDogWeightKg
+      ) {
+        continue;
+      }
+
       const distanceKm = haversineDistanceKm(
         demand.latitude,
         demand.longitude,
         supply.latitude,
         supply.longitude,
       );
+      const effectiveRadiusKm =
+        supply.serviceRadiusKm !== undefined && supply.serviceRadiusKm > 0
+          ? Math.min(radiusKm, supply.serviceRadiusKm)
+          : radiusKm;
 
-      if (distanceKm > radiusKm) {
+      if (distanceKm > effectiveRadiusKm) {
         continue;
       }
 
@@ -510,13 +552,19 @@ export const compareAdminDispatch = async (
     limit?: number;
   },
 ) => {
+  if (!Number.isFinite(args.asOfMs)) {
+    throw createAppError("VALIDATION_ERROR", "基准时间参数无效");
+  }
+
   const limit = normalizeDispatchLimit(args.limit);
   const [rawTasks, rawStudents] = await Promise.all([
     ctx.db
       .query("tasks")
-      .withIndex("by_status_and_start_at", (q) => q.eq("status", "BIDDING"))
+      .withIndex("by_status_and_bid_deadline_at", (q) =>
+        q.eq("status", "BIDDING").gt("bidDeadlineAt", args.asOfMs),
+      )
       .order("asc")
-      .take(limit),
+      .take(limit * 2),
     ctx.db
       .query("users")
       .withIndex("by_student_verified_and_account_and_student_status", (q) =>
@@ -533,8 +581,12 @@ export const compareAdminDispatch = async (
   const taskCommunities = new Map<Id<"tasks">, string>();
 
   for (const task of rawTasks) {
+    if (demands.length >= limit) {
+      break;
+    }
+
     if (
-      task.bidDeadlineAt <= args.asOfMs ||
+      task.mode === "direct" ||
       task.latitude === null ||
       task.longitude === null ||
       !isValidCoord(task.latitude, task.longitude)
@@ -543,9 +595,12 @@ export const compareAdminDispatch = async (
     }
 
     demands.push({
+      dogWeightKg: task.dogWeightKg,
       id: task._id,
       latitude: task.latitude,
       longitude: task.longitude,
+      ownerId: task.ownerId,
+      serviceCategory: task.serviceCategory,
     });
     taskCommunities.set(task._id, task.community);
   }
@@ -555,6 +610,7 @@ export const compareAdminDispatch = async (
 
   for (const student of rawStudents) {
     if (
+      !resolveEffectiveIsSitter(student) ||
       (student.verificationExpiresAt !== null &&
         student.verificationExpiresAt <= args.asOfMs) ||
       student.serviceLatitude === null ||
@@ -565,11 +621,14 @@ export const compareAdminDispatch = async (
     }
 
     supplies.push({
+      acceptedCategories: effectiveAcceptedCategories(student),
       doneCount: student.doneCount,
       id: student._id,
       latitude: student.serviceLatitude,
       longitude: student.serviceLongitude,
+      maxDogWeightKg: effectiveMaxDogWeight(student),
       rating: student.rating,
+      serviceRadiusKm: effectiveServiceRadiusKm(student),
     });
     studentNames.set(student._id, student.name);
   }

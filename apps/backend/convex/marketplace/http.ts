@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { internal } from "../_generated/api";
+import { createAppError } from "../lib/errors";
 import {
   createDomainRouter,
   okData,
@@ -8,6 +9,7 @@ import {
   parseOptionalJsonBody,
   requireUserMiddleware,
 } from "../lib/http";
+import { rateLimiter } from "../lib/rateLimit";
 
 const pricingPreviewSchema = z
   .object({
@@ -37,12 +39,14 @@ export const marketplaceHttp = createDomainRouter();
 marketplaceHttp.post("/pricing/preview", requireUserMiddleware, async (c) => {
   const user = c.var.currentUser;
   const body = await parseJsonBody(c, pricingPreviewSchema);
+  const trimmedSitterId = (body.sitterId ?? "").trim();
+  const isSelfAsSitter = trimmedSitterId === user._id;
   const breakdown = await c.env.runQuery(
     internal.marketplace.ops.previewPricing,
     {
       baseAmountFen: body.baseAmountFen,
       currentUserId: user._id,
-      ownerId: body.ownerId,
+      ownerId: isSelfAsSitter ? body.ownerId : user._id,
       serviceCategory: body.serviceCategory,
       sitterId: body.sitterId,
     },
@@ -110,6 +114,14 @@ marketplaceHttp.post(
   requireUserMiddleware,
   async (c) => {
     const user = c.var.currentUser;
+    const limit = await rateLimiter.limit(c.env, "withdrawalSync", {
+      key: user._id,
+    });
+
+    if (!limit.ok) {
+      throw createAppError("RATE_LIMITED", "提现状态查询过于频繁，请稍后再试");
+    }
+
     const withdrawal = await c.env.runAction(
       internal.payments.node.syncWithdrawalForSitter,
       {
