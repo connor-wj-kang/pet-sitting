@@ -11,6 +11,45 @@ import {
   parseOptionalJsonBody,
   requireUserMiddleware,
 } from "../lib/http";
+import { formatShanghaiDateOption } from "../lib/time";
+import {
+  BID_DEADLINE_OPTIONS,
+  BUDGET_MAX_FEN,
+  BUDGET_MIN_FEN,
+  FEEDING_SERVICE_TYPES,
+  PAYMENT_TIMEOUT_MINUTES,
+  TIME_WINDOWS,
+  WALKING_SERVICE_TYPES,
+} from "./schema";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const FEE_RATE_BASIS_POINTS = 1500;
+
+const buildOrderMeta = (now: number) => {
+  const days: { label: string; value: string }[] = [];
+
+  for (let offset = 1; offset <= 5; offset += 1) {
+    const option = formatShanghaiDateOption(now + offset * DAY_MS);
+
+    days.push({
+      label: `${option.label} ${option.weekday}`,
+      value: option.date,
+    });
+  }
+
+  return {
+    budgetMaxFen: BUDGET_MAX_FEN,
+    budgetMinFen: BUDGET_MIN_FEN,
+    communities: [] as string[],
+    days,
+    deadlines: BID_DEADLINE_OPTIONS.map((option) => ({ ...option })),
+    feeRateBasisPoints: FEE_RATE_BASIS_POINTS,
+    paymentTimeoutMinutes: PAYMENT_TIMEOUT_MINUTES,
+    serviceTypes: [...FEEDING_SERVICE_TYPES],
+    timeWindows: [...TIME_WINDOWS],
+    walkingServiceTypes: [...WALKING_SERVICE_TYPES],
+  };
+};
 
 const publishTaskBodySchema = z
   .object({
@@ -27,7 +66,6 @@ const publishTaskBodySchema = z
     longitude: z.number(),
     mode: z.string(),
     note: z.string().optional(),
-    ownerId: z.string().optional(),
     petId: z.string().optional(),
     petIds: z.array(z.string()).optional(),
     safetyConfirmed: z.boolean().default(false),
@@ -49,14 +87,12 @@ const submitBidBodySchema = z
     agreementVersion: z.string().default(""),
     message: z.string().optional(),
     priceFen: z.number().optional(),
-    studentId: z.string().optional(),
   })
   .strict();
 
 const awardTaskBodySchema = z
   .object({
     bidId: z.string(),
-    ownerId: z.string().optional(),
   })
   .strict();
 
@@ -84,7 +120,6 @@ const completeOrderBodySchema = z
     leaveLongitude: z.number().optional(),
     leavePhoto: z.string().optional(),
     photos: z.array(z.string()).default([]),
-    studentId: z.string().optional(),
   })
   .strict();
 
@@ -92,7 +127,6 @@ const rateOrderBodySchema = z
   .object({
     comment: z.string().optional(),
     dimensions: z.record(z.string(), z.number()).optional(),
-    ownerId: z.string().optional(),
     role: z.string().optional(),
     stars: z.number(),
   })
@@ -121,12 +155,8 @@ const parseViewerRole = (raw: string | undefined): "owner" | "student" => {
 
 export const ordersHttp = createDomainRouter();
 
-ordersHttp.get("/meta", requireUserMiddleware, async (c) => {
-  const meta = await c.env.runQuery(internal.orders.ops.getMeta, {
-    now: Date.now(),
-  });
-
-  return okData(c, meta);
+ordersHttp.get("/meta", requireUserMiddleware, (c) => {
+  return okData(c, buildOrderMeta(Date.now()));
 });
 
 ordersHttp.get("/owner/tasks", requireUserMiddleware, async (c) => {
@@ -353,6 +383,7 @@ ordersHttp.post("/orders/:id/messages", requireUserMiddleware, async (c) => {
     {
       content: body.content,
       image: body.image,
+      now: Date.now(),
       orderId: c.req.param("id"),
       senderId: c.var.currentUser._id,
     },

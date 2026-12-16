@@ -29,7 +29,9 @@ export const mediaReviewStatusValidator = v.union(
 );
 
 export const communityAiReviewStatusValidator = v.union(
+  v.literal("FAILED"),
   v.literal("PENDING"),
+  v.literal("QUEUED"),
   v.literal("REVIEWED"),
   v.literal("SKIPPED"),
 );
@@ -55,17 +57,35 @@ export const communityPostsTable = defineTable({
   riskPriority: v.number(),
   visibility: communityVisibilityValidator,
 })
-  .index("by_moderation_status_and_risk_priority", [
-    "moderationStatus",
-    "riskPriority",
-  ])
   .index("by_moderation_status_and_ai_review_status", [
     "moderationStatus",
     "aiReviewStatus",
   ])
+  .index("by_moderation_status_and_visibility_and_risk_priority", [
+    "moderationStatus",
+    "visibility",
+    "riskPriority",
+  ])
+  .index("by_moderation_status_and_visibility_and_author_id", [
+    "moderationStatus",
+    "visibility",
+    "authorId",
+  ])
+  .index("by_moderation_status_and_mood_and_visibility_and_author_id", [
+    "moderationStatus",
+    "mood",
+    "visibility",
+    "authorId",
+  ])
   .index("by_visibility_and_moderation_status", [
     "visibility",
     "moderationStatus",
+  ])
+  .index("by_visibility_and_author_id", ["visibility", "authorId"])
+  .index("by_visibility_and_mood_and_author_id", [
+    "visibility",
+    "mood",
+    "authorId",
   ])
   .index("by_mood_and_visibility_and_moderation_status", [
     "mood",

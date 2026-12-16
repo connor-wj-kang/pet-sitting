@@ -4,6 +4,7 @@ import { createTestConvex } from "../test.setup";
 import {
   aiWorkpool,
   cancelAllWorkpools,
+  dailyTipsWorkpool,
   notificationWorkpool,
   paymentWorkpool,
 } from "./workpool";
@@ -13,6 +14,7 @@ describe("lib/workpool", () => {
     const t = createTestConvex();
 
     expect(aiWorkpool.options.maxParallelism).toBe(2);
+    expect(dailyTipsWorkpool.options.maxParallelism).toBe(2);
     expect(notificationWorkpool.options.maxParallelism).toBe(2);
     expect(paymentWorkpool.options.maxParallelism).toBe(2);
 

@@ -375,7 +375,7 @@ describe("overview", () => {
         reviewedBy: "",
         reviewNote: "",
         riskPriority: 3,
-        visibility: "PUBLIC",
+        visibility: "PRIVATE",
       });
       const postApproved = await db.insert("communityPosts", {
         authorId: activeOwnerId,
@@ -592,6 +592,7 @@ describe("overview", () => {
         ["IN_SERVICE", 7000, 700],
         ["PENDING_CONFIRM", 8000, 800],
         ["DISPUTED", 9000, 900],
+        ["REFUNDING", 5500, 550],
         ["SETTLED", 12_000, 1500],
         ["REFUNDED", 3000, 300],
       ];
@@ -644,12 +645,12 @@ describe("overview", () => {
     });
 
     expect(overview).toEqual({
-      activeOrders: 5,
+      activeOrders: 6,
       completedOrders: 2,
       disabledUsers: 2,
       eligibleSettlements: 2,
       frozenSettlementFen: 15_000,
-      grossPaidFen: 52_000,
+      grossPaidFen: 57_500,
       leads: {
         closed: 1,
         contacted: 1,
@@ -666,15 +667,34 @@ describe("overview", () => {
       pendingWithdrawalFen: 6000,
       pendingWithdrawals: 2,
       platformRevenueFen: 2700,
-      todayOrders: 7,
+      todayOrders: 8,
       users: 4,
       verifiedStudents: 2,
     });
 
+    await expectConvexError(
+      asAdmin.query(api.overview.admin.get, {
+        dayStartMs: Number.NaN,
+      }),
+      {
+        code: "VALIDATION_ERROR",
+        message: "统计日期参数无效",
+      },
+    );
+    await expectConvexError(
+      asAdmin.query(api.overview.admin.get, {
+        dayStartMs: Number.POSITIVE_INFINITY,
+      }),
+      {
+        code: "VALIDATION_ERROR",
+        message: "统计日期参数无效",
+      },
+    );
+
     const sameShanghaiDay = await asAdmin.query(api.overview.admin.get, {
       dayStartMs: dayStartMs + 1,
     });
-    expect(sameShanghaiDay.todayOrders).toBe(7);
+    expect(sameShanghaiDay.todayOrders).toBe(8);
 
     const previousShanghaiDay = await asAdmin.query(api.overview.admin.get, {
       dayStartMs: dayStartMs - 3_600_000,

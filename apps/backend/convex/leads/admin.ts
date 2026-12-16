@@ -5,24 +5,59 @@ import {
 import { v } from "convex/values";
 
 import { adminMutation, adminQuery } from "../lib/functions";
+import { getConfiguredPiiKeySet } from "../lib/piiCrypto";
 import {
+  boundLeadsPaginationOpts,
   buildLeadsStream,
+  createLeadAdminTx,
   getLeadStats,
-  leadDocValidator,
+  hydrateLead,
   leadStatsValidator,
+  leadViewValidator,
   removeLeadAdminTx,
   updateLeadAdminTx,
 } from "./model";
 import { leadRoleValidator, leadStatusValidator } from "./schema";
+
+export const create = adminMutation({
+  args: {
+    community: v.optional(v.string()),
+    name: v.string(),
+    note: v.optional(v.string()),
+    phone: v.string(),
+    role: leadRoleValidator,
+    source: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    return await createLeadAdminTx(ctx, {
+      ...args,
+      actor: ctx.admin.actor,
+      now: Date.now(),
+    });
+  },
+  returns: v.object({
+    id: v.id("leads"),
+    status: v.literal("NEW"),
+  }),
+});
 
 export const get = adminQuery({
   args: {
     id: v.id("leads"),
   },
   handler: async (ctx, args) => {
-    return await ctx.db.get("leads", args.id);
+    const [lead, keySet] = await Promise.all([
+      ctx.db.get("leads", args.id),
+      getConfiguredPiiKeySet(),
+    ]);
+
+    if (lead === null) {
+      return null;
+    }
+
+    return await hydrateLead(lead, keySet);
   },
-  returns: v.nullable(leadDocValidator),
+  returns: v.nullable(leadViewValidator),
 });
 
 export const list = adminQuery({
@@ -33,13 +68,29 @@ export const list = adminQuery({
     status: v.optional(leadStatusValidator),
   },
   handler: async (ctx, args) => {
-    return await buildLeadsStream(ctx, {
-      role: args.role,
-      search: args.search,
-      status: args.status,
-    }).paginate(args.paginationOpts);
+    const keySet = await getConfiguredPiiKeySet();
+    const leadsStream = await buildLeadsStream(
+      ctx,
+      {
+        role: args.role,
+        search: args.search,
+        status: args.status,
+      },
+      keySet,
+    );
+    const result = await leadsStream.paginate(
+      boundLeadsPaginationOpts(args.paginationOpts),
+    );
+    const page = await Promise.all(
+      result.page.map((lead) => hydrateLead(lead, keySet)),
+    );
+
+    return {
+      ...result,
+      page,
+    };
   },
-  returns: paginationResultValidator(leadDocValidator),
+  returns: paginationResultValidator(leadViewValidator),
 });
 
 export const stats = adminQuery({
@@ -63,7 +114,7 @@ export const update = adminMutation({
       now: Date.now(),
     });
   },
-  returns: leadDocValidator,
+  returns: leadViewValidator,
 });
 
 export const remove = adminMutation({

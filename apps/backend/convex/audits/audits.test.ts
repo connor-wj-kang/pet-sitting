@@ -148,5 +148,30 @@ describe("audits", () => {
       search: "不存在关键词",
     });
     expect(searchNoMatch.page).toEqual([]);
+
+    const boundedOversized = await asAdmin.query(api.audits.admin.list, {
+      action: "LEAD_UPDATED",
+      paginationOpts: {
+        cursor: null,
+        maximumRowsRead: 5000,
+        numItems: 500,
+      },
+      resourceType: "lead",
+      search: "朗润园",
+    });
+    expect(boundedOversized.page.map((entry) => entry.resourceId)).toEqual([
+      "lead_202",
+    ]);
+
+    const boundedSmallRead = await asAdmin.query(api.audits.admin.list, {
+      paginationOpts: {
+        cursor: null,
+        maximumRowsRead: 1,
+        numItems: 10,
+      },
+      search: "ops_alice",
+    });
+    expect(boundedSmallRead.isDone).toBe(false);
+    expect(boundedSmallRead.page).toEqual([]);
   });
 });

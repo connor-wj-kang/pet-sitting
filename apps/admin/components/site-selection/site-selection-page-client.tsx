@@ -17,7 +17,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
   BeijingMapFocusMode,
@@ -105,6 +105,23 @@ import {
   SITE_SELECTION_WEIGHT_META,
 } from "@/lib/site-selection";
 
+type ActiveAmapWorkflow =
+  | {
+      batchSize: number;
+      completedPriorZones: number;
+      failedPriorZones: number;
+      kind: "batch";
+      remainingBatches: string[][];
+      succeededPriorZones: number;
+      totalZones: number;
+      workflowId: string;
+    }
+  | {
+      kind: "single";
+      workflowId: string;
+      zoneCode: string;
+    };
+
 type DistrictFilterValue = "ALL" | string;
 type QuadrantFilterValue = "ALL" | SiteSelectionQuadrant;
 type SourceFilterValue = "ALL" | SiteSelectionPoiSource;
@@ -170,12 +187,28 @@ const SiteSelectionPageClient = () => {
   const [searchKeyword, setSearchKeyword] = useState("");
   const [selectedZoneCode, setSelectedZoneCode] = useState<null | string>(null);
   const [isCsvDialogOpen, setIsCsvDialogOpen] = useState(false);
-  const [syncProgress, setSyncProgress] = useState<null | SyncProgressState>(
-    null,
-  );
-  const [syncingSingleZoneCode, setSyncingSingleZoneCode] = useState<
+  const [isStartingSync, setIsStartingSync] = useState(false);
+  const [startingSingleZoneCode, setStartingSingleZoneCode] = useState<
     null | string
   >(null);
+  const [activeWorkflow, setActiveWorkflow] =
+    useState<ActiveAmapWorkflow | null>(null);
+  const handledWorkflowIdRef = useRef<null | string>(null);
+
+  const workflowStatus = useQuery(
+    api.siteSelection.admin.getAmapSyncStatus,
+    activeWorkflow !== null
+      ? { workflowId: activeWorkflow.workflowId }
+      : "skip",
+  );
+
+  const isWorkflowInProgress =
+    activeWorkflow !== null &&
+    (workflowStatus === undefined ||
+      workflowStatus.status === "inProgress" ||
+      (activeWorkflow.kind === "batch" &&
+        workflowStatus.status === "completed" &&
+        activeWorkflow.remainingBatches.length > 0));
 
   const rankedData = useMemo(() => {
     if (!dashboard) {
@@ -286,67 +319,205 @@ const SiteSelectionPageClient = () => {
     });
   };
 
-  const runBatchAmapSync = async (zoneCodes: readonly string[]) => {
-    if (zoneCodes.length === 0 || syncProgress !== null) {
+  const startBatchFromQueue = useCallback(
+    async (
+      remainingBatches: string[][],
+      completedPriorZones: number,
+      succeededPriorZones: number,
+      failedPriorZones: number,
+      totalZones: number,
+    ) => {
+      let completed = completedPriorZones;
+      let succeeded = succeededPriorZones;
+      let failed = failedPriorZones;
+      const queue = [...remainingBatches];
+
+      try {
+        while (queue.length > 0) {
+          const nextBatch = queue.shift();
+
+          if (!nextBatch || nextBatch.length === 0) {
+            continue;
+          }
+
+          const result = await syncZonesFromAmap({ zoneCodes: nextBatch });
+
+          if (result.workflowId !== null) {
+            setActiveWorkflow({
+              batchSize: nextBatch.length,
+              completedPriorZones: completed,
+              failedPriorZones: failed,
+              kind: "batch",
+              remainingBatches: queue,
+              succeededPriorZones: succeeded,
+              totalZones,
+              workflowId: result.workflowId,
+            });
+
+            return;
+          }
+
+          completed += nextBatch.length;
+          succeeded += result.syncedCount;
+          failed += result.failedZones.length;
+        }
+
+        setActiveWorkflow(null);
+        toast.add({
+          description:
+            failed > 0
+              ? `已同步 ${String(succeeded)} 个板块的高德 POI 快照，另有 ${String(failed)} 个失败。`
+              : `已成功同步 ${String(succeeded)} 个板块的高德 3km POI 实时快照。`,
+          title: "高德 POI 同步完成",
+          type: failed > 0 ? "info" : "success",
+        });
+      } catch (error) {
+        setActiveWorkflow(null);
+        toast.add({
+          description: getAdminErrorMessage(error, "同步高德 POI 失败"),
+          title: "高德 POI 同步中断",
+          type: "error",
+        });
+      } finally {
+        setIsStartingSync(false);
+      }
+    },
+    [syncZonesFromAmap],
+  );
+
+  useEffect(() => {
+    if (
+      activeWorkflow === null ||
+      workflowStatus === undefined ||
+      workflowStatus.status === "inProgress"
+    ) {
       return;
     }
 
-    const batches = chunkZoneCodes(zoneCodes, 8);
-    let completedZones = 0;
-    let succeededZones = 0;
-    let failedZones = 0;
+    if (handledWorkflowIdRef.current === activeWorkflow.workflowId) {
+      return;
+    }
 
-    setSyncProgress({
-      completedZones: 0,
-      failedZones: 0,
-      succeededZones: 0,
-      totalZones: zoneCodes.length,
-    });
+    handledWorkflowIdRef.current = activeWorkflow.workflowId;
 
-    try {
-      for (const batch of batches) {
-        const result = await syncZonesFromAmap({ zoneCodes: batch });
-
-        completedZones += batch.length;
-        succeededZones += result.syncedCount;
-        failedZones += result.failedZones.length;
-
-        setSyncProgress({
-          completedZones,
-          failedZones,
-          succeededZones,
-          totalZones: zoneCodes.length,
+    if (activeWorkflow.kind === "single") {
+      if (workflowStatus.status === "completed") {
+        if (workflowStatus.syncedCount > 0) {
+          toast.add({
+            description:
+              "已更新该板块的高德 3km 宠物医院、宠物店、公园与地铁快照。",
+            title: "单板块同步完成",
+            type: "success",
+          });
+        } else {
+          toast.add({
+            description:
+              workflowStatus.failedZones[0]?.reason ??
+              "该板块未能从高德返回有效数据",
+            title: "同步未成功",
+            type: "error",
+          });
+        }
+      } else if (workflowStatus.status === "failed") {
+        toast.add({
+          description: workflowStatus.error,
+          title: "同步失败",
+          type: "error",
         });
+      } else {
+        toast.add({
+          description: "该板块高德 POI 同步任务已取消。",
+          title: "同步已取消",
+          type: "info",
+        });
+      }
+
+      return;
+    }
+
+    if (workflowStatus.status === "completed") {
+      const nextCompleted =
+        activeWorkflow.completedPriorZones + activeWorkflow.batchSize;
+      const nextSucceeded =
+        activeWorkflow.succeededPriorZones + workflowStatus.syncedCount;
+      const nextFailed =
+        activeWorkflow.failedPriorZones + workflowStatus.failedZones.length;
+
+      if (activeWorkflow.remainingBatches.length > 0) {
+        const nextBatches = [...activeWorkflow.remainingBatches];
+        const totalZones = activeWorkflow.totalZones;
+
+        void Promise.resolve().then(async () => {
+          await startBatchFromQueue(
+            nextBatches,
+            nextCompleted,
+            nextSucceeded,
+            nextFailed,
+            totalZones,
+          );
+        });
+
+        return;
       }
 
       toast.add({
         description:
-          failedZones > 0
-            ? `已同步 ${String(succeededZones)} 个板块的高德 POI 快照，另有 ${String(failedZones)} 个失败。`
-            : `已成功同步 ${String(succeededZones)} 个板块的高德 3km POI 实时快照。`,
+          nextFailed > 0
+            ? `已同步 ${String(nextSucceeded)} 个板块的高德 POI 快照，另有 ${String(nextFailed)} 个失败。`
+            : `已成功同步 ${String(nextSucceeded)} 个板块的高德 3km POI 实时快照。`,
         title: "高德 POI 同步完成",
-        type: failedZones > 0 ? "info" : "success",
+        type: nextFailed > 0 ? "info" : "success",
       });
-    } catch (error) {
-      toast.add({
-        description: getAdminErrorMessage(error, "同步高德 POI 失败"),
-        title: "高德 POI 同步中断",
-        type: "error",
-      });
-    } finally {
-      setSyncProgress(null);
-    }
-  };
 
-  const handleSyncSingleZone = async (zoneCode: string) => {
-    if (syncingSingleZoneCode !== null || syncProgress !== null) {
       return;
     }
 
-    setSyncingSingleZoneCode(zoneCode);
+    if (workflowStatus.status === "failed") {
+      toast.add({
+        description: workflowStatus.error,
+        title: "高德 POI 同步中断",
+        type: "error",
+      });
+    } else {
+      toast.add({
+        description: "高德 POI 批量同步任务已取消。",
+        title: "高德 POI 同步已取消",
+        type: "info",
+      });
+    }
+  }, [activeWorkflow, startBatchFromQueue, workflowStatus]);
+
+  const runBatchAmapSync = async (zoneCodes: readonly string[]) => {
+    if (zoneCodes.length === 0 || isWorkflowInProgress || isStartingSync) {
+      return;
+    }
+
+    setIsStartingSync(true);
+    const batches = chunkZoneCodes(zoneCodes, 8);
+
+    await startBatchFromQueue(batches, 0, 0, 0, zoneCodes.length);
+  };
+
+  const handleSyncSingleZone = async (zoneCode: string) => {
+    if (isWorkflowInProgress || isStartingSync) {
+      return;
+    }
+
+    setIsStartingSync(true);
+    setStartingSingleZoneCode(zoneCode);
 
     try {
       const result = await syncZonesFromAmap({ zoneCodes: [zoneCode] });
+
+      if (result.workflowId !== null) {
+        setActiveWorkflow({
+          kind: "single",
+          workflowId: result.workflowId,
+          zoneCode,
+        });
+
+        return;
+      }
 
       if (result.syncedCount > 0) {
         toast.add({
@@ -370,11 +541,46 @@ const SiteSelectionPageClient = () => {
         type: "error",
       });
     } finally {
-      setSyncingSingleZoneCode(null);
+      setIsStartingSync(false);
+      setStartingSingleZoneCode(null);
     }
   };
 
-  const isBatchSyncing = syncProgress !== null;
+  const syncingSingleZoneCode =
+    startingSingleZoneCode ??
+    (isWorkflowInProgress && activeWorkflow.kind === "single"
+      ? activeWorkflow.zoneCode
+      : null);
+
+  const syncProgress: null | SyncProgressState =
+    isWorkflowInProgress && activeWorkflow.kind === "batch"
+      ? {
+          completedZones: Math.min(
+            activeWorkflow.totalZones,
+            activeWorkflow.completedPriorZones +
+              (workflowStatus?.status === "inProgress"
+                ? workflowStatus.completedZones
+                : workflowStatus?.status === "completed"
+                  ? activeWorkflow.batchSize
+                  : 0),
+          ),
+          failedZones:
+            activeWorkflow.failedPriorZones +
+            (workflowStatus?.status === "completed"
+              ? workflowStatus.failedZones.length
+              : 0),
+          succeededZones:
+            activeWorkflow.succeededPriorZones +
+            (workflowStatus?.status === "completed"
+              ? workflowStatus.syncedCount
+              : 0),
+          totalZones: activeWorkflow.totalZones,
+        }
+      : null;
+
+  const isBatchSyncing =
+    (isWorkflowInProgress && activeWorkflow.kind === "batch") ||
+    (isStartingSync && startingSingleZoneCode === null);
   const topZone = rankedData?.zones[0] ?? null;
 
   return (

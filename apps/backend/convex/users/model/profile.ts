@@ -1,4 +1,5 @@
 import type { QueryStream } from "convex-helpers/server/stream";
+import type { PaginationOptions } from "convex/server";
 
 import { stream } from "convex-helpers/server/stream";
 
@@ -9,6 +10,7 @@ import type {
   ResolveOwnedStorageOptions,
 } from "../../uploads/model";
 import type {
+  AdminUserItem,
   ProfileView,
   ServiceCategory,
   SitterRegistrationView,
@@ -17,9 +19,11 @@ import type {
   UserPrimaryRole,
 } from "./validators";
 
+import { clampInt } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import {
   DEFAULT_DISPATCH_RADIUS_KM,
+  encodeGeohash,
   haversineDistanceKm,
   isValidCoord,
   MAX_DISPATCH_RADIUS_KM,
@@ -27,7 +31,11 @@ import {
 } from "../../lib/geo";
 import { charLength, normalizeTrimmed } from "../../lib/text";
 import { toIsoString } from "../../lib/time";
-import { ownerTasksByStatusAggregate } from "../../lib/triggers";
+import {
+  ordersByOwnerStatusAggregate,
+  ordersByStudentStatusAggregate,
+  ownerTasksByStatusAggregate,
+} from "../../lib/triggers";
 import schema from "../../schema";
 import { resolveMediaUrl, resolveOwnedStorageId } from "../../uploads/model";
 import {
@@ -44,6 +52,12 @@ export type BuildStudentViewOptions = {
   taskCoord?: { latitude: null | number; longitude: null | number };
 };
 
+export type SitterLocationIndexFields = {
+  serviceGeohash4: string;
+  serviceGeohash5: string;
+  sitterLocationActive: boolean;
+};
+
 type UserListFilters = {
   search?: string;
   status?: UserAccountStatus;
@@ -53,9 +67,28 @@ const BADGE_COLLEGE_VERIFIED = "COLLEGE_VERIFIED";
 const BADGE_EARLY_BIRD = "EARLY_BIRD";
 const BADGE_GOLD_SITTER = "GOLD_SITTER";
 const BADGE_IDENTITY_VERIFIED = "IDENTITY_VERIFIED";
+const DEFAULT_USERS_PAGE_SIZE = 20;
 const MAX_DISABLE_REASON_LENGTH = 200;
 const MAX_EARLY_BIRD_QUOTA = 100;
 const MAX_INTRO_CHARS = 200;
+const MAX_USERS_PAGE_SIZE = 100;
+const MAX_USERS_ROWS_READ = 1000;
+
+export const boundUsersPaginationOpts = (
+  paginationOpts: PaginationOptions,
+): PaginationOptions => ({
+  ...paginationOpts,
+  maximumRowsRead: clampInt(paginationOpts.maximumRowsRead, {
+    defaultValue: MAX_USERS_ROWS_READ,
+    max: MAX_USERS_ROWS_READ,
+    min: 1,
+  }),
+  numItems: clampInt(paginationOpts.numItems, {
+    defaultValue: DEFAULT_USERS_PAGE_SIZE,
+    max: MAX_USERS_PAGE_SIZE,
+    min: 1,
+  }),
+});
 
 export const getUserOrThrow = async (
   ctx: MutationCtx | QueryCtx,
@@ -65,6 +98,19 @@ export const getUserOrThrow = async (
 
   if (!existing) {
     throw createAppError("NOT_FOUND", "用户不存在");
+  }
+
+  return existing;
+};
+
+export const getActiveUserOrThrow = async (
+  ctx: MutationCtx | QueryCtx,
+  id: Id<"users">,
+): Promise<Doc<"users">> => {
+  const existing = await getUserOrThrow(ctx, id);
+
+  if (existing.accountStatus === "DISABLED") {
+    throw createAppError("FORBIDDEN", "账号已被停用，请联系平台客服");
   }
 
   return existing;
@@ -97,42 +143,73 @@ const countUserActiveOrders = async (
   ctx: MutationCtx | QueryCtx,
   userId: Id<"users">,
 ): Promise<number> => {
-  const activeOrderIds = new Set<Id<"orders">>();
+  const namespaces = ADMIN_ACTIVE_ORDER_STATUSES.map((status) => ({
+    namespace: `${userId}:${status}` as const,
+  }));
+  const [ownerCounts, studentCounts] = await Promise.all([
+    ordersByOwnerStatusAggregate.countBatch(ctx, namespaces),
+    ordersByStudentStatusAggregate.countBatch(ctx, namespaces),
+  ]);
 
-  for (const status of ADMIN_ACTIVE_ORDER_STATUSES) {
-    for await (const order of ctx.db
-      .query("orders")
-      .withIndex("by_owner_id_and_status", (q) =>
-        q.eq("ownerId", userId).eq("status", status),
-      )) {
-      activeOrderIds.add(order._id);
-    }
+  let total = 0;
 
-    for await (const order of ctx.db
-      .query("orders")
-      .withIndex("by_student_id_and_status", (q) =>
-        q.eq("studentId", userId).eq("status", status),
-      )) {
-      activeOrderIds.add(order._id);
-    }
+  for (const count of ownerCounts) {
+    total += count;
   }
 
-  return activeOrderIds.size;
+  for (const count of studentCounts) {
+    total += count;
+  }
+
+  return total;
 };
 
 export const hydrateAdminUser = async (
   ctx: MutationCtx | QueryCtx,
   user: Doc<"users">,
-) => {
+): Promise<AdminUserItem> => {
   const [activeOrders, avatarUrl] = await Promise.all([
     countUserActiveOrders(ctx, user._id),
     resolveMediaUrl(ctx, user.avatarStorageId, user.avatarUrl),
   ]);
 
   return {
-    ...user,
+    _creationTime: user._creationTime,
+    _id: user._id,
+    acceptedCategories: user.acceptedCategories,
+    accountStatus: user.accountStatus,
     activeOrders,
+    avatarUrl: user.avatarUrl,
+    disabledAt: user.disabledAt,
+    disabledReason: user.disabledReason,
+    doneCount: user.doneCount,
+    earlyBird: user.earlyBird,
+    earlyBirdQuota: user.earlyBirdQuota,
+    earlyBirdUsed: user.earlyBirdUsed,
+    intro: user.intro,
+    ...(user.isSitter !== undefined ? { isSitter: user.isSitter } : {}),
+    locationUpdatedAt: user.locationUpdatedAt,
+    maxDogWeightKg: user.maxDogWeightKg,
+    name: user.name,
+    ownerVerified: user.ownerVerified,
+    phoneMask: user.phoneMask,
+    ...(user.primaryRole !== undefined
+      ? { primaryRole: user.primaryRole }
+      : {}),
+    rating: user.rating,
     resolvedAvatarUrl: avatarUrl.length > 0 ? avatarUrl : null,
+    school: user.school,
+    serviceRadiusKm: user.serviceRadiusKm,
+    ...(user.sitterLocationActive !== undefined
+      ? { sitterLocationActive: user.sitterLocationActive }
+      : {}),
+    ...(user.sitterRegisteredAt !== undefined
+      ? { sitterRegisteredAt: user.sitterRegisteredAt }
+      : {}),
+    studentStatus: user.studentStatus,
+    studentVerified: user.studentVerified,
+    updatedAt: user.updatedAt,
+    verificationExpiresAt: user.verificationExpiresAt,
   };
 };
 
@@ -197,7 +274,7 @@ export const validateEarlyBirdQuota = (quota?: number): number => {
   }
 
   if (quota <= 0) {
-    return DEFAULT_EARLY_BIRD_QUOTA;
+    throw createAppError("VALIDATION_ERROR", "早鸟配额必须大于 0");
   }
 
   if (quota > MAX_EARLY_BIRD_QUOTA) {
@@ -262,12 +339,12 @@ export const computeSitterBadges = (
 };
 
 const normalizeAcceptedCategories = (
-  categories: readonly string[] | undefined,
+  categories: readonly string[],
 ): ServiceCategory[] => {
   const result: ServiceCategory[] = [];
   const seen = new Set<ServiceCategory>();
 
-  for (const raw of categories ?? []) {
+  for (const raw of categories) {
     const normalized = raw.trim().toUpperCase();
 
     if (normalized === "") {
@@ -359,6 +436,48 @@ export const resolveEffectiveIsSitter = (
   }
 
   return user.studentVerified || user.studentStatus === "PENDING";
+};
+
+export const computeSitterLocationIndexFields = (
+  user: Pick<
+    Doc<"users">,
+    | "accountStatus"
+    | "isSitter"
+    | "ownerVerified"
+    | "serviceLatitude"
+    | "serviceLongitude"
+    | "studentStatus"
+    | "studentVerified"
+  >,
+): SitterLocationIndexFields => {
+  if (
+    user.serviceLatitude === null ||
+    user.serviceLongitude === null ||
+    !isValidCoord(user.serviceLatitude, user.serviceLongitude)
+  ) {
+    return {
+      serviceGeohash4: "",
+      serviceGeohash5: "",
+      sitterLocationActive: false,
+    };
+  }
+
+  return {
+    serviceGeohash4: encodeGeohash(
+      user.serviceLatitude,
+      user.serviceLongitude,
+      4,
+    ),
+    serviceGeohash5: encodeGeohash(
+      user.serviceLatitude,
+      user.serviceLongitude,
+      5,
+    ),
+    sitterLocationActive:
+      user.ownerVerified &&
+      user.accountStatus === "ACTIVE" &&
+      resolveEffectiveIsSitter(user),
+  };
 };
 
 export const resolveEffectivePrimaryRole = (
@@ -561,7 +680,7 @@ export const updateProfileTx = async (
     userId: Id<"users">;
   },
 ): Promise<ProfileView> => {
-  const user = await getUserOrThrow(ctx, params.userId);
+  const user = await getActiveUserOrThrow(ctx, params.userId);
   const name = params.name.trim();
 
   if (name.length === 0) {
@@ -579,12 +698,20 @@ export const updateProfileTx = async (
     const resolved = await resolveUpdatedOwnedMedia(ctx, {
       currentStorageId: user.avatarStorageId,
       currentUrl: user.avatarUrl,
-      options: { allowHttpsUrls: true },
+      options: { allowWeChatAvatarUrls: true },
       ownerId: user._id,
       rawRef: params.avatar,
     });
     avatarStorageId = resolved.storageId;
     avatarUrl = resolved.fallbackUrl;
+  }
+
+  if (
+    avatarStorageId === user.avatarStorageId &&
+    avatarUrl === user.avatarUrl &&
+    name === user.name
+  ) {
+    return await buildProfileView(ctx, user, params.now);
   }
 
   const patch = {
@@ -615,7 +742,7 @@ const normalizeOptionalServiceRadius = (
 
 const buildValidatedSitterFieldsPatch = (params: {
   acceptedCategories: readonly string[] | undefined;
-  fallbackCategories?: readonly ServiceCategory[];
+  fallbackCategories: readonly ServiceCategory[];
   intro: string;
   maxDogWeightKg: number;
   now: number;
@@ -630,9 +757,12 @@ const buildValidatedSitterFieldsPatch = (params: {
   const acceptedCategories =
     params.acceptedCategories !== undefined
       ? normalizeAcceptedCategories(params.acceptedCategories)
-      : params.fallbackCategories !== undefined
-        ? [...params.fallbackCategories]
-        : normalizeAcceptedCategories(undefined);
+      : [...params.fallbackCategories];
+
+  if (!Number.isFinite(params.maxDogWeightKg)) {
+    throw createAppError("VALIDATION_ERROR", "犬重上限必须为有效数字");
+  }
+
   const maxDogWeightKg =
     params.maxDogWeightKg <= 0 ? MAX_WALK_DOG_WEIGHT_KG : params.maxDogWeightKg;
 
@@ -660,18 +790,19 @@ export const updateSitterProfileTx = async (
   ctx: MutationCtx,
   params: {
     acceptedCategories?: string[];
-    intro: string;
+    intro?: string;
     maxDogWeightKg?: number;
     now: number;
     serviceRadiusKm?: number;
     userId: Id<"users">;
   },
 ): Promise<StudentView> => {
-  const user = await getUserOrThrow(ctx, params.userId);
+  const user = await getActiveUserOrThrow(ctx, params.userId);
   const patch = buildValidatedSitterFieldsPatch({
     acceptedCategories: params.acceptedCategories,
-    intro: params.intro,
-    maxDogWeightKg: params.maxDogWeightKg ?? 0,
+    fallbackCategories: effectiveAcceptedCategories(user),
+    intro: params.intro ?? user.intro,
+    maxDogWeightKg: params.maxDogWeightKg ?? user.maxDogWeightKg,
     now: params.now,
     serviceRadiusKm: params.serviceRadiusKm,
   });
@@ -692,7 +823,7 @@ export const registerSitterTx = async (
     userId: Id<"users">;
   },
 ): Promise<SitterRegistrationView> => {
-  const user = await getUserOrThrow(ctx, params.userId);
+  const user = await getActiveUserOrThrow(ctx, params.userId);
   const sitterFields = buildValidatedSitterFieldsPatch({
     acceptedCategories: params.acceptedCategories,
     fallbackCategories: effectiveAcceptedCategories(user),
@@ -703,6 +834,10 @@ export const registerSitterTx = async (
   });
   const patch = {
     ...sitterFields,
+    ...computeSitterLocationIndexFields({
+      ...user,
+      isSitter: true,
+    }),
     isSitter: true,
     primaryRole: "SITTER" as const,
     sitterRegisteredAt: user.sitterRegisteredAt ?? params.now,

@@ -4,7 +4,6 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
 import type {
   EarningRecordView,
-  SettlementStatus,
   StudentEarningsView,
   WithdrawalRecordView,
 } from "./validators";
@@ -20,17 +19,13 @@ import { extractPetName } from "../../orders/model/constants";
 import schema from "../../schema";
 import {
   formatWithdrawalRecordView,
+  formatYuanThreshold,
   getWithdrawalPolicyLimits,
   QUOTA_COUNTED_WITHDRAWAL_STATUSES,
   SEVEN_DAYS_MS,
   WITHDRAWAL_ARRIVAL_TEXT,
 } from "./withdrawalRequests";
 
-const COOLING_SETTLEMENT_STATUSES = [
-  "ELIGIBLE",
-  "FAILED",
-  "NOT_READY",
-] as const satisfies readonly SettlementStatus[];
 const EARNING_PENDING_STATUSES = [
   "DISPUTED",
   "IN_SERVICE",
@@ -45,10 +40,8 @@ const EARNING_RECORD_STATUSES = [
   "PENDING_CONFIRM",
   "SETTLED",
 ] as const satisfies readonly Doc<"orders">["status"][];
-const MAX_COOLING_SETTLEMENTS_SCAN = 200;
 const MAX_EARNING_RECORDS = 100;
-const MAX_ON_HOLD_SETTLEMENTS_SCAN = 100;
-const MAX_RECENT_WITHDRAWALS_SCAN = 100;
+const MAX_RECENT_WITHDRAWALS_VIEW = 20;
 
 export const getStudentEarningsQuery = async (
   ctx: QueryCtx,
@@ -76,7 +69,6 @@ export const getStudentEarningsQuery = async (
     ),
     ["_creationTime"],
   );
-  const coolingCutoff = Math.max(0, params.now - limits.coolingMs);
 
   const [
     pendingSums,
@@ -84,12 +76,10 @@ export const getStudentEarningsQuery = async (
     completedOrderFen,
     settledOrderCount,
     settledOrderFen,
+    eligibleSettlementFen,
     processingSettlementFen,
     settledSettlementFen,
-    onHoldSettlements,
-    coolingBatches,
     recentOrders,
-    withdrawalDocs,
   ] = await Promise.all([
     Promise.all(
       EARNING_PENDING_STATUSES.map(
@@ -112,68 +102,30 @@ export const getStudentEarningsQuery = async (
       namespace: `${params.studentId}:SETTLED`,
     }),
     settlementsBySitterStatusAggregate.sum(ctx, {
+      namespace: `${params.studentId}:ELIGIBLE`,
+    }),
+    settlementsBySitterStatusAggregate.sum(ctx, {
       namespace: `${params.studentId}:PROCESSING`,
     }),
     settlementsBySitterStatusAggregate.sum(ctx, {
       namespace: `${params.studentId}:SETTLED`,
     }),
-    ctx.db
-      .query("settlementRecords")
-      .withIndex("by_sitter_id_and_status_and_eligible_at", (q) =>
-        q.eq("sitterId", params.studentId).eq("status", "ON_HOLD"),
-      )
-      .take(MAX_ON_HOLD_SETTLEMENTS_SCAN),
-    limits.coolingMs > 0
-      ? Promise.all(
-          COOLING_SETTLEMENT_STATUSES.map(
-            async (status) =>
-              await ctx.db
-                .query("settlementRecords")
-                .withIndex("by_sitter_id_and_status_and_eligible_at", (q) =>
-                  q
-                    .eq("sitterId", params.studentId)
-                    .eq("status", status)
-                    .gt("eligibleAt", coolingCutoff),
-                )
-                .take(MAX_COOLING_SETTLEMENTS_SCAN),
-          ),
-        )
-      : Promise.resolve([] as Doc<"settlementRecords">[][]),
     recentOrdersStream.take(MAX_EARNING_RECORDS),
-    ctx.db
-      .query("withdrawalRequests")
-      .withIndex("by_sitter_id", (q) => q.eq("sitterId", params.studentId))
-      .order("desc")
-      .take(MAX_RECENT_WITHDRAWALS_SCAN),
   ]);
-
-  const [onHoldOrdersById, tasksById] = await Promise.all([
-    batchGetById(
-      ctx.db,
-      "orders",
-      onHoldSettlements.map((settlement) => settlement.orderId),
-    ),
-    batchGetById(
-      ctx.db,
-      "tasks",
-      recentOrders.map((order) => order.taskId),
-    ),
-  ]);
-
-  let completedOnHoldFen = 0;
-
-  for (const settlement of onHoldSettlements) {
-    const order = onHoldOrdersById.get(settlement.orderId);
-
-    if (order !== undefined && order.status === "COMPLETED") {
-      completedOnHoldFen += order.studentFen;
-    }
-  }
 
   let coolingFen = 0;
 
-  for (const batch of coolingBatches) {
-    for (const settlement of batch) {
+  if (limits.coolingMs > 0) {
+    const coolingCutoff = Math.max(-1, params.now - limits.coolingMs);
+
+    for await (const settlement of ctx.db
+      .query("settlementRecords")
+      .withIndex("by_sitter_id_and_status_and_eligible_at", (q) =>
+        q
+          .eq("sitterId", params.studentId)
+          .eq("status", "ELIGIBLE")
+          .gt("eligibleAt", coolingCutoff),
+      )) {
       if (
         settlement.withdrawalId === null &&
         settlement.eligibleAt !== null &&
@@ -184,24 +136,30 @@ export const getStudentEarningsQuery = async (
     }
   }
 
+  const tasksById = await batchGetById(
+    ctx.db,
+    "tasks",
+    recentOrders.map((order) => order.taskId),
+  );
+
   const pendingOrderFen = pendingSums.reduce((acc, value) => acc + value, 0);
   const completedOrders = completedOrderCount + settledOrderCount;
   const totalFen = pendingOrderFen + completedOrderFen + settledOrderFen;
-  const pendingFen = pendingOrderFen + completedOnHoldFen;
   const withdrawingFen = processingSettlementFen;
   const settledCompletedFen = Math.max(
     0,
     settledSettlementFen - settledOrderFen,
   );
   const withdrawnFen = settledOrderFen + settledCompletedFen;
-  const availableFen = Math.max(
+  const unreleasedCompletedFen = Math.max(
     0,
     completedOrderFen -
-      completedOnHoldFen -
+      eligibleSettlementFen -
       withdrawingFen -
-      settledCompletedFen -
-      coolingFen,
+      settledCompletedFen,
   );
+  const pendingFen = pendingOrderFen + unreleasedCompletedFen;
+  const availableFen = Math.max(0, eligibleSettlementFen - coolingFen);
 
   const records: EarningRecordView[] = recentOrders.map((order) => {
     const task = tasksById.get(order.taskId);
@@ -225,16 +183,28 @@ export const getStudentEarningsQuery = async (
   let weeklyUsed = 0;
   const recentWithdrawals: WithdrawalRecordView[] = [];
 
-  for (const withdrawal of withdrawalDocs) {
-    if (recentWithdrawals.length < 20) {
+  for await (const withdrawal of ctx.db
+    .query("withdrawalRequests")
+    .withIndex("by_sitter_id", (q) => q.eq("sitterId", params.studentId))
+    .order("desc")) {
+    const withinWeek = withdrawal._creationTime >= weekAgo;
+
+    if (recentWithdrawals.length < MAX_RECENT_WITHDRAWALS_VIEW) {
       recentWithdrawals.push(formatWithdrawalRecordView(withdrawal));
     }
 
     if (
-      withdrawal._creationTime >= weekAgo &&
+      withinWeek &&
       QUOTA_COUNTED_WITHDRAWAL_STATUSES.has(withdrawal.status)
     ) {
       weeklyUsed += 1;
+    }
+
+    if (
+      recentWithdrawals.length >= MAX_RECENT_WITHDRAWALS_VIEW &&
+      !withinWeek
+    ) {
+      break;
     }
   }
 
@@ -248,7 +218,7 @@ export const getStudentEarningsQuery = async (
       coolingHours: limits.coolingHours,
       maxDailyFen: limits.maxDailyFen,
       minAmountFen: limits.minFen,
-      scheduleText: `验收后 ${String(Math.max(limits.coolingHours, 24))} 小时冷静期自动解冻 · 满 ¥${String(Math.floor(limits.minFen / 100))} 即可申请提现（每周限 ${String(limits.weeklyLimit)} 次），审核通过后在微信内确认收款实时到账`,
+      scheduleText: `验收后 ${String(limits.coolingHours)} 小时冷静期自动解冻 · 满 ¥${formatYuanThreshold(limits.minFen)} 即可申请提现（每周限 ${String(limits.weeklyLimit)} 次），审核通过后在微信内确认收款实时到账`,
       weeklyFreeLimit: limits.weeklyLimit,
       weeklyUsed,
     },

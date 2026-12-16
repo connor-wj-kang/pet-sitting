@@ -317,4 +317,113 @@ describe("home domain", () => {
       "NOT_FOUND",
     );
   });
+
+  test("buckets HTTP now to 60s, caps active tasks to 20, and omits activeTrack when home or sitter coordinates are unavailable", async () => {
+    const baseMinuteMs = Date.UTC(2026, 11, 10, 2, 5, 0);
+    vi.setSystemTime(baseMinuteMs + 42_500);
+    const t = createTestConvex();
+    const http = createTestHttpClient(t);
+
+    const owner = await createTestUserSession(t, {
+      now: baseMinuteMs,
+      user: { name: "限流首页主人", ownerVerified: true },
+    });
+    const sitterNoLoc = await createTestUserSession(t, {
+      now: baseMinuteMs,
+      user: {
+        isSitter: true,
+        name: "无定位宠护师",
+        ownerVerified: true,
+        serviceLatitude: null,
+        serviceLongitude: null,
+      },
+    });
+
+    const trackedTaskId = await t.run(async (rawCtx) => {
+      const ctx = triggers.wrapDB(rawCtx);
+      let activeTaskId: null | string = null;
+
+      for (let idx = 0; idx < 22; idx += 1) {
+        const taskId = await ctx.db.insert(
+          "tasks",
+          makeTaskDoc(owner.userId, {
+            bidDeadlineAt: baseMinuteMs + 3_600_000,
+            community: `社区${String(idx)}`,
+            latitude: idx === 21 ? 0 : 39.99,
+            longitude: idx === 21 ? 0 : 116.31,
+            serviceDate: "2026-12-11",
+            startAt: baseMinuteMs + 86_400_000,
+            status: idx === 21 ? "IN_SERVICE" : "BIDDING",
+          }),
+        );
+
+        if (idx === 21) {
+          activeTaskId = taskId;
+          const bidId = await ctx.db.insert("bids", {
+            message: "已接单",
+            priceFen: 8000,
+            revision: 0,
+            status: "WON",
+            studentId: sitterNoLoc.userId,
+            taskId,
+            updatedAt: baseMinuteMs,
+          });
+          const orderId = await ctx.db.insert(
+            "orders",
+            makeOrderDoc(taskId, owner.userId, sitterNoLoc.userId, {
+              bidId,
+              checkInAt: baseMinuteMs,
+              status: "IN_SERVICE",
+            }),
+          );
+          await ctx.db.patch("tasks", taskId, { orderId, winnerBidId: bidId });
+        }
+      }
+
+      return activeTaskId;
+    });
+
+    const resp = await http.get("/v1/owner/home", { token: owner.token });
+    expect(resp.status).toBe(200);
+    const data = (
+      resp.json as {
+        data: {
+          activeTrack?: {
+            checkedInAt?: string;
+            homeLatitude: number;
+            sitterLatitude: number;
+          };
+          tasks: { remainingSec: number }[];
+        };
+      }
+    ).data;
+
+    expect(data.tasks).toHaveLength(20);
+    expect(data.tasks[0]?.remainingSec).toBe(3600);
+    expect(data.activeTrack).toBeUndefined();
+
+    await t.run(async (rawCtx) => {
+      const ctx = triggers.wrapDB(rawCtx);
+      const normalizedTaskId =
+        trackedTaskId !== null
+          ? ctx.db.normalizeId("tasks", trackedTaskId)
+          : null;
+
+      if (normalizedTaskId !== null) {
+        await ctx.db.patch("tasks", normalizedTaskId, {
+          latitude: 39.991,
+          longitude: 116.305,
+        });
+      }
+    });
+
+    const missingSitterResp = await http.get("/v1/owner/home", {
+      token: owner.token,
+    });
+    expect(missingSitterResp.status).toBe(200);
+    expect(
+      (missingSitterResp.json as { data: { activeTrack?: unknown } }).data
+        .activeTrack,
+    ).toBeUndefined();
+  });
 });

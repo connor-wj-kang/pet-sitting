@@ -135,7 +135,7 @@ verificationsHttp.post(
     const body = await parseJsonBody(c, submitIdentityVerificationSchema);
     const meta = getClientMetadata(c);
     const now = Date.now();
-    const validated = await c.env.runQuery(
+    const validated = await c.env.runMutation(
       internal.verifications.ops.validateIdentityRequest,
       {
         consent: body.consent,
@@ -202,6 +202,25 @@ verificationsHttp.post(
         userId: user._id,
       },
     );
+
+    if (session.status === "VERIFIED") {
+      return okData(
+        c,
+        {
+          passed: true,
+          pending: false,
+          reason: "",
+          similarity: 0,
+          verification: session.verification,
+        },
+        200,
+      );
+    }
+
+    if (session.status !== "PENDING") {
+      throw createAppError("CONFLICT", "该实名核验会话已结束");
+    }
+
     const result = await getTencentFaceIdDetectResult({
       bizToken: session.bizToken,
       config,

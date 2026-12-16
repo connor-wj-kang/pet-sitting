@@ -20,17 +20,22 @@ import { recordAuditLog } from "../../lib/audit";
 import { batchGetById } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { isValidChinaIdNumber, maskIdNumber, maskName } from "../../lib/pii";
-import { decryptPii, getConfiguredPiiKeySet } from "../../lib/piiCrypto";
+import {
+  computePiiLookupHash,
+  decryptPii,
+  encryptPiiValue,
+  getConfiguredPiiKeySet,
+  requireConfiguredPiiKeySet,
+} from "../../lib/piiCrypto";
+import { sanitizeFaceIdProviderResultJson } from "../../lib/tencentFaceId";
 import { charLength, truncateChars } from "../../lib/text";
 import { SHANGHAI_OFFSET_MS, toIsoString } from "../../lib/time";
 import schema from "../../schema";
 import {
   computeSitterLocationIndexFields,
-  getUserOrThrow,
+  getActiveUserOrThrow,
 } from "../../users/model";
 import {
-  computePiiLookupHash,
-  encryptIfConfigured,
   MAX_REAL_NAME_CHARS,
   MAX_REJECT_REASON_LENGTH,
   MIN_REAL_NAME_CHARS,
@@ -70,11 +75,49 @@ type IdentityVerificationFilters = {
 
 type IdentityVerificationStatus = Doc<"identityVerifications">["status"];
 
+export const FACEID_SESSION_TTL_MS = 30 * 60 * 1000;
+
 const MAX_CLIENT_IP_CHARS = 64;
 const MAX_PROVIDER_RESULT_CHARS = 4000;
 const MAX_USER_AGENT_CHARS = 300;
 const PII_SCOPE_IDENTITY_ID = "identity_verifications.id_number";
 const PII_SCOPE_IDENTITY_NAME = "identity_verifications.real_name";
+
+const isExpiredPendingFaceIdSession = (
+  doc: Pick<
+    Doc<"identityVerifications">,
+    "provider" | "status" | "submittedAt"
+  >,
+  now: number,
+): boolean => {
+  return (
+    doc.status === "PENDING" &&
+    doc.provider === "TENCENT_FACEID" &&
+    now - doc.submittedAt >= FACEID_SESSION_TTL_MS
+  );
+};
+
+const assertIdNumberHashAvailableForApproval = async (
+  ctx: MutationCtx,
+  params: {
+    idNumberHash: string | undefined;
+    userId: Id<"users">;
+  },
+): Promise<void> => {
+  if (params.idNumberHash === undefined || params.idNumberHash.length === 0) {
+    return;
+  }
+
+  const targetHash = params.idNumberHash;
+
+  for await (const doc of ctx.db
+    .query("identityVerifications")
+    .withIndex("by_id_number_hash", (q) => q.eq("idNumberHash", targetHash))) {
+    if (doc.userId !== params.userId && doc.status === "VERIFIED") {
+      throw createAppError("CONFLICT", "该身份证件号码已被其他账号实名认证");
+    }
+  }
+};
 
 const normalizeAndValidateChinaId = (raw: string): string => {
   const normalized = raw.trim().replaceAll(" ", "").toUpperCase();
@@ -138,11 +181,9 @@ export const getIdentityVerificationOrThrow = async (
   return existing;
 };
 
-export const getIdentityVerificationPiiOrThrow = async (
-  ctx: MutationCtx | QueryCtx,
-  id: Id<"identityVerifications">,
+const decryptIdentityVerificationPii = async (
+  existing: Doc<"identityVerifications">,
 ): Promise<IdentityPii> => {
-  const existing = await getIdentityVerificationOrThrow(ctx, id);
   const keySet = await getConfiguredPiiKeySet();
   const [realName, idNumber] = await Promise.all([
     decryptPii(PII_SCOPE_IDENTITY_NAME, existing.realName, keySet),
@@ -232,10 +273,20 @@ export const revealIdentityVerificationPiiTx = async (
   ctx: MutationCtx,
   params: {
     actor: string;
+    actorRole: Doc<"adminAccounts">["role"];
     id: Id<"identityVerifications">;
   },
 ): Promise<IdentityPii> => {
-  const pii = await getIdentityVerificationPiiOrThrow(ctx, params.id);
+  const existing = await getIdentityVerificationOrThrow(ctx, params.id);
+
+  if (params.actorRole !== "SUPER_ADMIN" && existing.status !== "PENDING") {
+    throw createAppError(
+      "FORBIDDEN",
+      "仅超级管理员可查看已归档记录的完整隐私信息",
+    );
+  }
+
+  const pii = await decryptIdentityVerificationPii(existing);
 
   await recordAuditLog(ctx, {
     action: "IDENTITY_PII_VIEWED",
@@ -261,6 +312,15 @@ export const approveIdentityVerificationTx = async (
   if (existing.status !== "PENDING") {
     throw createAppError("CONFLICT", "该实名认证申请已处理");
   }
+
+  if (existing.provider !== "MANUAL_REVIEW") {
+    throw createAppError("CONFLICT", "仅人工核验申请支持后台人工通过");
+  }
+
+  await assertIdNumberHashAvailableForApproval(ctx, {
+    idNumberHash: existing.idNumberHash,
+    userId: existing.userId,
+  });
 
   const user = await ctx.db.get("users", existing.userId);
 
@@ -370,7 +430,7 @@ const buildIdentityVerificationView = async (
   ]);
 
   return {
-    bizToken: doc.bizToken,
+    bizToken: doc.bizToken ?? "",
     faceVerifyUrl: doc.faceVerifyUrl,
     id: doc._id,
     idNumberMasked: doc.idNumberMask,
@@ -436,7 +496,7 @@ export const validateIdentityRequestTx = async (
   realName: string;
   userName: string;
 }> => {
-  const user = await getUserOrThrow(ctx, params.userId);
+  const user = await getActiveUserOrThrow(ctx, params.userId);
 
   const realName = params.realName.trim();
   const nameLen = charLength(realName);
@@ -473,17 +533,20 @@ export const validateIdentityRequestTx = async (
     }
 
     if (latest.status === "PENDING") {
-      if (!params.allowReplacePendingFaceId) {
-        throw createAppError("CONFLICT", "实名资料正在审核，请勿重复提交");
-      }
-
       if (latest.provider === "MANUAL_REVIEW") {
         throw createAppError("CONFLICT", "实名资料正在人工审核，请勿重复提交");
+      }
+
+      if (
+        !params.allowReplacePendingFaceId &&
+        !isExpiredPendingFaceIdSession(latest, params.now)
+      ) {
+        throw createAppError("CONFLICT", "实名资料正在审核，请勿重复提交");
       }
     }
   }
 
-  const keySet = await getConfiguredPiiKeySet();
+  const keySet = await requireConfiguredPiiKeySet();
   const idNumberHash = await computePiiLookupHash(
     PII_SCOPE_IDENTITY_ID,
     idNumber,
@@ -495,9 +558,14 @@ export const validateIdentityRequestTx = async (
     .withIndex("by_id_number_hash", (q) =>
       q.eq("idNumberHash", idNumberHash),
     )) {
+    if (doc.userId === params.userId) {
+      continue;
+    }
+
     if (
-      doc.userId !== params.userId &&
-      (doc.status === "PENDING" || doc.status === "VERIFIED")
+      doc.status === "VERIFIED" ||
+      (doc.status === "PENDING" &&
+        !isExpiredPendingFaceIdSession(doc, params.now))
     ) {
       throw createAppError("CONFLICT", "该身份证件号码已被其他账号使用");
     }
@@ -526,45 +594,52 @@ const createIdentityVerificationRecordTx = async (
     userId: params.userId,
   });
 
-  let bizToken = "";
+  let bizToken: string | undefined;
   let faceVerifyUrl = "";
 
   if (params.provider === "TENCENT_FACEID") {
-    bizToken = params.bizToken.trim();
+    const trimmedToken = params.bizToken.trim();
 
-    if (bizToken.length === 0) {
+    if (trimmedToken.length === 0) {
       throw createAppError("VALIDATION_ERROR", "缺少人脸核身会话标识");
     }
 
+    bizToken = trimmedToken;
     faceVerifyUrl = params.verifyUrl.trim();
+  }
 
-    for await (const existing of ctx.db
-      .query("identityVerifications")
-      .withIndex("by_user_id", (q) => q.eq("userId", params.userId))) {
-      if (
-        existing.status === "PENDING" &&
-        existing.provider === "TENCENT_FACEID"
-      ) {
-        await ctx.db.patch("identityVerifications", existing._id, {
-          reviewedAt: params.now,
-          reviewedBy: "TENCENT_FACEID",
-          reviewNote: "已重新发起人脸核身",
-          status: "REJECTED",
-          updatedAt: params.now,
-        });
-      }
+  for await (const existing of ctx.db
+    .query("identityVerifications")
+    .withIndex("by_user_id", (q) => q.eq("userId", params.userId))) {
+    if (
+      existing.status !== "PENDING" ||
+      existing.provider !== "TENCENT_FACEID"
+    ) {
+      continue;
+    }
+
+    const expired = isExpiredPendingFaceIdSession(existing, params.now);
+
+    if (isFaceId || expired) {
+      await ctx.db.patch("identityVerifications", existing._id, {
+        reviewedAt: params.now,
+        reviewedBy: "TENCENT_FACEID",
+        reviewNote: expired ? "人脸核身会话已超时" : "已重新发起人脸核身",
+        status: "REJECTED",
+        updatedAt: params.now,
+      });
     }
   }
 
-  const keySet = await getConfiguredPiiKeySet();
+  const keySet = await requireConfiguredPiiKeySet();
   const [encryptedName, encryptedId, consentHash] = await Promise.all([
-    encryptIfConfigured(PII_SCOPE_IDENTITY_NAME, validated.realName, keySet),
-    encryptIfConfigured(PII_SCOPE_IDENTITY_ID, validated.idNumber, keySet),
+    encryptPiiValue(PII_SCOPE_IDENTITY_NAME, validated.realName, keySet),
+    encryptPiiValue(PII_SCOPE_IDENTITY_ID, validated.idNumber, keySet),
     getIdentityConsentHash(),
   ]);
 
   const record = {
-    bizToken,
+    ...(bizToken !== undefined ? { bizToken } : {}),
     clientIp: truncateChars(params.clientIp.trim(), MAX_CLIENT_IP_CHARS),
     consentHash,
     consentVersion: IDENTITY_CONSENT_VERSION,
@@ -649,11 +724,15 @@ const assertOwnedFaceIdSession = async (
 ): Promise<Doc<"identityVerifications">> => {
   const trimmedToken = params.bizToken.trim();
 
+  if (trimmedToken.length === 0) {
+    throw createAppError("VALIDATION_ERROR", "缺少人脸核身会话标识");
+  }
+
   for await (const doc of ctx.db
     .query("identityVerifications")
     .withIndex("by_biz_token", (q) => q.eq("bizToken", trimmedToken))
     .order("desc")) {
-    if (doc.userId === params.userId) {
+    if (doc.userId === params.userId && doc.provider === "TENCENT_FACEID") {
       return doc;
     }
   }
@@ -680,9 +759,13 @@ export const resolveOwnedFaceIdSessionForUser = async (
       .withIndex("by_user_id", (q) => q.eq("userId", params.userId))
       .order("desc")
       .first();
-    const latestToken = latest?.bizToken.trim() ?? "";
+    const latestToken = (latest?.bizToken ?? "").trim();
 
-    if (latest === null || latestToken.length === 0) {
+    if (
+      latest === null ||
+      latest.provider !== "TENCENT_FACEID" ||
+      latestToken.length === 0
+    ) {
       throw createAppError("VALIDATION_ERROR", "缺少人脸核身会话标识");
     }
 
@@ -716,28 +799,35 @@ export const completeFaceIdVerificationTx = async (
     userId: Id<"users">;
   },
 ): Promise<IdentityVerificationView> => {
+  const user = await getActiveUserOrThrow(ctx, params.userId);
   const matched = await assertOwnedFaceIdSession(ctx, {
     bizToken: params.bizToken,
     userId: params.userId,
   });
 
   if (matched.status === "VERIFIED") {
-    return await buildIdentityVerificationView(ctx, matched);
+    return await buildIdentityVerificationView(ctx, matched, {
+      knownUserName: user.name,
+    });
   }
 
   if (matched.status !== "PENDING") {
     throw createAppError("CONFLICT", "该实名核验会话已结束");
   }
 
-  const truncatedRaw = truncateChars(
-    params.rawResult,
+  const sanitizedRaw = truncateChars(
+    sanitizeFaceIdProviderResultJson(params.rawResult),
     MAX_PROVIDER_RESULT_CHARS,
   );
 
   if (params.passed) {
-    const user = await getUserOrThrow(ctx, params.userId);
+    await assertIdNumberHashAvailableForApproval(ctx, {
+      idNumberHash: matched.idNumberHash,
+      userId: params.userId,
+    });
+
     const patch = {
-      providerResultJson: truncatedRaw,
+      providerResultJson: sanitizedRaw,
       reviewedAt: params.now,
       reviewedBy: matched.provider,
       reviewNote: "",
@@ -770,7 +860,7 @@ export const completeFaceIdVerificationTx = async (
   const note =
     trimmedReason.length > 0 ? trimmedReason : "人脸核身未通过，请重试";
   const patch = {
-    providerResultJson: truncatedRaw,
+    providerResultJson: sanitizedRaw,
     reviewedAt: params.now,
     reviewedBy: matched.provider,
     reviewNote: note,
@@ -780,7 +870,11 @@ export const completeFaceIdVerificationTx = async (
 
   await ctx.db.patch("identityVerifications", matched._id, patch);
 
-  return await buildIdentityVerificationView(ctx, { ...matched, ...patch });
+  return await buildIdentityVerificationView(
+    ctx,
+    { ...matched, ...patch },
+    { knownUserName: user.name },
+  );
 };
 
 export const getVerifiedIdentityRealNameForUser = async (

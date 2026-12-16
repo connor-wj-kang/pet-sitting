@@ -4,6 +4,7 @@ import { internal } from "../_generated/api";
 import {
   createDomainRouter,
   okData,
+  parseContentLengthHeader,
   parseJsonBody,
   parseLimitQuery,
   requireUserMiddleware,
@@ -11,7 +12,7 @@ import {
 
 const DEFAULT_FEED_LIMIT = 20;
 const MAX_FEED_LIMIT = 50;
-const MAX_CALLBACK_BODY_BYTES = 1024 * 1024;
+const MAX_CALLBACK_BODY_BYTES = 64 * 1024;
 const TEXT_ENCODER = new TextEncoder();
 
 const createPostBodySchema = z
@@ -116,24 +117,6 @@ communityHttp.post("/community/posts", requireUserMiddleware, async (c) => {
     visibility: body.visibility ?? undefined,
   });
 
-  if (created.needsMachineReview) {
-    try {
-      const reviewed = await c.env.runAction(
-        internal.community.actions.runMachineReview,
-        {
-          openId: user.openId,
-          postId: created.post.id,
-        },
-      );
-
-      return okData(c, reviewed ?? created.post, 201);
-    } catch (error) {
-      console.error("Run WeChat machine review failed:", error);
-
-      return okData(c, created.post, 201);
-    }
-  }
-
   return okData(c, created.post, 201);
 });
 
@@ -152,6 +135,14 @@ communityHttp.get("/wechat/content-security/notify", async (c) => {
 });
 
 communityHttp.post("/wechat/content-security/notify", async (c) => {
+  const contentLength = parseContentLengthHeader(
+    c.req.header("content-length"),
+  );
+
+  if (contentLength !== null && contentLength > MAX_CALLBACK_BODY_BYTES) {
+    return c.text("fail", 400);
+  }
+
   const rawBody = await c.req.text();
 
   if (TEXT_ENCODER.encode(rawBody).byteLength > MAX_CALLBACK_BODY_BYTES) {

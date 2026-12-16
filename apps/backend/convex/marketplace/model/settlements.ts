@@ -8,7 +8,8 @@ import { recordAuditLog } from "../../lib/audit";
 import { batchGetById, clampInt } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { normalizeTrimmed } from "../../lib/text";
-import { hasOpenDisputeForOrder } from "./disputes";
+import { hasActiveRefundTx } from "../../payments/model/refunds";
+import { hasOpenDisputeForOrder } from "./disputeChecks";
 import {
   assertSettlementAccountingInvariants,
   validateOptionalNote,
@@ -67,6 +68,39 @@ export const hydrateSettlement = async (
   };
 };
 
+export const hydrateSettlements = async (
+  ctx: MutationCtx | QueryCtx,
+  records: readonly Doc<"settlementRecords">[],
+): Promise<Infer<typeof adminSettlementItemValidator>[]> => {
+  if (records.length === 0) {
+    return [];
+  }
+
+  const uniqueOrderIds = [...new Set(records.map((record) => record.orderId))];
+  const [sittersById, ordersById, disputeEntries] = await Promise.all([
+    batchGetById(
+      ctx.db,
+      "users",
+      records.map((record) => record.sitterId),
+    ),
+    batchGetById(ctx.db, "orders", uniqueOrderIds),
+    Promise.all(
+      uniqueOrderIds.map(
+        async (orderId) =>
+          [orderId, await hasOpenDisputeForOrder(ctx, orderId)] as const,
+      ),
+    ),
+  ]);
+  const openDisputeByOrderId = new Map(disputeEntries);
+
+  return records.map((record) => ({
+    ...record,
+    hasOpenDispute: openDisputeByOrderId.get(record.orderId) ?? false,
+    orderStatus: ordersById.get(record.orderId)?.status ?? null,
+    sitterName: sittersById.get(record.sitterId)?.name ?? "",
+  }));
+};
+
 export const settleRecordTx = async (
   ctx: MutationCtx,
   params: {
@@ -102,8 +136,32 @@ export const settleRecordTx = async (
     );
   }
 
-  if (await hasOpenDisputeForOrder(ctx, record.orderId)) {
+  if (record.withdrawalId !== null) {
+    throw createAppError(
+      "CONFLICT",
+      "该结算单已关联提现申请，无法手动放款结算",
+    );
+  }
+
+  const [order, hasOpenDispute, hasActiveRefund] = await Promise.all([
+    ctx.db.get("orders", record.orderId),
+    hasOpenDisputeForOrder(ctx, record.orderId),
+    hasActiveRefundTx(ctx, record.orderId),
+  ]);
+
+  if (order === null || order.status !== "COMPLETED") {
+    throw createAppError("CONFLICT", "仅已完成验收的订单可手动放款结算");
+  }
+
+  if (hasOpenDispute) {
     throw createAppError("CONFLICT", "订单存在未结案争议，无法放款结算");
+  }
+
+  if (hasActiveRefund) {
+    throw createAppError(
+      "CONFLICT",
+      "订单存在处理中或已完成退款，无法放款结算",
+    );
   }
 
   assertSettlementAccountingInvariants(record);
@@ -222,116 +280,151 @@ export const createFrozenSettlementTx = async (
 export const markSettlementEligibleTx = async (
   ctx: MutationCtx,
   params: {
+    allowFromOnHold?: boolean;
     now: number;
     orderId: Id<"orders">;
     sitterId: Id<"users">;
   },
 ): Promise<Doc<"settlementRecords">> => {
   const openDispute = await hasOpenDisputeForOrder(ctx, params.orderId);
-  let record = await ctx.db
+  const existingRecords: Doc<"settlementRecords">[] = [];
+
+  for await (const settlement of ctx.db
     .query("settlementRecords")
-    .withIndex("by_order_id", (q) => q.eq("orderId", params.orderId))
-    .first();
-
-  if (openDispute) {
-    if (record === null) {
-      record = await createFrozenSettlementTx(ctx, {
-        now: params.now,
-        orderId: params.orderId,
-      });
-    }
-
-    if (record.status === "NOT_READY" || record.status === "ELIGIBLE") {
-      const holdPatch = {
-        holdReason: "存在未决争议，冻结结算",
-        status: "ON_HOLD" as const,
-        updatedAt: params.now,
-      };
-
-      await ctx.db.patch("settlementRecords", record._id, holdPatch);
-
-      return {
-        ...record,
-        ...holdPatch,
-      };
-    }
-
-    return record;
+    .withIndex("by_order_id", (q) => q.eq("orderId", params.orderId))) {
+    existingRecords.push(settlement);
   }
 
-  if (record === null) {
-    record = await createFrozenSettlementTx(ctx, {
+  const firstExisting = existingRecords[0];
+  let primaryRecord: Doc<"settlementRecords">;
+  let records: Doc<"settlementRecords">[];
+
+  if (firstExisting !== undefined) {
+    primaryRecord = firstExisting;
+    records = existingRecords;
+  } else {
+    primaryRecord = await createFrozenSettlementTx(ctx, {
       now: params.now,
       orderId: params.orderId,
     });
+    records = [primaryRecord];
   }
 
-  if (record.status !== "NOT_READY") {
-    return record;
+  if (openDispute) {
+    let heldRecord: Doc<"settlementRecords"> | null = null;
+
+    for (const record of records) {
+      if (record.status === "NOT_READY" || record.status === "ELIGIBLE") {
+        const holdPatch = {
+          holdReason: "存在未决争议，冻结结算",
+          status: "ON_HOLD" as const,
+          updatedAt: params.now,
+        };
+
+        await ctx.db.patch("settlementRecords", record._id, holdPatch);
+
+        if (heldRecord === null) {
+          heldRecord = {
+            ...record,
+            ...holdPatch,
+          };
+        }
+      }
+    }
+
+    return heldRecord ?? primaryRecord;
   }
 
-  const eligiblePatch = {
-    eligibleAt: record.eligibleAt ?? params.now,
-    holdReason: "",
-    status: "ELIGIBLE" as const,
-    updatedAt: params.now,
-  };
+  let releasedRecord: Doc<"settlementRecords"> | null = null;
+  let earlyBirdCredited = false;
 
-  await ctx.db.patch("settlementRecords", record._id, eligiblePatch);
+  for (const record of records) {
+    const canRelease =
+      record.status === "NOT_READY" ||
+      (params.allowFromOnHold === true && record.status === "ON_HOLD");
 
-  if (record.earlyBirdApplied) {
-    const sitter = await ctx.db.get("users", params.sitterId);
+    if (!canRelease) {
+      continue;
+    }
 
-    if (
-      sitter !== null &&
-      sitter.earlyBird &&
-      sitter.earlyBirdUsed < sitter.earlyBirdQuota
-    ) {
-      await ctx.db.patch("users", sitter._id, {
-        earlyBirdUsed: sitter.earlyBirdUsed + 1,
-        updatedAt: params.now,
-      });
+    const wasAlreadyEligible = record.eligibleAt !== null;
+    const eligiblePatch = {
+      eligibleAt: record.eligibleAt ?? params.now,
+      holdReason: "",
+      status: "ELIGIBLE" as const,
+      updatedAt: params.now,
+    };
+
+    await ctx.db.patch("settlementRecords", record._id, eligiblePatch);
+
+    if (releasedRecord === null) {
+      releasedRecord = {
+        ...record,
+        ...eligiblePatch,
+      };
+    }
+
+    if (record.earlyBirdApplied && !wasAlreadyEligible && !earlyBirdCredited) {
+      const sitter = await ctx.db.get("users", params.sitterId);
+
+      if (
+        sitter !== null &&
+        sitter.earlyBird &&
+        sitter.earlyBirdUsed < sitter.earlyBirdQuota
+      ) {
+        await ctx.db.patch("users", sitter._id, {
+          earlyBirdUsed: sitter.earlyBirdUsed + 1,
+          updatedAt: params.now,
+        });
+      }
+
+      earlyBirdCredited = true;
     }
   }
 
-  return {
-    ...record,
-    ...eligiblePatch,
-  };
+  primaryRecord = releasedRecord ?? primaryRecord;
+
+  return primaryRecord;
 };
 
 export const releaseEligibleSettlementsTx = async (
   ctx: MutationCtx,
   params: {
     batchSize: number;
+    cursor?: null | string;
     now: number;
   },
 ): Promise<{
   checked: number;
+  continueCursor: string;
   held: number;
+  isDone: boolean;
   released: number;
 }> => {
   const clampedBatch = clampInt(params.batchSize, {
     defaultValue: 50,
-    max: 100,
+    max: 200,
     min: 1,
   });
-  const candidates = await ctx.db
+  const page = await ctx.db
     .query("settlementRecords")
     .withIndex("by_status", (q) => q.eq("status", "NOT_READY"))
     .order("asc")
-    .take(clampedBatch);
+    .paginate({
+      cursor: params.cursor ?? null,
+      numItems: clampedBatch,
+    });
   const ordersById = await batchGetById(
     ctx.db,
     "orders",
-    candidates.map((record) => record.orderId),
+    page.page.map((record) => record.orderId),
   );
 
   let checked = 0;
   let held = 0;
   let released = 0;
 
-  for (const record of candidates) {
+  for (const record of page.page) {
     checked += 1;
 
     const order = ordersById.get(record.orderId);
@@ -355,7 +448,9 @@ export const releaseEligibleSettlementsTx = async (
 
   return {
     checked,
+    continueCursor: page.continueCursor,
     held,
+    isDone: page.isDone,
     released,
   };
 };

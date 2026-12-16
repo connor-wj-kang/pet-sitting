@@ -11,10 +11,12 @@ import type {
 
 import { env } from "../../_generated/server";
 import { recordAuditLog } from "../../lib/audit";
+import { batchGetById } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { normalizeTrimmed, truncateChars } from "../../lib/text";
 import { toIsoString, toNullableIsoString } from "../../lib/time";
-import { hasOpenDisputeForOrder } from "./disputes";
+import { getActiveUserOrThrow } from "../../users/model/profile";
+import { hasOpenDisputeForOrder } from "./disputeChecks";
 import {
   assertSettlementAccountingInvariants,
   MAX_NOTE_CHARS,
@@ -26,8 +28,10 @@ const DEFAULT_WITHDRAWAL_MAX_DAILY_FEN = 500_000;
 const DEFAULT_WITHDRAWAL_MIN_FEN = 5000;
 const DEFAULT_WITHDRAWAL_WEEKLY_LIMIT = 2;
 const HOUR_MS = 60 * 60 * 1000;
+const MAX_WITHDRAWAL_SETTLEMENT_SCAN = 200;
 const ONE_DAY_MS = 24 * HOUR_MS;
 
+export const MAX_SETTLEMENTS_PER_WITHDRAWAL = 30;
 export const QUOTA_COUNTED_WITHDRAWAL_STATUSES = new Set<WithdrawalStatus>([
   "PAID",
   "PENDING",
@@ -37,6 +41,10 @@ export const QUOTA_COUNTED_WITHDRAWAL_STATUSES = new Set<WithdrawalStatus>([
 export const SEVEN_DAYS_MS = 7 * ONE_DAY_MS;
 export const WITHDRAWAL_ARRIVAL_TEXT =
   "审核通过后在微信内确认收款，实时到账零钱（0 手续费）";
+
+export const formatYuanThreshold = (fen: number): string => {
+  return fen % 100 === 0 ? String(fen / 100) : (fen / 100).toFixed(2);
+};
 
 const parseEnvInt = (raw: string | undefined, fallback: number): number => {
   const trimmed = (raw ?? "").trim();
@@ -94,6 +102,27 @@ export const hydrateWithdrawal = async (
     settlementCount: withdrawal.settlementIds.length,
     sitterName: sitter?.name ?? "",
   };
+};
+
+export const hydrateWithdrawals = async (
+  ctx: MutationCtx | QueryCtx,
+  withdrawals: readonly Doc<"withdrawalRequests">[],
+): Promise<Infer<typeof adminWithdrawalItemValidator>[]> => {
+  if (withdrawals.length === 0) {
+    return [];
+  }
+
+  const sittersById = await batchGetById(
+    ctx.db,
+    "users",
+    withdrawals.map((withdrawal) => withdrawal.sitterId),
+  );
+
+  return withdrawals.map((withdrawal) => ({
+    ...withdrawal,
+    settlementCount: withdrawal.settlementIds.length,
+    sitterName: sittersById.get(withdrawal.sitterId)?.name ?? "",
+  }));
 };
 
 export const releaseWithdrawalSettlementsTx = async (
@@ -216,11 +245,7 @@ export const requestWithdrawalTx = async (
     sitterId: Id<"users">;
   },
 ): Promise<WithdrawalRecordView> => {
-  const user = await ctx.db.get("users", params.sitterId);
-
-  if (user === null) {
-    throw createAppError("NOT_FOUND", "用户不存在");
-  }
+  const user = await getActiveUserOrThrow(ctx, params.sitterId);
 
   if (!user.ownerVerified) {
     throw createAppError("FORBIDDEN", "请先完成实名认证后再申请提现");
@@ -257,7 +282,9 @@ export const requestWithdrawalTx = async (
   }
 
   const cutoff = params.now - limits.coolingMs;
-  const claimable: Doc<"settlementRecords">[] = [];
+  let totalFen = 0;
+  let scanned = 0;
+  const selected: Doc<"settlementRecords">[] = [];
 
   for await (const record of ctx.db
     .query("settlementRecords")
@@ -269,6 +296,12 @@ export const requestWithdrawalTx = async (
         .lte("eligibleAt", cutoff),
     )
     .order("asc")) {
+    scanned += 1;
+
+    if (scanned > MAX_WITHDRAWAL_SETTLEMENT_SCAN) {
+      break;
+    }
+
     if (record.withdrawalId !== null) {
       continue;
     }
@@ -277,22 +310,22 @@ export const requestWithdrawalTx = async (
       continue;
     }
 
-    claimable.push(record);
-  }
-
-  let totalFen = 0;
-  const selected: Doc<"settlementRecords">[] = [];
-
-  for (const item of claimable) {
     if (
-      dailyWithdrawn + totalFen + item.sitterPayoutFen > limits.maxDailyFen &&
+      dailyWithdrawn + totalFen + record.sitterPayoutFen > limits.maxDailyFen &&
       selected.length > 0
     ) {
       break;
     }
 
-    totalFen += item.sitterPayoutFen;
-    selected.push(item);
+    totalFen += record.sitterPayoutFen;
+    selected.push(record);
+
+    if (
+      selected.length >= MAX_SETTLEMENTS_PER_WITHDRAWAL ||
+      dailyWithdrawn + totalFen >= limits.maxDailyFen
+    ) {
+      break;
+    }
   }
 
   if (totalFen <= 0) {
@@ -309,14 +342,14 @@ export const requestWithdrawalTx = async (
   if (totalFen < limits.minFen) {
     throw createAppError(
       "VALIDATION_ERROR",
-      `可提现余额需满 ¥${String(Math.floor(limits.minFen / 100))} 方可提现（当前可提 ¥${(totalFen / 100).toFixed(2)}）`,
+      `可提现余额需满 ¥${formatYuanThreshold(limits.minFen)} 方可提现（当前可提 ¥${(totalFen / 100).toFixed(2)}）`,
     );
   }
 
   if (dailyWithdrawn + totalFen > limits.maxDailyFen) {
     throw createAppError(
       "CONFLICT",
-      `超出单日提现上限 ¥${String(Math.floor(limits.maxDailyFen / 100))}`,
+      `超出单日提现上限 ¥${formatYuanThreshold(limits.maxDailyFen)}`,
     );
   }
 

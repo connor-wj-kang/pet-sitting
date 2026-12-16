@@ -1,3 +1,4 @@
+import { vOnCompleteArgs } from "@convex-dev/workpool";
 import {
   paginationOptsValidator,
   paginationResultValidator,
@@ -9,6 +10,7 @@ import type { CommunityPostView } from "./model";
 import { internal } from "../_generated/api";
 import { internalQuery } from "../_generated/server";
 import { internalMutation } from "../lib/functions";
+import { workflow } from "../lib/workflow";
 import { aiWorkpool } from "../lib/workpool";
 import { isZhipuAiConfigured } from "../lib/zhipu";
 import {
@@ -17,8 +19,11 @@ import {
   applyAiModerationResultValidator,
   applyMachineTextReviewResultValidator,
   applyMachineTextReviewTx,
+  beginMachineImageReviewResultValidator,
+  beginMachineImageReviewTx,
   buildViewerCommunityFeedStream,
   clampBatchSize,
+  clampCommunityPaginationOpts,
   collectPendingMomentsForAiTx,
   communityPostViewValidator,
   communitySummaryValidator,
@@ -28,11 +33,13 @@ import {
   enqueuePendingMomentsForAiResultValidator,
   expireMachineReviewsResultValidator,
   expireMachineReviewsTx,
+  failMachineImageReviewTx,
   getCommunitySummaryData,
   getPostForAiModerationQuery,
   getPostForMachineReviewQuery,
   getPostHugCountQuery,
   getVisibleCommunityPostOrThrow,
+  handleAiModerationCompleteTx,
   handleMachineMediaResultTx,
   handleMachineMediaResultValidator,
   hydrateCommunityPostView,
@@ -44,11 +51,17 @@ import {
   normalizeOptionalMoodFilter,
   postForAiModerationValidator,
   postForMachineReviewValidator,
+  reconcileMachinePost,
+  recordMachineMediaSubmissionResultValidator,
+  recordMachineMediaSubmissionTx,
   toggleHugResultValidator,
   toggleHugTx,
   validateStreamCursor,
 } from "./model";
-import { communityRiskLevelValidator } from "./schema";
+import {
+  communityModerationStatusValidator,
+  communityRiskLevelValidator,
+} from "./schema";
 
 export const listPosts = internalQuery({
   args: {
@@ -65,7 +78,7 @@ export const listPosts = internalQuery({
       mineOnly: args.mineOnly ?? false,
       mood,
       viewerId: args.viewerId,
-    }).paginate(args.paginationOpts);
+    }).paginate(clampCommunityPaginationOpts(args.paginationOpts));
 
     const page = await hydrateCommunityPostViews(
       ctx,
@@ -149,11 +162,24 @@ export const createPost = internalMutation({
   ): Promise<{ needsMachineReview: boolean; post: CommunityPostView }> => {
     const created = await createPostTx(ctx, args);
 
-    if (created.needsAiModeration) {
+    if (created.needsMachineReview) {
+      await workflow.start(
+        ctx,
+        internal.community.workflows.communityMachineReviewWorkflow,
+        {
+          openId: created.authorOpenId,
+          postId: created.post.id,
+        },
+      );
+    } else if (created.needsAiModeration) {
       await aiWorkpool.enqueueAction(
         ctx,
         internal.community.actions.moderateMomentWithAi,
         { postId: created.post.id },
+        {
+          context: { postId: created.post.id },
+          onComplete: internal.community.ops.onAiModerationComplete,
+        },
       );
     }
 
@@ -186,6 +212,55 @@ export const applyMachineTextReview = internalMutation({
     return await applyMachineTextReviewTx(ctx, args);
   },
   returns: applyMachineTextReviewResultValidator,
+});
+
+export const beginMachineImageReview = internalMutation({
+  args: {
+    postId: v.id("communityPosts"),
+  },
+  handler: async (ctx, args) => {
+    return await beginMachineImageReviewTx(ctx, {
+      now: Date.now(),
+      postId: args.postId,
+    });
+  },
+  returns: beginMachineImageReviewResultValidator,
+});
+
+export const recordMachineMediaSubmission = internalMutation({
+  args: {
+    expiresAt: v.number(),
+    imagePath: v.string(),
+    now: v.number(),
+    postId: v.id("communityPosts"),
+    storageId: v.union(v.id("_storage"), v.null()),
+    traceId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    return await recordMachineMediaSubmissionTx(ctx, args);
+  },
+  returns: recordMachineMediaSubmissionResultValidator,
+});
+
+export const failMachineImageReview = internalMutation({
+  args: {
+    postId: v.id("communityPosts"),
+    reason: v.string(),
+  },
+  handler: async (ctx, args) => {
+    return await failMachineImageReviewTx(ctx, args);
+  },
+  returns: v.union(communityModerationStatusValidator, v.null()),
+});
+
+export const reconcileMachinePostStep = internalMutation({
+  args: {
+    postId: v.id("communityPosts"),
+  },
+  handler: async (ctx, args) => {
+    return await reconcileMachinePost(ctx, args.postId, Date.now());
+  },
+  returns: v.union(communityModerationStatusValidator, v.null()),
 });
 
 export const markMachineReviewing = internalMutation({
@@ -273,6 +348,30 @@ export const applyAiModerationResult = internalMutation({
   returns: applyAiModerationResultValidator,
 });
 
+export const onAiModerationComplete = internalMutation({
+  args: vOnCompleteArgs(
+    v.object({
+      postId: v.id("communityPosts"),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    if (args.result.kind === "failed") {
+      console.warn(
+        "Community AI moderation failed after retries:",
+        args.result.error,
+      );
+    }
+
+    await handleAiModerationCompleteTx(ctx, {
+      postId: args.context.postId,
+      result: args.result,
+    });
+
+    return null;
+  },
+  returns: v.null(),
+});
+
 export const enqueuePendingMomentsForAi = internalMutation({
   args: {
     limit: v.optional(v.number()),
@@ -296,10 +395,19 @@ export const enqueuePendingMomentsForAi = internalMutation({
     const postIds = await collectPendingMomentsForAiTx(ctx, limit);
 
     if (postIds.length > 0) {
-      await aiWorkpool.enqueueActionBatch(
-        ctx,
-        internal.community.actions.moderateMomentWithAi,
-        postIds.map((postId) => ({ postId })),
+      await Promise.all(
+        postIds.map(
+          async (postId) =>
+            await aiWorkpool.enqueueAction(
+              ctx,
+              internal.community.actions.moderateMomentWithAi,
+              { postId },
+              {
+                context: { postId },
+                onComplete: internal.community.ops.onAiModerationComplete,
+              },
+            ),
+        ),
       );
     }
 

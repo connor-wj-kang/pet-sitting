@@ -1,3 +1,4 @@
+import { sessionIdentity } from "@convex-dev/auth/test";
 import { describe, expect, test } from "vitest";
 
 import { api } from "../_generated/api";
@@ -28,6 +29,30 @@ const VALID_CUSTOM_AGREEMENT = {
   title: "喂宠到家用户服务协议（修订版）",
   version: "2026-12-20",
 };
+
+const toPublicAgreementPayload = (view: {
+  content: string;
+  contentHash: string;
+  docKey: string;
+  effectiveDate: string;
+  operatorName: string;
+  serviceContact: string;
+  summary: string;
+  title: string;
+  updatedAt: null | number;
+  version: string;
+}) => ({
+  content: view.content,
+  contentHash: view.contentHash,
+  docKey: view.docKey,
+  effectiveDate: view.effectiveDate,
+  operatorName: view.operatorName,
+  serviceContact: view.serviceContact,
+  summary: view.summary,
+  title: view.title,
+  updatedAt: view.updatedAt,
+  version: view.version,
+});
 
 describe("legal/model validation", () => {
   test("validates and normalizes valid user agreement input", () => {
@@ -125,7 +150,7 @@ describe("legal/model validation", () => {
 });
 
 describe("legal/admin & legal/http", () => {
-  test("requires admin authentication for admin endpoints", async () => {
+  test("requires admin authentication and restricts writes to SUPER_ADMIN", async () => {
     const t = createTestConvex();
 
     await expectConvexError(
@@ -140,9 +165,52 @@ describe("legal/admin & legal/http", () => {
       t.mutation(api.legal.admin.resetUserAgreement, {}),
       "UNAUTHORIZED",
     );
+
+    const { asAdmin } = await signUpTestAdmin(t, { username: "super_legal" });
+
+    await asAdmin.mutation(api.adminAuth.admin.createOperator, {
+      displayName: "法务查看运营",
+      password: "OperatorPass!2026",
+      role: "OPERATOR",
+      username: "legal_op",
+    });
+
+    const signInResult = await t.mutation(api.auth.signInWithUsernamePassword, {
+      password: "OperatorPass!2026",
+      username: "legal_op",
+    });
+
+    if (signInResult.status !== "complete") {
+      expect.unreachable("Expected operator sign-in to succeed");
+    }
+
+    const asOperator = t.withIdentity(sessionIdentity(signInResult.tokens));
+    const operatorView = await asOperator.query(
+      api.legal.admin.getUserAgreement,
+      {},
+    );
+    expect(operatorView.docKey).toBe(USER_AGREEMENT_DOC_KEY);
+
+    await expectConvexError(
+      asOperator.mutation(
+        api.legal.admin.saveUserAgreement,
+        VALID_CUSTOM_AGREEMENT,
+      ),
+      {
+        code: "FORBIDDEN",
+        message: "需要超级管理员权限",
+      },
+    );
+    await expectConvexError(
+      asOperator.mutation(api.legal.admin.resetUserAgreement, {}),
+      {
+        code: "FORBIDDEN",
+        message: "需要超级管理员权限",
+      },
+    );
   });
 
-  test("returns default user agreement before customization and serves public HTTP without auth", async () => {
+  test("returns default user agreement before customization and serves public HTTP with cache headers, ETag, and stripped internal fields", async () => {
     const t = createTestConvex();
     const http = createTestHttpClient(t);
     const { asAdmin } = await signUpTestAdmin(t);
@@ -158,10 +226,43 @@ describe("legal/admin & legal/http", () => {
     expect(adminView.contentHash).toMatch(/^[0-9a-f]{64}$/);
 
     const httpResponse = await http.get("/v1/legal/user-agreement");
+    const expectedEtag = `"${adminView.contentHash}"`;
 
     expect(httpResponse.status).toBe(200);
-    expect(httpResponse.headers["cache-control"]).toBe("no-store");
-    expect(httpResponse.json).toEqual({ data: adminView });
+    expect(httpResponse.headers["cache-control"]).toBe("public, max-age=300");
+    expect(httpResponse.headers.etag).toBe(expectedEtag);
+    expect(httpResponse.json).toEqual({
+      data: toPublicAgreementPayload(adminView),
+    });
+
+    const dataObj = (httpResponse.json as { data: Record<string, unknown> })
+      .data;
+    expect("updatedBy" in dataObj).toBe(false);
+    expect("isCustomized" in dataObj).toBe(false);
+
+    const notModifiedExact = await http.get("/v1/legal/user-agreement", {
+      headers: { "If-None-Match": expectedEtag },
+    });
+    expect(notModifiedExact.status).toBe(304);
+    expect(notModifiedExact.headers.etag).toBe(expectedEtag);
+    expect(notModifiedExact.headers["cache-control"]).toBe(
+      "public, max-age=300",
+    );
+
+    const notModifiedWeak = await http.get("/v1/legal/user-agreement", {
+      headers: { "If-None-Match": `"other", W/${expectedEtag}` },
+    });
+    expect(notModifiedWeak.status).toBe(304);
+
+    const notModifiedWildcard = await http.get("/v1/legal/user-agreement", {
+      headers: { "If-None-Match": "*" },
+    });
+    expect(notModifiedWildcard.status).toBe(304);
+
+    const modifiedMiss = await http.get("/v1/legal/user-agreement", {
+      headers: { "If-None-Match": '"stale-hash"' },
+    });
+    expect(modifiedMiss.status).toBe(200);
   });
 
   test("supports creating, updating, short-circuiting no-op saves, auditing, and resetting user agreement", async () => {
@@ -188,7 +289,10 @@ describe("legal/admin & legal/http", () => {
     const httpAfterCreate = await http.get("/v1/legal/user-agreement");
 
     expect(httpAfterCreate.status).toBe(200);
-    expect(httpAfterCreate.json).toEqual({ data: created });
+    expect(httpAfterCreate.headers.etag).toBe(`"${created.contentHash}"`);
+    expect(httpAfterCreate.json).toEqual({
+      data: toPublicAgreementPayload(created),
+    });
 
     const unchanged = await asAdmin.mutation(
       api.legal.admin.saveUserAgreement,

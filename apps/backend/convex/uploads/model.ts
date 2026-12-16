@@ -1,6 +1,7 @@
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
+import { clampInt } from "../lib/db";
 import { createAppError } from "../lib/errors";
 import { parseStorageRef } from "../lib/media";
 
@@ -16,11 +17,26 @@ export type ResolvedMediaRefs = {
 
 export type ResolveOwnedStorageOptions = {
   allowAssetPaths?: boolean;
-  allowHttpsUrls?: boolean;
+  allowWeChatAvatarUrls?: boolean;
+  now?: number;
 };
 
-const HTTPS_URL_PATTERN = /^https:\/\/\S+$/i;
+export const ORPHAN_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+
+const ALLOWED_WECHAT_AVATAR_HOSTS = new Set([
+  "thirdwx.qlogo.cn",
+  "wx.qlogo.cn",
+]);
+const DEFAULT_PRUNE_BATCH_SIZE = 50;
+const MAX_EXTERNAL_AVATAR_URL_LENGTH = 2048;
+const MAX_PRUNE_BATCH_SIZE = 100;
 const SAFE_ASSET_PATH_PATTERN = /^\/assets\/[A-Za-z0-9._/-]+$/;
+
+const isMutationDb = (
+  db: MutationCtx["db"] | QueryCtx["db"],
+): db is MutationCtx["db"] => {
+  return "patch" in db;
+};
 
 const isSafeAssetPath = (value: string): boolean => {
   return (
@@ -30,10 +46,41 @@ const isSafeAssetPath = (value: string): boolean => {
   );
 };
 
+export const isAllowedWeChatAvatarUrl = (value: string): boolean => {
+  if (
+    value.length === 0 ||
+    value.length > MAX_EXTERNAL_AVATAR_URL_LENGTH ||
+    /\s/.test(value) ||
+    value.includes("\\")
+  ) {
+    return false;
+  }
+
+  let parsed: URL;
+
+  try {
+    parsed = new URL(value);
+  } catch {
+    return false;
+  }
+
+  return (
+    parsed.protocol === "https:" &&
+    parsed.username === "" &&
+    parsed.password === "" &&
+    parsed.port === "" &&
+    ALLOWED_WECHAT_AVATAR_HOSTS.has(parsed.hostname.toLowerCase()) &&
+    parsed.pathname.length > 1
+  );
+};
+
+type UploadDbCtx = Pick<MutationCtx, "db"> | Pick<QueryCtx, "db">;
+
 const verifyUploadOwnership = async (
-  ctx: MutationCtx | QueryCtx,
+  ctx: UploadDbCtx,
   storageId: Id<"_storage">,
   ownerId: Id<"users">,
+  now?: number,
 ): Promise<ResolvedMediaRef> => {
   const upload = await ctx.db
     .query("uploads")
@@ -44,11 +91,23 @@ const verifyUploadOwnership = async (
     throw createAppError("FORBIDDEN", "无权使用该图片资源");
   }
 
+  const storageMeta = await ctx.db.system.get("_storage", storageId);
+
+  if (storageMeta === null) {
+    throw createAppError("VALIDATION_ERROR", "图片资源不存在或已失效");
+  }
+
+  if (isMutationDb(ctx.db) && upload.linkedAt === null) {
+    await ctx.db.patch("uploads", upload._id, {
+      linkedAt: now ?? upload._creationTime,
+    });
+  }
+
   return { fallbackUrl: "", storageId };
 };
 
 export const resolveOwnedStorageId = async (
-  ctx: MutationCtx | QueryCtx,
+  ctx: UploadDbCtx,
   rawRef: string,
   ownerId: Id<"users">,
   options?: ResolveOwnedStorageOptions,
@@ -68,28 +127,75 @@ export const resolveOwnedStorageId = async (
       throw createAppError("VALIDATION_ERROR", "图片标识无效");
     }
 
-    return await verifyUploadOwnership(ctx, storageId, ownerId);
+    return await verifyUploadOwnership(ctx, storageId, ownerId, options?.now);
   }
 
   if (options?.allowAssetPaths === true && isSafeAssetPath(trimmed)) {
     return { fallbackUrl: trimmed, storageId: null };
   }
 
-  if (options?.allowHttpsUrls === true && HTTPS_URL_PATTERN.test(trimmed)) {
+  if (
+    options?.allowWeChatAvatarUrls === true &&
+    isAllowedWeChatAvatarUrl(trimmed)
+  ) {
     return { fallbackUrl: trimmed, storageId: null };
   }
 
   const bareStorageId = ctx.db.system.normalizeId("_storage", trimmed);
 
   if (bareStorageId !== null) {
-    return await verifyUploadOwnership(ctx, bareStorageId, ownerId);
+    return await verifyUploadOwnership(
+      ctx,
+      bareStorageId,
+      ownerId,
+      options?.now,
+    );
   }
 
   throw createAppError("VALIDATION_ERROR", "图片必须先上传到平台");
 };
 
+export const pruneOrphanUploadsBatchTx = async (
+  ctx: MutationCtx,
+  params: {
+    batchSize?: number;
+    now: number;
+  },
+): Promise<{ batchSize: number; deleted: number; hasMore: boolean }> => {
+  const batchSize = clampInt(params.batchSize, {
+    defaultValue: DEFAULT_PRUNE_BATCH_SIZE,
+    max: MAX_PRUNE_BATCH_SIZE,
+    min: 1,
+  });
+  const cutoff = params.now - ORPHAN_UPLOAD_TTL_MS;
+  const candidates = await ctx.db
+    .query("uploads")
+    .withIndex("by_linked_at", (q) =>
+      q.eq("linkedAt", null).lt("_creationTime", cutoff),
+    )
+    .take(batchSize + 1);
+  const hasMore = candidates.length > batchSize;
+  const batch = hasMore ? candidates.slice(0, batchSize) : candidates;
+
+  for (const upload of batch) {
+    const storageMeta = await ctx.db.system.get("_storage", upload.storageId);
+
+    if (storageMeta !== null) {
+      await ctx.storage.delete(upload.storageId);
+    }
+
+    await ctx.db.delete("uploads", upload._id);
+  }
+
+  return {
+    batchSize,
+    deleted: batch.length,
+    hasMore,
+  };
+};
+
 export const resolveOwnedStorageIds = async (
-  ctx: MutationCtx | QueryCtx,
+  ctx: UploadDbCtx,
   rawRefs: readonly string[],
   ownerId: Id<"users">,
   options?: ResolveOwnedStorageOptions,

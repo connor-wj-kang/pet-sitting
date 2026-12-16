@@ -1,7 +1,7 @@
 export { isWeChatPayEnvConfigured } from "./config";
 export {
   expirePendingPaymentTx,
-  listExpiredPendingPaymentsQuery,
+  listExpiredPendingPaymentsForReconcileQuery,
 } from "./expiry";
 export {
   applyPaymentNoticeTx,
@@ -26,6 +26,7 @@ export {
   hydrateAdminRefund,
   insertRefundWithOutRefundNo,
   listProcessingRefundsQuery,
+  makeOutRefundNo,
   rejectRefundTx,
   requestRefundTx,
   startRefundTx,
@@ -36,6 +37,7 @@ export {
   type AdminRefundItem,
   adminRefundItemValidator,
   type ExpiredPendingPayment,
+  type ExpiredPendingPaymentEntry,
   expiredPendingPaymentValidator,
   type PaymentAttempt,
   paymentAttemptValidator,

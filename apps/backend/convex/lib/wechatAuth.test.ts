@@ -80,6 +80,10 @@ describe("lib/wechatAuth", () => {
       return parseAppError(error)?.code === "WECHAT_CODE_REQUIRED";
     });
 
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
     const fetchNetworkErr = vi
       .fn<typeof fetch>()
       .mockRejectedValue(new Error("timeout"));
@@ -97,6 +101,7 @@ describe("lib/wechatAuth", () => {
     ).rejects.toSatisfy((error: unknown) => {
       return parseAppError(error)?.code === "WECHAT_LOGIN_FAILED";
     });
+    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
 
     const fetchBadJson = vi
       .fn<typeof fetch>()
@@ -115,6 +120,7 @@ describe("lib/wechatAuth", () => {
     ).rejects.toSatisfy((error: unknown) => {
       return parseAppError(error)?.code === "WECHAT_LOGIN_FAILED";
     });
+    expect(consoleErrorSpy).toHaveBeenCalledTimes(2);
 
     const fetchInvalidSchema = vi
       .fn<typeof fetch>()
@@ -181,6 +187,38 @@ describe("lib/wechatAuth", () => {
       return (
         parsed?.code === "WECHAT_LOGIN_FAILED" &&
         parsed.message.includes("未知错误")
+      );
+    });
+  });
+
+  test("fails closed on partial WeChat credentials even when allowDevAuth is enabled", async () => {
+    await expect(
+      resolveWeChatLoginOpenId({
+        code: "code_abc",
+        config: { allowDevAuth: true, appId: "wx_only_app", appSecret: "" },
+        deviceId: "iphone_15",
+      }),
+    ).rejects.toSatisfy((error: unknown) => {
+      const parsed = parseAppError(error);
+
+      return (
+        parsed?.code === "AUTH_NOT_CONFIGURED" &&
+        parsed.message === "微信登录配置不完整"
+      );
+    });
+
+    await expect(
+      resolveWeChatLoginOpenId({
+        code: "code_abc",
+        config: { allowDevAuth: true, appId: "   ", appSecret: "wx_only_sec" },
+        deviceId: "iphone_15",
+      }),
+    ).rejects.toSatisfy((error: unknown) => {
+      const parsed = parseAppError(error);
+
+      return (
+        parsed?.code === "AUTH_NOT_CONFIGURED" &&
+        parsed.message === "微信登录配置不完整"
       );
     });
   });

@@ -2,23 +2,35 @@ import { z } from "zod";
 
 import { env } from "../_generated/server";
 
-export type AmapClientConfig = {
-  apiBaseUrl: string;
-  key: string;
-};
-
 export type AmapFetchLike = (
   input: string | URL,
   init?: RequestInit,
 ) => Promise<Response>;
 
-export type AmapPoiSample = {
+type AmapClientConfig = {
+  apiBaseUrl: string;
+  key: string;
+};
+
+type AmapParsedPoi = {
+  address: string;
+  distanceM: number;
+  id: string;
+  name: string;
+};
+
+type AmapPoiSample = {
   address: string;
   distanceM: number;
   name: string;
 };
 
-export type AmapZonePoiSummary = {
+type AmapSearchPageResult = {
+  pois: AmapParsedPoi[];
+  reportedCount: number;
+};
+
+type AmapZonePoiSummary = {
   officeCount: number;
   parkCount: number;
   petHospitalCount: number;
@@ -29,27 +41,6 @@ export type AmapZonePoiSummary = {
   samplePetHospitals: AmapPoiSample[];
   samplePetShops: AmapPoiSample[];
   subwayStationCount: number;
-};
-
-export type FetchZoneAmapOptions = {
-  fetchFn?: AmapFetchLike;
-  maxPages?: number;
-  radiusM?: number;
-  requestDelayMs?: number;
-  retryDelayMs?: number;
-  timeoutMs?: number;
-};
-
-type AmapParsedPoi = {
-  address: string;
-  distanceM: number;
-  id: string;
-  name: string;
-};
-
-type AmapSearchPageResult = {
-  pois: AmapParsedPoi[];
-  reportedCount: number;
 };
 
 type CategoryQuerySpec = {
@@ -63,6 +54,15 @@ type CategoryQuerySpec = {
 type CategorySummary = {
   count: number;
   samples: AmapPoiSample[];
+};
+
+type FetchZoneAmapOptions = {
+  fetchFn?: AmapFetchLike;
+  maxPages?: number;
+  radiusM?: number;
+  requestDelayMs?: number;
+  retryDelayMs?: number;
+  timeoutMs?: number;
 };
 
 type ZoneCategoryKey =
@@ -194,6 +194,45 @@ const parsePoiList = (rawPois: readonly unknown[]): AmapParsedPoi[] => {
   return parsed;
 };
 
+const AMAP_KEY_QUERY_PATTERN = /([?&]key=)[^&\s]+/gi;
+const AMAP_URL_PATTERN = /https?:\/\/\S+/gi;
+
+export const sanitizeAmapErrorMessage = (
+  error: unknown,
+  apiKey?: string,
+): string => {
+  let raw =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : "高德接口请求失败";
+
+  raw = raw.trim();
+
+  if (raw.length === 0) {
+    return "高德接口请求失败";
+  }
+
+  let sanitized = raw.replace(AMAP_KEY_QUERY_PATTERN, "$1[REDACTED]");
+
+  if (apiKey !== undefined) {
+    const trimmedKey = apiKey.trim();
+
+    if (trimmedKey.length > 0) {
+      sanitized = sanitized
+        .split(trimmedKey)
+        .join("[REDACTED]")
+        .split(encodeURIComponent(trimmedKey))
+        .join("[REDACTED]");
+    }
+  }
+
+  sanitized = sanitized.replace(AMAP_URL_PATTERN, "[AMAP_URL]");
+
+  return sanitized;
+};
+
 const fetchAmapAroundPage = async (
   config: AmapClientConfig,
   params: {
@@ -210,11 +249,23 @@ const fetchAmapAroundPage = async (
 ): Promise<AmapSearchPageResult> => {
   const url = buildAroundUrl(config, params);
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const response = await fetchFn(url, {
-      method: "GET",
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+  for (let attempt = 0; ; attempt += 1) {
+    let response: null | Response = null;
+    let fetchErrorMessage = "高德接口请求失败";
+
+    try {
+      response = await fetchFn(url, {
+        method: "GET",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (error) {
+      fetchErrorMessage = sanitizeAmapErrorMessage(error, config.key);
+    }
+
+    if (response === null) {
+      throw new Error(fetchErrorMessage);
+    }
+
     const rawText = await response.text();
     let payload: unknown;
 
@@ -249,11 +300,12 @@ const fetchAmapAroundPage = async (
     }
 
     throw new Error(
-      `AMap API error (${String(response.status)}/${infocode || "unknown"}): ${info || "request failed"}`,
+      sanitizeAmapErrorMessage(
+        `AMap API error (${String(response.status)}/${infocode || "unknown"}): ${info || "request failed"}`,
+        config.key,
+      ),
     );
   }
-
-  throw new Error("AMap API error: exhausted retry attempts");
 };
 
 const searchCategorySummary = async (
@@ -283,7 +335,10 @@ const searchCategorySummary = async (
       }
 
       seenKeys.add(key);
-      collected.push(poi);
+
+      if (spec.sampleLimit > 0) {
+        collected.push(poi);
+      }
     }
   };
 
@@ -340,15 +395,17 @@ const searchCategorySummary = async (
     finalCount = seenKeys.size;
   }
 
-  const samples = collected
-    .slice()
-    .sort((left, right) => left.distanceM - right.distanceM)
-    .slice(0, spec.sampleLimit)
-    .map((poi) => ({
-      address: poi.address,
-      distanceM: poi.distanceM,
-      name: poi.name,
-    }));
+  const samples =
+    spec.sampleLimit > 0
+      ? collected
+          .sort((left, right) => left.distanceM - right.distanceM)
+          .slice(0, spec.sampleLimit)
+          .map((poi) => ({
+            address: poi.address,
+            distanceM: poi.distanceM,
+            name: poi.name,
+          }))
+      : [];
 
   return {
     count: finalCount,

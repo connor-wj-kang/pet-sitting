@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
 import { isValidCoord } from "../lib/geo";
+import { clearAllWorkflows, workflow } from "../lib/workflow";
 import {
   createTestConvex,
   expectConvexError,
@@ -205,10 +206,117 @@ describe("siteSelection/model", () => {
       }),
     ).toThrow(ConvexError);
   });
+
+  test("falls back cleanly for non-catalog coordinates, breaks score ties deterministically, and aggregates multi-AMAP districts", () => {
+    const baseZone = BEIJING_ZONE_BY_CODE.get("bj-cy-wangjing");
+
+    expect(baseZone).toBeDefined();
+
+    if (!baseZone) {
+      return;
+    }
+
+    const outerZoneA = mergeZoneWithSnapshot(
+      {
+        ...baseZone,
+        code: "bj-custom-b",
+        lat: 40.5,
+        lng: 117.0,
+        name: "自定义板块B",
+      },
+      null,
+    );
+    const outerZoneB = mergeZoneWithSnapshot(
+      {
+        ...baseZone,
+        code: "bj-custom-a",
+        lat: 40.5,
+        lng: 117.0,
+        name: "自定义板块A",
+      },
+      null,
+    );
+    const outerZoneLowDemand = mergeZoneWithSnapshot(
+      {
+        ...baseZone,
+        baselineOfficeCount: 1,
+        baselineParkCount: 1,
+        baselinePetHospitalCount: 1,
+        baselinePetShopCount: 1,
+        baselineResidentialCount: 1,
+        baselineSubwayStationCount: 20,
+        code: "bj-custom-c",
+        lat: 40.5,
+        lng: 117.0,
+        name: "自定义板块C",
+        rentAffordabilityIndex: 10,
+        youngPopulationIndex: 10,
+      },
+      null,
+    );
+
+    expect(outerZoneA.campusesWithin5kmCount).toBe(0);
+
+    const sameScoreWeights = {
+      consumerPower: 0,
+      fulfillment: 0,
+      petDemand: 0,
+      promoEfficiency: 0,
+      studentSupply: 0,
+    };
+
+    const tiedA = {
+      ...outerZoneA,
+      petHospitalCount: 20,
+      poiSource: "AMAP" as const,
+    };
+    const tiedB = {
+      ...outerZoneB,
+      petHospitalCount: 20,
+      poiSource: "AMAP" as const,
+    };
+    const tiedC = {
+      ...outerZoneLowDemand,
+      petHospitalCount: 5,
+      poiSource: "AMAP" as const,
+    };
+
+    const tiedResult = scoreSiteSelectionZones(
+      [tiedA, tiedB, tiedC],
+      "BALANCED",
+      sameScoreWeights,
+    );
+
+    expect(tiedResult.zones.map((z) => z.zoneCode)).toEqual([
+      "bj-custom-a",
+      "bj-custom-b",
+      "bj-custom-c",
+    ]);
+    expect(tiedResult.districtStats[0]?.syncedCount).toBe(3);
+
+    const singleOuterResult = scoreSiteSelectionZones([outerZoneA], "BALANCED");
+
+    expect(singleOuterResult.zones[0]?.quadrant).toBe("PRIORITY_LAUNCH");
+    expect(singleOuterResult.zones[0]?.recommendedAction).toContain(
+      "高需求与交通履约双优",
+    );
+
+    const campusRecResult = scoreSiteSelectionZones(
+      [outerZoneA, outerZoneLowDemand],
+      "BALANCED",
+    );
+    const campusRecZone = campusRecResult.zones.find(
+      (z) => z.zoneCode === "bj-custom-c",
+    );
+
+    expect(campusRecZone?.quadrant).toBe("CAMPUS_RECRUITMENT");
+    expect(campusRecZone?.recommendedAction).toContain("高校供给充沛");
+  });
 });
 
-describe("siteSelection/admin & ops", () => {
+describe("siteSelection/admin, ops & durable workflow", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
@@ -250,9 +358,19 @@ describe("siteSelection/admin & ops", () => {
       }),
       "UNAUTHORIZED",
     );
+    await expectConvexError(
+      t.query(api.siteSelection.admin.getAmapSyncStatus, {
+        workflowId: "wf_unauth" as never,
+      }),
+      "UNAUTHORIZED",
+    );
   });
 
-  test("returns baseline dashboard, persists ops overrides, and imports CSV rows", async () => {
+  test("returns baseline dashboard, short-circuits no-op overrides, deduplicates CSV imports, and skips unchanged snapshots", async () => {
+    vi.useFakeTimers();
+    const baseMs = Date.UTC(2030, 5, 15, 10, 0, 0);
+
+    vi.setSystemTime(baseMs);
     vi.stubEnv("AMAP_WEB_SERVICE_KEY", "");
     const t = createTestConvex();
     const { asAdmin } = await signUpTestAdmin(t);
@@ -286,13 +404,56 @@ describe("siteSelection/admin & ops", () => {
       zoneCode: "bj-cy-wangjing",
     });
 
-    await asAdmin.mutation(api.siteSelection.admin.updateZoneOpsOverride, {
-      competitorAvgPriceYuan: 70,
-      groundPromoEaseScore: 90,
-      opsNote: "更新地推备注",
-      socialHeatScore: 94,
-      zoneCode: "bj-cy-wangjing",
+    vi.setSystemTime(baseMs + 5_000);
+    const secondOverride = await asAdmin.mutation(
+      api.siteSelection.admin.updateZoneOpsOverride,
+      {
+        competitorAvgPriceYuan: 70,
+        groundPromoEaseScore: 90,
+        opsNote: "更新地推备注",
+        socialHeatScore: 94,
+        zoneCode: "bj-cy-wangjing",
+      },
+    );
+
+    vi.setSystemTime(baseMs + 10_000);
+    const noOpOverride = await asAdmin.mutation(
+      api.siteSelection.admin.updateZoneOpsOverride,
+      {
+        competitorAvgPriceYuan: 70,
+        groundPromoEaseScore: 90,
+        opsNote: "更新地推备注",
+        socialHeatScore: 94,
+        zoneCode: "bj-cy-wangjing",
+      },
+    );
+
+    expect(noOpOverride.updatedAt).toBe(secondOverride.updatedAt);
+
+    const emptyUntouchedResult = await asAdmin.mutation(
+      api.siteSelection.admin.updateZoneOpsOverride,
+      {
+        competitorAvgPriceYuan: null,
+        groundPromoEaseScore: null,
+        opsNote: "   ",
+        socialHeatScore: null,
+        zoneCode: "bj-sy-houshayu",
+      },
+    );
+
+    expect(emptyUntouchedResult).toEqual({
+      updatedAt: baseMs + 10_000,
+      zoneCode: "bj-sy-houshayu",
     });
+
+    const untouchedSnap = await t.run(async (ctx) => {
+      return await ctx.db
+        .query("siteSelectionSnapshots")
+        .withIndex("by_zone_code", (q) => q.eq("zoneCode", "bj-sy-houshayu"))
+        .unique();
+    });
+
+    expect(untouchedSnap).toBeNull();
 
     await expectConvexError(
       asAdmin.mutation(api.siteSelection.admin.importZoneOpsCsv, { rows: [] }),
@@ -312,52 +473,62 @@ describe("siteSelection/admin & ops", () => {
       "VALIDATION_ERROR",
     );
 
+    const csvRows = [
+      {
+        competitorAvgPriceYuan: 65,
+        groundPromoEaseScore: 82,
+        opsNote: "按编码更新",
+        socialHeatScore: 89,
+        zoneKey: "bj-cy-wangjing",
+      },
+      {
+        competitorAvgPriceYuan: 62,
+        groundPromoEaseScore: 85,
+        opsNote: "按中文名导入",
+        socialHeatScore: 90,
+        zoneKey: "五道口·清华园",
+      },
+      {
+        competitorAvgPriceYuan: 63,
+        groundPromoEaseScore: 86,
+        opsNote: "按中文名二次覆盖",
+        socialHeatScore: 91,
+        zoneKey: "bj-hd-wudaokou",
+      },
+      {
+        competitorAvgPriceYuan: null,
+        groundPromoEaseScore: null,
+        opsNote: "",
+        socialHeatScore: null,
+        zoneKey: "不存在板块",
+      },
+      {
+        competitorAvgPriceYuan: null,
+        groundPromoEaseScore: null,
+        opsNote: "",
+        socialHeatScore: null,
+        zoneKey: "   ",
+      },
+    ];
+
     const csvResult = await asAdmin.mutation(
       api.siteSelection.admin.importZoneOpsCsv,
-      {
-        rows: [
-          {
-            competitorAvgPriceYuan: 65,
-            groundPromoEaseScore: 82,
-            opsNote: "按编码更新",
-            socialHeatScore: 89,
-            zoneKey: "bj-cy-wangjing",
-          },
-          {
-            competitorAvgPriceYuan: 62,
-            groundPromoEaseScore: 85,
-            opsNote: "按中文名导入",
-            socialHeatScore: 90,
-            zoneKey: "五道口·清华园",
-          },
-          {
-            competitorAvgPriceYuan: 63,
-            groundPromoEaseScore: 86,
-            opsNote: "按中文名二次覆盖",
-            socialHeatScore: 91,
-            zoneKey: "bj-hd-wudaokou",
-          },
-          {
-            competitorAvgPriceYuan: null,
-            groundPromoEaseScore: null,
-            opsNote: "",
-            socialHeatScore: null,
-            zoneKey: "不存在板块",
-          },
-          {
-            competitorAvgPriceYuan: null,
-            groundPromoEaseScore: null,
-            opsNote: "",
-            socialHeatScore: null,
-            zoneKey: "   ",
-          },
-        ],
-      },
+      { rows: csvRows },
     );
 
     expect(csvResult).toEqual({
       skippedKeys: ["不存在板块", "(空板块)"],
-      updatedCount: 3,
+      updatedCount: 2,
+    });
+
+    const csvNoOpResult = await asAdmin.mutation(
+      api.siteSelection.admin.importZoneOpsCsv,
+      { rows: csvRows },
+    );
+
+    expect(csvNoOpResult).toEqual({
+      skippedKeys: ["不存在板块", "(空板块)"],
+      updatedCount: 0,
     });
 
     const afterOps = await asAdmin.query(
@@ -403,9 +574,85 @@ describe("siteSelection/admin & ops", () => {
       }),
       "NOT_FOUND",
     );
+
+    const samplePayload = {
+      officeCount: 12,
+      parkCount: 3,
+      petHospitalCount: 8,
+      petShopCount: 15,
+      residentialCount: 40,
+      sampleCommunities: [
+        { address: "望京北路", distanceM: 300, name: "小区A" },
+      ],
+      sampleParks: [{ address: "望京西路", distanceM: 500, name: "公园A" }],
+      samplePetHospitals: [
+        { address: "阜通东大街", distanceM: 200, name: "医院A" },
+      ],
+      samplePetShops: [{ address: "SOHO", distanceM: 400, name: "宠物店A" }],
+      subwayStationCount: 4,
+      zoneCode: "bj-cy-wangjing",
+    };
+
+    await t.mutation(internal.siteSelection.ops.upsertAmapSnapshot, {
+      ...samplePayload,
+      now: baseMs + 20_000,
+    });
+    await t.mutation(internal.siteSelection.ops.upsertAmapSnapshot, {
+      ...samplePayload,
+      now: baseMs + 30_000,
+    });
+
+    const unchangedSnap = await t.run(async (ctx) => {
+      return await ctx.db
+        .query("siteSelectionSnapshots")
+        .withIndex("by_zone_code", (q) => q.eq("zoneCode", "bj-cy-wangjing"))
+        .unique();
+    });
+
+    expect(unchangedSnap?.amapSyncedAt).toBe(baseMs + 20_000);
+
+    await t.mutation(internal.siteSelection.ops.upsertAmapSnapshot, {
+      ...samplePayload,
+      now: baseMs + 40_000,
+      sampleCommunities: [
+        { address: "望京北路", distanceM: 300, name: "小区B" },
+      ],
+    });
+
+    const changedSnap = await t.run(async (ctx) => {
+      return await ctx.db
+        .query("siteSelectionSnapshots")
+        .withIndex("by_zone_code", (q) => q.eq("zoneCode", "bj-cy-wangjing"))
+        .unique();
+    });
+
+    expect(changedSnap?.amapSyncedAt).toBe(baseMs + 40_000);
+
+    await t.mutation(internal.siteSelection.ops.upsertAmapSnapshot, {
+      ...samplePayload,
+      now: baseMs + 50_000,
+      sampleCommunities: [
+        { address: "望京北路", distanceM: 300, name: "小区B" },
+        { address: "望京南路", distanceM: 420, name: "小区C" },
+      ],
+    });
+
+    const resizedSnap = await t.run(async (ctx) => {
+      return await ctx.db
+        .query("siteSelectionSnapshots")
+        .withIndex("by_zone_code", (q) => q.eq("zoneCode", "bj-cy-wangjing"))
+        .unique();
+    });
+
+    expect(resizedSnap?.amapSyncedAt).toBe(baseMs + 50_000);
+    expect(resizedSnap?.sampleCommunities).toHaveLength(2);
   });
 
-  test("syncs AMap POI snapshots cleanly while preserving ops overrides and handling errors", async () => {
+  test("runs durable AMap workflow with retries, sanitized failures, guaranteed audit log, and reactive getAmapSyncStatus", async () => {
+    vi.useFakeTimers();
+    const baseMs = Date.UTC(2030, 5, 15, 10, 0, 0);
+
+    vi.setSystemTime(baseMs);
     const t = createTestConvex();
     const { asAdmin } = await signUpTestAdmin(t);
 
@@ -434,6 +681,19 @@ describe("siteSelection/admin & ops", () => {
       "AMAP_NOT_CONFIGURED",
     );
 
+    await expectConvexError(
+      t.action(internal.siteSelection.ops.fetchSingleZoneAmapPoi, {
+        zoneCode: "unknown-code",
+      }),
+      "NOT_FOUND",
+    );
+    await expectConvexError(
+      t.action(internal.siteSelection.ops.fetchSingleZoneAmapPoi, {
+        zoneCode: "bj-cy-wangjing",
+      }),
+      "AMAP_NOT_CONFIGURED",
+    );
+
     await asAdmin.mutation(api.siteSelection.admin.updateZoneOpsOverride, {
       competitorAvgPriceYuan: 72,
       groundPromoEaseScore: 86,
@@ -442,18 +702,32 @@ describe("siteSelection/admin & ops", () => {
       zoneCode: "bj-cy-wangjing",
     });
 
-    vi.stubEnv("AMAP_WEB_SERVICE_KEY", "test-amap-key");
+    vi.stubEnv("AMAP_WEB_SERVICE_KEY", "test-amap-secret-key");
+
+    const invalidOnly = await asAdmin.action(
+      api.siteSelection.admin.syncZonesFromAmap,
+      {
+        zoneCodes: ["invalid-zone"],
+      },
+    );
+
+    expect(invalidOnly).toMatchObject({
+      failedZones: [{ reason: "未知板块编码", zoneCode: "invalid-zone" }],
+      queuedCount: 0,
+      syncedCount: 0,
+      workflowId: null,
+    });
+
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string | URL) => {
-        const url = new URL(
-          typeof input === "string" ? input : input.toString(),
-        );
+        const urlString = typeof input === "string" ? input : input.toString();
+        const url = new URL(urlString);
         const location = url.searchParams.get("location") ?? "";
         const types = url.searchParams.get("types") ?? "";
 
         if (location.startsWith("116.4912")) {
-          return new Response("upstream failure", { status: 502 });
+          throw new Error(`network failure calling ${urlString}`);
         }
 
         if (types === "090701|090702") {
@@ -480,7 +754,7 @@ describe("siteSelection/admin & ops", () => {
       }),
     );
 
-    const syncResult = await asAdmin.action(
+    const started = await asAdmin.action(
       api.siteSelection.admin.syncZonesFromAmap,
       {
         zoneCodes: [
@@ -492,13 +766,51 @@ describe("siteSelection/admin & ops", () => {
       },
     );
 
-    expect(syncResult.syncedCount).toBe(2);
-    expect(syncResult.failedZones).toHaveLength(2);
-    expect(syncResult.failedZones[0]?.zoneCode).toBe("bj-cy-jiuxianqiao");
-    expect(syncResult.failedZones[1]).toEqual({
+    expect(started.queuedCount).toBe(3);
+    expect(started.syncedCount).toBe(0);
+    expect(started.failedZones).toEqual([
+      { reason: "未知板块编码", zoneCode: "invalid-zone" },
+    ]);
+    expect(started.workflowId).toBeTruthy();
+
+    if (started.workflowId === null) {
+      throw new Error("Expected workflowId to be non-null");
+    }
+
+    const inProgressStatus = await asAdmin.query(
+      api.siteSelection.admin.getAmapSyncStatus,
+      { workflowId: started.workflowId },
+    );
+
+    expect(inProgressStatus.status).toBe("inProgress");
+
+    await t.finishAllScheduledFunctions(() => {
+      vi.advanceTimersToNextTimer();
+    });
+
+    const finalStatus = await asAdmin.query(
+      api.siteSelection.admin.getAmapSyncStatus,
+      { workflowId: started.workflowId },
+    );
+
+    expect(finalStatus.status).toBe("completed");
+
+    if (finalStatus.status !== "completed") {
+      throw new Error("Expected workflow status to be completed");
+    }
+
+    expect(finalStatus.syncedCount).toBe(2);
+    expect(finalStatus.syncedAt).toBe(started.syncedAt);
+    expect(finalStatus.failedZones).toHaveLength(2);
+    expect(finalStatus.failedZones[0]).toEqual({
       reason: "未知板块编码",
       zoneCode: "invalid-zone",
     });
+    expect(finalStatus.failedZones[1]?.zoneCode).toBe("bj-cy-jiuxianqiao");
+    expect(finalStatus.failedZones[1]?.reason).not.toContain(
+      "test-amap-secret-key",
+    );
+    expect(finalStatus.failedZones[1]?.reason).not.toContain("https://");
 
     const dashboard = await asAdmin.query(
       api.siteSelection.admin.getDashboard,
@@ -507,7 +819,7 @@ describe("siteSelection/admin & ops", () => {
 
     expect(dashboard.amapConfigured).toBe(true);
     expect(dashboard.summary.amapSyncedZones).toBe(2);
-    expect(dashboard.summary.lastAmapSyncedAt).toBe(syncResult.syncedAt);
+    expect(dashboard.summary.lastAmapSyncedAt).toBe(started.syncedAt);
 
     const wangjing = dashboard.zones.find(
       (z) => z.zoneCode === "bj-cy-wangjing",
@@ -526,5 +838,75 @@ describe("siteSelection/admin & ops", () => {
 
     expect(wudaokou?.poiSource).toBe("AMAP");
     expect(wudaokou?.petHospitalCount).toBe(31);
+
+    const syncAudits = await t.run(async (ctx) => {
+      return await ctx.db
+        .query("adminAuditLogs")
+        .withIndex("by_action", (q) => q.eq("action", "SITE_SELECTION_SYNCED"))
+        .take(5);
+    });
+
+    expect(syncAudits).toHaveLength(1);
+    expect(syncAudits[0]?.detail).toContain("成功 2 个板块，失败 2 个");
+
+    const allFailStarted = await asAdmin.action(
+      api.siteSelection.admin.syncZonesFromAmap,
+      {
+        zoneCodes: ["bj-cy-jiuxianqiao"],
+      },
+    );
+
+    expect(allFailStarted.workflowId).toBeTruthy();
+
+    await t.finishAllScheduledFunctions(() => {
+      vi.advanceTimersToNextTimer();
+    });
+
+    if (allFailStarted.workflowId !== null) {
+      const allFailStatus = await asAdmin.query(
+        api.siteSelection.admin.getAmapSyncStatus,
+        { workflowId: allFailStarted.workflowId },
+      );
+
+      expect(allFailStatus).toMatchObject({
+        status: "completed",
+        syncedCount: 0,
+      });
+    }
+
+    const auditsAfterAllFail = await t.run(async (ctx) => {
+      return await ctx.db
+        .query("adminAuditLogs")
+        .withIndex("by_action", (q) => q.eq("action", "SITE_SELECTION_SYNCED"))
+        .take(5);
+    });
+
+    expect(auditsAfterAllFail).toHaveLength(1);
+
+    const cancelStarted = await asAdmin.action(
+      api.siteSelection.admin.syncZonesFromAmap,
+      {
+        zoneCodes: ["bj-cy-wangjing"],
+      },
+    );
+
+    if (cancelStarted.workflowId !== null) {
+      const cancelWorkflowId = cancelStarted.workflowId;
+
+      await t.run(async (ctx) => {
+        await workflow.cancel(ctx, cancelWorkflowId);
+      });
+
+      const canceledStatus = await asAdmin.query(
+        api.siteSelection.admin.getAmapSyncStatus,
+        { workflowId: cancelWorkflowId },
+      );
+
+      expect(canceledStatus).toEqual({ status: "canceled" });
+
+      await t.run(async (ctx) => {
+        await clearAllWorkflows(ctx);
+      });
+    }
   });
 });

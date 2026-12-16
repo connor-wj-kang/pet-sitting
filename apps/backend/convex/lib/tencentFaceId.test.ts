@@ -11,6 +11,7 @@ import {
   getEnvFaceIdConfig,
   getTencentFaceIdDetectResult,
   parseTencentFaceIdConfig,
+  sanitizeFaceIdProviderResultJson,
   signTencentTc3,
   startTencentFaceIdDetectAuth,
 } from "./tencentFaceId";
@@ -159,17 +160,29 @@ describe("lib/tencentFaceId", () => {
             return new Response(
               JSON.stringify({
                 Response: {
+                  BestFrame: { BestFrame: "BASE64_FACE_FRAME_SECRET" },
+                  IdCardData: {
+                    OcrBack: "BASE64_BACK_IMAGE_SECRET",
+                    OcrFront: "BASE64_FRONT_IMAGE_SECRET",
+                  },
+                  RequestId: "req_detect_pass",
                   Text: {
+                    CompareLibType: "1",
                     Comparemsg: "Success",
                     Comparestatus: 0,
                     ErrCode: 0,
                     ErrMsg: "Success",
                     IdCard: "11010519900307123X",
                     Livemsg: "Success",
+                    LivenessMode: 2,
                     Livestatus: 0,
                     Name: "张三",
+                    OcrAddress: "北京市朝阳区测试路1号",
+                    OcrIdCard: "11010519900307123X",
+                    OcrName: "张三",
                     Sim: "96.5",
                   },
+                  VideoData: { LivenessVideo: "BASE64_VIDEO_SECRET" },
                 },
               }),
               { status: 200 },
@@ -184,13 +197,16 @@ describe("lib/tencentFaceId", () => {
             return new Response(
               JSON.stringify({
                 Response: {
+                  RequestId: "req_detect_fail",
                   Text: {
                     Comparemsg: "人脸比对相似度过低",
                     Comparestatus: -1,
                     ErrCode: 1001,
                     ErrMsg: "Failed",
+                    IdCard: "11010519900307123X",
                     Livemsg: "活体失败",
                     Livestatus: -1,
+                    Name: "张三",
                     Sim: "41.2",
                   },
                 },
@@ -225,6 +241,21 @@ describe("lib/tencentFaceId", () => {
               { status: 200 },
             );
           }
+          case "biz_fail_pascal_live": {
+            return new Response(
+              JSON.stringify({
+                Response: {
+                  Text: {
+                    Comparestatus: 0,
+                    ErrCode: 1003,
+                    LiveMsg: "证件号11010519900307123X活体检测超时",
+                    LiveStatus: -2,
+                  },
+                },
+              }),
+              { status: 200 },
+            );
+          }
           case "biz_http_500": {
             return new Response("upstream error", { status: 500 });
           }
@@ -241,6 +272,7 @@ describe("lib/tencentFaceId", () => {
                     Code: "FailedOperation.UnFinished",
                     Message: "not finished",
                   },
+                  RequestId: "req_pending_1",
                 },
               }),
               { status: 200 },
@@ -323,6 +355,28 @@ describe("lib/tencentFaceId", () => {
     expect(passed.passed).toBe(true);
     expect(passed.pending).toBe(false);
     expect(passed.similarity).toBe(96.5);
+    expect(passed.rawJson).not.toContain("11010519900307123X");
+    expect(passed.rawJson).not.toContain("张三");
+    expect(passed.rawJson).not.toContain("IdCard");
+    expect(passed.rawJson).not.toContain("OcrName");
+    expect(passed.rawJson).not.toContain("OcrAddress");
+    expect(passed.rawJson).not.toContain("BASE64_");
+    expect(JSON.parse(passed.rawJson)).toEqual({
+      Response: {
+        RequestId: "req_detect_pass",
+        Text: {
+          CompareLibType: "1",
+          Comparemsg: "Success",
+          Comparestatus: 0,
+          ErrCode: 0,
+          ErrMsg: "Success",
+          LiveMsg: "Success",
+          LivenessMode: 2,
+          LiveStatus: 0,
+          Sim: "96.5",
+        },
+      },
+    });
 
     const failed = await callTencentGetDetectResult({
       bizToken: "biz_fail",
@@ -333,6 +387,22 @@ describe("lib/tencentFaceId", () => {
     expect(failed.passed).toBe(false);
     expect(failed.reason).toContain("活体失败");
     expect(failed.reason).toContain("相似度过低");
+    expect(failed.rawJson).not.toContain("11010519900307123X");
+    expect(failed.rawJson).not.toContain("张三");
+    expect(JSON.parse(failed.rawJson)).toEqual({
+      Response: {
+        RequestId: "req_detect_fail",
+        Text: {
+          Comparemsg: "人脸比对相似度过低",
+          Comparestatus: -1,
+          ErrCode: 1001,
+          ErrMsg: "Failed",
+          LiveMsg: "活体失败",
+          LiveStatus: -1,
+          Sim: "41.2",
+        },
+      },
+    });
 
     const failedDefault = await callTencentGetDetectResult({
       bizToken: "biz_fail_default",
@@ -351,6 +421,26 @@ describe("lib/tencentFaceId", () => {
     });
     expect(failedErrMsg.reason).toBe("证件号校验失败");
 
+    const failedPascalLive = await callTencentGetDetectResult({
+      bizToken: "biz_fail_pascal_live",
+      config,
+      fetchFn: mockFetch,
+      nowMs,
+    });
+    expect(failedPascalLive.passed).toBe(false);
+    expect(failedPascalLive.reason).toBe("证件号[REDACTED_ID]活体检测超时");
+    expect(failedPascalLive.rawJson).not.toContain("11010519900307123X");
+    expect(JSON.parse(failedPascalLive.rawJson)).toEqual({
+      Response: {
+        Text: {
+          Comparestatus: 0,
+          ErrCode: 1003,
+          LiveMsg: "证件号[REDACTED_ID]活体检测超时",
+          LiveStatus: -2,
+        },
+      },
+    });
+
     const pendingErr = await callTencentGetDetectResult({
       bizToken: "biz_pending",
       config,
@@ -358,6 +448,15 @@ describe("lib/tencentFaceId", () => {
       nowMs,
     });
     expect(pendingErr.pending).toBe(true);
+    expect(JSON.parse(pendingErr.rawJson)).toEqual({
+      Response: {
+        Error: {
+          Code: "FailedOperation.UnFinished",
+          Message: "not finished",
+        },
+        RequestId: "req_pending_1",
+      },
+    });
 
     const pendingNull = await callTencentGetDetectResult({
       bizToken: "biz_null_text",
@@ -366,6 +465,11 @@ describe("lib/tencentFaceId", () => {
       nowMs,
     });
     expect(pendingNull.pending).toBe(true);
+    expect(JSON.parse(pendingNull.rawJson)).toEqual({
+      Response: {
+        Text: null,
+      },
+    });
 
     await expect(
       callTencentGetDetectResult({
@@ -486,5 +590,57 @@ describe("lib/tencentFaceId", () => {
     ).rejects.toSatisfy(
       (error: unknown) => parseAppError(error)?.code === "FACEID_QUERY_FAILED",
     );
+  });
+
+  test("sanitizes FaceID provider result JSON idempotently and rejects non-Tencent or raw PII payloads", () => {
+    const rawTencent = JSON.stringify({
+      Response: {
+        BestFrame: { BestFrame: "BASE64_IMAGE" },
+        IdCardData: { OcrFront: "BASE64_ID_CARD" },
+        RequestId: "req_sanitize_1",
+        Text: {
+          CompareLibType: "1",
+          Comparestatus: 0,
+          ErrCode: 0,
+          ErrMsg: "Success",
+          IdCard: "11010519900307123X",
+          Livestatus: 0,
+          Name: "王五",
+          OcrIdCard: "11010519900307123X",
+          OcrName: "王五",
+          Sim: "99.1",
+        },
+      },
+    });
+
+    const sanitizedOnce = sanitizeFaceIdProviderResultJson(rawTencent);
+    expect(sanitizedOnce).not.toContain("11010519900307123X");
+    expect(sanitizedOnce).not.toContain("王五");
+    expect(sanitizedOnce).not.toContain("IdCard");
+    expect(sanitizedOnce).not.toContain("OcrName");
+    expect(sanitizedOnce).not.toContain("BASE64_");
+    expect(JSON.parse(sanitizedOnce)).toEqual({
+      Response: {
+        RequestId: "req_sanitize_1",
+        Text: {
+          CompareLibType: "1",
+          Comparestatus: 0,
+          ErrCode: 0,
+          ErrMsg: "Success",
+          LiveStatus: 0,
+          Sim: "99.1",
+        },
+      },
+    });
+    expect(sanitizeFaceIdProviderResultJson(sanitizedOnce)).toBe(sanitizedOnce);
+    expect(sanitizeFaceIdProviderResultJson("   ")).toBe("");
+    expect(
+      sanitizeFaceIdProviderResultJson("not-json 王五 11010519900307123X"),
+    ).toBe("");
+    expect(
+      sanitizeFaceIdProviderResultJson(
+        JSON.stringify({ IdCard: "11010519900307123X", Name: "王五" }),
+      ),
+    ).toBe("");
   });
 });

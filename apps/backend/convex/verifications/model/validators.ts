@@ -6,9 +6,7 @@ import type { Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { PiiKeySet } from "../../lib/piiCrypto";
 
-import { sha256Hex } from "../../lib/crypto";
 import { createAppError } from "../../lib/errors";
-import { encryptPii, lookupPii } from "../../lib/piiCrypto";
 import { charLength } from "../../lib/text";
 import schema from "../../schema";
 
@@ -123,30 +121,6 @@ export const expireOverdueResultValidator = v.object({
   expiredVerifications: v.number(),
   hasMore: v.boolean(),
 });
-
-export const encryptIfConfigured = async (
-  scope: string,
-  value: string,
-  keySet: null | PiiKeySet,
-): Promise<string> => {
-  if (keySet === null || value.length === 0) {
-    return value;
-  }
-
-  return await encryptPii(scope, value, keySet);
-};
-
-export const computePiiLookupHash = async (
-  scope: string,
-  normalized: string,
-  keySet: null | PiiKeySet,
-): Promise<string> => {
-  if (keySet !== null) {
-    return await lookupPii(scope, normalized, keySet);
-  }
-
-  return await sha256Hex(`${scope}\0${normalized}`);
-};
 
 export const resolveUserName = async (
   ctx: MutationCtx | QueryCtx,

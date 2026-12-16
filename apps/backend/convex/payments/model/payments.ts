@@ -7,7 +7,11 @@ import { getDocByRawIdOrThrow } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { truncateChars } from "../../lib/text";
 import { createFrozenSettlementTx } from "../../marketplace/model/settlements";
-import { extractPetName } from "../../orders/model/constants";
+import {
+  extractPetName,
+  releaseStudentSlotsTx,
+} from "../../orders/model/constants";
+import { getActiveUserOrThrow } from "../../users/model/profile";
 import { hasActiveRefundTx, insertRefundWithOutRefundNo } from "./refunds";
 import {
   CLOSABLE_PAYMENT_STATUSES,
@@ -29,18 +33,26 @@ const WECHAT_OUT_TRADE_NO_HASH_PREFIX = "zp";
 const WECHAT_OUT_TRADE_NO_MAX_DIRECT_ID_LEN = 28;
 const WECHAT_OUT_TRADE_NO_PREFIX = "zoo_";
 
-export const makeOutTradeNo = async (orderId: string): Promise<string> => {
+export const makeOutTradeNo = async (
+  orderId: string,
+  attempt?: number,
+): Promise<string> => {
   const trimmed = orderId.trim();
+  const suffix =
+    attempt !== undefined && Number.isInteger(attempt) && attempt > 1
+      ? `_${String(attempt)}`
+      : "";
+  const candidate = `${trimmed}${suffix}`;
 
   if (
     trimmed.length > 0 &&
-    trimmed.length <= WECHAT_OUT_TRADE_NO_MAX_DIRECT_ID_LEN &&
-    OUT_TRADE_NO_SAFE_PATTERN.test(trimmed)
+    candidate.length <= WECHAT_OUT_TRADE_NO_MAX_DIRECT_ID_LEN &&
+    OUT_TRADE_NO_SAFE_PATTERN.test(candidate)
   ) {
-    return `${WECHAT_OUT_TRADE_NO_PREFIX}${trimmed}`;
+    return `${WECHAT_OUT_TRADE_NO_PREFIX}${candidate}`;
   }
 
-  const digest = await sha256Hex(trimmed);
+  const digest = await sha256Hex(candidate);
 
   return `${WECHAT_OUT_TRADE_NO_HASH_PREFIX}${digest.slice(0, WECHAT_OUT_TRADE_NO_HASH_HEX_LEN)}`;
 };
@@ -88,6 +100,7 @@ export const preparePaymentTx = async (
     ownerId: Id<"users">;
   },
 ): Promise<PaymentAttempt> => {
+  const owner = await getActiveUserOrThrow(ctx, params.ownerId);
   const order = await getDocByRawIdOrThrow(
     ctx,
     "orders",
@@ -99,12 +112,9 @@ export const preparePaymentTx = async (
     throw createAppError("NOT_FOUND", "订单不存在");
   }
 
-  const [task, owner] = await Promise.all([
-    ctx.db.get("tasks", order.taskId),
-    ctx.db.get("users", order.ownerId),
-  ]);
+  const task = await ctx.db.get("tasks", order.taskId);
 
-  if (task === null || owner === null) {
+  if (task === null) {
     throw createAppError("NOT_FOUND", "订单不存在");
   }
 
@@ -150,29 +160,51 @@ export const preparePaymentTx = async (
     }
 
     paymentId = existing._id;
-    outTradeNo =
-      existing.outTradeNo.trim().length > 0
-        ? existing.outTradeNo
-        : await makeOutTradeNo(order._id);
+    const isRetryAfterClosedOrFailed =
+      existing.status === "CLOSED" || existing.status === "FAILED";
 
-    await ctx.db.patch("payments", existing._id, {
-      lastError: "",
-      outTradeNo,
-      status: "PREPARING",
-      updatedAt: params.now,
-    });
+    if (isRetryAfterClosedOrFailed) {
+      let nextAttempt = (existing.attemptCount ?? 1) + 1;
+      outTradeNo = await makeOutTradeNo(order._id, nextAttempt);
+
+      if (outTradeNo === existing.outTradeNo) {
+        nextAttempt += 1;
+        outTradeNo = await makeOutTradeNo(order._id, nextAttempt);
+      }
+
+      await ctx.db.patch("payments", existing._id, {
+        attemptCount: nextAttempt,
+        lastError: "",
+        nextReconcileAt: undefined,
+        outTradeNo,
+        prepayId: undefined,
+        status: "PREPARING",
+        updatedAt: params.now,
+      });
+    } else {
+      outTradeNo =
+        existing.outTradeNo.trim().length > 0
+          ? existing.outTradeNo
+          : await makeOutTradeNo(order._id);
+
+      await ctx.db.patch("payments", existing._id, {
+        lastError: "",
+        outTradeNo,
+        status: "PREPARING",
+        updatedAt: params.now,
+      });
+    }
   } else {
     outTradeNo = await makeOutTradeNo(order._id);
     paymentId = await ctx.db.insert("payments", {
       amountFen: order.amountFen,
+      attemptCount: 1,
       lastError: "",
       orderId: order._id,
       outTradeNo,
       paidAt: null,
-      prepayId: "",
       status: "PREPARING",
       updatedAt: params.now,
-      wechatTransactionId: "",
     });
   }
 
@@ -184,7 +216,6 @@ export const preparePaymentTx = async (
     outTradeNo,
     payerOpenId: openId,
     paymentId,
-    profitSharing: true,
   };
 };
 
@@ -285,7 +316,9 @@ export const applyPaymentNoticeTx = async (
     transactionId: string;
   },
 ): Promise<{
+  alreadyPaid: boolean;
   late: boolean;
+  order: Doc<"orders">;
   orderId: Id<"orders">;
   paymentId: Id<"payments">;
 }> => {
@@ -329,20 +362,24 @@ export const applyPaymentNoticeTx = async (
     throw createAppError("VALIDATION_ERROR", "支付金额与订单金额不一致");
   }
 
+  const existingTransactionId = (payment.wechatTransactionId ?? "").trim();
+
   if (
     (payment.status === "PAID" || payment.status === "PAID_LATE") &&
-    payment.wechatTransactionId === transactionId
+    existingTransactionId === transactionId
   ) {
     return {
+      alreadyPaid: true,
       late: payment.status === "PAID_LATE",
+      order,
       orderId: order._id,
       paymentId: payment._id,
     };
   }
 
   if (
-    payment.wechatTransactionId.length > 0 &&
-    payment.wechatTransactionId !== transactionId
+    existingTransactionId.length > 0 &&
+    existingTransactionId !== transactionId
   ) {
     throw createAppError("CONFLICT", "支付交易号冲突");
   }
@@ -373,12 +410,20 @@ export const applyPaymentNoticeTx = async (
     deadline === null ||
     paidAt > deadline;
 
+  let nextOrder = order;
+
   if (!late) {
-    await ctx.db.patch("orders", order._id, {
+    const orderPatch = {
       paidAt,
       paymentKey: payment.outTradeNo,
-      status: "PAID",
-    });
+      status: "PAID" as const,
+    };
+
+    await ctx.db.patch("orders", order._id, orderPatch);
+    nextOrder = {
+      ...order,
+      ...orderPatch,
+    };
     await ctx.db.patch("tasks", task._id, {
       status: "BOOKED",
     });
@@ -391,6 +436,10 @@ export const applyPaymentNoticeTx = async (
       await ctx.db.patch("orders", order._id, {
         status: "REFUNDING",
       });
+      nextOrder = {
+        ...order,
+        status: "REFUNDING",
+      };
     }
 
     if (task.status === "PENDING_PAYMENT" && task.orderId === order._id) {
@@ -398,6 +447,8 @@ export const applyPaymentNoticeTx = async (
         status: "REFUNDING",
       });
     }
+
+    await releaseStudentSlotsTx(ctx, order._id);
 
     if (!(await hasActiveRefundTx(ctx, order._id))) {
       await insertRefundWithOutRefundNo(ctx, {
@@ -407,6 +458,7 @@ export const applyPaymentNoticeTx = async (
         paymentId: payment._id,
         reason: LATE_PAYMENT_REFUND_REASON,
         requestedBy: order.ownerId,
+        source: "LATE_PAYMENT",
         totalFen: payment.amountFen,
       });
     }
@@ -421,7 +473,9 @@ export const applyPaymentNoticeTx = async (
   });
 
   return {
+    alreadyPaid: false,
     late,
+    order: nextOrder,
     orderId: order._id,
     paymentId: payment._id,
   };

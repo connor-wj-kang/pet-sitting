@@ -86,6 +86,41 @@ describe("leads (local backend)", () => {
       total: 1,
     });
 
+    const adminCreated = await adminClient.mutation(api.leads.admin.create, {
+      community: "望京",
+      name: "后台录入客户",
+      note: "线下电话咨询",
+      phone: "138-0013-8000",
+      role: "student",
+    });
+
+    expect(adminCreated.status).toBe("NEW");
+
+    const adminCreatedDoc = await adminClient.query(
+      externalApi.leads.admin.get,
+      {
+        id: adminCreated.id,
+      },
+    );
+    expect(adminCreatedDoc).toMatchObject({
+      name: "后台录入客户",
+      phone: "13800138000",
+      role: "student",
+      source: "admin",
+      status: "NEW",
+    });
+
+    const removedAdminCreated = await adminClient.mutation(
+      api.leads.admin.remove,
+      {
+        id: adminCreated.id,
+      },
+    );
+    expect(removedAdminCreated).toEqual({
+      deleted: true,
+      id: adminCreated.id,
+    });
+
     const removed = await adminClient.mutation(api.leads.admin.remove, {
       id: created.id,
     });

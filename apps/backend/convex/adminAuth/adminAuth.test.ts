@@ -156,15 +156,35 @@ describe("adminAuth", () => {
     });
     expect(operatorProfile?.lastSignInAt).not.toBeNull();
 
-    const accounts = await asOperator.query(
-      api.adminAuth.admin.listAccounts,
-      {},
+    await expectConvexError(
+      asOperator.query(api.adminAuth.admin.listAccounts, {}),
+      {
+        code: "FORBIDDEN",
+        message: "需要超级管理员权限",
+      },
     );
+
+    const accounts = await asAdmin.query(api.adminAuth.admin.listAccounts, {});
     expect(accounts).toHaveLength(2);
     expect(accounts.map((account) => account.username).sort()).toEqual([
       "ops_alice",
       "superadmin",
     ]);
+
+    const createdAudits = await t.run(async (ctx) => {
+      return await ctx.db
+        .query("adminAuditLogs")
+        .withIndex("by_action", (q) => q.eq("action", "ADMIN_ACCOUNT_CREATED"))
+        .take(10);
+    });
+    expect(createdAudits).toHaveLength(1);
+    expect(createdAudits[0]).toMatchObject({
+      action: "ADMIN_ACCOUNT_CREATED",
+      actor: "superadmin",
+      detail: "创建管理员账号 ops_alice（OPERATOR）",
+      resourceId: createdOperator.id,
+      resourceType: "admin_account",
+    });
 
     await expectConvexError(
       asOperator.mutation(api.adminAuth.admin.createOperator, {
@@ -231,8 +251,11 @@ describe("adminAuth", () => {
     }
 
     const asOperator = t.withIdentity(sessionIdentity(signInResult.tokens));
+    expect((await asOperator.query(api.adminAuth.admin.me, {}))?.username).toBe(
+      "ops_beta",
+    );
     expect(
-      await asOperator.query(api.adminAuth.admin.listAccounts, {}),
+      await asAdmin.query(api.adminAuth.admin.listAccounts, {}),
     ).toHaveLength(2);
 
     const disabled = await asAdmin.mutation(

@@ -34,7 +34,6 @@ export const paymentAttemptValidator = v.object({
   outTradeNo: v.string(),
   payerOpenId: v.string(),
   paymentId: v.id("payments"),
-  profitSharing: v.boolean(),
 });
 
 export const paymentParamsValidator = v.object({
@@ -81,7 +80,7 @@ export const refundViewValidator = v.object({
 
 export const adminRefundItemValidator = schema
   .doc("refunds")
-  .omit("wechatRefundId")
+  .omit("nextReconcileAt", "wechatRefundId")
   .extend({
     orderStatus: v.nullable(orderStatusValidator),
     paymentStatus: v.nullable(paymentStatusValidator),
@@ -107,6 +106,10 @@ export type AdminRefundItem = Infer<typeof adminRefundItemValidator>;
 export type ExpiredPendingPayment = Infer<
   typeof expiredPendingPaymentValidator
 >;
+export type ExpiredPendingPaymentEntry = {
+  candidate: ExpiredPendingPayment;
+  paymentId: Doc<"payments">["_id"] | null;
+};
 export type PaymentAttempt = Infer<typeof paymentAttemptValidator>;
 export type PaymentChallenge = Infer<typeof paymentChallengeValidator>;
 export type PaymentParams = Infer<typeof paymentParamsValidator>;

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Id } from "../_generated/dataModel";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import {
   createTestConvex,
   expectConvexError,
@@ -1038,7 +1038,7 @@ describe("marketplace", () => {
 
     expect(resolved1).toMatchObject({
       _id: disputeRejectedId,
-      orderStatus: "PAID",
+      orderStatus: "REFUNDING",
       status: "RESOLVED_REFUND",
     });
 
@@ -1056,8 +1056,8 @@ describe("marketplace", () => {
         )
         .take(10);
 
-      expect(order?.status).toBe("PAID");
-      expect(task?.status).toBe("BOOKED");
+      expect(order?.status).toBe("REFUNDING");
+      expect(task?.status).toBe("REFUNDING");
       expect(settlement?.status).toBe("CANCELLED");
       expect(settlement?.holdReason.startsWith("争议裁决退款：")).toBe(true);
       expect(refunds).toHaveLength(2);
@@ -1070,14 +1070,14 @@ describe("marketplace", () => {
         paymentId: graphWithRejectedRefund.paymentId,
         requestedBy: graphWithRejectedRefund.ownerId,
         reviewedBy: "",
+        source: "DISPUTE_REFUND",
         status: "REQUESTED",
         succeededAt: null,
         totalFen: 10_600,
-        wechatRefundId: "",
       });
-      expect(createdRefund?.outRefundNo).toBe(
-        `zooR_${String(createdRefund?._id)}`,
-      );
+      expect(createdRefund?.wechatRefundId).toBeUndefined();
+      expect(createdRefund?.outRefundNo).toMatch(/^zooR_[0-9A-Za-z_-]+$/);
+      expect(createdRefund?.outRefundNo.length).toBeLessThanOrEqual(64);
       expect([...(createdRefund?.reason ?? "")].length).toBe(80);
     });
 
@@ -1099,13 +1099,24 @@ describe("marketplace", () => {
       expect(refunds[0]?.outRefundNo).toBe("zooR_existing_active");
     });
 
-    await asAdmin.mutation(api.marketplace.admin.resolveDispute, {
-      action: "REFUND",
-      id: disputeNoPayId,
-      resolution: "无支付记录关闭",
+    const resolvedNoPay = await asAdmin.mutation(
+      api.marketplace.admin.resolveDispute,
+      {
+        action: "REFUND",
+        id: disputeNoPayId,
+        resolution: "无支付记录关闭",
+      },
+    );
+
+    expect(resolvedNoPay).toMatchObject({
+      _id: disputeNoPayId,
+      orderStatus: "CANCELLED",
+      status: "RESOLVED_REFUND",
     });
 
     await t.run(async (ctx) => {
+      const order = await ctx.db.get("orders", graphWithoutPayment.orderId);
+      const task = await ctx.db.get("tasks", graphWithoutPayment.taskId);
       const settlement = await ctx.db.get(
         "settlementRecords",
         graphWithoutPayment.settlementId,
@@ -1117,6 +1128,8 @@ describe("marketplace", () => {
         )
         .take(10);
 
+      expect(order?.status).toBe("CANCELLED");
+      expect(task?.status).toBe("CANCELLED");
       expect(settlement?.status).toBe("CANCELLED");
       expect(refunds).toHaveLength(0);
     });
@@ -1419,6 +1432,25 @@ describe("marketplace", () => {
     expect(idempotent.channelOrderId).toBe("wx_batch_001");
     expect(idempotent.settledAt).toBe(settled.settledAt);
 
+    await expectConvexError(
+      asAdmin.mutation(api.marketplace.admin.settleRecord, {
+        id: failedGraph.settlementId,
+      }),
+      {
+        code: "CONFLICT",
+        message: "仅已完成验收的订单可手动放款结算",
+      },
+    );
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("orders", failedGraph.orderId, {
+        status: "COMPLETED",
+      });
+      await ctx.db.patch("tasks", failedGraph.taskId, {
+        status: "COMPLETED",
+      });
+    });
+
     const settledFromFailed = await asAdmin.mutation(
       api.marketplace.admin.settleRecord,
       {
@@ -1430,7 +1462,7 @@ describe("marketplace", () => {
       channel: "MANUAL_LEDGER",
       channelOrderId: `manual_${failedGraph.settlementId}`,
       lastError: "",
-      orderStatus: "PAID",
+      orderStatus: "SETTLED",
       status: "SETTLED",
     });
 
@@ -1510,10 +1542,7 @@ describe("marketplace", () => {
           netAmountFen: 8500,
           note: "原申请备注",
           processedAt: null,
-          settlementIds: [
-            approveGraph.settlementId,
-            unrelatedGraph.settlementId,
-          ],
+          settlementIds: [approveGraph.settlementId],
           sitterId: approveGraph.sitterId,
           status: "PENDING",
           updatedAt: Date.now(),
@@ -1647,7 +1676,7 @@ describe("marketplace", () => {
     expect(approved).toMatchObject({
       _id: approveId,
       note: "已打款至微信零钱",
-      settlementCount: 2,
+      settlementCount: 1,
       sitterName: "周同学",
       status: "PAID",
       transferState: "SUCCESS",
@@ -1926,6 +1955,166 @@ describe("marketplace", () => {
         message: "关联订单存在未结案争议，无法放款",
       },
     );
+
+    const detachedGraph = await seedOrderGraph(t, {
+      orderStatus: "COMPLETED",
+      settlementStatus: "PROCESSING",
+      taskStatus: "COMPLETED",
+    });
+    const duplicateGraph = await seedOrderGraph(t, {
+      orderStatus: "COMPLETED",
+      settlementStatus: "PROCESSING",
+      taskStatus: "COMPLETED",
+    });
+    const sumMismatchGraph = await seedOrderGraph(t, {
+      orderStatus: "COMPLETED",
+      settlementStatus: "PROCESSING",
+      taskStatus: "COMPLETED",
+    });
+    const netMismatchGraph = await seedOrderGraph(t, {
+      orderStatus: "COMPLETED",
+      settlementStatus: "PROCESSING",
+      taskStatus: "COMPLETED",
+    });
+
+    const conservationIds = await t.run(async (ctx) => {
+      const now = Date.now();
+      const emptyWdId = await ctx.db.insert("withdrawalRequests", {
+        amountFen: 8500,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 0,
+        netAmountFen: 8500,
+        note: "",
+        processedAt: null,
+        settlementIds: [],
+        sitterId: detachedGraph.sitterId,
+        status: "PENDING",
+        updatedAt: now,
+      });
+
+      const detachedWdId = await ctx.db.insert("withdrawalRequests", {
+        amountFen: 8500,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 0,
+        netAmountFen: 8500,
+        note: "",
+        processedAt: null,
+        settlementIds: [detachedGraph.settlementId],
+        sitterId: detachedGraph.sitterId,
+        status: "PENDING",
+        updatedAt: now,
+      });
+
+      const dupWdId = await ctx.db.insert("withdrawalRequests", {
+        amountFen: 17_000,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 0,
+        netAmountFen: 17_000,
+        note: "",
+        processedAt: null,
+        settlementIds: [
+          duplicateGraph.settlementId,
+          duplicateGraph.settlementId,
+        ],
+        sitterId: duplicateGraph.sitterId,
+        status: "PENDING",
+        updatedAt: now,
+      });
+      await ctx.db.patch("settlementRecords", duplicateGraph.settlementId, {
+        withdrawalId: dupWdId,
+      });
+
+      const sumMismatchWdId = await ctx.db.insert("withdrawalRequests", {
+        amountFen: 9000,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 0,
+        netAmountFen: 9000,
+        note: "",
+        processedAt: null,
+        settlementIds: [sumMismatchGraph.settlementId],
+        sitterId: sumMismatchGraph.sitterId,
+        status: "PENDING",
+        updatedAt: now,
+      });
+      await ctx.db.patch("settlementRecords", sumMismatchGraph.settlementId, {
+        withdrawalId: sumMismatchWdId,
+      });
+
+      const netMismatchWdId = await ctx.db.insert("withdrawalRequests", {
+        amountFen: 8500,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 100,
+        netAmountFen: 8500,
+        note: "",
+        processedAt: null,
+        settlementIds: [netMismatchGraph.settlementId],
+        sitterId: netMismatchGraph.sitterId,
+        status: "PENDING",
+        updatedAt: now,
+      });
+      await ctx.db.patch("settlementRecords", netMismatchGraph.settlementId, {
+        withdrawalId: netMismatchWdId,
+      });
+
+      return {
+        detachedWdId,
+        dupWdId,
+        emptyWdId,
+        netMismatchWdId,
+        sumMismatchWdId,
+      };
+    });
+
+    await expectConvexError(
+      asAdmin.action(api.marketplace.admin.approveWithdrawal, {
+        id: conservationIds.emptyWdId,
+      }),
+      {
+        code: "CONFLICT",
+        message: "提现申请未关联有效结算单，无法通过提现",
+      },
+    );
+    await expectConvexError(
+      asAdmin.action(api.marketplace.admin.approveWithdrawal, {
+        id: conservationIds.detachedWdId,
+      }),
+      {
+        code: "CONFLICT",
+        message: "关联结算单状态异常，无法通过提现",
+      },
+    );
+    await expectConvexError(
+      asAdmin.action(api.marketplace.admin.approveWithdrawal, {
+        id: conservationIds.dupWdId,
+      }),
+      {
+        code: "CONFLICT",
+        message: "关联结算单存在重复记录，无法通过提现",
+      },
+    );
+    await expectConvexError(
+      asAdmin.action(api.marketplace.admin.approveWithdrawal, {
+        id: conservationIds.sumMismatchWdId,
+      }),
+      {
+        code: "CONFLICT",
+        message: "提现金额与关联结算单金额守恒校验失败",
+      },
+    );
+    await expectConvexError(
+      asAdmin.action(api.marketplace.admin.approveWithdrawal, {
+        id: conservationIds.netMismatchWdId,
+      }),
+      {
+        code: "CONFLICT",
+        message: "提现金额与关联结算单金额守恒校验失败",
+      },
+    );
   });
 
   test("handles missing optional hydration targets, deleted storage URLs, and UNDER_REVIEW dispute checks", async () => {
@@ -2048,5 +2237,398 @@ describe("marketplace", () => {
     );
 
     expect(withdrawals.page[0]?.sitterName).toBe("");
+  });
+
+  test("enforces fee rule cross-field invariants, dispute RELEASE/REFUND accounting & slot release, settleRecord guards, and empty batch hydration", async () => {
+    vi.stubEnv("IS_TEST", "true");
+    const t = createTestConvex();
+    const { asAdmin } = await signUpTestAdmin(t);
+
+    const emptyDisputes = await asAdmin.query(
+      api.marketplace.admin.listDisputes,
+      { paginationOpts: { cursor: null, numItems: 10 } },
+    );
+    const emptySettlements = await asAdmin.query(
+      api.marketplace.admin.listSettlements,
+      { paginationOpts: { cursor: null, numItems: 10 } },
+    );
+    const emptyWithdrawals = await asAdmin.query(
+      api.marketplace.admin.listWithdrawals,
+      { paginationOpts: { cursor: null, numItems: 10 } },
+    );
+    expect(emptyDisputes.page).toEqual([]);
+    expect(emptySettlements.page).toEqual([]);
+    expect(emptyWithdrawals.page).toEqual([]);
+
+    const crossFieldInvalids = [
+      {
+        ...DEFAULT_FEE_RULES.FEEDING,
+        ownerFeeCapFen: 500,
+        ownerFeeMinFen: 600,
+      },
+      {
+        ...DEFAULT_FEE_RULES.FEEDING,
+        ownerFeeCapFen: 2500,
+        ownerFeeMinFen: 1000,
+        repeatTier3OwnerFeeCapFen: 990,
+      },
+      {
+        ...DEFAULT_FEE_RULES.FEEDING,
+        repeatTier2MinOrders: 3,
+        repeatTier3MinOrders: 3,
+      },
+    ];
+
+    for (const invalid of crossFieldInvalids) {
+      expect(() => validateFeeRuleInput(invalid)).toThrow(ConvexError);
+    }
+
+    const freshReleaseGraph = await seedOrderGraph(t, {
+      orderConfirmedAt: null,
+      orderStatus: "DISPUTED",
+      settlementStatus: "ON_HOLD",
+      taskStatus: "DISPUTED",
+    });
+    const freshReleaseDisputeId = await t.run(async (ctx) => {
+      await ctx.db.patch("users", freshReleaseGraph.sitterId, {
+        doneCount: 4,
+        earlyBird: true,
+        earlyBirdQuota: 5,
+        earlyBirdUsed: 1,
+      });
+      await ctx.db.patch("settlementRecords", freshReleaseGraph.settlementId, {
+        earlyBirdApplied: true,
+        eligibleAt: null,
+      });
+
+      return await ctx.db.insert("disputes", {
+        category: "SERVICE_ISSUE",
+        description: "未验收前争议",
+        evidenceStorageIds: [],
+        evidenceUrls: [],
+        openedBy: freshReleaseGraph.ownerId,
+        openedRole: "OWNER",
+        orderId: freshReleaseGraph.orderId,
+        resolution: "",
+        resolvedAt: null,
+        resolvedBy: "",
+        status: "OPEN",
+        taskId: freshReleaseGraph.taskId,
+      });
+    });
+
+    await asAdmin.mutation(api.marketplace.admin.resolveDispute, {
+      action: "RELEASE",
+      id: freshReleaseDisputeId,
+      resolution: "核实完成放款",
+    });
+
+    const sitterAfterFirstRelease = await t.run(
+      async (ctx) => await ctx.db.get("users", freshReleaseGraph.sitterId),
+    );
+    expect(sitterAfterFirstRelease?.doneCount).toBe(5);
+    expect(sitterAfterFirstRelease?.earlyBirdUsed).toBe(2);
+
+    const alreadyConfirmedDispute = await t.mutation(
+      internal.marketplace.ops.openDispute,
+      {
+        actorId: freshReleaseGraph.ownerId,
+        category: "OTHER",
+        description: "已验收后二次争议",
+        now: Date.now() + 1000,
+        orderId: freshReleaseGraph.orderId,
+      },
+    );
+
+    await asAdmin.mutation(api.marketplace.admin.resolveDispute, {
+      action: "RELEASE",
+      id: alreadyConfirmedDispute.id,
+      resolution: "再次核实放款",
+    });
+
+    const sitterAfterSecondRelease = await t.run(
+      async (ctx) => await ctx.db.get("users", freshReleaseGraph.sitterId),
+    );
+    expect(sitterAfterSecondRelease?.doneCount).toBe(5);
+    expect(sitterAfterSecondRelease?.earlyBirdUsed).toBe(2);
+
+    const disputeRefundGraph = await seedOrderGraph(t, {
+      orderStatus: "DISPUTED",
+      settlementStatus: "ON_HOLD",
+      taskStatus: "DISPUTED",
+      withPayment: true,
+    });
+    const { disputeRefundId, promotedDisputeId, promotedOrderId } = await t.run(
+      async (ctx) => {
+        await ctx.db.patch("tasks", disputeRefundGraph.taskId, {
+          startAt: Date.now() - 3_600_000,
+        });
+        await ctx.db.insert("studentSlots", {
+          orderId: disputeRefundGraph.orderId,
+          slotAt: Date.now() + 3_600_000,
+          studentId: disputeRefundGraph.sitterId,
+        });
+        const dId = await ctx.db.insert("disputes", {
+          category: "NO_SHOW",
+          description: "未上门退款",
+          evidenceStorageIds: [],
+          evidenceUrls: [],
+          openedBy: disputeRefundGraph.ownerId,
+          openedRole: "OWNER",
+          orderId: disputeRefundGraph.orderId,
+          resolution: "",
+          resolvedAt: null,
+          resolvedBy: "",
+          status: "OPEN",
+          taskId: disputeRefundGraph.taskId,
+        });
+
+        const promoTaskId = await ctx.db.insert(
+          "tasks",
+          makeTaskDoc(disputeRefundGraph.ownerId, {
+            startAt: Date.now() - 3_600_000,
+            status: "DISPUTED",
+          }),
+        );
+        const promoOrderId = await ctx.db.insert(
+          "orders",
+          makeOrderDoc(
+            promoTaskId,
+            disputeRefundGraph.ownerId,
+            disputeRefundGraph.sitterId,
+            { amountFen: 10_600, status: "DISPUTED" },
+          ),
+        );
+        await ctx.db.patch("tasks", promoTaskId, { orderId: promoOrderId });
+        const promoPayId = await ctx.db.insert("payments", {
+          amountFen: 10_600,
+          lastError: "",
+          orderId: promoOrderId,
+          outTradeNo: `zoo_promo_${promoOrderId}`,
+          paidAt: Date.now() - 7_200_000,
+          status: "PAID",
+          updatedAt: Date.now() - 7_200_000,
+          wechatTransactionId: `wx_promo_${promoOrderId}`,
+        });
+        await ctx.db.insert("refunds", {
+          amountFen: 10_600,
+          lastError: "",
+          orderId: promoOrderId,
+          outRefundNo: `zooR_promo_existing_${promoOrderId}`,
+          paymentId: promoPayId,
+          reason: "用户先申请退款",
+          requestedBy: disputeRefundGraph.ownerId,
+          reviewedBy: "",
+          source: "USER_REQUEST",
+          status: "REQUESTED",
+          succeededAt: null,
+          totalFen: 10_600,
+          updatedAt: Date.now(),
+        });
+        const pDisputeId = await ctx.db.insert("disputes", {
+          category: "NO_SHOW",
+          description: "升级已有退款来源",
+          evidenceStorageIds: [],
+          evidenceUrls: [],
+          openedBy: disputeRefundGraph.ownerId,
+          openedRole: "OWNER",
+          orderId: promoOrderId,
+          resolution: "",
+          resolvedAt: null,
+          resolvedBy: "",
+          status: "OPEN",
+          taskId: promoTaskId,
+        });
+
+        return {
+          disputeRefundId: dId,
+          promotedDisputeId: pDisputeId,
+          promotedOrderId: promoOrderId,
+        };
+      },
+    );
+
+    await asAdmin.mutation(api.marketplace.admin.resolveDispute, {
+      action: "REFUND",
+      id: disputeRefundId,
+      resolution: "确认未上门，全额退款",
+    });
+
+    const postDisputeRefund = await t.run(async (ctx) => ({
+      refund: await ctx.db
+        .query("refunds")
+        .withIndex("by_order_id", (q) =>
+          q.eq("orderId", disputeRefundGraph.orderId),
+        )
+        .first(),
+      slots: await ctx.db
+        .query("studentSlots")
+        .withIndex("by_order_id", (q) =>
+          q.eq("orderId", disputeRefundGraph.orderId),
+        )
+        .take(5),
+    }));
+    expect(postDisputeRefund.slots).toHaveLength(0);
+    expect(postDisputeRefund.refund?.source).toBe("DISPUTE_REFUND");
+
+    if (postDisputeRefund.refund !== null) {
+      await expectConvexError(
+        asAdmin.mutation(api.orders.admin.rejectRefund, {
+          id: postDisputeRefund.refund._id,
+        }),
+        { code: "CONFLICT", message: "争议裁决退款必须原路退款，不能驳回" },
+      );
+
+      const started = await asAdmin.action(api.orders.admin.approveRefund, {
+        completeImmediately: false,
+        id: postDisputeRefund.refund._id,
+      });
+      expect(started.status).toBe("PROCESSING");
+
+      const failed = await asAdmin.mutation(api.orders.admin.failRefund, {
+        errorMessage: "微信临时抖动",
+        id: postDisputeRefund.refund._id,
+      });
+      expect(failed.orderStatus).toBe("REFUNDING");
+
+      const completed = await asAdmin.action(api.orders.admin.approveRefund, {
+        id: postDisputeRefund.refund._id,
+      });
+      expect(completed.status).toBe("SUCCESS");
+      expect(completed.orderStatus).toBe("REFUNDED");
+    }
+
+    await asAdmin.mutation(api.marketplace.admin.resolveDispute, {
+      action: "REFUND",
+      id: promotedDisputeId,
+      resolution: "仲裁升级原退款",
+    });
+    const promotedRefund = await t.run(
+      async (ctx) =>
+        await ctx.db
+          .query("refunds")
+          .withIndex("by_order_id", (q) => q.eq("orderId", promotedOrderId))
+          .first(),
+    );
+    expect(promotedRefund?.source).toBe("DISPUTE_REFUND");
+
+    const linkedGraph = await seedOrderGraph(t, {
+      orderStatus: "COMPLETED",
+      settlementStatus: "ELIGIBLE",
+      taskStatus: "COMPLETED",
+      withPayment: true,
+    });
+    const activeRefundGraph = await seedOrderGraph(t, {
+      orderStatus: "COMPLETED",
+      settlementStatus: "ELIGIBLE",
+      taskStatus: "COMPLETED",
+      withPayment: true,
+    });
+    await t.run(async (ctx) => {
+      const wdId = await ctx.db.insert("withdrawalRequests", {
+        amountFen: 8500,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 0,
+        netAmountFen: 8500,
+        note: "",
+        processedAt: null,
+        settlementIds: [linkedGraph.settlementId],
+        sitterId: linkedGraph.sitterId,
+        status: "PENDING",
+        updatedAt: Date.now(),
+      });
+      await ctx.db.patch("settlementRecords", linkedGraph.settlementId, {
+        withdrawalId: wdId,
+      });
+
+      if (activeRefundGraph.paymentId !== null) {
+        await ctx.db.insert("refunds", {
+          amountFen: 10_600,
+          lastError: "",
+          orderId: activeRefundGraph.orderId,
+          outRefundNo: `zooR_block_settle_${activeRefundGraph.orderId}`,
+          paymentId: activeRefundGraph.paymentId,
+          reason: "退款中",
+          requestedBy: activeRefundGraph.ownerId,
+          reviewedBy: "",
+          status: "REQUESTED",
+          succeededAt: null,
+          totalFen: 10_600,
+          updatedAt: Date.now(),
+        });
+      }
+    });
+
+    await expectConvexError(
+      asAdmin.mutation(api.marketplace.admin.settleRecord, {
+        id: linkedGraph.settlementId,
+      }),
+      { code: "CONFLICT", message: "该结算单已关联提现申请，无法手动放款结算" },
+    );
+    await expectConvexError(
+      asAdmin.mutation(api.marketplace.admin.settleRecord, {
+        id: activeRefundGraph.settlementId,
+      }),
+      { code: "CONFLICT", message: "订单存在处理中或已完成退款，无法放款结算" },
+    );
+
+    const unpaidPayGraph = await seedOrderGraph(t, {
+      orderStatus: "DISPUTED",
+      settlementStatus: "ON_HOLD",
+      taskStatus: "DISPUTED",
+      withPayment: false,
+    });
+    const unpaidDisputeId = await t.run(async (ctx) => {
+      await ctx.db.insert("payments", {
+        amountFen: 10_600,
+        lastError: "closed",
+        orderId: unpaidPayGraph.orderId,
+        outTradeNo: `zoo_unpaid_${unpaidPayGraph.orderId}`,
+        paidAt: null,
+        status: "CLOSED",
+        updatedAt: Date.now(),
+        wechatTransactionId: "",
+      });
+
+      return await ctx.db.insert("disputes", {
+        category: "OTHER",
+        description: "仅有已关闭支付单的争议",
+        evidenceStorageIds: [],
+        evidenceUrls: [],
+        openedBy: unpaidPayGraph.ownerId,
+        openedRole: "OWNER",
+        orderId: unpaidPayGraph.orderId,
+        resolution: "",
+        resolvedAt: null,
+        resolvedBy: "",
+        status: "OPEN",
+        taskId: unpaidPayGraph.taskId,
+      });
+    });
+
+    const resolvedUnpaid = await asAdmin.mutation(
+      api.marketplace.admin.resolveDispute,
+      {
+        action: "REFUND",
+        id: unpaidDisputeId,
+        resolution: "未实际扣款无需退款单",
+      },
+    );
+    expect(resolvedUnpaid.orderStatus).toBe("CANCELLED");
+
+    const unpaidState = await t.run(async (ctx) => ({
+      order: await ctx.db.get("orders", unpaidPayGraph.orderId),
+      refunds: await ctx.db
+        .query("refunds")
+        .withIndex("by_order_id", (q) =>
+          q.eq("orderId", unpaidPayGraph.orderId),
+        )
+        .take(5),
+      task: await ctx.db.get("tasks", unpaidPayGraph.taskId),
+    }));
+    expect(unpaidState.order?.status).toBe("CANCELLED");
+    expect(unpaidState.task?.status).toBe("CANCELLED");
+    expect(unpaidState.refunds).toHaveLength(0);
   });
 });

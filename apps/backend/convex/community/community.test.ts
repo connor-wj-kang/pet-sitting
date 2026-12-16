@@ -1,10 +1,14 @@
+import type { WorkId } from "@convex-dev/workpool";
+
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Id } from "../_generated/dataModel";
 import type { TestConvexInstance } from "../test.setup";
 
 import { api, internal } from "../_generated/api";
+import { clearAllRateLimits } from "../lib/rateLimit";
 import { publicCommunityPostsAggregate } from "../lib/triggers";
+import { clearAllWorkflows, workflow } from "../lib/workflow";
 import { cancelAllWorkpools } from "../lib/workpool";
 import {
   createDomainRouterClient,
@@ -16,8 +20,9 @@ import {
 } from "../test.setup";
 import { communityHttp } from "./http";
 import {
+  clampBatchSize,
+  clampCommunityPaginationOpts,
   compactModerationText,
-  getDefaultModerationPolicy,
   getModerationPolicyFromEnv,
   getRiskPriority,
   higherRisk,
@@ -38,6 +43,8 @@ import {
   validateStreamCursor,
   widthNormalizeText,
 } from "./model";
+
+const MOCK_AI_WORK_ID = "work_ai_mod_1" as WorkId;
 
 const insertAuthor = async (
   t: TestConvexInstance,
@@ -473,6 +480,14 @@ describe("community moderation admin", () => {
       reviewNote: "",
     });
 
+    const noOpApprove = await asAdmin.mutation(
+      api.community.admin.approvePost,
+      {
+        id: pendingPostId,
+      },
+    );
+    expect(noOpApprove.reviewedAt).toBe(reApproved.reviewedAt);
+
     await t.run(async (ctx) => {
       await ctx.db.delete("communityPosts", machinePostId);
     });
@@ -629,7 +644,10 @@ describe("community local moderation engine and pure model helpers", () => {
   });
 
   test("applies local moderation rules across blocked terms, URLs, phones, IDs, review terms, and image policy", () => {
-    const defaultPolicy = getDefaultModerationPolicy();
+    vi.stubEnv("UGC_AUTO_APPROVE_TEXT", "");
+    vi.stubEnv("UGC_REQUIRE_IMAGE_REVIEW", "");
+    vi.stubEnv("UGC_BLOCKED_TERMS", "");
+    const defaultPolicy = getModerationPolicyFromEnv();
 
     const blocked = reviewContent(
       defaultPolicy,
@@ -888,6 +906,61 @@ describe("community moments ops, feed pagination, hugs, rate limits, and summary
         message: "内容包含平台禁止的信息，请修改后重试",
       },
     );
+
+    await expectConvexError(
+      t.mutation(internal.community.ops.createPost, {
+        authorId: ownerA.userId,
+        content: "正常文字",
+        images: [],
+        now: baseMs,
+        petName: "赌博绕过词",
+      }),
+      {
+        code: "VALIDATION_ERROR",
+        message: "内容包含平台禁止的信息，请修改后重试",
+      },
+    );
+
+    expect(clampBatchSize(undefined, 50, 100)).toBe(50);
+    expect(clampBatchSize(Number.NaN, 50, 100)).toBe(50);
+    expect(clampBatchSize(0, 50, 100)).toBe(1);
+    expect(clampBatchSize(-5, 50, 100)).toBe(1);
+    expect(clampBatchSize(12.9, 50, 100)).toBe(12);
+    expect(clampBatchSize(999, 50, 100)).toBe(100);
+
+    expect(
+      clampCommunityPaginationOpts({
+        cursor: null,
+        maximumRowsRead: 5000,
+        numItems: 500,
+      }),
+    ).toEqual({
+      cursor: null,
+      maximumRowsRead: 1000,
+      numItems: 100,
+    });
+    expect(
+      clampCommunityPaginationOpts({
+        cursor: null,
+        maximumRowsRead: 250,
+        numItems: 0,
+      }),
+    ).toEqual({
+      cursor: null,
+      maximumRowsRead: 250,
+      numItems: 1,
+    });
+    expect(
+      clampCommunityPaginationOpts({
+        cursor: null,
+        maximumRowsRead: 0,
+        numItems: Number.NaN,
+      }),
+    ).toEqual({
+      cursor: null,
+      maximumRowsRead: 1000,
+      numItems: 20,
+    });
 
     vi.setSystemTime(baseMs + 1000);
     const publicPost = await t.mutation(internal.community.ops.createPost, {
@@ -1195,7 +1268,7 @@ describe("community moments ops, feed pagination, hugs, rate limits, and summary
     ).toBe(0);
   });
 
-  test("enforces new-user (3/day) and regular-user (10/day) rate limits and Asia/Shanghai day rollover", async () => {
+  test("enforces new-user (3/day) and regular-user (10/day) 24h fixed-window rate limits", async () => {
     vi.useFakeTimers();
     const day1Start = Date.UTC(2026, 11, 10, 1, 0, 0);
 
@@ -1225,18 +1298,21 @@ describe("community moments ops, feed pagination, hugs, rate limits, and summary
       },
     );
 
-    const nextShanghaiDay = Date.UTC(2026, 11, 10, 16, 1, 0);
+    const nextWindow = day1Start + 24 * 60 * 60 * 1000 + 1000;
 
+    vi.setSystemTime(nextWindow);
     const nextDayCreated = await t.mutation(internal.community.ops.createPost, {
       authorId: newUser.userId,
       content: "次日可继续发帖",
       images: [],
-      now: nextShanghaiDay,
+      now: nextWindow,
     });
 
     expect(nextDayCreated.post.content).toBe("次日可继续发帖");
 
     const tenDaysLater = day1Start + 10 * 24 * 60 * 60 * 1000;
+
+    vi.setSystemTime(tenDaysLater);
 
     for (let index = 0; index < 10; index += 1) {
       await t.mutation(internal.community.ops.createPost, {
@@ -1258,9 +1334,12 @@ describe("community moments ops, feed pagination, hugs, rate limits, and summary
     );
   });
 
-  test("handles machine-review creation flag and ZhipuAI workpool enqueue on createPost", async () => {
+  test("handles machine-review workflow launch, pet label cap, and ZhipuAI workpool QUEUED enqueue on createPost", async () => {
+    vi.useFakeTimers();
     const t = createTestConvex();
-    const now = Date.UTC(2026, 11, 10, 4, 0, 0);
+    const now = Date.UTC(2030, 5, 15, 4, 0, 0);
+
+    vi.setSystemTime(now);
     const user = await createTestUserSession(t, { now });
 
     vi.stubEnv("UGC_MACHINE_REVIEW_ENABLED", "true");
@@ -1272,12 +1351,22 @@ describe("community moments ops, feed pagination, hugs, rate limits, and summary
       content: "等待机审动态",
       images: [],
       now,
+      petBreed: "品".repeat(45),
+      petName: "名".repeat(45),
     });
 
     expect(machineCreated.needsMachineReview).toBe(true);
     expect(machineCreated.post.moderationStatus).toBe("PENDING");
     expect(machineCreated.post.moderationReason).toBe("等待机器审核");
     expect(machineCreated.post.riskLevel).toBe("MEDIUM");
+    expect(machineCreated.post.petName).toHaveLength(32);
+    expect(machineCreated.post.petBreed).toHaveLength(32);
+
+    const startedWorkflows = await t.run(async (ctx) => {
+      return await workflow.list(ctx);
+    });
+
+    expect(startedWorkflows.page).toHaveLength(1);
 
     const privateCreated = await t.mutation(internal.community.ops.createPost, {
       authorId: user.userId,
@@ -1322,9 +1411,17 @@ describe("community moments ops, feed pagination, hugs, rate limits, and summary
     expect(aiQueued.needsMachineReview).toBe(false);
     expect(aiQueued.post.moderationStatus).toBe("PENDING");
 
+    const aiQueuedDoc = await t.run(async (ctx) => {
+      return await ctx.db.get("communityPosts", aiQueued.post.id);
+    });
+
+    expect(aiQueuedDoc?.aiReviewStatus).toBe("QUEUED");
+
     await t.run(async (ctx) => {
+      await clearAllWorkflows(ctx);
       await cancelAllWorkpools(ctx);
     });
+    vi.clearAllTimers();
   });
 });
 
@@ -1811,6 +1908,10 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
     expect(contactApplied.post.moderationStatus).toBe("PENDING");
     expect(contactApplied.post.moderationReason).toContain("联系方式");
 
+    await t.run(async (ctx) => {
+      await clearAllRateLimits(ctx);
+    });
+
     const manualTextPost = await t.mutation(internal.community.ops.createPost, {
       authorId: owner.userId,
       content: "干净文字人工复核",
@@ -2187,13 +2288,23 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
       skippedUnconfigured: false,
     });
 
-    const sweepAll = await t.mutation(
+    const sweepRemaining = await t.mutation(
       internal.community.ops.enqueuePendingMomentsForAi,
       { limit: 10 },
     );
 
-    expect(sweepAll).toEqual({
-      enqueuedCount: 3,
+    expect(sweepRemaining).toEqual({
+      enqueuedCount: 2,
+      skippedUnconfigured: false,
+    });
+
+    const sweepNoneLeft = await t.mutation(
+      internal.community.ops.enqueuePendingMomentsForAi,
+      { limit: 10 },
+    );
+
+    expect(sweepNoneLeft).toEqual({
+      enqueuedCount: 0,
       skippedUnconfigured: false,
     });
 
@@ -2212,7 +2323,59 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
     expect(backfilledLegacy.alreadyAi?.aiReviewStatus).toBe("REVIEWED");
     expect(backfilledLegacy.manual?.aiReviewStatus).toBe("REVIEWED");
     expect(backfilledLegacy.privateSkipped?.aiReviewStatus).toBe("SKIPPED");
-    expect(backfilledLegacy.unreviewed?.aiReviewStatus).toBeUndefined();
+    expect(backfilledLegacy.unreviewed?.aiReviewStatus).toBe("QUEUED");
+
+    const warnSpy = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+
+    await t.mutation(internal.community.ops.onAiModerationComplete, {
+      context: { postId: legacyPendingId },
+      result: { error: "poison pill 500", kind: "failed" },
+      workId: MOCK_AI_WORK_ID,
+    });
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+
+    const afterPoisonFail = await t.run(async (ctx) => {
+      return await ctx.db.get("communityPosts", legacyPendingId);
+    });
+
+    expect(afterPoisonFail?.aiReviewStatus).toBe("FAILED");
+    expect(afterPoisonFail?.moderationStatus).toBe("PENDING");
+
+    expect(
+      await t.mutation(internal.community.ops.enqueuePendingMomentsForAi, {
+        limit: 10,
+      }),
+    ).toEqual({
+      enqueuedCount: 0,
+      skippedUnconfigured: false,
+    });
+
+    await t.mutation(internal.community.ops.onAiModerationComplete, {
+      context: { postId: postApproveId },
+      result: { kind: "canceled" },
+      workId: MOCK_AI_WORK_ID,
+    });
+    const afterCancel = await t.run(async (ctx) => {
+      return await ctx.db.get("communityPosts", postApproveId);
+    });
+
+    expect(afterCancel?.aiReviewStatus).toBe("PENDING");
+
+    await t.mutation(internal.community.ops.onAiModerationComplete, {
+      context: { postId: postApproveEmptyReasonId },
+      result: {
+        kind: "success",
+        returnValue: { applied: false, decision: null, reason: "unconfigured" },
+      },
+      workId: MOCK_AI_WORK_ID,
+    });
+    const afterUnappliedSuccess = await t.run(async (ctx) => {
+      return await ctx.db.get("communityPosts", postApproveEmptyReasonId);
+    });
+
+    expect(afterUnappliedSuccess?.aiReviewStatus).toBe("PENDING");
 
     expect(
       await t.mutation(internal.community.ops.applyAiModerationResult, {
@@ -2379,6 +2542,8 @@ describe("community HTTP router (communityHttp)", () => {
       data: { hugCount: 1, huggedByMe: true },
     });
 
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
     vi.stubEnv("UGC_MACHINE_REVIEW_ENABLED", "true");
     vi.stubEnv("WECHAT_APP_ID", "wx-id");
     vi.stubEnv("WECHAT_APP_SECRET", "wx-sec");
@@ -2392,31 +2557,13 @@ describe("community HTTP router (communityHttp)", () => {
     });
 
     expect(machineResp.status).toBe(201);
-    expect(runActionSpy).toHaveBeenCalledTimes(1);
+    expect(runActionSpy).not.toHaveBeenCalled();
 
-    const errorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
-    const failingClient = createDomainRouterClient(t, communityHttp, {
-      runAction: vi.fn(async () => {
-        throw new Error("machine review action crashed");
-      }),
-    });
-    const machineFailResp = await failingClient.post("/v1/community/posts", {
-      body: { content: "机审异常仍返回201" },
-      token,
+    const startedWorkflows = await t.run(async (ctx) => {
+      return await workflow.list(ctx);
     });
 
-    expect(machineFailResp.status).toBe(201);
-    const machineFailBody = machineFailResp.json as {
-      data: { content: string; moderationStatus: string };
-    };
-
-    expect(machineFailBody.data).toMatchObject({
-      content: "机审异常仍返回201",
-      moderationStatus: "PENDING",
-    });
-    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(startedWorkflows.page).toHaveLength(1);
 
     const webhookGet = await client.get(
       "/v1/wechat/content-security/notify?timestamp=1&nonce=2&signature=3&echostr=ok_echo",
@@ -2446,17 +2593,31 @@ describe("community HTTP router (communityHttp)", () => {
 
     expect(webhookPostEmptyQuery.status).toBe(200);
 
+    const oversizedHeaderWebhook = await client.post(
+      "/v1/wechat/content-security/notify",
+      {
+        headers: { "content-length": String(64 * 1024 + 1) },
+        rawBody: "<xml></xml>",
+      },
+    );
+
+    expect(oversizedHeaderWebhook.status).toBe(400);
+    expect(oversizedHeaderWebhook.text).toBe("fail");
+
     const oversizedWebhook = await client.post(
       "/v1/wechat/content-security/notify",
-      { rawBody: "a".repeat(1024 * 1024 + 1) },
+      { rawBody: "a".repeat(64 * 1024 + 1) },
     );
 
     expect(oversizedWebhook.status).toBe(400);
     expect(oversizedWebhook.text).toBe("fail");
 
     await t.run(async (ctx) => {
+      await clearAllWorkflows(ctx);
       await cancelAllWorkpools(ctx);
     });
+    vi.clearAllTimers();
+    vi.useRealTimers();
   });
 
   test("filters GET /v1/community/posts to only the caller's own moments when mine=true", async () => {

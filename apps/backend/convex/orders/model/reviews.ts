@@ -6,7 +6,13 @@ import { createAppError } from "../../lib/errors";
 import { getConfiguredPiiKeySet } from "../../lib/piiCrypto";
 import { charLength, normalizeTrimmed } from "../../lib/text";
 import { reviewsByRevieweeAggregate } from "../../lib/triggers";
-import { getOrderByRawIdOrThrow, MAX_REVIEW_COMMENT_CHARS } from "./constants";
+import { getActiveUserOrThrow } from "../../users/model";
+import {
+  getOrderByRawIdOrThrow,
+  MAX_REVIEW_COMMENT_CHARS,
+  MAX_REVIEW_DIMENSION_KEY_CHARS,
+  MAX_REVIEW_DIMENSIONS,
+} from "./constants";
 import { buildSitterTaskView, buildTaskView } from "./views";
 
 export const rateOrderTx = async (
@@ -21,6 +27,8 @@ export const rateOrderTx = async (
     stars: number;
   },
 ): Promise<TaskView> => {
+  await getActiveUserOrThrow(ctx, params.reviewerId);
+
   if (!Number.isInteger(params.stars) || params.stars < 1 || params.stars > 5) {
     throw createAppError("VALIDATION_ERROR", "评分需为 1–5 星");
   }
@@ -34,8 +42,18 @@ export const rateOrderTx = async (
   const dimensions: Record<string, number> = {};
 
   if (params.dimensions !== undefined) {
-    for (const [key, value] of Object.entries(params.dimensions)) {
+    const entries = Object.entries(params.dimensions);
+
+    if (entries.length > MAX_REVIEW_DIMENSIONS) {
+      throw createAppError("VALIDATION_ERROR", "细分维度评分最多 10 项");
+    }
+
+    for (const [key, value] of entries) {
       const trimmedKey = key.trim();
+
+      if (charLength(trimmedKey) > MAX_REVIEW_DIMENSION_KEY_CHARS) {
+        throw createAppError("VALIDATION_ERROR", "细分维度名称不能超过 32 字");
+      }
 
       if (
         trimmedKey.length === 0 ||
@@ -109,11 +127,13 @@ export const rateOrderTx = async (
     inserted = true;
   }
 
+  const effectiveStars =
+    existingReview !== null ? existingReview.stars : params.stars;
   let updatedTask = task;
 
   if (normalizedRole === "OWNER" && (!(task.rated ?? false) || inserted)) {
     await ctx.db.patch("tasks", task._id, { rated: true });
-    await ctx.db.patch("orders", order._id, { ratingStars: params.stars });
+    await ctx.db.patch("orders", order._id, { ratingStars: effectiveStars });
     updatedTask = { ...task, rated: true };
 
     const reviewNamespace = `${order.studentId}:OWNER` as const;

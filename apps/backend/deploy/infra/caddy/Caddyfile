@@ -13,7 +13,10 @@
 	encode zstd gzip
 	import wechat_verify
 	handle {
-		reverse_proxy convex-backend-prod:3210
+		reverse_proxy convex-backend-prod:3210 {
+			header_up -CF-Connecting-IP
+			header_up X-Real-IP {remote_host}
+		}
 	}
 }
 
@@ -24,7 +27,10 @@
 	encode @compressible zstd gzip
 	import wechat_verify
 	handle {
-		reverse_proxy convex-backend-prod:3211
+		reverse_proxy convex-backend-prod:3211 {
+			header_up -CF-Connecting-IP
+			header_up X-Real-IP {remote_host}
+		}
 	}
 }
 

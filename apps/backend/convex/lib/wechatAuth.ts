@@ -34,6 +34,10 @@ export const resolveWeChatLoginOpenId = async (params: {
   const appId = params.config.appId.trim();
   const appSecret = params.config.appSecret.trim();
 
+  if (appId.length > 0 !== appSecret.length > 0) {
+    throw createAppError("AUTH_NOT_CONFIGURED", "微信登录配置不完整");
+  }
+
   if (appId.length > 0 && appSecret.length > 0) {
     const trimmedCode = params.code.trim();
 
@@ -58,7 +62,9 @@ export const resolveWeChatLoginOpenId = async (params: {
           signal: AbortSignal.timeout(WECHAT_TIMEOUT_MS),
         },
       );
-    } catch {
+    } catch (error: unknown) {
+      console.error("WeChat jscode2session request failed:", error);
+
       throw createAppError("WECHAT_LOGIN_FAILED", "微信登录服务暂时不可用");
     }
 
@@ -66,7 +72,9 @@ export const resolveWeChatLoginOpenId = async (params: {
 
     try {
       rawJson = await response.json();
-    } catch {
+    } catch (error: unknown) {
+      console.error("WeChat jscode2session JSON parse failed:", error);
+
       throw createAppError("WECHAT_LOGIN_FAILED", "微信登录响应无效");
     }
 

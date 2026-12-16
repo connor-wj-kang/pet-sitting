@@ -1,13 +1,33 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import type { AppErrorCode } from "../../lib/errors";
 import type { PiiKeySet } from "../../lib/piiCrypto";
 
 import { env } from "../../_generated/server";
 import { getDocByRawIdOrThrow } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
-import { encryptPii } from "../../lib/piiCrypto";
+import { haversineDistanceKm, isValidCoord } from "../../lib/geo";
+import { encryptPiiValue } from "../../lib/piiCrypto";
 import { normalizeTrimmed } from "../../lib/text";
-import { toIsoString } from "../../lib/time";
+import { effectiveServiceRadiusKm } from "../../users/model";
+import {
+  BID_DEADLINE_OPTIONS,
+  BUDGET_MAX_FEN,
+  BUDGET_MIN_FEN,
+  FEEDING_SERVICE_TYPES,
+  PAYMENT_TIMEOUT_MINUTES,
+  TIME_WINDOWS,
+  WALKING_SERVICE_TYPES,
+} from "../schema";
+
+export {
+  BUDGET_MAX_FEN,
+  BUDGET_MIN_FEN,
+  FEEDING_SERVICE_TYPES,
+  PAYMENT_TIMEOUT_MINUTES,
+  TIME_WINDOWS,
+  WALKING_SERVICE_TYPES,
+};
 
 export type BidStatus = Doc<"bids">["status"];
 export type OrderStatus = Doc<"orders">["status"];
@@ -34,28 +54,20 @@ export const ACTIVE_TASK_STATUSES: readonly TaskStatus[] = [
   "PENDING_PAYMENT",
   "REFUNDING",
 ];
-export const ALLOWED_BID_DURATIONS = new Set<number>([15, 30, 60, 120, 720]);
+export const ALLOWED_BID_DURATIONS = new Set<number>(
+  BID_DEADLINE_OPTIONS.map((option) => option.minutes),
+);
 export const AUTO_CONFIRM_DELAY_MS = DAY_MS;
 export const BIDDING_FILTER_STATUSES: readonly TaskStatus[] = [
   "BIDDING",
   "PENDING_PAYMENT",
 ];
-export const BUDGET_MAX_FEN = 200_000;
-export const BUDGET_MIN_FEN = 3000;
 export const COMPLETED_FILTER_STATUSES: readonly TaskStatus[] = [
   "COMPLETED",
   "SETTLED",
 ];
 export const DEFAULT_MIN_FEEDING_MINUTES = 20;
-export const DEFAULT_SERVICE_AREAS: readonly string[] = [];
-export const FEE_RATE_BASIS_POINTS = 1500;
-export const FEEDING_SERVICE_TYPES = [
-  "喂食",
-  "换水",
-  "清理猫砂",
-  "清理生活区",
-  "拍照反馈",
-] as const;
+export const DEFAULT_ORDER_MESSAGES_LIMIT = 100;
 export const FULFILLING_FILTER_STATUSES: readonly TaskStatus[] = [
   "BOOKED",
   "IN_SERVICE",
@@ -67,11 +79,14 @@ export const HIDDEN_ADDRESS_ORDER_STATUSES = new Set<OrderStatus>([
   "REFUNDING",
   "UNPAID",
 ]);
+export const MAX_ACTIVE_BIDS_PER_TASK = 50;
 export const MAX_ADDRESS_CHARS = 120;
 export const MAX_ADVANCE_DAYS = 14;
 export const MAX_BID_MESSAGE_CHARS = 200;
 export const MAX_BID_REVISIONS = 2;
 export const MAX_CHECKIN_DISTANCE_KM = 0.5;
+export const MAX_CHECKLIST_ITEM_CHARS = 64;
+export const MAX_CHECKLIST_ITEMS = 20;
 export const MAX_CLIENT_IP_CHARS = 64;
 export const MAX_MESSAGE_CHARS = 500;
 export const MAX_NOTE_CHARS = 300;
@@ -79,20 +94,14 @@ export const MAX_ORDER_MESSAGES_LIMIT = 200;
 export const MAX_PETS_PER_TASK = 3;
 export const MAX_PHOTOS_PER_COMPLETE = 9;
 export const MAX_REVIEW_COMMENT_CHARS = 500;
+export const MAX_REVIEW_DIMENSION_KEY_CHARS = 32;
+export const MAX_REVIEW_DIMENSIONS = 10;
+export const MAX_SERVICE_DATE_TEXT_CHARS = 40;
 export const MAX_USER_AGENT_CHARS = 300;
 export const MAX_VISIT_DAYS = 7;
 export const MIN_ADVANCE_HOURS = 6;
 export const MIN_BID_FEN = 2000;
 export const MIN_PHOTOS_PER_COMPLETE = 2;
-export const NON_REOPENABLE_ORDER_STATUSES = new Set<OrderStatus>([
-  "COMPLETED",
-  "DISPUTED",
-  "IN_SERVICE",
-  "PAID",
-  "PENDING_CONFIRM",
-  "REFUNDING",
-  "SETTLED",
-]);
 export const ORDER_TO_TASK_STATUS: Record<OrderStatus, TaskStatus> = {
   CANCELLED: "CANCELLED",
   COMPLETED: "COMPLETED",
@@ -105,45 +114,73 @@ export const ORDER_TO_TASK_STATUS: Record<OrderStatus, TaskStatus> = {
   SETTLED: "SETTLED",
   UNPAID: "PENDING_PAYMENT",
 };
-export const PAYMENT_TIMEOUT_MINUTES = 10;
 export const PAYMENT_TIMEOUT_MS = PAYMENT_TIMEOUT_MINUTES * MINUTE_MS;
 export const PII_SCOPE_TASK_ADDRESS = "tasks.address_detail";
 export const PII_SCOPE_TASK_LOCATION = "tasks.location_name";
 export const REOPEN_BID_DURATION_MS = 30 * MINUTE_MS;
+export const REOPEN_MIN_LEAD_TIME_MS = HOUR_MS;
 export const SLOT_STEP_MS = 30 * MINUTE_MS;
 export const TIME_WINDOW_PATTERN = /^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/;
-export const TIME_WINDOWS = [
-  "09:00-10:00",
-  "12:00-13:00",
-  "15:00-16:00",
-  "18:00-19:00",
-  "20:00-21:00",
-] as const;
 export const TIME_WINDOW_SET = new Set<string>(TIME_WINDOWS);
-export const WALKING_SERVICE_TYPES = [
-  "牵绳遛狗",
-  "饮水补给",
-  "排便清理",
-  "拍照反馈",
-] as const;
 
-export const setIfNonEmpty = <K extends string>(
-  target: Partial<Record<K, string>>,
-  key: K,
-  value: string | undefined,
-): void => {
-  if (value !== undefined && value.length > 0) {
-    target[key] = value;
-  }
+export const isDirectTask = <
+  T extends Pick<Doc<"tasks">, "mode" | "targetSitterId">,
+>(
+  task: T,
+): task is T & { mode: "direct"; targetSitterId: Id<"users"> } => {
+  return (
+    task.mode === "direct" &&
+    task.targetSitterId !== null &&
+    task.targetSitterId !== undefined
+  );
 };
 
-export const setIfIso = <K extends string>(
-  target: Partial<Record<K, string>>,
-  key: K,
-  timestampMs: null | number | undefined,
+export const isTargetedDirectTask = (
+  task: Pick<Doc<"tasks">, "mode" | "targetSitterId">,
+  sitterId: Id<"users">,
+): boolean => {
+  return isDirectTask(task) && task.targetSitterId === sitterId;
+};
+
+export const assertSitterWithinTaskRadius = (
+  sitter: Pick<
+    Doc<"users">,
+    "serviceLatitude" | "serviceLongitude" | "serviceRadiusKm"
+  >,
+  task: Pick<Doc<"tasks">, "latitude" | "longitude">,
+  options: {
+    invalidTaskCoordError?: {
+      code: AppErrorCode;
+      message: string;
+    };
+    locationRequiredMessage: string;
+  },
 ): void => {
-  if (timestampMs !== null && timestampMs !== undefined) {
-    target[key] = toIsoString(timestampMs);
+  const sitterLat = sitter.serviceLatitude ?? 0;
+  const sitterLng = sitter.serviceLongitude ?? 0;
+
+  if (!isValidCoord(sitterLat, sitterLng)) {
+    throw createAppError("LOCATION_REQUIRED", options.locationRequiredMessage);
+  }
+
+  const taskLat = task.latitude ?? 0;
+  const taskLng = task.longitude ?? 0;
+
+  if (!isValidCoord(taskLat, taskLng)) {
+    if (options.invalidTaskCoordError !== undefined) {
+      throw createAppError(
+        options.invalidTaskCoordError.code,
+        options.invalidTaskCoordError.message,
+      );
+    }
+
+    throw createAppError("FORBIDDEN", "任务距离超过接单范围");
+  }
+
+  const radius = effectiveServiceRadiusKm(sitter);
+
+  if (haversineDistanceKm(sitterLat, sitterLng, taskLat, taskLng) > radius) {
+    throw createAppError("FORBIDDEN", "任务距离超过接单范围");
   }
 };
 
@@ -361,9 +398,5 @@ export const encryptField = async (
   plaintext: string,
   piiKeys: null | PiiKeySet,
 ): Promise<string> => {
-  if (piiKeys === null || plaintext.length === 0) {
-    return plaintext;
-  }
-
-  return await encryptPii(scope, plaintext, piiKeys);
+  return await encryptPiiValue(scope, plaintext, piiKeys);
 };

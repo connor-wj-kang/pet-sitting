@@ -50,7 +50,7 @@ type SnapshotInsert = Omit<
 const MAX_CSV_IMPORT_ROWS = 100;
 const MAX_SNAPSHOTS_READ = 200;
 
-export const buildDefaultSnapshotFields = (
+const buildDefaultSnapshotFields = (
   catalogZone: BeijingZoneCatalogItem,
   now: number,
 ): SnapshotInsert => {
@@ -80,7 +80,7 @@ export const buildDefaultSnapshotFields = (
 };
 
 const loadSnapshotMap = async (
-  ctx: MutationCtx | QueryCtx,
+  ctx: QueryCtx,
 ): Promise<Map<string, Doc<"siteSelectionSnapshots">>> => {
   const snapshots = await ctx.db
     .query("siteSelectionSnapshots")
@@ -159,7 +159,36 @@ export const getSiteSelectionDashboard = async (
   };
 };
 
-export const upsertZoneOpsOverrideTx = async (
+const poiSamplesEqual = (
+  left: readonly PoiSample[],
+  right: readonly PoiSample[],
+): boolean => {
+  if (left.length !== right.length) {
+    return false;
+  }
+
+  return left.every((a, index) => {
+    const b = right[index];
+
+    return (
+      b !== undefined &&
+      a.name === b.name &&
+      a.address === b.address &&
+      a.distanceM === b.distanceM
+    );
+  });
+};
+
+const isEmptyOpsOverride = (validated: ValidatedOpsOverride): boolean => {
+  return (
+    validated.competitorAvgPriceYuan === null &&
+    validated.groundPromoEaseScore === null &&
+    validated.opsNote.length === 0 &&
+    validated.socialHeatScore === null
+  );
+};
+
+const upsertZoneOpsOverrideTx = async (
   ctx: MutationCtx,
   params: {
     actor: string;
@@ -168,7 +197,29 @@ export const upsertZoneOpsOverrideTx = async (
     now: number;
     validated: ValidatedOpsOverride;
   },
-): Promise<Doc<"siteSelectionSnapshots">> => {
+): Promise<{ changed: boolean; updatedAt: number }> => {
+  if (params.existing === null && isEmptyOpsOverride(params.validated)) {
+    return {
+      changed: false,
+      updatedAt: params.now,
+    };
+  }
+
+  if (
+    params.existing !== null &&
+    params.existing.competitorAvgPriceYuan ===
+      params.validated.competitorAvgPriceYuan &&
+    params.existing.groundPromoEaseScore ===
+      params.validated.groundPromoEaseScore &&
+    params.existing.opsNote === params.validated.opsNote &&
+    params.existing.socialHeatScore === params.validated.socialHeatScore
+  ) {
+    return {
+      changed: false,
+      updatedAt: params.existing.updatedAt,
+    };
+  }
+
   const opsPatch = {
     competitorAvgPriceYuan: params.validated.competitorAvgPriceYuan,
     groundPromoEaseScore: params.validated.groundPromoEaseScore,
@@ -181,23 +232,18 @@ export const upsertZoneOpsOverrideTx = async (
 
   if (params.existing !== null) {
     await ctx.db.patch("siteSelectionSnapshots", params.existing._id, opsPatch);
-
-    return {
-      ...params.existing,
+  } else {
+    const record: SnapshotInsert = {
+      ...buildDefaultSnapshotFields(params.catalogZone, params.now),
       ...opsPatch,
     };
+
+    await ctx.db.insert("siteSelectionSnapshots", record);
   }
 
-  const record: SnapshotInsert = {
-    ...buildDefaultSnapshotFields(params.catalogZone, params.now),
-    ...opsPatch,
-  };
-  const snapshotId = await ctx.db.insert("siteSelectionSnapshots", record);
-
   return {
-    ...record,
-    _creationTime: params.now,
-    _id: snapshotId,
+    changed: true,
+    updatedAt: params.now,
   };
 };
 
@@ -233,13 +279,20 @@ export const updateZoneOpsOverrideTx = async (
     .withIndex("by_zone_code", (q) => q.eq("zoneCode", catalogZone.code))
     .unique();
 
-  await upsertZoneOpsOverrideTx(ctx, {
+  const saved = await upsertZoneOpsOverrideTx(ctx, {
     actor: params.actor,
     catalogZone,
     existing,
     now: params.now,
     validated,
   });
+
+  if (!saved.changed) {
+    return {
+      updatedAt: saved.updatedAt,
+      zoneCode: catalogZone.code,
+    };
+  }
 
   await recordAuditLog(ctx, {
     action: "SITE_SELECTION_OVERRIDE_UPDATED",
@@ -277,8 +330,13 @@ export const importZoneOpsCsvTx = async (
     );
   }
 
-  const snapshotByCode = await loadSnapshotMap(ctx);
-  let updatedCount = 0;
+  const dedupedByCode = new Map<
+    string,
+    {
+      catalogZone: BeijingZoneCatalogItem;
+      validated: ValidatedOpsOverride;
+    }
+  >();
   const skippedKeys: string[] = [];
 
   for (const row of params.rows) {
@@ -295,16 +353,39 @@ export const importZoneOpsCsvTx = async (
       opsNote: row.opsNote,
       socialHeatScore: row.socialHeatScore,
     });
-    const saved = await upsertZoneOpsOverrideTx(ctx, {
-      actor: params.actor,
+
+    dedupedByCode.set(catalogZone.code, {
       catalogZone,
-      existing: snapshotByCode.get(catalogZone.code) ?? null,
-      now: params.now,
       validated,
     });
+  }
 
-    snapshotByCode.set(catalogZone.code, saved);
-    updatedCount += 1;
+  const targetCodes = [...dedupedByCode.keys()];
+  const existingEntries = await Promise.all(
+    targetCodes.map(async (zoneCode) => {
+      const doc = await ctx.db
+        .query("siteSelectionSnapshots")
+        .withIndex("by_zone_code", (q) => q.eq("zoneCode", zoneCode))
+        .unique();
+
+      return [zoneCode, doc] as const;
+    }),
+  );
+  const snapshotByCode = new Map(existingEntries);
+  let updatedCount = 0;
+
+  for (const [zoneCode, entry] of dedupedByCode.entries()) {
+    const saved = await upsertZoneOpsOverrideTx(ctx, {
+      actor: params.actor,
+      catalogZone: entry.catalogZone,
+      existing: snapshotByCode.get(zoneCode) ?? null,
+      now: params.now,
+      validated: entry.validated,
+    });
+
+    if (saved.changed) {
+      updatedCount += 1;
+    }
   }
 
   if (updatedCount > 0) {
@@ -339,6 +420,24 @@ export const upsertAmapSnapshotTx = async (
     .query("siteSelectionSnapshots")
     .withIndex("by_zone_code", (q) => q.eq("zoneCode", args.zoneCode))
     .unique();
+
+  if (
+    existing !== null &&
+    existing.poiSource === "AMAP" &&
+    existing.district === catalogZone.district &&
+    existing.officeCount === args.officeCount &&
+    existing.parkCount === args.parkCount &&
+    existing.petHospitalCount === args.petHospitalCount &&
+    existing.petShopCount === args.petShopCount &&
+    existing.residentialCount === args.residentialCount &&
+    existing.subwayStationCount === args.subwayStationCount &&
+    poiSamplesEqual(existing.sampleCommunities, args.sampleCommunities) &&
+    poiSamplesEqual(existing.sampleParks, args.sampleParks) &&
+    poiSamplesEqual(existing.samplePetHospitals, args.samplePetHospitals) &&
+    poiSamplesEqual(existing.samplePetShops, args.samplePetShops)
+  ) {
+    return { snapshotId: existing._id };
+  }
 
   const poiFields = {
     amapSyncedAt: args.now,

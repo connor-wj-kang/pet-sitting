@@ -1,3 +1,4 @@
+import { sessionIdentity } from "@convex-dev/auth/test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Doc, Id } from "../_generated/dataModel";
@@ -11,6 +12,7 @@ import {
   seedUser as seedBaseUser,
   signUpTestAdmin,
 } from "../test.setup";
+import { getVerifiedIdentityRealNameForUser } from "./model";
 
 type SeedIdentityOverrides = Partial<
   Omit<Doc<"identityVerifications">, "_creationTime" | "_id">
@@ -451,7 +453,7 @@ describe("verifications admin and ops", () => {
     );
   });
 
-  test("rejects student verifications, preserves school, validates reasons, and enforces CAS", async () => {
+  test("rejects student verifications, clears school, validates reasons, and enforces CAS", async () => {
     vi.useFakeTimers();
     const fixedNow = Date.UTC(2026, 11, 2, 9, 0, 0, 0);
     vi.setSystemTime(fixedNow);
@@ -514,7 +516,7 @@ describe("verifications admin and ops", () => {
       return await ctx.db.get("users", userId);
     });
     expect(userAfter).toMatchObject({
-      school: "保留原校名",
+      school: "",
       studentStatus: "REJECTED",
       studentVerified: false,
       updatedAt: rejected.updatedAt,
@@ -693,6 +695,7 @@ describe("verifications admin and ops", () => {
     const { asAdmin, username } = await signUpTestAdmin(t);
 
     const ownerApprove = await seedUser(t, {
+      isSitter: true,
       name: "通过主人",
       ownerVerified: false,
       serviceLatitude: 39.993,
@@ -851,6 +854,15 @@ describe("verifications admin and ops", () => {
       resourceId: rejectId,
       resourceType: "identity_verification",
     });
+
+    const rejectedOrphan = await asAdmin.mutation(
+      api.verifications.admin.rejectIdentityVerification,
+      {
+        id: orphanIdentity,
+        reason: "关联用户已删除",
+      },
+    );
+    expect(rejectedOrphan.userName).toBe("");
   });
 
   test("expires overdue student verifications and users in batches while skipping null and future expiries", async () => {
@@ -953,18 +965,22 @@ describe("verifications admin and ops", () => {
     expect(snapshot.pendingPastVerif?.status).toBe("PENDING");
 
     expect(snapshot.overdueUser1).toMatchObject({
+      school: "",
       studentStatus: "EXPIRED",
       studentVerified: false,
     });
     expect(snapshot.overdueUser2).toMatchObject({
+      school: "",
       studentStatus: "EXPIRED",
       studentVerified: false,
     });
     expect(snapshot.permanentUser).toMatchObject({
+      school: "原始高校",
       studentStatus: "VERIFIED",
       studentVerified: true,
     });
     expect(snapshot.futureUser).toMatchObject({
+      school: "原始高校",
       studentStatus: "VERIFIED",
       studentVerified: true,
     });
@@ -1030,5 +1046,497 @@ describe("verifications admin and ops", () => {
       status: "REJECTED",
       userName: "免解密主人乙",
     });
+  });
+
+  test("redacts raw ID cards, real names, OCR fields, and biometric images before persisting FaceID providerResultJson", async () => {
+    const encryptionKey =
+      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    vi.stubEnv("PII_ENCRYPTION_KEY", encryptionKey);
+
+    const t = createTestConvex();
+    const now = Date.now();
+    const userPass = await seedUser(t, { name: "核身通过主人" });
+    const userFail = await seedUser(t, { name: "核身失败主人" });
+    const userRawText = await seedUser(t, { name: "异常回包主人" });
+
+    const passVerifId = await seedIdentityVerification(t, userPass, {
+      bizToken: "biz_redact_pass",
+      provider: "TENCENT_FACEID",
+      status: "PENDING",
+    });
+    const failVerifId = await seedIdentityVerification(t, userFail, {
+      bizToken: "biz_redact_fail",
+      provider: "TENCENT_FACEID",
+      status: "PENDING",
+    });
+    const rawTextVerifId = await seedIdentityVerification(t, userRawText, {
+      bizToken: "biz_redact_non_json",
+      provider: "TENCENT_FACEID",
+      status: "PENDING",
+    });
+
+    const unredactedPassPayload = JSON.stringify({
+      Response: {
+        BestFrame: { BestFrame: "BASE64_FACE_IMAGE_PAYLOAD" },
+        IdCardData: {
+          OcrBack: "BASE64_ID_BACK_PAYLOAD",
+          OcrFront: "BASE64_ID_FRONT_PAYLOAD",
+        },
+        RequestId: "req_faceid_pass_1",
+        Text: {
+          CompareLibType: "1",
+          Comparemsg: "Success",
+          Comparestatus: 0,
+          ErrCode: 0,
+          ErrMsg: "Success",
+          IdCard: "11010519900307123X",
+          Livemsg: "Success",
+          LivenessMode: 2,
+          Livestatus: 0,
+          Name: "张美丽",
+          OcrAddress: "北京市朝阳区幸福路88号",
+          OcrIdCard: "11010519900307123X",
+          OcrName: "张美丽",
+          Sim: "98.2",
+        },
+      },
+    });
+
+    await t.mutation(internal.verifications.ops.completeFaceIdVerification, {
+      bizToken: "biz_redact_pass",
+      now,
+      passed: true,
+      rawResult: unredactedPassPayload,
+      reason: "",
+      userId: userPass,
+    });
+
+    const unredactedFailPayload = JSON.stringify({
+      Response: {
+        RequestId: "req_faceid_fail_1",
+        Text: {
+          Comparemsg: "证件号11010519900307123X比对未通过",
+          Comparestatus: -1,
+          ErrCode: 1001,
+          ErrMsg: "Failed",
+          IdCard: "11010519900307123X",
+          LiveMsg: "活体通过",
+          LiveStatus: 0,
+          Name: "李四",
+          OcrIdCard: "11010519900307123X",
+          OcrName: "李四",
+          Sim: "42.1",
+        },
+      },
+    });
+
+    await t.mutation(internal.verifications.ops.completeFaceIdVerification, {
+      bizToken: "biz_redact_fail",
+      now,
+      passed: false,
+      rawResult: unredactedFailPayload,
+      reason: "比对未通过",
+      userId: userFail,
+    });
+
+    await t.mutation(internal.verifications.ops.completeFaceIdVerification, {
+      bizToken: "biz_redact_non_json",
+      now,
+      passed: false,
+      rawResult: "plaintext leak 张美丽 11010519900307123X",
+      reason: "回包异常",
+      userId: userRawText,
+    });
+
+    const docs = await t.run(async (ctx) => {
+      return {
+        failDoc: await ctx.db.get("identityVerifications", failVerifId),
+        passDoc: await ctx.db.get("identityVerifications", passVerifId),
+        rawTextDoc: await ctx.db.get("identityVerifications", rawTextVerifId),
+      };
+    });
+
+    const passStoredJson = docs.passDoc?.providerResultJson ?? "";
+    expect(passStoredJson).not.toContain("11010519900307123X");
+    expect(passStoredJson).not.toContain("张美丽");
+    expect(passStoredJson).not.toContain("IdCard");
+    expect(passStoredJson).not.toContain("OcrName");
+    expect(passStoredJson).not.toContain("OcrAddress");
+    expect(passStoredJson).not.toContain("BASE64_");
+    expect(JSON.parse(passStoredJson)).toEqual({
+      Response: {
+        RequestId: "req_faceid_pass_1",
+        Text: {
+          CompareLibType: "1",
+          Comparemsg: "Success",
+          Comparestatus: 0,
+          ErrCode: 0,
+          ErrMsg: "Success",
+          LiveMsg: "Success",
+          LivenessMode: 2,
+          LiveStatus: 0,
+          Sim: "98.2",
+        },
+      },
+    });
+
+    const failStoredJson = docs.failDoc?.providerResultJson ?? "";
+    expect(failStoredJson).not.toContain("11010519900307123X");
+    expect(failStoredJson).not.toContain("李四");
+    expect(failStoredJson).not.toContain("IdCard");
+    expect(failStoredJson).not.toContain("OcrName");
+    expect(JSON.parse(failStoredJson)).toEqual({
+      Response: {
+        RequestId: "req_faceid_fail_1",
+        Text: {
+          Comparemsg: "证件号[REDACTED_ID]比对未通过",
+          Comparestatus: -1,
+          ErrCode: 1001,
+          ErrMsg: "Failed",
+          LiveMsg: "活体通过",
+          LiveStatus: 0,
+          Sim: "42.1",
+        },
+      },
+    });
+
+    expect(docs.rawTextDoc?.providerResultJson).toBe("");
+
+    await expectConvexError(
+      t.mutation(internal.verifications.ops.completeFaceIdVerification, {
+        bizToken: "biz_redact_fail",
+        now,
+        passed: true,
+        rawResult: unredactedPassPayload,
+        reason: "",
+        userId: userFail,
+      }),
+      {
+        code: "CONFLICT",
+        message: "该实名核验会话已结束",
+      },
+    );
+
+    const verifiedNames = await t.run(async (ctx) => {
+      return {
+        failName: await getVerifiedIdentityRealNameForUser(ctx, userFail),
+        passName: await getVerifiedIdentityRealNameForUser(ctx, userPass),
+      };
+    });
+    expect(verifiedNames).toEqual({
+      failName: null,
+      passName: "张美丽",
+    });
+  });
+
+  test("restricts OPERATOR PII reveal to PENDING records and enforces per-admin adminPiiReveal rate limit", async () => {
+    const t = createTestConvex();
+    const { asAdmin } = await signUpTestAdmin(t, { username: "pii_super" });
+
+    await asAdmin.mutation(api.adminAuth.admin.createOperator, {
+      displayName: "隐私审核运营",
+      password: "OperatorPass!2026",
+      role: "OPERATOR",
+      username: "pii_operator",
+    });
+
+    const signInResult = await t.mutation(api.auth.signInWithUsernamePassword, {
+      password: "OperatorPass!2026",
+      username: "pii_operator",
+    });
+
+    if (signInResult.status !== "complete") {
+      expect.unreachable("Expected operator sign-in to succeed");
+    }
+
+    const asOperator = t.withIdentity(sessionIdentity(signInResult.tokens));
+
+    const userA = await seedUser(t, { name: "用户甲" });
+    const userB = await seedUser(t, { name: "用户乙" });
+
+    const pendingIdentityId = await seedIdentityVerification(t, userA, {
+      status: "PENDING",
+    });
+    const archivedIdentityId = await seedIdentityVerification(t, userB, {
+      status: "VERIFIED",
+    });
+    const pendingStudentId = await seedStudentVerification(t, userA, {
+      status: "PENDING",
+    });
+    const archivedStudentId = await seedStudentVerification(t, userB, {
+      status: "VERIFIED",
+    });
+
+    const opPendingId = await asOperator.mutation(
+      api.verifications.admin.revealIdentityPii,
+      { id: pendingIdentityId },
+    );
+    expect(opPendingId.id).toBe(pendingIdentityId);
+
+    const opPendingStudent = await asOperator.mutation(
+      api.verifications.admin.revealStudentPii,
+      { id: pendingStudentId },
+    );
+    expect(opPendingStudent.id).toBe(pendingStudentId);
+
+    await expectConvexError(
+      asOperator.mutation(api.verifications.admin.revealIdentityPii, {
+        id: archivedIdentityId,
+      }),
+      {
+        code: "FORBIDDEN",
+        message: "仅超级管理员可查看已归档记录的完整隐私信息",
+      },
+    );
+
+    await expectConvexError(
+      asOperator.mutation(api.verifications.admin.revealStudentPii, {
+        id: archivedStudentId,
+      }),
+      {
+        code: "FORBIDDEN",
+        message: "仅超级管理员可查看已归档记录的完整隐私信息",
+      },
+    );
+
+    const superArchivedId = await asAdmin.mutation(
+      api.verifications.admin.revealIdentityPii,
+      { id: archivedIdentityId },
+    );
+    expect(superArchivedId.id).toBe(archivedIdentityId);
+
+    const superArchivedStudent = await asAdmin.mutation(
+      api.verifications.admin.revealStudentPii,
+      { id: archivedStudentId },
+    );
+    expect(superArchivedStudent.id).toBe(archivedStudentId);
+
+    for (let index = 0; index < 18; index += 1) {
+      await asOperator.mutation(api.verifications.admin.revealIdentityPii, {
+        id: pendingIdentityId,
+      });
+    }
+
+    await expectConvexError(
+      asOperator.mutation(api.verifications.admin.revealIdentityPii, {
+        id: pendingIdentityId,
+      }),
+      {
+        code: "RATE_LIMITED",
+      },
+    );
+
+    await expectConvexError(
+      asOperator.mutation(api.verifications.admin.revealStudentPii, {
+        id: pendingStudentId,
+      }),
+      {
+        code: "RATE_LIMITED",
+      },
+    );
+  });
+
+  test("guards MANUAL_REVIEW approval provider, atomic idNumberHash uniqueness, empty/manual bizToken, and DISABLED users", async () => {
+    const t = createTestConvex();
+    const { asAdmin } = await signUpTestAdmin(t);
+    const now = Date.now();
+
+    const userA = await seedUser(t, { name: "用户A" });
+    const userB = await seedUser(t, { name: "用户B" });
+    const disabledUser = await seedUser(t, {
+      accountStatus: "DISABLED",
+      name: "停用用户",
+    });
+
+    const faceIdPending = await seedIdentityVerification(t, userA, {
+      bizToken: "biz_guard_1",
+      idNumberHash: "shared_id_hash_1",
+      provider: "TENCENT_FACEID",
+      status: "PENDING",
+    });
+
+    await expectConvexError(
+      asAdmin.mutation(api.verifications.admin.approveIdentityVerification, {
+        id: faceIdPending,
+      }),
+      {
+        code: "CONFLICT",
+        message: "仅人工核验申请支持后台人工通过",
+      },
+    );
+
+    const manualPendingA = await seedIdentityVerification(t, userA, {
+      bizToken: "manual_legacy_tok",
+      idNumberHash: "shared_id_hash_1",
+      provider: "MANUAL_REVIEW",
+      status: "PENDING",
+    });
+    const manualPendingB = await seedIdentityVerification(t, userB, {
+      bizToken: undefined,
+      idNumberHash: "shared_id_hash_1",
+      provider: "MANUAL_REVIEW",
+      status: "PENDING",
+    });
+
+    await expectConvexError(
+      t.mutation(internal.verifications.ops.completeFaceIdVerification, {
+        bizToken: "   ",
+        now,
+        passed: true,
+        rawResult: "",
+        reason: "",
+        userId: userA,
+      }),
+      {
+        code: "VALIDATION_ERROR",
+        message: "缺少人脸核身会话标识",
+      },
+    );
+
+    await expectConvexError(
+      t.mutation(internal.verifications.ops.completeFaceIdVerification, {
+        bizToken: "manual_legacy_tok",
+        now,
+        passed: true,
+        rawResult: "",
+        reason: "",
+        userId: userA,
+      }),
+      {
+        code: "NOT_FOUND",
+        message: "人脸核身记录不存在",
+      },
+    );
+
+    await asAdmin.mutation(
+      api.verifications.admin.approveIdentityVerification,
+      { id: manualPendingB },
+    );
+
+    await expectConvexError(
+      asAdmin.mutation(api.verifications.admin.approveIdentityVerification, {
+        id: manualPendingA,
+      }),
+      {
+        code: "CONFLICT",
+        message: "该身份证件号码已被其他账号实名认证",
+      },
+    );
+
+    await expectConvexError(
+      t.mutation(internal.verifications.ops.completeFaceIdVerification, {
+        bizToken: "biz_guard_1",
+        now,
+        passed: true,
+        rawResult: "",
+        reason: "",
+        userId: userA,
+      }),
+      {
+        code: "CONFLICT",
+        message: "该身份证件号码已被其他账号实名认证",
+      },
+    );
+
+    await expectConvexError(
+      t.mutation(internal.verifications.ops.submitStudentVerification, {
+        chsiCode: "AB12CD34EF56",
+        enrollmentYear: 2024,
+        major: "计算机",
+        now,
+        realName: "停用同学",
+        school: "北京大学",
+        studentNo: "20240001",
+        userId: disabledUser,
+      }),
+      {
+        code: "FORBIDDEN",
+        message: "账号已被停用，请联系平台客服",
+      },
+    );
+
+    await expectConvexError(
+      t.mutation(internal.verifications.ops.submitIdentityVerification, {
+        clientIp: "127.0.0.1",
+        consent: true,
+        consentVersion: "2026-11-15",
+        idNumber: "11010519491231002X",
+        now,
+        realName: "停用用户",
+        userAgent: "test",
+        userId: disabledUser,
+      }),
+      {
+        code: "FORBIDDEN",
+        message: "账号已被停用，请联系平台客服",
+      },
+    );
+
+    await seedIdentityVerification(t, disabledUser, {
+      bizToken: "biz_disabled_user",
+      provider: "TENCENT_FACEID",
+      status: "PENDING",
+    });
+
+    await expectConvexError(
+      t.mutation(internal.verifications.ops.completeFaceIdVerification, {
+        bizToken: "biz_disabled_user",
+        now,
+        passed: true,
+        rawResult: "",
+        reason: "",
+        userId: disabledUser,
+      }),
+      {
+        code: "FORBIDDEN",
+        message: "账号已被停用，请联系平台客服",
+      },
+    );
+
+    const expiredStudentUser = await seedUser(t, {
+      name: "过期复提同学",
+      school: "旧认证高校",
+      studentStatus: "VERIFIED",
+      studentVerified: true,
+      verificationExpiresAt: now - 1000,
+    });
+
+    const resubmittedView = await t.mutation(
+      internal.verifications.ops.submitStudentVerification,
+      {
+        chsiCode: "RE2026NEWCODE",
+        enrollmentYear: 2024,
+        major: "动物医学",
+        now,
+        realName: "陈同学",
+        school: "清华大学",
+        studentNo: "20249988",
+        userId: expiredStudentUser,
+      },
+    );
+
+    expect(resubmittedView).toMatchObject({
+      school: "",
+      verificationStatus: "PENDING",
+      verified: false,
+    });
+
+    const userAfterResubmit = await t.run(async (ctx) => {
+      return await ctx.db.get("users", expiredStudentUser);
+    });
+    expect(userAfterResubmit).toMatchObject({
+      school: "",
+      studentStatus: "PENDING",
+      studentVerified: false,
+      verificationExpiresAt: null,
+    });
+
+    const pendingRow = await t.run(async (ctx) => {
+      return await ctx.db
+        .query("studentVerifications")
+        .withIndex("by_user_id", (q) => q.eq("userId", expiredStudentUser))
+        .first();
+    });
+    expect(pendingRow?.school).toBe("清华大学");
   });
 });

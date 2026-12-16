@@ -14,7 +14,6 @@ import {
 import {
   autoConfirmOrdersBatchTx,
   awardTaskTx,
-  buildMeta,
   cancelTaskTx,
   checkInOrderTx,
   completeOrderTx,
@@ -28,7 +27,6 @@ import {
   listOrderMessagesData,
   listOwnerTasksData,
   listStudentTasksData,
-  metaValidator,
   orderAgreementSnapshotViewValidator,
   orderMessageViewValidator,
   publishTaskTx,
@@ -41,16 +39,6 @@ import {
 } from "./model";
 
 const viewerRoleValidator = literals("owner", "student");
-
-export const getMeta = internalQuery({
-  args: {
-    now: v.number(),
-  },
-  handler: async (_ctx, args) => {
-    return buildMeta(args.now);
-  },
-  returns: metaValidator,
-});
 
 export const listOwnerTasks = internalQuery({
   args: {
@@ -405,32 +393,35 @@ export const checkIn = internalMutation({
     studentId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    const view = await checkInOrderTx(ctx, args);
-    const targetOrderId = view.order?.id ?? args.orderId;
-    const activeVisit = view.visits?.find(
-      (visit) => visit.status === "IN_SERVICE",
-    );
-    const checkInStatusLabel =
-      view.visitDays > 1 && activeVisit !== undefined
-        ? `第 ${String(activeVisit.dayIndex)} 天已签到`
-        : "已上门签到";
+    const { changed, task: view } = await checkInOrderTx(ctx, args);
 
-    await dispatchSubscribeNotification(ctx, {
-      eventType: "ORDER_CHECKED_IN",
-      now: args.now,
-      page: `pages/owner/order/index?id=${targetOrderId}`,
-      payload: buildOrderStatusPayload({
-        hint: "宠托师已到达并拍照签到，点击查看",
+    if (changed) {
+      const targetOrderId = view.order?.id ?? args.orderId;
+      const activeVisit = view.visits?.find(
+        (visit) => visit.status === "IN_SERVICE",
+      );
+      const checkInStatusLabel =
+        view.visitDays > 1 && activeVisit !== undefined
+          ? `第 ${String(activeVisit.dayIndex)} 天已签到`
+          : "已上门签到";
+
+      await dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_CHECKED_IN",
         now: args.now,
-        serviceName: formatServiceLabel(
-          view.serviceCategory,
-          view.pet.name || view.community,
-        ),
-        status: checkInStatusLabel,
-      }),
-      templateKey: "ORDER_STATUS",
-      userId: view.ownerId,
-    });
+        page: `pages/owner/order/index?id=${targetOrderId}`,
+        payload: buildOrderStatusPayload({
+          hint: "宠托师已到达并拍照签到，点击查看",
+          now: args.now,
+          serviceName: formatServiceLabel(
+            view.serviceCategory,
+            view.pet.name || view.community,
+          ),
+          status: checkInStatusLabel,
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: view.ownerId,
+      });
+    }
 
     return view;
   },
@@ -464,28 +455,31 @@ export const completeOrder = internalMutation({
     studentId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    const view = await completeOrderTx(ctx, args);
-    const targetOrderId = view.order?.id ?? args.orderId;
-    const isAllCompleted = view.status === "PENDING_CONFIRM";
+    const { changed, task: view } = await completeOrderTx(ctx, args);
 
-    await dispatchSubscribeNotification(ctx, {
-      eventType: isAllCompleted ? "ORDER_COMPLETED" : "VISIT_COMPLETED",
-      now: args.now,
-      page: `pages/owner/order/index?id=${targetOrderId}`,
-      payload: buildOrderStatusPayload({
-        hint: isAllCompleted
-          ? "请查看照护反馈并在24小时内确认"
-          : "今日照护反馈已上传，点击查看",
+    if (changed) {
+      const targetOrderId = view.order?.id ?? args.orderId;
+      const isAllCompleted = view.status === "PENDING_CONFIRM";
+
+      await dispatchSubscribeNotification(ctx, {
+        eventType: isAllCompleted ? "ORDER_COMPLETED" : "VISIT_COMPLETED",
         now: args.now,
-        serviceName: formatServiceLabel(
-          view.serviceCategory,
-          view.pet.name || view.community,
-        ),
-        status: isAllCompleted ? "服务已完成待验收" : "今日照护已完成",
-      }),
-      templateKey: "ORDER_STATUS",
-      userId: view.ownerId,
-    });
+        page: `pages/owner/order/index?id=${targetOrderId}`,
+        payload: buildOrderStatusPayload({
+          hint: isAllCompleted
+            ? "请查看照护反馈并在24小时内确认"
+            : "今日照护反馈已上传，点击查看",
+          now: args.now,
+          serviceName: formatServiceLabel(
+            view.serviceCategory,
+            view.pet.name || view.community,
+          ),
+          status: isAllCompleted ? "服务已完成待验收" : "今日照护已完成",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: view.ownerId,
+      });
+    }
 
     return view;
   },
@@ -499,13 +493,13 @@ export const confirmOrder = internalMutation({
     ownerId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    const view = await confirmOrderTx(ctx, {
+    const { changed, task: view } = await confirmOrderTx(ctx, {
       now: args.now,
       orderId: args.orderId,
       ownerId: args.ownerId,
     });
 
-    if (view.order !== undefined) {
+    if (changed && view.order !== undefined) {
       await dispatchSubscribeNotification(ctx, {
         eventType: "ORDER_CONFIRMED",
         now: args.now,
@@ -549,41 +543,38 @@ export const sendOrderMessage = internalMutation({
   args: {
     content: v.optional(v.string()),
     image: v.optional(v.string()),
+    now: v.number(),
     orderId: v.string(),
     senderId: v.id("users"),
   },
   handler: async (ctx, args) => {
-    const message = await sendOrderMessageTx(ctx, args);
-    const order = await ctx.db.get("orders", message.orderId);
-
-    if (order !== null) {
-      const now = Date.now();
-      const recipientId =
-        message.senderId === order.ownerId ? order.studentId : order.ownerId;
-      const page =
-        recipientId === order.ownerId
-          ? `pages/owner/order/index?id=${order._id}`
-          : `pages/student/fulfill/index?id=${order._id}`;
-
-      await dispatchSubscribeNotification(ctx, {
-        eventType: "ORDER_MESSAGE",
-        now,
-        page,
-        payload: buildUnreadMessagePayload({
-          content: message.content || "[图片消息]",
-          now,
-          senderName:
-            message.senderName ||
-            (message.senderRole === "OWNER" ? "宠主" : "宠托师"),
-          serviceTitle: formatServiceLabel(
-            order.serviceCategory,
-            order.community,
-          ),
-        }),
-        templateKey: "UNREAD_MESSAGE",
-        userId: recipientId,
+    const { community, message, ownerId, recipientId, serviceCategory } =
+      await sendOrderMessageTx(ctx, {
+        content: args.content,
+        image: args.image,
+        orderId: args.orderId,
+        senderId: args.senderId,
       });
-    }
+    const page =
+      recipientId === ownerId
+        ? `pages/owner/order/index?id=${message.orderId}`
+        : `pages/student/fulfill/index?id=${message.orderId}`;
+
+    await dispatchSubscribeNotification(ctx, {
+      eventType: "ORDER_MESSAGE",
+      now: args.now,
+      page,
+      payload: buildUnreadMessagePayload({
+        content: message.content || "[图片消息]",
+        now: args.now,
+        senderName:
+          message.senderName ||
+          (message.senderRole === "OWNER" ? "宠主" : "宠托师"),
+        serviceTitle: formatServiceLabel(serviceCategory, community),
+      }),
+      templateKey: "UNREAD_MESSAGE",
+      userId: recipientId,
+    });
 
     return message;
   },

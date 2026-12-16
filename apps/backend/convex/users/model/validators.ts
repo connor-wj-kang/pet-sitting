@@ -4,13 +4,11 @@ import { v } from "convex/values";
 
 import type { Doc } from "../../_generated/dataModel";
 
-import {
-  agreementRoleValidator,
-  serviceCategoryValidator,
-} from "../../lib/validators";
+import { serviceCategoryValidator } from "../../lib/validators";
 import schema from "../../schema";
 import { userPrimaryRoleValidator } from "../schema";
 
+export type AdminUserItem = Infer<typeof adminUserItemValidator>;
 export type LoginSessionView = Infer<typeof loginSessionValidator>;
 export type MatchedSitterView = Infer<typeof matchedSitterValidator>;
 export type OwnerAddressView = Infer<typeof ownerAddressViewValidator>;
@@ -33,11 +31,18 @@ export const ADMIN_ACTIVE_ORDER_STATUSES = [
   "PAID",
   "IN_SERVICE",
   "PENDING_CONFIRM",
+  "DISPUTED",
+  "REFUNDING",
 ] as const satisfies readonly Doc<"orders">["status"][];
 
 export const DEFAULT_EARLY_BIRD_QUOTA = 10;
 export const MAX_NAME_CHARS = 24;
 export const MAX_WALK_DOG_WEIGHT_KG = 15;
+
+export const pruneExpiredSessionsResultValidator = v.object({
+  deleted: v.number(),
+  hasMore: v.boolean(),
+});
 
 export const userDocValidator = schema.doc("users");
 
@@ -51,10 +56,19 @@ export const authenticatedUserValidator = userDocValidator.pick(
   "studentVerified",
 );
 
-export const adminUserItemValidator = userDocValidator.extend({
-  activeOrders: v.number(),
-  resolvedAvatarUrl: v.nullable(v.string()),
-});
+export const adminUserItemValidator = userDocValidator
+  .omit(
+    "avatarStorageId",
+    "openId",
+    "serviceGeohash4",
+    "serviceGeohash5",
+    "serviceLatitude",
+    "serviceLongitude",
+  )
+  .extend({
+    activeOrders: v.number(),
+    resolvedAvatarUrl: v.nullable(v.string()),
+  });
 
 export const profileViewValidator = v.object({
   avatar: v.string(),
@@ -178,10 +192,8 @@ export const reviewViewValidator = v.object({
   createdAt: v.string(),
   dimensions: v.record(v.string(), v.number()),
   id: v.id("reviews"),
-  orderId: v.id("orders"),
   revieweeId: v.id("users"),
-  reviewerId: v.id("users"),
-  role: agreementRoleValidator,
+  reviewerName: v.string(),
+  role: v.literal("OWNER"),
   stars: v.number(),
-  taskId: v.id("tasks"),
 });

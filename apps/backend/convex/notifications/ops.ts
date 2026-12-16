@@ -2,7 +2,9 @@ import { vOnCompleteArgs } from "@convex-dev/workpool";
 import { v } from "convex/values";
 
 import { internalQuery } from "../_generated/server";
+import { createAppError } from "../lib/errors";
 import { internalMutation } from "../lib/functions";
+import { rateLimiter } from "../lib/rateLimit";
 import {
   deliveryForSendValidator,
   getDeliveryForSendQuery,
@@ -33,6 +35,14 @@ export const recordSubscriptions = internalMutation({
     userId: v.id("users"),
   },
   handler: async (ctx, args) => {
+    const limit = await rateLimiter.limit(ctx, "notificationSubscribe", {
+      key: args.userId,
+    });
+
+    if (!limit.ok) {
+      throw createAppError("RATE_LIMITED", "操作过于频繁，请稍后再试");
+    }
+
     return await recordUserSubscriptionsTx(ctx, args);
   },
   returns: recordSubscriptionsResponseValidator,
@@ -54,6 +64,7 @@ export const markDeliveryResult = internalMutation({
     errcode: v.number(),
     errmsg: v.string(),
     now: v.number(),
+    refundUserQuota: v.optional(v.boolean()),
     resetUserQuota: v.boolean(),
     status: notificationDeliveryStatusValidator,
   },
@@ -70,7 +81,21 @@ export const onDeliveryComplete = internalMutation({
     }),
   ),
   handler: async (ctx, args) => {
-    if (args.result.kind !== "failed") {
+    if (args.result.kind === "success") {
+      return null;
+    }
+
+    if (args.result.kind === "canceled") {
+      await markDeliveryResultTx(ctx, {
+        deliveryId: args.context.deliveryId,
+        errcode: -1,
+        errmsg: "wechat subscribe delivery canceled",
+        now: Date.now(),
+        refundUserQuota: true,
+        resetUserQuota: false,
+        status: "FAILED",
+      });
+
       return null;
     }
 
@@ -83,6 +108,7 @@ export const onDeliveryComplete = internalMutation({
       errcode: Number.isFinite(parsedErrcode) ? parsedErrcode : -1,
       errmsg: args.result.error || "wechat subscribe send failed",
       now: Date.now(),
+      refundUserQuota: true,
       resetUserQuota: false,
       status: "FAILED",
     });

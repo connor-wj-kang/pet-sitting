@@ -1,7 +1,4 @@
-export {
-  communityPostsAggregate,
-  publicCommunityPostsAggregate,
-} from "./community";
+export { publicCommunityPostsAggregate } from "./community";
 export { clearAllAggregates, triggers } from "./helpers";
 export { leadsAggregate } from "./leads";
 export {
@@ -13,6 +10,7 @@ export {
 } from "./marketplace";
 export {
   bidsByTaskAggregate,
+  ordersByOwnerStatusAggregate,
   ordersByShanghaiDateAggregate,
   ordersByStatusAggregate,
   ordersByStudentStatusAggregate,

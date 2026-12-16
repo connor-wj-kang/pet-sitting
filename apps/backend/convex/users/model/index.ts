@@ -6,9 +6,14 @@ export {
   saveOwnerAddressTx,
   upsertOwnerAddressRecordTx,
 } from "./addresses";
-export { loginWithOpenIdTx, logoutByTokenTx } from "./auth";
 export {
-  computeSitterLocationIndexFields,
+  loginWithOpenIdTx,
+  logoutByTokenTx,
+  MAX_ACTIVE_SESSIONS_PER_USER,
+  pruneExpiredSessionsTx,
+  reserveWeChatLoginQuotaTx,
+} from "./auth";
+export {
   findNearbySitters,
   listReviewsForUser,
   maskReviewerName,
@@ -20,17 +25,24 @@ export {
   createPetTx,
   getPetForOwner,
   listPetsForOwner,
+  MAX_PETS_PER_OWNER,
   updatePetTx,
 } from "./pets";
-export type { BuildStudentViewOptions } from "./profile";
+export type {
+  BuildStudentViewOptions,
+  SitterLocationIndexFields,
+} from "./profile";
 export {
+  boundUsersPaginationOpts,
   buildProfileView,
   buildStudentView,
   buildUsersStream,
   computeSitterBadges,
+  computeSitterLocationIndexFields,
   effectiveAcceptedCategories,
   effectiveMaxDogWeight,
   effectiveServiceRadiusKm,
+  getActiveUserOrThrow,
   getEffectiveStudentFields,
   getSelfStudentProfile,
   getUserOrThrow,
@@ -54,6 +66,7 @@ export {
   ownerAddressViewValidator,
   petViewValidator,
   profileViewValidator,
+  pruneExpiredSessionsResultValidator,
   reviewViewValidator,
   sitterMatchResultValidator,
   sitterRegistrationViewValidator,

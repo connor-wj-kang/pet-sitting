@@ -91,7 +91,7 @@ describe("LeadsPageClient", () => {
 
     expect(await screen.findByText("周女士")).toBeVisible();
     expect(screen.getByText("13500135009")).toBeVisible();
-    expect(convexClient.getMutationCalls(api.leads.public.create)).toHaveLength(
+    expect(convexClient.getMutationCalls(api.leads.admin.create)).toHaveLength(
       2,
     );
   });

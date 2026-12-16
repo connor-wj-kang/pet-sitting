@@ -16,6 +16,12 @@ export const aiWorkpool = new Workpool(components.aiWorkpool, {
   retryActionsByDefault: true,
 });
 
+export const dailyTipsWorkpool = new Workpool(components.dailyTipsWorkpool, {
+  defaultRetryBehavior: DEFAULT_WORKPOOL_RETRY,
+  maxParallelism: 2,
+  retryActionsByDefault: true,
+});
+
 export const notificationWorkpool = new Workpool(
   components.notificationWorkpool,
   {
@@ -34,6 +40,7 @@ export const paymentWorkpool = new Workpool(components.paymentWorkpool, {
 export const cancelAllWorkpools = async (ctx: MutationCtx): Promise<void> => {
   await Promise.all([
     aiWorkpool.cancelAll(ctx),
+    dailyTipsWorkpool.cancelAll(ctx),
     notificationWorkpool.cancelAll(ctx),
     paymentWorkpool.cancelAll(ctx),
   ]);

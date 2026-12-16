@@ -6,15 +6,6 @@ type CommunityStatus = Doc<"communityPosts">["moderationStatus"];
 type CommunityVisibility = Doc<"communityPosts">["visibility"];
 type PublicCommunityNamespace = `${CommunityVisibility}:${CommunityStatus}`;
 
-export const communityPostsAggregate = defineTrackedAggregate<
-  "communityPosts",
-  CommunityStatus
->({
-  name: "communityPostsByStatus",
-  namespace: (doc) => doc.moderationStatus,
-  table: "communityPosts",
-});
-
 export const publicCommunityPostsAggregate = defineTrackedAggregate<
   "communityPosts",
   PublicCommunityNamespace

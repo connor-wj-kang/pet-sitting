@@ -11,6 +11,13 @@ export const paymentStatusValidator = literals(
   "PREPARING",
 );
 
+export const refundSourceValidator = literals(
+  "ADMIN_CANCEL",
+  "DISPUTE_REFUND",
+  "LATE_PAYMENT",
+  "USER_REQUEST",
+);
+
 export const refundStatusValidator = literals(
   "FAILED",
   "PROCESSING",
@@ -21,14 +28,16 @@ export const refundStatusValidator = literals(
 
 export const paymentsTable = defineTable({
   amountFen: v.number(),
+  attemptCount: v.optional(v.number()),
   lastError: v.string(),
+  nextReconcileAt: v.optional(v.number()),
   orderId: v.id("orders"),
   outTradeNo: v.string(),
   paidAt: v.nullable(v.number()),
   prepayId: v.optional(v.string()),
   status: paymentStatusValidator,
   updatedAt: v.number(),
-  wechatTransactionId: v.string(),
+  wechatTransactionId: v.optional(v.string()),
 })
   .index("by_order_id", ["orderId"])
   .index("by_out_trade_no", ["outTradeNo"])
@@ -37,12 +46,14 @@ export const paymentsTable = defineTable({
 export const refundsTable = defineTable({
   amountFen: v.number(),
   lastError: v.string(),
+  nextReconcileAt: v.optional(v.number()),
   orderId: v.id("orders"),
   outRefundNo: v.string(),
   paymentId: v.id("payments"),
   reason: v.string(),
   requestedBy: v.id("users"),
   reviewedBy: v.string(),
+  source: v.optional(refundSourceValidator),
   status: refundStatusValidator,
   succeededAt: v.nullable(v.number()),
   totalFen: v.number(),
@@ -50,5 +61,6 @@ export const refundsTable = defineTable({
   wechatRefundId: v.optional(v.string()),
 })
   .index("by_status", ["status"])
+  .index("by_next_reconcile_at", ["nextReconcileAt"])
   .index("by_order_id", ["orderId"])
   .index("by_out_refund_no", ["outRefundNo"]);

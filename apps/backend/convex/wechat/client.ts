@@ -106,6 +106,32 @@ export const fetchWeChatWithTimeout = async (
   });
 };
 
+export const getWeChatTokenCacheKey = (appId: string): string => {
+  return `${WECHAT_TOKEN_CACHE_KEY}:${appId}`;
+};
+
+const parseWeChatJsonObject = async (
+  response: Response,
+  errorLabel: string,
+): Promise<Record<string, unknown>> => {
+  const rawText = await response.text();
+  let parsedJson: unknown;
+
+  try {
+    parsedJson = JSON.parse(rawText);
+  } catch {
+    throw new Error(`decode ${errorLabel}: response is not valid JSON`);
+  }
+
+  const rawRecord = weChatJsonRecordSchema.safeParse(parsedJson);
+
+  if (!rawRecord.success) {
+    throw new Error(`decode ${errorLabel}: payload is not an object`);
+  }
+
+  return rawRecord.data;
+};
+
 export const getWeChatAccessToken = async (
   ctx: Pick<ActionCtx, "runMutation" | "runQuery">,
   config: WeChatClientConfig,
@@ -113,9 +139,10 @@ export const getWeChatAccessToken = async (
   fetchFn: FetchLike = fetch,
   timeoutMs = WECHAT_HTTP_TIMEOUT_MS,
 ): Promise<string> => {
+  const cacheKey = getWeChatTokenCacheKey(config.appId);
   const cached: null | { accessToken: string; expiresAt: number } =
     await ctx.runQuery(internal.wechat.ops.getCachedWeChatToken, {
-      key: WECHAT_TOKEN_CACHE_KEY,
+      key: cacheKey,
       now: nowMs,
     });
 
@@ -123,16 +150,22 @@ export const getWeChatAccessToken = async (
     return cached.accessToken;
   }
 
-  const query = new URLSearchParams({
-    appid: config.appId,
-    grant_type: "client_credential",
-    secret: config.appSecret,
-  });
-  const endpoint = `${config.apiBaseUrl}/cgi-bin/token?${query.toString()}`;
+  const endpoint = `${config.apiBaseUrl}/cgi-bin/stable_token`;
   const response = await fetchWeChatWithTimeout(
     fetchFn,
     endpoint,
-    { method: "GET" },
+    {
+      body: JSON.stringify({
+        appid: config.appId,
+        force_refresh: false,
+        grant_type: "client_credential",
+        secret: config.appSecret,
+      }),
+      headers: {
+        "Content-Type": "application/json",
+      },
+      method: "POST",
+    },
     timeoutMs,
   );
 
@@ -142,13 +175,11 @@ export const getWeChatAccessToken = async (
     );
   }
 
-  const rawRecord = weChatJsonRecordSchema.safeParse(await response.json());
-
-  if (!rawRecord.success) {
-    throw new Error("decode wechat access token: response is not an object");
-  }
-
-  const parsed = weChatAccessTokenResponseSchema.parse(rawRecord.data);
+  const rawRecord = await parseWeChatJsonObject(
+    response,
+    "wechat access token",
+  );
+  const parsed = weChatAccessTokenResponseSchema.parse(rawRecord);
 
   if (parsed.access_token.length === 0) {
     throw new Error(
@@ -162,7 +193,7 @@ export const getWeChatAccessToken = async (
   await ctx.runMutation(internal.wechat.ops.upsertWeChatToken, {
     accessToken: parsed.access_token,
     expiresAt: nowMs + expiresInSec * 1000,
-    key: WECHAT_TOKEN_CACHE_KEY,
+    key: cacheKey,
     now: nowMs,
   });
 
@@ -184,6 +215,7 @@ export const callWeChatApiWithTokenRetry = async (
 ): Promise<Record<string, unknown>> => {
   const body = JSON.stringify(options.payload);
   const httpErrorLabel = options.httpErrorLabel ?? options.errorLabel;
+  const cacheKey = getWeChatTokenCacheKey(config.appId);
 
   const postOnce = async (token: string): Promise<Record<string, unknown>> => {
     const endpoint = `${config.apiBaseUrl}${options.path}?access_token=${encodeURIComponent(token)}`;
@@ -206,15 +238,10 @@ export const callWeChatApiWithTokenRetry = async (
       );
     }
 
-    const parsed = weChatJsonRecordSchema.safeParse(await response.json());
-
-    if (!parsed.success) {
-      throw new Error(
-        `decode ${options.errorLabel} response: payload is not an object`,
-      );
-    }
-
-    return parsed.data;
+    return await parseWeChatJsonObject(
+      response,
+      `${options.errorLabel} response`,
+    );
   };
 
   const firstToken = await getWeChatAccessToken(
@@ -230,13 +257,14 @@ export const callWeChatApiWithTokenRetry = async (
   if (isInvalidWeChatTokenErrcode(errcode)) {
     await ctx.runMutation(internal.wechat.ops.invalidateWeChatToken, {
       accessToken: firstToken,
-      key: WECHAT_TOKEN_CACHE_KEY,
+      key: cacheKey,
     });
 
+    const retryNow = Math.max(nowMs, Date.now());
     const refreshedToken = await getWeChatAccessToken(
       ctx,
       config,
-      nowMs,
+      retryNow,
       fetchFn,
       timeoutMs,
     );

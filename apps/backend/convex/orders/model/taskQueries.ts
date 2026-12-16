@@ -23,17 +23,22 @@ import {
   getUserOrThrow,
 } from "../../users/model";
 import {
+  assertSitterWithinTaskRadius,
   BIDDING_FILTER_STATUSES,
   COMPLETED_FILTER_STATUSES,
   FULFILLING_FILTER_STATUSES,
   getOrderByRawIdOrThrow,
   getTaskByRawIdOrThrow,
+  isDirectTask,
+  isTargetedDirectTask,
 } from "./constants";
 import { buildSitterTaskView, buildTaskView } from "./views";
 
 const AVAILABLE_TASKS_LEGACY_LIMIT = 100;
 const AVAILABLE_TASKS_PER_CELL_LIMIT = 50;
+const MAX_AVAILABLE_TASKS = 50;
 const MAX_STUDENT_BIDS_QUERY_LIMIT = 100;
+const MAX_STUDENT_TASKS_LIMIT = 50;
 
 export const listOwnerTasksData = async (
   ctx: QueryCtx,
@@ -41,7 +46,10 @@ export const listOwnerTasksData = async (
   filter: string,
   now: number,
 ): Promise<TaskView[]> => {
-  await getUserOrThrow(ctx, ownerId);
+  const [owner, piiKeys] = await Promise.all([
+    getUserOrThrow(ctx, ownerId),
+    getConfiguredPiiKeySet(),
+  ]);
 
   const normalizedFilter = filter.trim();
   const db = stream(ctx.db, schema);
@@ -79,7 +87,32 @@ export const listOwnerTasksData = async (
     ).take(100);
   }
 
-  const piiKeys = await getConfiguredPiiKeySet();
+  const orderIds = taskDocs
+    .map((task) => task.orderId)
+    .filter((orderId): orderId is Id<"orders"> => orderId !== null);
+  const ordersById = await batchGetById(ctx.db, "orders", orderIds);
+
+  const userIds: Id<"users">[] = [];
+
+  for (const task of taskDocs) {
+    if (isDirectTask(task)) {
+      userIds.push(task.targetSitterId);
+    }
+
+    const order =
+      task.orderId !== null ? ordersById.get(task.orderId) : undefined;
+
+    if (order !== undefined) {
+      userIds.push(order.studentId);
+    }
+  }
+
+  const usersById = await batchGetById(ctx.db, "users", userIds);
+  const preloaded = {
+    ordersById,
+    usersById,
+    viewerUser: owner,
+  };
 
   return await Promise.all(
     taskDocs.map(
@@ -89,6 +122,7 @@ export const listOwnerTasksData = async (
           now,
           ownerView: true,
           piiKeys,
+          preloaded,
         }),
     ),
   );
@@ -153,19 +187,14 @@ export const getTaskData = async (
   const viewer = await getUserOrThrow(ctx, viewerId);
 
   if (task.status === "BIDDING") {
-    const isDirectTask =
-      task.mode === "direct" &&
-      task.targetSitterId !== null &&
-      task.targetSitterId !== undefined;
-
-    if (isDirectTask && task.targetSitterId !== viewerId) {
+    if (isDirectTask(task) && task.targetSitterId !== viewerId) {
       throw createAppError(
         "FORBIDDEN",
         "该任务为指定直约单，仅被指定宠护师可查看",
       );
     }
 
-    const isTargetedDirect = isDirectTask && task.targetSitterId === viewerId;
+    const isTargetedDirect = isTargetedDirectTask(task, viewerId);
     const existingBid = await ctx.db
       .query("bids")
       .withIndex("by_task_id_and_student_id", (q) =>
@@ -177,26 +206,10 @@ export const getTaskData = async (
       (existingBid.status === "ACTIVE" || existingBid.status === "WON");
 
     if (!hasLiveBid && !isTargetedDirect) {
-      const studentLat = viewer.serviceLatitude ?? 0;
-      const studentLng = viewer.serviceLongitude ?? 0;
-
-      if (!isValidCoord(studentLat, studentLng)) {
-        throw createAppError(
-          "LOCATION_REQUIRED",
+      assertSitterWithinTaskRadius(viewer, task, {
+        locationRequiredMessage:
           "请先开启定位，系统会按你的服务半径匹配周边任务",
-        );
-      }
-
-      const taskLat = task.latitude ?? 0;
-      const taskLng = task.longitude ?? 0;
-      const radius = effectiveServiceRadiusKm(viewer);
-
-      if (
-        !isValidCoord(taskLat, taskLng) ||
-        haversineDistanceKm(studentLat, studentLng, taskLat, taskLng) > radius
-      ) {
-        throw createAppError("FORBIDDEN", "任务距离超过接单范围");
-      }
+      });
     }
   } else {
     const allowed = await canViewClosedTaskAsStudent(ctx, task, viewerId);
@@ -210,6 +223,9 @@ export const getTaskData = async (
     detail: true,
     now,
     piiKeys,
+    preloaded: {
+      viewerUser: viewer,
+    },
   });
 
   if (
@@ -250,6 +266,10 @@ export const getOrderData = async (
     throw createAppError("NOT_FOUND", "任务不存在");
   }
 
+  const preloaded = {
+    ordersById: new Map([[order._id, order]]),
+  };
+
   if (role === "owner") {
     if (task.ownerId !== viewerId || order.ownerId !== viewerId) {
       throw createAppError("FORBIDDEN", "无权查看该订单");
@@ -260,6 +280,7 @@ export const getOrderData = async (
       now,
       ownerView: true,
       piiKeys,
+      preloaded,
       viewOrderId: order._id,
     });
   }
@@ -272,6 +293,7 @@ export const getOrderData = async (
     detail: true,
     now,
     piiKeys,
+    preloaded,
     viewOrderId: order._id,
   });
 };
@@ -383,8 +405,8 @@ export const listAvailableTasksData = async (
     }),
     ctx.db
       .query("tasks")
-      .withIndex("by_target_sitter_id", (q) =>
-        q.eq("targetSitterId", studentId),
+      .withIndex("by_target_sitter_id_and_status", (q) =>
+        q.eq("targetSitterId", studentId).eq("status", "BIDDING"),
       )
       .order("desc")
       .take(AVAILABLE_TASKS_PER_CELL_LIMIT),
@@ -397,11 +419,7 @@ export const listAvailableTasksData = async (
   }
 
   for (const task of directCandidates) {
-    if (
-      task.mode === "direct" &&
-      task.status === "BIDDING" &&
-      task.bidDeadlineAt > now
-    ) {
+    if (task.mode === "direct" && task.bidDeadlineAt > now) {
       candidateById.set(task._id, task);
     }
   }
@@ -417,16 +435,11 @@ export const listAvailableTasksData = async (
       continue;
     }
 
-    const isDirectTask =
-      task.mode === "direct" &&
-      task.targetSitterId !== null &&
-      task.targetSitterId !== undefined;
-
-    if (isDirectTask && task.targetSitterId !== studentId) {
+    if (isDirectTask(task) && task.targetSitterId !== studentId) {
       continue;
     }
 
-    const isTargetedDirect = isDirectTask && task.targetSitterId === studentId;
+    const isTargetedDirect = isTargetedDirectTask(task, studentId);
 
     if (!isTargetedDirect) {
       if (!acceptedCategories.includes(task.serviceCategory)) {
@@ -480,12 +493,18 @@ export const listAvailableTasksData = async (
     return right.task._creationTime - left.task._creationTime;
   });
 
+  const topMatched = matched.slice(0, MAX_AVAILABLE_TASKS);
+  const preloaded = {
+    viewerUser: student,
+  };
+
   return await Promise.all(
-    matched.map(async ({ distanceKm, task }) => {
+    topMatched.map(async ({ distanceKm, task }) => {
       const view = await buildSitterTaskView(ctx, task, studentId, {
         detail: false,
         now,
         piiKeys,
+        preloaded,
       });
 
       view.distanceKm = distanceKm;
@@ -500,9 +519,8 @@ export const listStudentTasksData = async (
   studentId: Id<"users">,
   now: number,
 ): Promise<TaskView[]> => {
-  await getUserOrThrow(ctx, studentId);
-
-  const [recentBids, directTasks, piiKeys] = await Promise.all([
+  const [student, recentBids, directTasks, piiKeys] = await Promise.all([
+    getUserOrThrow(ctx, studentId),
     ctx.db
       .query("bids")
       .withIndex("by_student_id", (q) => q.eq("studentId", studentId))
@@ -510,11 +528,11 @@ export const listStudentTasksData = async (
       .take(MAX_STUDENT_BIDS_QUERY_LIMIT),
     ctx.db
       .query("tasks")
-      .withIndex("by_target_sitter_id", (q) =>
-        q.eq("targetSitterId", studentId),
+      .withIndex("by_target_sitter_id_and_status", (q) =>
+        q.eq("targetSitterId", studentId).eq("status", "BIDDING"),
       )
       .order("desc")
-      .take(MAX_STUDENT_BIDS_QUERY_LIMIT),
+      .take(MAX_STUDENT_TASKS_LIMIT),
     getConfiguredPiiKeySet(),
   ]);
 
@@ -536,29 +554,59 @@ export const listStudentTasksData = async (
   }
 
   const isPendingDirect = (task: Doc<"tasks">): boolean =>
-    task.mode === "direct" &&
+    isTargetedDirectTask(task, studentId) &&
     task.status === "BIDDING" &&
-    task.targetSitterId === studentId &&
     task.bidDeadlineAt > now;
 
-  const tasks = [...tasksById.values()].toSorted((left, right) => {
-    const leftPendingDirect = isPendingDirect(left);
-    const rightPendingDirect = isPendingDirect(right);
+  const tasks = [...tasksById.values()]
+    .toSorted((left, right) => {
+      const leftPendingDirect = isPendingDirect(left);
+      const rightPendingDirect = isPendingDirect(right);
 
-    if (leftPendingDirect !== rightPendingDirect) {
-      return leftPendingDirect ? -1 : 1;
+      if (leftPendingDirect !== rightPendingDirect) {
+        return leftPendingDirect ? -1 : 1;
+      }
+
+      return left.startAt - right.startAt;
+    })
+    .slice(0, MAX_STUDENT_TASKS_LIMIT);
+
+  const myBidByTaskId = new Map<Id<"tasks">, Doc<"bids"> | null>();
+
+  for (const bid of recentBids) {
+    if (!myBidByTaskId.has(bid.taskId)) {
+      myBidByTaskId.set(bid.taskId, bid);
     }
+  }
 
-    return left.startAt - right.startAt;
-  });
+  if (recentBids.length < MAX_STUDENT_BIDS_QUERY_LIMIT) {
+    for (const task of tasks) {
+      if (!myBidByTaskId.has(task._id)) {
+        myBidByTaskId.set(task._id, null);
+      }
+    }
+  }
+
+  const orderIds = tasks
+    .map((task) => task.orderId)
+    .filter((orderId): orderId is Id<"orders"> => orderId !== null);
+  const ordersById = await batchGetById(ctx.db, "orders", orderIds);
+
+  const preloaded = {
+    myBidByTaskId,
+    ordersById,
+    viewerUser: student,
+  };
 
   return await Promise.all(
     tasks.map(
       async (task) =>
         await buildSitterTaskView(ctx, task, studentId, {
-          detail: true,
+          detail: false,
+          includePricing: false,
           now,
           piiKeys,
+          preloaded,
         }),
     ),
   );

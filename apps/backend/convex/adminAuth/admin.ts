@@ -1,12 +1,9 @@
 import { v } from "convex/values";
 
-import type { Id } from "../_generated/dataModel";
-import type { QueryCtx } from "../_generated/server";
-
 import { components } from "../_generated/api";
 import { query } from "../_generated/server";
 import { getOptionalAdmin } from "../lib/auth";
-import { adminQuery, superAdminMutation } from "../lib/functions";
+import { superAdminMutation, superAdminQuery } from "../lib/functions";
 import {
   adminProfileValidator,
   createOperatorTx,
@@ -18,14 +15,6 @@ import {
   adminAccountRoleValidator,
   adminAccountStatusValidator,
 } from "./schema";
-
-const makeLookupUsername =
-  (ctx: Pick<QueryCtx, "runQuery">) =>
-  async (userId: Id<"adminAccounts">): Promise<null | string> => {
-    return await ctx.runQuery(components.authUsername.public.getUsername, {
-      userId,
-    });
-  };
 
 export const me = query({
   args: {},
@@ -41,10 +30,10 @@ export const me = query({
   returns: v.nullable(adminProfileValidator),
 });
 
-export const listAccounts = adminQuery({
+export const listAccounts = superAdminQuery({
   args: {},
   handler: async (ctx) => {
-    return await listAdminAccounts(ctx, makeLookupUsername(ctx));
+    return await listAdminAccounts(ctx);
   },
   returns: v.array(adminProfileValidator),
 });
@@ -96,7 +85,6 @@ export const updateAccountStatus = superAdminMutation({
       actor: ctx.admin.actor,
       currentAdminId: ctx.admin.userId,
       id: args.id,
-      lookupUsername: makeLookupUsername(ctx),
       now: Date.now(),
       revokeUserSessions: async (userId) => {
         const sessions = await ctx.runQuery(

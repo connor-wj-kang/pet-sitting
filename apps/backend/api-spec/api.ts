@@ -85,6 +85,7 @@ export type PublicApiType = {
         "public",
         {
           action?:
+            | "ADMIN_ACCOUNT_CREATED"
             | "ADMIN_ACCOUNT_STATUS_UPDATED"
             | "COMMUNITY_POST_APPROVED"
             | "COMMUNITY_POST_REJECTED"
@@ -93,6 +94,7 @@ export type PublicApiType = {
             | "IDENTITY_PII_VIEWED"
             | "IDENTITY_VERIFICATION_APPROVED"
             | "IDENTITY_VERIFICATION_REJECTED"
+            | "LEAD_CREATED"
             | "LEAD_REMOVED"
             | "LEAD_UPDATED"
             | "LEGAL_DOCUMENT_UPDATED"
@@ -133,6 +135,7 @@ export type PublicApiType = {
             _creationTime: number;
             _id: Id<"adminAuditLogs">;
             action:
+              | "ADMIN_ACCOUNT_CREATED"
               | "ADMIN_ACCOUNT_STATUS_UPDATED"
               | "COMMUNITY_POST_APPROVED"
               | "COMMUNITY_POST_REJECTED"
@@ -141,6 +144,7 @@ export type PublicApiType = {
               | "IDENTITY_PII_VIEWED"
               | "IDENTITY_VERIFICATION_APPROVED"
               | "IDENTITY_VERIFICATION_REJECTED"
+              | "LEAD_CREATED"
               | "LEAD_REMOVED"
               | "LEAD_UPDATED"
               | "LEGAL_DOCUMENT_UPDATED"
@@ -434,6 +438,19 @@ export type PublicApiType = {
   };
   leads: {
     admin: {
+      create: FunctionReference<
+        "mutation",
+        "public",
+        {
+          community?: string;
+          name: string;
+          note?: string;
+          phone: string;
+          role: "owner" | "student";
+          source?: string;
+        },
+        { id: Id<"leads">; status: "NEW" }
+      >;
       get: FunctionReference<
         "query",
         "public",
@@ -632,10 +649,12 @@ export type PublicApiType = {
           channelOrderId: string;
           feeFen: number;
           netAmountFen: number;
+          nextReconcileAt?: number;
           note: string;
           outBillNo?: string;
           packageInfo?: string;
           processedAt: number | null;
+          reconciliationAnomaly?: string;
           reviewedBy?: string;
           settlementCount: number;
           settlementIds: Array<Id<"settlementRecords">>;
@@ -667,10 +686,12 @@ export type PublicApiType = {
           channelOrderId: string;
           feeFen: number;
           netAmountFen: number;
+          nextReconcileAt?: number;
           note: string;
           outBillNo?: string;
           packageInfo?: string;
           processedAt: number | null;
+          reconciliationAnomaly?: string;
           reviewedBy?: string;
           settlementCount: number;
           settlementIds: Array<Id<"settlementRecords">>;
@@ -865,7 +886,6 @@ export type PublicApiType = {
               | "SETTLED";
             taskId: Id<"tasks">;
             updatedAt: number;
-            version?: number;
             withdrawalId: Id<"withdrawalRequests"> | null;
           }>;
           pageStatus?: "SplitRecommended" | "SplitRequired" | null;
@@ -904,10 +924,12 @@ export type PublicApiType = {
             channelOrderId: string;
             feeFen: number;
             netAmountFen: number;
+            nextReconcileAt?: number;
             note: string;
             outBillNo?: string;
             packageInfo?: string;
             processedAt: number | null;
+            reconciliationAnomaly?: string;
             reviewedBy?: string;
             settlementCount: number;
             settlementIds: Array<Id<"settlementRecords">>;
@@ -942,10 +964,12 @@ export type PublicApiType = {
           channelOrderId: string;
           feeFen: number;
           netAmountFen: number;
+          nextReconcileAt?: number;
           note: string;
           outBillNo?: string;
           packageInfo?: string;
           processedAt: number | null;
+          reconciliationAnomaly?: string;
           reviewedBy?: string;
           settlementCount: number;
           settlementIds: Array<Id<"settlementRecords">>;
@@ -1055,7 +1079,6 @@ export type PublicApiType = {
             | "SETTLED";
           taskId: Id<"tasks">;
           updatedAt: number;
-          version?: number;
           withdrawalId: Id<"withdrawalRequests"> | null;
         }
       >;
@@ -1071,10 +1094,12 @@ export type PublicApiType = {
           channelOrderId: string;
           feeFen: number;
           netAmountFen: number;
+          nextReconcileAt?: number;
           note: string;
           outBillNo?: string;
           packageInfo?: string;
           processedAt: number | null;
+          reconciliationAnomaly?: string;
           reviewedBy?: string;
           settlementCount: number;
           settlementIds: Array<Id<"settlementRecords">>;
@@ -1173,6 +1198,8 @@ export type PublicApiType = {
           requestedBy: Id<"users">;
           requesterName: string;
           reviewedBy: string;
+          source?:
+            "ADMIN_CANCEL" | "DISPUTE_REFUND" | "LATE_PAYMENT" | "USER_REQUEST";
           status:
             "FAILED" | "PROCESSING" | "REJECTED" | "REQUESTED" | "SUCCESS";
           succeededAt: number | null;
@@ -1352,6 +1379,8 @@ export type PublicApiType = {
           requestedBy: Id<"users">;
           requesterName: string;
           reviewedBy: string;
+          source?:
+            "ADMIN_CANCEL" | "DISPUTE_REFUND" | "LATE_PAYMENT" | "USER_REQUEST";
           status:
             "FAILED" | "PROCESSING" | "REJECTED" | "REQUESTED" | "SUCCESS";
           succeededAt: number | null;
@@ -1395,6 +1424,8 @@ export type PublicApiType = {
           requestedBy: Id<"users">;
           requesterName: string;
           reviewedBy: string;
+          source?:
+            "ADMIN_CANCEL" | "DISPUTE_REFUND" | "LATE_PAYMENT" | "USER_REQUEST";
           status:
             "FAILED" | "PROCESSING" | "REJECTED" | "REQUESTED" | "SUCCESS";
           succeededAt: number | null;
@@ -1675,6 +1706,11 @@ export type PublicApiType = {
             requestedBy: Id<"users">;
             requesterName: string;
             reviewedBy: string;
+            source?:
+              | "ADMIN_CANCEL"
+              | "DISPUTE_REFUND"
+              | "LATE_PAYMENT"
+              | "USER_REQUEST";
             status:
               "FAILED" | "PROCESSING" | "REJECTED" | "REQUESTED" | "SUCCESS";
             succeededAt: number | null;
@@ -1721,6 +1757,8 @@ export type PublicApiType = {
           requestedBy: Id<"users">;
           requesterName: string;
           reviewedBy: string;
+          source?:
+            "ADMIN_CANCEL" | "DISPUTE_REFUND" | "LATE_PAYMENT" | "USER_REQUEST";
           status:
             "FAILED" | "PROCESSING" | "REJECTED" | "REQUESTED" | "SUCCESS";
           succeededAt: number | null;
@@ -1768,6 +1806,20 @@ export type PublicApiType = {
   };
   siteSelection: {
     admin: {
+      getAmapSyncStatus: FunctionReference<
+        "query",
+        "public",
+        { workflowId: string },
+        | { completedZones: number; status: "inProgress" }
+        | {
+            failedZones: Array<{ reason: string; zoneCode: string }>;
+            status: "completed";
+            syncedAt: number;
+            syncedCount: number;
+          }
+        | { error: string; status: "failed" }
+        | { status: "canceled" }
+      >;
       getDashboard: FunctionReference<
         "query",
         "public",
@@ -1890,8 +1942,10 @@ export type PublicApiType = {
         { zoneCodes: Array<string> },
         {
           failedZones: Array<{ reason: string; zoneCode: string }>;
+          queuedCount: number;
           syncedAt: number;
           syncedCount: number;
+          workflowId: string | null;
         }
       >;
       updateZoneOpsOverride: FunctionReference<
@@ -1947,7 +2001,6 @@ export type PublicApiType = {
           acceptedCategories: Array<"FEEDING" | "WALKING">;
           accountStatus: "ACTIVE" | "DISABLED";
           activeOrders: number;
-          avatarStorageId: Id<"_storage"> | null;
           avatarUrl: string;
           disabledAt: number | null;
           disabledReason: string;
@@ -1960,17 +2013,12 @@ export type PublicApiType = {
           locationUpdatedAt: number | null;
           maxDogWeightKg: number;
           name: string;
-          openId: string;
           ownerVerified: boolean;
           phoneMask: string;
           primaryRole?: "OWNER" | "SITTER";
           rating: number;
           resolvedAvatarUrl: string | null;
           school: string;
-          serviceGeohash4?: string;
-          serviceGeohash5?: string;
-          serviceLatitude: number | null;
-          serviceLongitude: number | null;
           serviceRadiusKm: number;
           sitterLocationActive?: boolean;
           sitterRegisteredAt?: number;
@@ -2005,7 +2053,6 @@ export type PublicApiType = {
             acceptedCategories: Array<"FEEDING" | "WALKING">;
             accountStatus: "ACTIVE" | "DISABLED";
             activeOrders: number;
-            avatarStorageId: Id<"_storage"> | null;
             avatarUrl: string;
             disabledAt: number | null;
             disabledReason: string;
@@ -2018,17 +2065,12 @@ export type PublicApiType = {
             locationUpdatedAt: number | null;
             maxDogWeightKg: number;
             name: string;
-            openId: string;
             ownerVerified: boolean;
             phoneMask: string;
             primaryRole?: "OWNER" | "SITTER";
             rating: number;
             resolvedAvatarUrl: string | null;
             school: string;
-            serviceGeohash4?: string;
-            serviceGeohash5?: string;
-            serviceLatitude: number | null;
-            serviceLongitude: number | null;
             serviceRadiusKm: number;
             sitterLocationActive?: boolean;
             sitterRegisteredAt?: number;
@@ -2052,7 +2094,6 @@ export type PublicApiType = {
           acceptedCategories: Array<"FEEDING" | "WALKING">;
           accountStatus: "ACTIVE" | "DISABLED";
           activeOrders: number;
-          avatarStorageId: Id<"_storage"> | null;
           avatarUrl: string;
           disabledAt: number | null;
           disabledReason: string;
@@ -2065,17 +2106,12 @@ export type PublicApiType = {
           locationUpdatedAt: number | null;
           maxDogWeightKg: number;
           name: string;
-          openId: string;
           ownerVerified: boolean;
           phoneMask: string;
           primaryRole?: "OWNER" | "SITTER";
           rating: number;
           resolvedAvatarUrl: string | null;
           school: string;
-          serviceGeohash4?: string;
-          serviceGeohash5?: string;
-          serviceLatitude: number | null;
-          serviceLongitude: number | null;
           serviceRadiusKm: number;
           sitterLocationActive?: boolean;
           sitterRegisteredAt?: number;
@@ -2096,7 +2132,6 @@ export type PublicApiType = {
           acceptedCategories: Array<"FEEDING" | "WALKING">;
           accountStatus: "ACTIVE" | "DISABLED";
           activeOrders: number;
-          avatarStorageId: Id<"_storage"> | null;
           avatarUrl: string;
           disabledAt: number | null;
           disabledReason: string;
@@ -2109,17 +2144,12 @@ export type PublicApiType = {
           locationUpdatedAt: number | null;
           maxDogWeightKg: number;
           name: string;
-          openId: string;
           ownerVerified: boolean;
           phoneMask: string;
           primaryRole?: "OWNER" | "SITTER";
           rating: number;
           resolvedAvatarUrl: string | null;
           school: string;
-          serviceGeohash4?: string;
-          serviceGeohash5?: string;
-          serviceLatitude: number | null;
-          serviceLongitude: number | null;
           serviceRadiusKm: number;
           sitterLocationActive?: boolean;
           sitterRegisteredAt?: number;
@@ -2140,7 +2170,6 @@ export type PublicApiType = {
           acceptedCategories: Array<"FEEDING" | "WALKING">;
           accountStatus: "ACTIVE" | "DISABLED";
           activeOrders: number;
-          avatarStorageId: Id<"_storage"> | null;
           avatarUrl: string;
           disabledAt: number | null;
           disabledReason: string;
@@ -2153,17 +2182,12 @@ export type PublicApiType = {
           locationUpdatedAt: number | null;
           maxDogWeightKg: number;
           name: string;
-          openId: string;
           ownerVerified: boolean;
           phoneMask: string;
           primaryRole?: "OWNER" | "SITTER";
           rating: number;
           resolvedAvatarUrl: string | null;
           school: string;
-          serviceGeohash4?: string;
-          serviceGeohash5?: string;
-          serviceLatitude: number | null;
-          serviceLongitude: number | null;
           serviceRadiusKm: number;
           sitterLocationActive?: boolean;
           sitterRegisteredAt?: number;

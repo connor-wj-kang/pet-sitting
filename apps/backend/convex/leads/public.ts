@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { createAppError } from "../lib/errors";
 import { mutation } from "../lib/functions";
 import { rateLimiter } from "../lib/rateLimit";
-import { validateCreateLeadInput } from "./model";
+import { insertLeadTx, validateCreateLeadInput } from "./model";
 import { leadRoleValidator } from "./schema";
 
 export const create = mutation({
@@ -17,29 +17,24 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const input = validateCreateLeadInput(args);
-    const { ok } = await rateLimiter.limit(ctx, "leadCreateByPhone", {
+    const globalLimit = await rateLimiter.limit(ctx, "leadCreateGlobal");
+
+    if (!globalLimit.ok) {
+      throw createAppError("RATE_LIMITED", "当前申请较多，请稍后再试");
+    }
+
+    const phoneLimit = await rateLimiter.limit(ctx, "leadCreateByPhone", {
       key: input.phone,
     });
 
-    if (!ok) {
+    if (!phoneLimit.ok) {
       throw createAppError(
         "RATE_LIMITED",
         "该手机号近期已提交过申请，请等待运营联系",
       );
     }
 
-    const id = await ctx.db.insert("leads", {
-      adminNote: "",
-      community: input.community,
-      contactedAt: null,
-      name: input.name,
-      note: input.note,
-      phone: input.phone,
-      role: input.role,
-      source: input.source,
-      status: "NEW",
-      updatedAt: Date.now(),
-    });
+    const id = await insertLeadTx(ctx, input, Date.now());
 
     return {
       id,

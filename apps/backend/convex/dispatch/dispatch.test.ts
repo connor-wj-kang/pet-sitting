@@ -468,4 +468,215 @@ describe("dispatch/admin", () => {
     });
     expect(invalidLimit.taskCount).toBe(2);
   });
+
+  test("rejects non-finite asOfMs, skips expired and direct tasks, and enforces self-match, category, weight, radius, and sitter role rules", async () => {
+    const t = createTestConvex();
+    const { asAdmin } = await signUpTestAdmin(t);
+    const asOfMs = Date.UTC(2026, 11, 9, 10, 0, 0);
+
+    await expectConvexError(
+      asAdmin.query(api.dispatch.admin.compare, { asOfMs: Number.NaN }),
+      {
+        code: "VALIDATION_ERROR",
+        message: "基准时间参数无效",
+      },
+    );
+    await expectConvexError(
+      asAdmin.query(api.dispatch.admin.compare, {
+        asOfMs: Number.POSITIVE_INFINITY,
+      }),
+      {
+        code: "VALIDATION_ERROR",
+        message: "基准时间参数无效",
+      },
+    );
+
+    const seeded = await t.run(async (ctx) => {
+      const insertStudent = async (
+        overrides: Parameters<typeof makeUserDoc>[0],
+      ) => {
+        return await ctx.db.insert(
+          "users",
+          makeUserDoc({
+            acceptedCategories: ["FEEDING", "WALKING"],
+            doneCount: 10,
+            isSitter: true,
+            locationUpdatedAt: asOfMs,
+            maxDogWeightKg: 15,
+            ownerVerified: true,
+            phoneMask: "138****0000",
+            rating: 4.9,
+            school: "清华大学",
+            serviceLatitude: 40.0,
+            serviceLongitude: 116.3,
+            serviceRadiusKm: 5,
+            studentStatus: "VERIFIED",
+            studentVerified: true,
+            updatedAt: asOfMs,
+            verificationExpiresAt: asOfMs + 86_400_000,
+            ...overrides,
+          }),
+        );
+      };
+
+      const ownerId = await ctx.db.insert(
+        "users",
+        makeUserDoc({
+          name: "普通宠主",
+          openId: "dispatch-owner",
+          serviceLatitude: null,
+          serviceLongitude: null,
+        }),
+      );
+
+      const sitterOwnerSelf = await insertStudent({
+        name: "自发布同学",
+        openId: "dispatch-self-sitter",
+      });
+      const feedingOnlySitter = await insertStudent({
+        acceptedCategories: ["FEEDING"],
+        name: "仅喂养同学",
+        openId: "dispatch-feeding-only",
+      });
+      const smallDogShortRadiusSitter = await insertStudent({
+        acceptedCategories: ["WALKING"],
+        maxDogWeightKg: 8,
+        name: "小型犬短距同学",
+        openId: "dispatch-small-dog",
+        serviceRadiusKm: 1,
+      });
+      const capableWalker = await insertStudent({
+        acceptedCategories: ["WALKING"],
+        maxDogWeightKg: 15,
+        name: "全能遛狗同学",
+        openId: "dispatch-capable-walker",
+        serviceLatitude: 40.02,
+        serviceLongitude: 116.3,
+        serviceRadiusKm: 5,
+      });
+      await insertStudent({
+        isSitter: false,
+        name: "已撤权同学",
+        openId: "dispatch-revoked-sitter",
+      });
+
+      for (let idx = 0; idx < 3; idx += 1) {
+        await ctx.db.insert(
+          "tasks",
+          makeTaskDoc(ownerId, {
+            bidDeadlineAt: asOfMs - 60_000 + idx * 1000,
+            community: `已截标${String(idx)}`,
+            latitude: 40.0,
+            longitude: 116.3,
+            mode: "bid",
+            startAt: asOfMs + 3_600_000,
+          }),
+        );
+      }
+
+      await ctx.db.insert(
+        "tasks",
+        makeTaskDoc(ownerId, {
+          bidDeadlineAt: asOfMs + 1_800_000,
+          community: "直约单小区",
+          latitude: 40.0,
+          longitude: 116.3,
+          mode: "direct",
+          serviceCategory: "FEEDING",
+          startAt: asOfMs + 7_200_000,
+          targetSitterId: feedingOnlySitter,
+        }),
+      );
+
+      const walkingHeavyTask = await ctx.db.insert(
+        "tasks",
+        makeTaskDoc(ownerId, {
+          bidDeadlineAt: asOfMs + 3_600_000,
+          community: "重犬遛狗小区",
+          dogWeightKg: 12,
+          latitude: 40.0,
+          longitude: 116.3,
+          mode: "bid",
+          serviceCategory: "WALKING",
+          startAt: asOfMs + 7_200_000,
+        }),
+      );
+
+      const selfPostedFeedingTask = await ctx.db.insert(
+        "tasks",
+        makeTaskDoc(sitterOwnerSelf, {
+          bidDeadlineAt: asOfMs + 3_700_000,
+          community: "自发布喂养小区",
+          latitude: 40.0,
+          longitude: 116.3,
+          mode: "fixed",
+          serviceCategory: "FEEDING",
+          startAt: asOfMs + 7_200_000,
+        }),
+      );
+
+      const farWalkingTask = await ctx.db.insert(
+        "tasks",
+        makeTaskDoc(ownerId, {
+          bidDeadlineAt: asOfMs + 3_800_000,
+          community: "3公里轻犬小区",
+          dogWeightKg: 5,
+          latitude: 40.025,
+          longitude: 116.3,
+          mode: "bid",
+          serviceCategory: "WALKING",
+          startAt: asOfMs + 7_200_000,
+        }),
+      );
+
+      return {
+        capableWalker,
+        farWalkingTask,
+        feedingOnlySitter,
+        selfPostedFeedingTask,
+        sitterOwnerSelf,
+        smallDogShortRadiusSitter,
+        walkingHeavyTask,
+      };
+    });
+
+    const comparison = await asAdmin.query(api.dispatch.admin.compare, {
+      asOfMs,
+      limit: 3,
+    });
+
+    expect(comparison.taskCount).toBe(3);
+    expect(comparison.studentCount).toBe(4);
+
+    for (const assignment of [
+      ...comparison.km.assignments,
+      ...comparison.greedy.assignments,
+    ]) {
+      if (assignment.taskId === seeded.selfPostedFeedingTask) {
+        expect(assignment.studentId).not.toBe(seeded.sitterOwnerSelf);
+      }
+
+      if (assignment.taskId === seeded.walkingHeavyTask) {
+        expect(assignment.studentId).not.toBe(seeded.feedingOnlySitter);
+        expect(assignment.studentId).not.toBe(seeded.smallDogShortRadiusSitter);
+      }
+
+      if (assignment.taskId === seeded.farWalkingTask) {
+        expect(assignment.studentId).not.toBe(seeded.smallDogShortRadiusSitter);
+      }
+    }
+
+    const kmByTask = new Map(
+      comparison.km.assignments.map((item) => [item.taskId, item]),
+    );
+    expect(kmByTask.get(seeded.selfPostedFeedingTask)?.studentId).toBe(
+      seeded.feedingOnlySitter,
+    );
+    expect(
+      [seeded.capableWalker, seeded.sitterOwnerSelf].includes(
+        kmByTask.get(seeded.walkingHeavyTask)?.studentId ??
+          seeded.feedingOnlySitter,
+      ),
+    ).toBe(true);
+  });
 });

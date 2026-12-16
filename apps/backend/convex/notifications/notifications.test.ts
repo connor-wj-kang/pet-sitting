@@ -7,6 +7,7 @@ import {
   createTestConvex,
   createTestHttpClient,
   createTestUserSession,
+  expectConvexError,
   signUpTestAdmin,
 } from "../test.setup";
 import { dispatchSubscribeNotification } from "./dispatch";
@@ -114,7 +115,11 @@ describe("notifications/model formatters & config", () => {
 });
 
 describe("notifications HTTP, ops, and quota lifecycle", () => {
-  test("requires auth and records subscribe results with quota tracking", async () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test("requires auth, enforces strict schema, dedup, rate limit, and records subscribe results with quota tracking", async () => {
     const t = createTestConvex();
     const http = createTestHttpClient(t);
     const unauth = await http.get("/v1/notifications/subscribe/templates");
@@ -142,9 +147,56 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
       },
     });
 
+    const extraFieldReject = await http.post("/v1/notifications/subscribe", {
+      body: {
+        extra: true,
+        results: {
+          [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept",
+        },
+      },
+      token: session.token,
+    });
+    expect(extraFieldReject.status).toBe(400);
+
+    const elevenEntries: Record<string, string> = {};
+
+    for (let index = 0; index < 11; index += 1) {
+      elevenEntries[`tmpl_${String(index)}`] = "accept";
+    }
+
+    const tooManyEntriesHttp = await http.post("/v1/notifications/subscribe", {
+      body: { results: elevenEntries },
+      token: session.token,
+    });
+    expect(tooManyEntriesHttp.status).toBe(400);
+
+    await expectConvexError(
+      t.mutation(internal.notifications.ops.recordSubscriptions, {
+        now: Date.now(),
+        results: elevenEntries,
+        userId: session.userId,
+      }),
+      "VALIDATION_ERROR",
+    );
+
+    const controlCharKeyReject = await http.post(
+      "/v1/notifications/subscribe",
+      {
+        body: {
+          results: {
+            [`\t${DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS}\n`]: "accept",
+          },
+        },
+        token: session.token,
+      },
+    );
+    expect(controlCharKeyReject.status).toBe(400);
+
     const firstRecord = await http.post("/v1/notifications/subscribe", {
       body: {
         results: {
+          [` ${DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS} `]: "accept",
+          [`  ${DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS}  `]: "accept",
           [DEFAULT_SUBSCRIBE_TEMPLATES.AUDIT_RESULT]: "acceptWithAudio",
           [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept",
           [DEFAULT_SUBSCRIBE_TEMPLATES.UNREAD_MESSAGE]: "reject",
@@ -232,13 +284,45 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
     );
 
     expect(cappedRecord.quotas.ORDER_STATUS).toBe(MAX_SUBSCRIPTION_QUOTA);
+
+    const rateLimitUser = await createTestUserSession(t, {
+      user: { name: "限流用户", openId: "wx_openid_rate_limit" },
+    });
+
+    for (let index = 0; index < 15; index += 1) {
+      const res = await http.post("/v1/notifications/subscribe", {
+        body: {
+          results: {
+            [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept",
+          },
+        },
+        token: rateLimitUser.token,
+      });
+      expect(res.status).toBe(200);
+    }
+
+    const blocked = await http.post("/v1/notifications/subscribe", {
+      body: {
+        results: {
+          [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept",
+        },
+      },
+      token: rateLimitUser.token,
+    });
+    expect(blocked.status).toBe(429);
   });
 
-  test("queues deliveries, handles inactive/missing quota, and updates delivery results", async () => {
+  test("short-circuits unconfigured creds and dev/empty openIds, guards QUEUED transitions, protects fresh quota on 43101, and refunds unconsumed quota", async () => {
     const t = createTestConvex();
     const now = Date.now();
     const activeSession = await createTestUserSession(t, {
       user: { name: "活跃用户", openId: "wx_openid_active" },
+    });
+    const devSession = await createTestUserSession(t, {
+      user: { name: "开发用户", openId: "dev:local_device_1" },
+    });
+    const emptyOpenIdSession = await createTestUserSession(t, {
+      user: { name: "空OpenId用户", openId: "   " },
     });
     const disabledSession = await createTestUserSession(t, {
       user: {
@@ -248,6 +332,105 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
       },
     });
 
+    await t.mutation(internal.notifications.ops.recordSubscriptions, {
+      now,
+      results: { [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept" },
+      userId: activeSession.userId,
+    });
+    await t.mutation(internal.notifications.ops.recordSubscriptions, {
+      now,
+      results: { [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept" },
+      userId: devSession.userId,
+    });
+    await t.mutation(internal.notifications.ops.recordSubscriptions, {
+      now,
+      results: { [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept" },
+      userId: emptyOpenIdSession.userId,
+    });
+    await t.mutation(internal.notifications.ops.recordSubscriptions, {
+      now,
+      results: { [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept" },
+      userId: disabledSession.userId,
+    });
+
+    const unconfiguredDelivery = await t.run(async (ctx) => {
+      return await dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_CHECKED_IN",
+        now,
+        page: "pages/owner/order/index?id=order_unconfigured",
+        payload: buildOrderStatusPayload({
+          hint: "未配置凭证",
+          now,
+          serviceName: "上门喂养",
+          status: "已上门签到",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: activeSession.userId,
+      });
+    });
+    expect(unconfiguredDelivery).toBeNull();
+    expect(
+      (
+        await t.query(internal.notifications.ops.getSubscribeConfig, {
+          userId: activeSession.userId,
+        })
+      ).quotas.ORDER_STATUS,
+    ).toBe(1);
+
+    vi.stubEnv("WECHAT_APP_ID", "wx_test_app");
+    vi.stubEnv("WECHAT_APP_SECRET", "wx_test_secret");
+
+    const devDelivery = await t.run(async (ctx) => {
+      return await dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_CHECKED_IN",
+        now,
+        page: "pages/owner/order/index?id=order_dev",
+        payload: buildOrderStatusPayload({
+          hint: "开发用户",
+          now,
+          serviceName: "上门喂养",
+          status: "已上门签到",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: devSession.userId,
+      });
+    });
+    expect(devDelivery).toBeNull();
+    expect(
+      (
+        await t.query(internal.notifications.ops.getSubscribeConfig, {
+          userId: devSession.userId,
+        })
+      ).quotas.ORDER_STATUS,
+    ).toBe(1);
+
+    const emptyOpenIdDelivery = await t.run(async (ctx) => {
+      return await dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_CHECKED_IN",
+        now,
+        page: "pages/owner/order/index?id=order_empty",
+        payload: buildOrderStatusPayload({
+          hint: "空OpenId",
+          now,
+          serviceName: "上门喂养",
+          status: "已上门签到",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: emptyOpenIdSession.userId,
+      });
+    });
+    expect(emptyOpenIdDelivery).toBeNull();
+    expect(
+      (
+        await t.query(internal.notifications.ops.getSubscribeConfig, {
+          userId: emptyOpenIdSession.userId,
+        })
+      ).quotas.ORDER_STATUS,
+    ).toBe(1);
+
+    const noQuotaUser = await createTestUserSession(t, {
+      user: { name: "无额度用户", openId: "wx_openid_no_quota" },
+    });
     const noQuotaDelivery = await t.run(async (ctx) => {
       return await dispatchSubscribeNotification(ctx, {
         eventType: "ORDER_CHECKED_IN",
@@ -260,19 +443,10 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
           status: "已上门签到",
         }),
         templateKey: "ORDER_STATUS",
-        userId: activeSession.userId,
+        userId: noQuotaUser.userId,
       });
     });
-
     expect(noQuotaDelivery).toBeNull();
-
-    await t.mutation(internal.notifications.ops.recordSubscriptions, {
-      now,
-      results: {
-        [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept",
-      },
-      userId: disabledSession.userId,
-    });
 
     const disabledDelivery = await t.run(async (ctx) => {
       return await dispatchSubscribeNotification(ctx, {
@@ -289,16 +463,8 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
         userId: disabledSession.userId,
       });
     });
-
     expect(disabledDelivery).toBeNull();
 
-    await t.mutation(internal.notifications.ops.recordSubscriptions, {
-      now,
-      results: {
-        [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept",
-      },
-      userId: activeSession.userId,
-    });
     await t.mutation(internal.notifications.ops.recordSubscriptions, {
       now,
       results: {
@@ -375,14 +541,12 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
         status: "SKIPPED",
       },
     );
-
     expect(markedReset).toBe(true);
 
     const configAfterReset = await t.query(
       internal.notifications.ops.getSubscribeConfig,
       { userId: activeSession.userId },
     );
-
     expect(configAfterReset.quotas.ORDER_STATUS).toBe(0);
 
     const markedAgain = await t.mutation(
@@ -392,12 +556,153 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
         errcode: 0,
         errmsg: "ok",
         now: now + 2000,
-        resetUserQuota: true,
+        resetUserQuota: false,
         status: "SENT",
       },
     );
+    expect(markedAgain).toBe(false);
 
-    expect(markedAgain).toBe(true);
+    const unchangedDelivery = await t.query(
+      internal.notifications.ops.getDeliveryForSend,
+      { deliveryId },
+    );
+    expect(unchangedDelivery?.status).toBe("SKIPPED");
+
+    await t.mutation(internal.notifications.ops.recordSubscriptions, {
+      now: now + 3000,
+      results: { [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept" },
+      userId: activeSession.userId,
+    });
+    const stale43101DeliveryId = await t.run(async (ctx) => {
+      return await dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_CHECKED_IN",
+        now: now + 4000,
+        page: "pages/owner/order/index?id=order_stale_43101",
+        payload: buildOrderStatusPayload({
+          hint: "旧消息",
+          now: now + 4000,
+          serviceName: "上门喂养",
+          status: "已上门签到",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: activeSession.userId,
+      });
+    });
+
+    if (stale43101DeliveryId === null) {
+      throw new Error("Expected stale43101DeliveryId");
+    }
+
+    await t.mutation(internal.notifications.ops.recordSubscriptions, {
+      now: now + 5000,
+      results: { [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "accept" },
+      userId: activeSession.userId,
+    });
+
+    await t.mutation(internal.notifications.ops.markDeliveryResult, {
+      deliveryId: stale43101DeliveryId,
+      errcode: 43101,
+      errmsg: "user refuse to accept the msg",
+      now: now + 6000,
+      resetUserQuota: true,
+      status: "SKIPPED",
+    });
+
+    const configPreserved = await t.query(
+      internal.notifications.ops.getSubscribeConfig,
+      { userId: activeSession.userId },
+    );
+    expect(configPreserved.quotas.ORDER_STATUS).toBe(1);
+
+    const refundableDeliveryId = await t.run(async (ctx) => {
+      return await dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_CHECKED_IN",
+        now: now + 7000,
+        page: "pages/owner/order/index?id=order_refund",
+        payload: buildOrderStatusPayload({
+          hint: "重试耗尽",
+          now: now + 7000,
+          serviceName: "上门喂养",
+          status: "已上门签到",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: activeSession.userId,
+      });
+    });
+
+    if (refundableDeliveryId === null) {
+      throw new Error("Expected refundableDeliveryId");
+    }
+
+    expect(
+      (
+        await t.query(internal.notifications.ops.getSubscribeConfig, {
+          userId: activeSession.userId,
+        })
+      ).quotas.ORDER_STATUS,
+    ).toBe(0);
+
+    await t.mutation(internal.notifications.ops.markDeliveryResult, {
+      deliveryId: refundableDeliveryId,
+      errcode: -1,
+      errmsg: "transient failure",
+      now: now + 8000,
+      refundUserQuota: true,
+      resetUserQuota: false,
+      status: "FAILED",
+    });
+
+    expect(
+      (
+        await t.query(internal.notifications.ops.getSubscribeConfig, {
+          userId: activeSession.userId,
+        })
+      ).quotas.ORDER_STATUS,
+    ).toBe(1);
+
+    const bannedDeliveryId = await t.run(async (ctx) => {
+      return await dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_CHECKED_IN",
+        now: now + 9000,
+        page: "pages/owner/order/index?id=order_banned",
+        payload: buildOrderStatusPayload({
+          hint: "已禁用",
+          now: now + 9000,
+          serviceName: "上门喂养",
+          status: "已上门签到",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: activeSession.userId,
+      });
+    });
+
+    if (bannedDeliveryId === null) {
+      throw new Error("Expected bannedDeliveryId");
+    }
+
+    await t.mutation(internal.notifications.ops.recordSubscriptions, {
+      now: now + 10_000,
+      results: { [DEFAULT_SUBSCRIBE_TEMPLATES.ORDER_STATUS]: "ban" },
+      userId: activeSession.userId,
+    });
+
+    await t.mutation(internal.notifications.ops.markDeliveryResult, {
+      deliveryId: bannedDeliveryId,
+      errcode: -1,
+      errmsg: "canceled",
+      now: now + 11_000,
+      refundUserQuota: true,
+      resetUserQuota: false,
+      status: "FAILED",
+    });
+
+    expect(
+      (
+        await t.query(internal.notifications.ops.getSubscribeConfig, {
+          userId: activeSession.userId,
+        })
+      ).quotas.ORDER_STATUS,
+    ).toBe(0);
 
     await t.run(async (ctx) => {
       await ctx.db.delete("notificationDeliveries", deliveryId);
@@ -407,7 +712,6 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
       internal.notifications.ops.getDeliveryForSend,
       { deliveryId },
     );
-
     expect(missingDelivery).toBeNull();
 
     const markMissing = await t.mutation(
@@ -416,17 +720,18 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
         deliveryId,
         errcode: 0,
         errmsg: "ok",
-        now: now + 3000,
+        now: now + 12_000,
         resetUserQuota: false,
         status: "SENT",
       },
     );
-
     expect(markMissing).toBe(false);
   });
 
   test("enqueues notifications across admin audits, orders, payments, and messages", async () => {
     vi.stubEnv("IS_TEST", "true");
+    vi.stubEnv("WECHAT_APP_ID", "wx_test_app");
+    vi.stubEnv("WECHAT_APP_SECRET", "wx_test_secret");
     const t = createTestConvex();
     const { asAdmin } = await signUpTestAdmin(t);
     const seeded = await t.mutation(api.testingFunctions.seedAdminScenario, {});
@@ -467,15 +772,15 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
       id: seeded.disputeId,
       resolution: "核实记录完整，正常结算",
     });
+    await t.mutation(internal.orders.ops.sendOrderMessage, {
+      content: "请问猫粮放在哪里？",
+      now: Date.now(),
+      orderId: seeded.refundOrderId,
+      senderId: seeded.studentId,
+    });
     await asAdmin.action(api.orders.admin.approveRefund, {
       completeImmediately: true,
       id: seeded.refundId,
-    });
-
-    await t.mutation(internal.orders.ops.sendOrderMessage, {
-      content: "请问猫粮放在哪里？",
-      orderId: seeded.refundOrderId,
-      senderId: seeded.studentId,
     });
 
     const deliveries = await t.run(async (ctx) => {
@@ -509,7 +814,5 @@ describe("notifications HTTP, ops, and quota lifecycle", () => {
     expect(messageDelivery?.page).toBe(
       `pages/owner/order/index?id=${seeded.refundOrderId}`,
     );
-
-    vi.unstubAllEnvs();
   });
 });

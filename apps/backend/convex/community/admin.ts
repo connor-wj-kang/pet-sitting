@@ -8,6 +8,7 @@ import { adminMutation, adminQuery } from "../lib/functions";
 import {
   adminCommunityPostItemValidator,
   buildCommunityPostsStream,
+  clampCommunityPaginationOpts,
   hydrateCommunityPosts,
   reviewCommunityPostAdminTx,
 } from "./model";
@@ -21,7 +22,7 @@ export const listPosts = adminQuery({
   handler: async (ctx, args) => {
     const result = await buildCommunityPostsStream(ctx, {
       status: args.status,
-    }).paginate(args.paginationOpts);
+    }).paginate(clampCommunityPaginationOpts(args.paginationOpts));
 
     const page = await hydrateCommunityPosts(ctx, result.page);
 

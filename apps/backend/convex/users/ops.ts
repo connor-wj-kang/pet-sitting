@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 
+import { internal } from "../_generated/api";
 import { internalQuery } from "../_generated/server";
 import { internalMutation } from "../lib/functions";
 import { hashSessionToken } from "../lib/session";
@@ -22,7 +23,10 @@ import {
   ownerAddressViewValidator,
   petViewValidator,
   profileViewValidator,
+  pruneExpiredSessionsResultValidator,
+  pruneExpiredSessionsTx,
   registerSitterTx,
+  reserveWeChatLoginQuotaTx,
   reviewViewValidator,
   saveOwnerAddressTx,
   sitterMatchResultValidator,
@@ -78,6 +82,18 @@ export const authenticate = internalQuery({
   returns: v.nullable(authenticatedUserValidator),
 });
 
+export const reserveLoginQuota = internalMutation({
+  args: {
+    key: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await reserveWeChatLoginQuotaTx(ctx, args.key);
+
+    return null;
+  },
+  returns: v.null(),
+});
+
 export const login = internalMutation({
   args: {
     avatar: v.string(),
@@ -104,6 +120,28 @@ export const logout = internalMutation({
   returns: v.object({
     ok: v.boolean(),
   }),
+});
+
+export const pruneExpiredSessions = internalMutation({
+  args: {
+    batchSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const result = await pruneExpiredSessionsTx(
+      ctx,
+      Date.now(),
+      args.batchSize,
+    );
+
+    if (result.hasMore) {
+      await ctx.scheduler.runAfter(0, internal.users.ops.pruneExpiredSessions, {
+        ...(args.batchSize !== undefined ? { batchSize: args.batchSize } : {}),
+      });
+    }
+
+    return result;
+  },
+  returns: pruneExpiredSessionsResultValidator,
 });
 
 export const getProfile = internalQuery({
@@ -245,7 +283,7 @@ export const registerSitter = internalMutation({
 export const updateSitterProfile = internalMutation({
   args: {
     acceptedCategories: v.optional(v.array(v.string())),
-    intro: v.string(),
+    intro: v.optional(v.string()),
     maxDogWeightKg: v.optional(v.number()),
     now: v.number(),
     serviceRadiusKm: v.optional(v.number()),
@@ -278,6 +316,7 @@ export const nearbySitters = internalQuery({
     lng: v.number(),
     now: v.number(),
     radiusKm: v.optional(v.number()),
+    viewerId: v.optional(v.id("users")),
   },
   handler: async (ctx, args) => {
     return await findNearbySitters(ctx, args);
@@ -302,7 +341,6 @@ export const matchSittersForUser = internalQuery({
 export const getSitterReviews = internalQuery({
   args: {
     limit: v.number(),
-    role: v.string(),
     targetId: v.string(),
     viewerId: v.id("users"),
   },

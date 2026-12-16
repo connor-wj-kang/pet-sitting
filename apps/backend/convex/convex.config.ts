@@ -4,6 +4,7 @@ import authUsername from "@convex-dev/auth/components/username/convex.config.js"
 import auth from "@convex-dev/auth/convex.config.js";
 import rateLimiter from "@convex-dev/rate-limiter/convex.config.js";
 import shardedCounter from "@convex-dev/sharded-counter/convex.config.js";
+import workflow from "@convex-dev/workflow/convex.config.js";
 import workpool from "@convex-dev/workpool/convex.config.js";
 import { defineApp } from "convex/server";
 import { v } from "convex/values";
@@ -40,6 +41,8 @@ const app = defineApp({
     WECHAT_PAY_API_V3_KEY: v.optional(v.string()),
     WECHAT_PAY_NOTIFY_URL: v.optional(v.string()),
     WECHAT_PAY_PLATFORM_PUBLIC_KEY_PEM: v.optional(v.string()),
+    WECHAT_PAY_PLATFORM_SECONDARY_PUBLIC_KEY_PEM: v.optional(v.string()),
+    WECHAT_PAY_PLATFORM_SECONDARY_SERIAL_NO: v.optional(v.string()),
     WECHAT_PAY_PLATFORM_SERIAL_NO: v.optional(v.string()),
     WECHAT_PAY_PRIVATE_KEY_PEM: v.optional(v.string()),
     WECHAT_PAY_SERIAL_NO: v.optional(v.string()),
@@ -66,7 +69,9 @@ app.use(authPassword);
 app.use(authUsername);
 app.use(rateLimiter);
 app.use(shardedCounter);
+app.use(workflow);
 app.use(workpool, { name: "aiWorkpool" });
+app.use(workpool, { name: "dailyTipsWorkpool" });
 app.use(workpool, { name: "notificationWorkpool" });
 app.use(workpool, { name: "paymentWorkpool" });
 

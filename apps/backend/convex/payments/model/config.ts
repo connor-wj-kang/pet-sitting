@@ -12,6 +12,8 @@ export type WeChatPayConfig = {
   merchantSerialNo: string;
   paymentNotifyUrl: string;
   platformPublicKeyPem: string;
+  platformSecondaryPublicKeyPem?: string;
+  platformSecondarySerialNo?: string;
   platformSerialNo: string;
   refundNotifyUrl: string;
   transferNotifyUrl?: string;
@@ -46,6 +48,12 @@ export const resolveWeChatPayConfigFromEnv = (): null | WeChatPayConfig => {
     env.WECHAT_PAY_PLATFORM_PUBLIC_KEY_PEM,
   );
   const platformSerialNo = readTrimmedEnv(env.WECHAT_PAY_PLATFORM_SERIAL_NO);
+  const platformSecondaryPublicKeyPem = readTrimmedEnv(
+    env.WECHAT_PAY_PLATFORM_SECONDARY_PUBLIC_KEY_PEM,
+  );
+  const platformSecondarySerialNo = readTrimmedEnv(
+    env.WECHAT_PAY_PLATFORM_SECONDARY_SERIAL_NO,
+  );
   const siteUrl = readTrimmedEnv(env.CONVEX_SITE_URL).replace(/\/+$/, "");
   const paymentNotifyUrl =
     readTrimmedEnv(env.WECHAT_PAY_NOTIFY_URL) ||
@@ -66,12 +74,16 @@ export const resolveWeChatPayConfigFromEnv = (): null | WeChatPayConfig => {
     platformPublicKeyPem.length === 0 ||
     platformSerialNo.length === 0 ||
     paymentNotifyUrl.length === 0 ||
-    refundNotifyUrl.length === 0
+    refundNotifyUrl.length === 0 ||
+    transferNotifyUrl.length === 0
   ) {
     return null;
   }
 
   const apiBaseUrl = readTrimmedEnv(env.WECHAT_PAY_API_BASE_URL);
+  const hasSecondaryPlatformKey =
+    platformSecondaryPublicKeyPem.length > 0 &&
+    platformSecondarySerialNo.length > 0;
 
   return {
     ...(apiBaseUrl.length > 0 ? { apiBaseUrl } : {}),
@@ -82,9 +94,12 @@ export const resolveWeChatPayConfigFromEnv = (): null | WeChatPayConfig => {
     merchantSerialNo,
     paymentNotifyUrl,
     platformPublicKeyPem,
+    ...(hasSecondaryPlatformKey
+      ? { platformSecondaryPublicKeyPem, platformSecondarySerialNo }
+      : {}),
     platformSerialNo,
     refundNotifyUrl,
-    ...(transferNotifyUrl.length > 0 ? { transferNotifyUrl } : {}),
+    transferNotifyUrl,
   };
 };
 

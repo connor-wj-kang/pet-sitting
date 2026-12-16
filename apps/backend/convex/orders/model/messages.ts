@@ -1,17 +1,27 @@
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import type { OrderStatus } from "./constants";
 import type { OrderMessageView } from "./validators";
 
+import { clampInt } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
+import { rateLimiter } from "../../lib/rateLimit";
 import { charLength, normalizeTrimmed } from "../../lib/text";
 import { toIsoString } from "../../lib/time";
 import { resolveMediaUrl, resolveOwnedStorageId } from "../../uploads/model";
-import { getUserOrThrow } from "../../users/model";
+import { getActiveUserOrThrow } from "../../users/model";
 import {
+  DEFAULT_ORDER_MESSAGES_LIMIT,
   getOrderByRawIdOrThrow,
   MAX_MESSAGE_CHARS,
   MAX_ORDER_MESSAGES_LIMIT,
 } from "./constants";
+
+const BLOCKED_MESSAGE_ORDER_STATUSES = new Set<OrderStatus>([
+  "CANCELLED",
+  "REFUNDED",
+  "UNPAID",
+]);
 
 export const listOrderMessagesData = async (
   ctx: QueryCtx,
@@ -20,23 +30,30 @@ export const listOrderMessagesData = async (
   limit: number,
 ): Promise<OrderMessageView[]> => {
   const effectiveLimit =
-    limit <= 0 || limit > MAX_ORDER_MESSAGES_LIMIT ? 100 : limit;
+    !Number.isFinite(limit) || limit <= 0
+      ? DEFAULT_ORDER_MESSAGES_LIMIT
+      : clampInt(limit, {
+          defaultValue: DEFAULT_ORDER_MESSAGES_LIMIT,
+          max: MAX_ORDER_MESSAGES_LIMIT,
+          min: 1,
+        });
   const order = await getOrderByRawIdOrThrow(ctx, rawOrderId);
 
   if (viewerId !== order.ownerId && viewerId !== order.studentId) {
     throw createAppError("FORBIDDEN", "无权查看该订单消息");
   }
 
-  const [messages, owner, student] = await Promise.all([
+  const [recentMessages, owner, student] = await Promise.all([
     ctx.db
       .query("orderMessages")
       .withIndex("by_order_id", (q) => q.eq("orderId", order._id))
-      .order("asc")
+      .order("desc")
       .take(effectiveLimit),
     ctx.db.get("users", order.ownerId),
     ctx.db.get("users", order.studentId),
   ]);
 
+  const messages = recentMessages.toReversed();
   const nameByUserId = new Map<Id<"users">, string>([
     [order.ownerId, owner?.name ?? ""],
     [order.studentId, student?.name ?? ""],
@@ -73,7 +90,14 @@ export const sendOrderMessageTx = async (
     orderId: string;
     senderId: Id<"users">;
   },
-): Promise<OrderMessageView> => {
+): Promise<{
+  community: string;
+  message: OrderMessageView;
+  ownerId: Id<"users">;
+  recipientId: Id<"users">;
+  serviceCategory: Doc<"orders">["serviceCategory"];
+}> => {
+  const sender = await getActiveUserOrThrow(ctx, params.senderId);
   const content = normalizeTrimmed(params.content);
   const rawImage = normalizeTrimmed(params.image);
 
@@ -86,14 +110,29 @@ export const sendOrderMessageTx = async (
   }
 
   const order = await getOrderByRawIdOrThrow(ctx, params.orderId);
+  let recipientId: Id<"users">;
   let senderRole: "OWNER" | "SITTER";
 
   if (params.senderId === order.ownerId) {
+    recipientId = order.studentId;
     senderRole = "OWNER";
   } else if (params.senderId === order.studentId) {
+    recipientId = order.ownerId;
     senderRole = "SITTER";
   } else {
     throw createAppError("FORBIDDEN", "无权在该订单发送消息");
+  }
+
+  if (BLOCKED_MESSAGE_ORDER_STATUSES.has(order.status)) {
+    throw createAppError("CONFLICT", "当前订单状态暂不支持发送消息");
+  }
+
+  const rateResult = await rateLimiter.limit(ctx, "orderMessageSend", {
+    key: params.senderId,
+  });
+
+  if (!rateResult.ok) {
+    throw createAppError("RATE_LIMITED", "发送消息过于频繁，请稍后再试");
   }
 
   const { storageId: imageStorageId } = await resolveOwnedStorageId(
@@ -101,7 +140,6 @@ export const sendOrderMessageTx = async (
     rawImage,
     params.senderId,
   );
-  const sender = await getUserOrThrow(ctx, params.senderId);
   const messageId = await ctx.db.insert("orderMessages", {
     content,
     imageStorageId,
@@ -122,14 +160,20 @@ export const sendOrderMessageTx = async (
   }
 
   return {
-    content: created.content,
-    createdAt: toIsoString(created._creationTime),
-    id: created._id,
-    ...(resolvedImage.length > 0 ? { image: resolvedImage } : {}),
-    orderId: created.orderId,
-    senderId: created.senderId,
-    senderName: sender.name,
-    senderRole: created.senderRole,
-    taskId: created.taskId,
+    community: order.community,
+    message: {
+      content: created.content,
+      createdAt: toIsoString(created._creationTime),
+      id: created._id,
+      ...(resolvedImage.length > 0 ? { image: resolvedImage } : {}),
+      orderId: created.orderId,
+      senderId: created.senderId,
+      senderName: sender.name,
+      senderRole: created.senderRole,
+      taskId: created.taskId,
+    },
+    ownerId: order.ownerId,
+    recipientId,
+    serviceCategory: order.serviceCategory,
   };
 };

@@ -1,6 +1,8 @@
 import { v } from "convex/values";
 
+import { internal } from "../_generated/api";
 import { internalQuery } from "../_generated/server";
+import { clampInt } from "../lib/db";
 import { createAppError } from "../lib/errors";
 import { internalMutation } from "../lib/functions";
 import { pricingBreakdownValidator } from "../lib/validators";
@@ -15,19 +17,20 @@ import {
   getStudentEarningsQuery,
   getWithdrawalForSitterSyncQuery,
   hydrateWithdrawal,
-  inFlightWithdrawalTransferValidator,
-  listInFlightWithdrawalTransfersQuery,
   markWithdrawalCancelRequestedTx,
   openDisputeTx,
   previewPricingQuery,
   releaseEligibleSettlementsTx,
   requestWithdrawalTx,
+  rollbackWithdrawalCancelRequestTx,
   sitterWithdrawalSyncRefValidator,
   startWithdrawalTransferTx,
   studentEarningsViewValidator,
   withdrawalRecordViewValidator,
   withdrawalTransferAttemptValidator,
 } from "./model";
+
+const MAX_RELEASE_CONTINUATION_PAGES = 100;
 
 export const previewPricing = internalQuery({
   args: {
@@ -112,8 +115,17 @@ export const startWithdrawalTransfer = internalMutation({
 
 export const applyWithdrawalTransferResult = internalMutation({
   args: {
+    amountFen: v.optional(v.number()),
+    cancelAudit: v.optional(
+      v.object({
+        actor: v.string(),
+        detail: v.string(),
+      }),
+    ),
     failReason: v.optional(v.string()),
+    notFoundGracePeriodMs: v.optional(v.number()),
     now: v.number(),
+    openId: v.optional(v.string()),
     outBillNo: v.optional(v.string()),
     packageInfo: v.optional(v.string()),
     state: v.string(),
@@ -122,8 +134,12 @@ export const applyWithdrawalTransferResult = internalMutation({
   },
   handler: async (ctx, args) => {
     const result = await applyWithdrawalTransferResultTx(ctx, {
+      amountFen: args.amountFen,
+      cancelAudit: args.cancelAudit,
       failReason: args.failReason,
+      notFoundGracePeriodMs: args.notFoundGracePeriodMs,
       now: args.now,
+      openId: args.openId,
       outBillNo: args.outBillNo,
       packageInfo: args.packageInfo,
       state: args.state,
@@ -195,8 +211,28 @@ export const markWithdrawalCancelRequested = internalMutation({
   },
   returns: v.object({
     outBillNo: v.string(),
+    previousNote: v.string(),
+    previousTransferState: v.string(),
     withdrawalId: v.id("withdrawalRequests"),
   }),
+});
+
+export const rollbackWithdrawalCancelRequest = internalMutation({
+  args: {
+    now: v.number(),
+    previousNote: v.string(),
+    previousTransferState: v.string(),
+    withdrawalId: v.id("withdrawalRequests"),
+  },
+  handler: async (ctx, args) => {
+    return await rollbackWithdrawalCancelRequestTx(ctx, {
+      now: args.now,
+      previousNote: args.previousNote,
+      previousTransferState: args.previousTransferState,
+      withdrawalId: args.withdrawalId,
+    });
+  },
+  returns: v.boolean(),
 });
 
 export const approveWithdrawalInTestMode = internalMutation({
@@ -266,18 +302,6 @@ export const getWithdrawalRecordView = internalQuery({
   returns: withdrawalRecordViewValidator,
 });
 
-export const listInFlightWithdrawalTransfers = internalQuery({
-  args: {
-    limit: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    return await listInFlightWithdrawalTransfersQuery(ctx, {
-      limit: args.limit ?? 50,
-    });
-  },
-  returns: v.array(inFlightWithdrawalTransferValidator),
-});
-
 export const getWithdrawalForSitterSync = internalQuery({
   args: {
     sitterId: v.id("users"),
@@ -292,15 +316,53 @@ export const getWithdrawalForSitterSync = internalQuery({
 export const releaseEligibleSettlements = internalMutation({
   args: {
     batchSize: v.optional(v.number()),
+    cursor: v.optional(v.string()),
+    remainingPages: v.optional(v.number()),
   },
-  handler: async (ctx, args) => {
-    return await releaseEligibleSettlementsTx(ctx, {
-      batchSize: args.batchSize ?? 50,
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{
+    checked: number;
+    hasMore: boolean;
+    held: number;
+    released: number;
+  }> => {
+    const batchSize = args.batchSize ?? 50;
+    const remainingPages = clampInt(args.remainingPages, {
+      defaultValue: MAX_RELEASE_CONTINUATION_PAGES,
+      max: MAX_RELEASE_CONTINUATION_PAGES,
+      min: 0,
+    });
+    const result = await releaseEligibleSettlementsTx(ctx, {
+      batchSize,
+      cursor: args.cursor ?? null,
       now: Date.now(),
     });
+    const hasMore = !result.isDone;
+
+    if (hasMore && remainingPages > 0) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.marketplace.ops.releaseEligibleSettlements,
+        {
+          batchSize,
+          cursor: result.continueCursor,
+          remainingPages: remainingPages - 1,
+        },
+      );
+    }
+
+    return {
+      checked: result.checked,
+      hasMore,
+      held: result.held,
+      released: result.released,
+    };
   },
   returns: v.object({
     checked: v.number(),
+    hasMore: v.boolean(),
     held: v.number(),
     released: v.number(),
   }),

@@ -10,6 +10,7 @@ import {
   OWNER_REQUIRED_ITEMS,
   SITTER_REQUIRED_ITEMS,
 } from "./legal/model";
+import { parseShanghaiDateTimeMs } from "./lib/time";
 import { createTestConvex, signUpTestAdmin } from "./test.setup";
 
 const ADULT_ID = "11010519491231002X";
@@ -273,6 +274,19 @@ describe("http router", () => {
       },
     });
 
+    const sitterRegRes = await t.fetch(
+      "/v1/sitter/register",
+      jsonReq(
+        {
+          acceptedCategories: ["FEEDING", "WALKING"],
+          intro: "资深爱宠人",
+          maxDogWeightKg: 15,
+        },
+        sitterToken,
+      ),
+    );
+    expect(sitterRegRes.status).toBe(200);
+
     const sitterLocRes = await t.fetch(
       "/v1/student/location",
       jsonReq(
@@ -380,7 +394,10 @@ describe("http router", () => {
       method: "GET",
     });
     expect(userAgreementRes.status).toBe(200);
-    expect(userAgreementRes.headers.get("Cache-Control")).toBe("no-store");
+    expect(userAgreementRes.headers.get("Cache-Control")).toBe(
+      "public, max-age=300",
+    );
+    expect(userAgreementRes.headers.get("ETag")).toMatch(/^"[0-9a-f]{64}"$/);
 
     const agreementRes = await t.fetch(
       "/v1/agreements/current?role=owner",
@@ -534,6 +551,10 @@ describe("http router", () => {
       },
     });
 
+    const scheduledStartMs = parseShanghaiDateTimeMs(serviceDate, timeWindow);
+    expect(scheduledStartMs).not.toBeNull();
+    vi.setSystemTime(scheduledStartMs ?? Date.now());
+
     const checkInRes = await t.fetch(
       `/v1/orders/${activeOrderId}/checkin`,
       jsonReq({}, sitterToken),
@@ -647,9 +668,18 @@ describe("http router", () => {
     const homeRes = await t.fetch("/v1/owner/home", authGet(ownerToken));
     expect(homeRes.status).toBe(200);
 
+    const cancelServiceDate = metaJson.data.days[4]?.value ?? serviceDate;
     const cancelTaskRes = await t.fetch(
       "/v1/tasks",
-      jsonReq({ ...publishPayload, timeWindow: secondTimeWindow }, ownerToken),
+      jsonReq(
+        {
+          ...publishPayload,
+          serviceDate: cancelServiceDate,
+          serviceDateText: cancelServiceDate,
+          timeWindow: secondTimeWindow,
+        },
+        ownerToken,
+      ),
     );
     expect(cancelTaskRes.status).toBe(201);
     const cancelTaskJson = (await cancelTaskRes.json()) as {

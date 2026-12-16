@@ -14,7 +14,6 @@ import { batchGetById } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import {
   DEFAULT_DISPATCH_RADIUS_KM,
-  encodeGeohash,
   getGeohashSearchPrefixes,
   haversineDistanceKm,
   isValidCoord,
@@ -27,15 +26,12 @@ import { getOwnerAddressForUser } from "./addresses";
 import {
   buildStudentView,
   computeSitterBadges,
+  computeSitterLocationIndexFields,
   effectiveAcceptedCategories,
-  getUserOrThrow,
+  effectiveServiceRadiusKm,
+  getActiveUserOrThrow,
+  resolveEffectiveIsSitter,
 } from "./profile";
-
-export type SitterLocationIndexFields = {
-  serviceGeohash4: string;
-  serviceGeohash5: string;
-  sitterLocationActive: boolean;
-};
 
 type NearbyCandidate = {
   distanceKm: number;
@@ -55,41 +51,9 @@ const LEGACY_UNINDEXED_SITTER_SCAN_LIMIT = 200;
 const MATCH_EXPANDED_RADIUS_KM = 10;
 const MATCH_PRIMARY_RADIUS_KM = 5;
 const MATCH_TARGET_COUNT = 5;
+const MAX_NEARBY_SITTERS_LIMIT = 50;
 const MAX_REVIEWS_LIMIT = 100;
 const MAX_SITTERS_PER_GEOHASH_CELL = 100;
-
-export const computeSitterLocationIndexFields = (
-  user: Pick<
-    Doc<"users">,
-    "accountStatus" | "ownerVerified" | "serviceLatitude" | "serviceLongitude"
-  >,
-): SitterLocationIndexFields => {
-  if (
-    user.serviceLatitude === null ||
-    user.serviceLongitude === null ||
-    !isValidCoord(user.serviceLatitude, user.serviceLongitude)
-  ) {
-    return {
-      serviceGeohash4: "",
-      serviceGeohash5: "",
-      sitterLocationActive: false,
-    };
-  }
-
-  return {
-    serviceGeohash4: encodeGeohash(
-      user.serviceLatitude,
-      user.serviceLongitude,
-      4,
-    ),
-    serviceGeohash5: encodeGeohash(
-      user.serviceLatitude,
-      user.serviceLongitude,
-      5,
-    ),
-    sitterLocationActive: user.ownerVerified && user.accountStatus === "ACTIVE",
-  };
-};
 
 const normalizeOptionalCategory = (
   raw: string | undefined,
@@ -203,7 +167,10 @@ const queryLegacyUnindexedSitters = async (
     )
     .take(LEGACY_UNINDEXED_SITTER_SCAN_LIMIT);
 
-  return rows.filter((user) => user.sitterLocationActive === undefined);
+  return rows.filter(
+    (user) =>
+      user.sitterLocationActive === undefined && resolveEffectiveIsSitter(user),
+  );
 };
 
 export const updateStudentLocationTx = async (
@@ -216,7 +183,7 @@ export const updateStudentLocationTx = async (
     userId: Id<"users">;
   },
 ): Promise<StudentLocationView> => {
-  const user = await getUserOrThrow(ctx, params.userId);
+  const user = await getActiveUserOrThrow(ctx, params.userId);
 
   if (!isValidCoord(params.latitude, params.longitude)) {
     throw createAppError(
@@ -266,6 +233,7 @@ export const findNearbySitters = async (
     lng: number;
     now: number;
     radiusKm?: number;
+    viewerId?: Id<"users">;
   },
 ): Promise<StudentView[]> => {
   if (!isValidCoord(params.lat, params.lng)) {
@@ -296,6 +264,10 @@ export const findNearbySitters = async (
   const candidates: NearbyCandidate[] = [];
 
   for (const user of pool) {
+    if (params.viewerId !== undefined && user._id === params.viewerId) {
+      continue;
+    }
+
     if (
       user.serviceLatitude === null ||
       user.serviceLongitude === null ||
@@ -342,8 +314,10 @@ export const findNearbySitters = async (
     return a.distanceKm - b.distanceKm;
   });
 
+  const topCandidates = candidates.slice(0, MAX_NEARBY_SITTERS_LIMIT);
+
   return await Promise.all(
-    candidates.map(
+    topCandidates.map(
       async ({ distanceKm, user }) =>
         await buildStudentView(ctx, user, params.now, {
           distanceKm,
@@ -427,6 +401,7 @@ const matchSittersForOrigin = async (
     lng: number;
     now: number;
     originName?: string;
+    viewerId?: Id<"users">;
   },
 ): Promise<SitterMatchResultView> => {
   if (!isValidCoord(params.lat, params.lng)) {
@@ -445,6 +420,10 @@ const matchSittersForOrigin = async (
       }
 
       seenUserIds.add(user._id);
+
+      if (params.viewerId !== undefined && user._id === params.viewerId) {
+        continue;
+      }
 
       if (
         user.serviceLatitude === null ||
@@ -466,8 +445,9 @@ const matchSittersForOrigin = async (
         user.serviceLatitude,
         user.serviceLongitude,
       );
+      const sitterRadiusKm = effectiveServiceRadiusKm(user);
 
-      if (dist > MATCH_EXPANDED_RADIUS_KM) {
+      if (dist > Math.min(MATCH_EXPANDED_RADIUS_KM, sitterRadiusKm)) {
         continue;
       }
 
@@ -535,6 +515,8 @@ const matchSittersForOrigin = async (
     searchRadiusKm = MATCH_EXPANDED_RADIUS_KM;
     const remaining = MATCH_TARGET_COUNT - selected.length;
     selected.push(...within10.slice(0, remaining));
+  } else if (selected.length === 0) {
+    searchRadiusKm = MATCH_EXPANDED_RADIUS_KM;
   }
 
   const sitters = await Promise.all(
@@ -604,12 +586,13 @@ export const matchSittersForUser = async (
       lng: params.lng,
       now: params.now,
       originName: "",
+      viewerId: params.userId,
     });
   }
 
   const address = await getOwnerAddressForUser(ctx, params.userId);
 
-  if (address === null || address.latitude === 0 || address.longitude === 0) {
+  if (address === null || !isValidCoord(address.latitude, address.longitude)) {
     throw createAppError(
       "ADDRESS_REQUIRED",
       "请先在「我的 → 地址管理」中设置服务地址",
@@ -625,6 +608,7 @@ export const matchSittersForUser = async (
     lng: address.longitude,
     now: params.now,
     originName,
+    viewerId: params.userId,
   });
 };
 
@@ -632,7 +616,6 @@ export const listReviewsForUser = async (
   ctx: QueryCtx,
   params: {
     limit: number;
-    role: string;
     targetId: string;
     viewerId: Id<"users">;
   },
@@ -643,30 +626,45 @@ export const listReviewsForUser = async (
     return [];
   }
 
-  const normalizedRole = params.role.trim().toUpperCase();
-  const role: Doc<"reviews">["role"] =
-    normalizedRole === "SITTER" ? "SITTER" : "OWNER";
+  const targetUser = await ctx.db.get("users", userId);
+
+  if (
+    targetUser === null ||
+    targetUser.accountStatus !== "ACTIVE" ||
+    !resolveEffectiveIsSitter(targetUser)
+  ) {
+    return [];
+  }
+
   const safeLimit =
     params.limit <= 0 || params.limit > MAX_REVIEWS_LIMIT ? 20 : params.limit;
 
   const docs = await ctx.db
     .query("reviews")
     .withIndex("by_reviewee_id_and_role", (q) =>
-      q.eq("revieweeId", userId).eq("role", role),
+      q.eq("revieweeId", userId).eq("role", "OWNER"),
     )
     .order("desc")
     .take(safeLimit);
 
-  return docs.map((doc) => ({
-    comment: doc.comment,
-    createdAt: toIsoString(doc._creationTime),
-    dimensions: doc.dimensions,
-    id: doc._id,
-    orderId: doc.orderId,
-    revieweeId: doc.revieweeId,
-    reviewerId: doc.reviewerId,
-    role: doc.role,
-    stars: doc.stars,
-    taskId: doc.taskId,
-  }));
+  const reviewersById = await batchGetById(
+    ctx.db,
+    "users",
+    docs.map((doc) => doc.reviewerId),
+  );
+
+  return docs.map((doc) => {
+    const reviewer = reviewersById.get(doc.reviewerId);
+
+    return {
+      comment: doc.comment,
+      createdAt: toIsoString(doc._creationTime),
+      dimensions: doc.dimensions,
+      id: doc._id,
+      revieweeId: doc.revieweeId,
+      reviewerName: maskReviewerName(reviewer?.name ?? ""),
+      role: "OWNER" as const,
+      stars: doc.stars,
+    };
+  });
 };

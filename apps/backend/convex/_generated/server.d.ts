@@ -60,6 +60,8 @@ type Env = {
   readonly WECHAT_PAY_API_V3_KEY: string | undefined;
   readonly WECHAT_PAY_NOTIFY_URL: string | undefined;
   readonly WECHAT_PAY_PLATFORM_PUBLIC_KEY_PEM: string | undefined;
+  readonly WECHAT_PAY_PLATFORM_SECONDARY_PUBLIC_KEY_PEM: string | undefined;
+  readonly WECHAT_PAY_PLATFORM_SECONDARY_SERIAL_NO: string | undefined;
   readonly WECHAT_PAY_PLATFORM_SERIAL_NO: string | undefined;
   readonly WECHAT_PAY_PRIVATE_KEY_PEM: string | undefined;
   readonly WECHAT_PAY_SERIAL_NO: string | undefined;

@@ -71,9 +71,7 @@ export const disputesTable = defineTable({
   taskId: v.id("tasks"),
 })
   .index("by_status", ["status"])
-  .index("by_order_id", ["orderId"])
-  .index("by_owner_id", ["ownerId"])
-  .index("by_student_id", ["studentId"]);
+  .index("by_order_id", ["orderId"]);
 
 export const settlementRecordsTable = defineTable({
   baseAmountFen: v.number(),
@@ -95,7 +93,6 @@ export const settlementRecordsTable = defineTable({
   status: settlementStatusValidator,
   taskId: v.id("tasks"),
   updatedAt: v.number(),
-  version: v.optional(v.number()),
   withdrawalId: v.nullable(v.id("withdrawalRequests")),
 })
   .index("by_status", ["status"])
@@ -113,10 +110,12 @@ export const withdrawalRequestsTable = defineTable({
   channelOrderId: v.string(),
   feeFen: v.number(),
   netAmountFen: v.number(),
+  nextReconcileAt: v.optional(v.number()),
   note: v.string(),
   outBillNo: v.optional(v.string()),
   packageInfo: v.optional(v.string()),
   processedAt: v.nullable(v.number()),
+  reconciliationAnomaly: v.optional(v.string()),
   reviewedBy: v.optional(v.string()),
   settlementIds: v.array(v.id("settlementRecords")),
   sitterId: v.id("users"),
@@ -127,5 +126,6 @@ export const withdrawalRequestsTable = defineTable({
   wechatTransferBillNo: v.optional(v.string()),
 })
   .index("by_status", ["status"])
+  .index("by_next_reconcile_at", ["nextReconcileAt"])
   .index("by_sitter_id", ["sitterId"])
   .index("by_out_bill_no", ["outBillNo"]);

@@ -12,6 +12,7 @@ import {
   callWeChatApiWithTokenRetry,
   fetchWeChatWithTimeout,
   getWeChatAccessToken,
+  getWeChatTokenCacheKey,
   isInvalidWeChatTokenErrcode,
   parseWeChatClientConfig,
   readWeChatAppConfigFromEnv,
@@ -28,13 +29,14 @@ const BASE_CONFIG = {
 };
 
 describe("wechat/ops token cache mutations and queries", () => {
-  test("gets, upserts, respects safety margin, and conditionally invalidates tokens", async () => {
+  test("gets, upserts with monotonic expiresAt guard, respects safety margin, and conditionally invalidates tokens", async () => {
     const t = createTestConvex();
     const now = Date.UTC(2026, 11, 10, 6, 0, 0);
+    const cacheKey = getWeChatTokenCacheKey("wx-id");
 
     expect(
       await t.query(internal.wechat.ops.getCachedWeChatToken, {
-        key: "miniprogram",
+        key: cacheKey,
         now,
       }),
     ).toBeNull();
@@ -42,47 +44,60 @@ describe("wechat/ops token cache mutations and queries", () => {
     await t.mutation(internal.wechat.ops.upsertWeChatToken, {
       accessToken: "tok-1",
       expiresAt: now + 7_200_000,
-      key: "miniprogram",
+      key: cacheKey,
       now,
     });
     expect(
       await t.query(internal.wechat.ops.getCachedWeChatToken, {
-        key: "miniprogram",
+        key: cacheKey,
         now,
       }),
     ).toEqual({ accessToken: "tok-1", expiresAt: now + 7_200_000 });
 
     await t.mutation(internal.wechat.ops.upsertWeChatToken, {
-      accessToken: "tok-2",
+      accessToken: "tok-stale",
       expiresAt: now + 120_000,
-      key: "miniprogram",
+      key: cacheKey,
       now,
     });
     expect(
       await t.query(internal.wechat.ops.getCachedWeChatToken, {
-        key: "miniprogram",
-        now: now + 70_000,
+        key: cacheKey,
+        now,
+      }),
+    ).toEqual({ accessToken: "tok-1", expiresAt: now + 7_200_000 });
+
+    await t.mutation(internal.wechat.ops.upsertWeChatToken, {
+      accessToken: "tok-newer",
+      expiresAt: now + 7_300_000,
+      key: cacheKey,
+      now: now + 1000,
+    });
+    expect(
+      await t.query(internal.wechat.ops.getCachedWeChatToken, {
+        key: cacheKey,
+        now: now + 7_250_000,
       }),
     ).toBeNull();
 
     await t.mutation(internal.wechat.ops.invalidateWeChatToken, {
       accessToken: "tok-wrong",
-      key: "miniprogram",
+      key: cacheKey,
     });
     expect(
       await t.query(internal.wechat.ops.getCachedWeChatToken, {
-        key: "miniprogram",
+        key: cacheKey,
         now,
       }),
-    ).toEqual({ accessToken: "tok-2", expiresAt: now + 120_000 });
+    ).toEqual({ accessToken: "tok-newer", expiresAt: now + 7_300_000 });
 
     await t.mutation(internal.wechat.ops.invalidateWeChatToken, {
-      accessToken: "tok-2",
-      key: "miniprogram",
+      accessToken: "tok-newer",
+      key: cacheKey,
     });
     expect(
       await t.query(internal.wechat.ops.getCachedWeChatToken, {
-        key: "miniprogram",
+        key: cacheKey,
         now,
       }),
     ).toBeNull();
@@ -99,15 +114,30 @@ describe("wechat/ops token cache mutations and queries", () => {
         now,
       }),
     ).toBeNull();
+
+    await t.mutation(internal.wechat.ops.upsertWeChatToken, {
+      accessToken: "tok-recovered",
+      expiresAt: now + 3_600_000,
+      key: "empty-key",
+      now,
+    });
+    expect(
+      await t.query(internal.wechat.ops.getCachedWeChatToken, {
+        key: "empty-key",
+        now,
+      }),
+    ).toEqual({ accessToken: "tok-recovered", expiresAt: now + 3_600_000 });
   });
 });
 
 describe("wechat/client shared V8 access-token and API retry helpers", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllEnvs();
   });
 
   test("parses Zod schemas, client config, token error codes, and aborts timed-out requests", async () => {
+    expect(getWeChatTokenCacheKey("wx123")).toBe("miniprogram:wx123");
     expect(weChatJsonRecordSchema.safeParse({ ok: true }).success).toBe(true);
     expect(weChatJsonRecordSchema.safeParse([]).success).toBe(false);
     expect(weChatJsonRecordSchema.safeParse(null).success).toBe(false);
@@ -174,9 +204,12 @@ describe("wechat/client shared V8 access-token and API retry helpers", () => {
     expect(aborted).toBe(true);
   });
 
-  test("fetches, caches, invalidates, and retries WeChat API calls against real convex-test ops", async () => {
+  test("fetches via POST stable_token, namespaces cache key by appId, refreshes with fresh clock, and retries WeChat API calls", async () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2030, 5, 15, 10, 0, 0);
+
+    vi.setSystemTime(now);
     const t = createTestConvex();
-    const now = Date.UTC(2026, 11, 10, 8, 0, 0);
     const liveCtx: Pick<ActionCtx, "runMutation" | "runQuery"> = {
       runMutation: t.mutation.bind(t) as ActionCtx["runMutation"],
       runQuery: t.query.bind(t) as ActionCtx["runQuery"],
@@ -184,12 +217,18 @@ describe("wechat/client shared V8 access-token and API retry helpers", () => {
 
     let tokenCalls = 0;
     let apiCalls = 0;
+    const tokenRequests: { body: unknown; method: string | undefined }[] = [];
 
-    const retryFetch: FetchLike = async (url) => {
+    const retryFetch: FetchLike = async (url, init) => {
       const target = String(url);
 
-      if (target.includes("/cgi-bin/token")) {
+      if (target.endsWith("/cgi-bin/stable_token")) {
         tokenCalls += 1;
+        tokenRequests.push({
+          body:
+            typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+          method: init?.method,
+        });
 
         return Response.json({
           access_token: `live-tok-${String(tokenCalls)}`,
@@ -200,6 +239,8 @@ describe("wechat/client shared V8 access-token and API retry helpers", () => {
       apiCalls += 1;
 
       if (apiCalls === 1) {
+        vi.setSystemTime(now + 5_000);
+
         return Response.json({ errcode: 40001, errmsg: "expired token" });
       }
 
@@ -221,6 +262,26 @@ describe("wechat/client shared V8 access-token and API retry helpers", () => {
     expect(firstResult).toEqual({ errcode: 0, errmsg: "ok", trace_id: "tr-1" });
     expect(tokenCalls).toBe(2);
     expect(apiCalls).toBe(2);
+    expect(tokenRequests).toEqual([
+      {
+        body: {
+          appid: "wx-id",
+          force_refresh: false,
+          grant_type: "client_credential",
+          secret: "wx-sec",
+        },
+        method: "POST",
+      },
+      {
+        body: {
+          appid: "wx-id",
+          force_refresh: false,
+          grant_type: "client_credential",
+          secret: "wx-sec",
+        },
+        method: "POST",
+      },
+    ]);
 
     const secondResult = await callWeChatApiWithTokenRetry(
       liveCtx,
@@ -230,7 +291,7 @@ describe("wechat/client shared V8 access-token and API retry helpers", () => {
         path: "/wxa/msg_sec_check",
         payload: { content: "cached" },
       },
-      now,
+      now + 5_000,
       retryFetch,
     );
 
@@ -243,15 +304,18 @@ describe("wechat/client shared V8 access-token and API retry helpers", () => {
     expect(apiCalls).toBe(3);
 
     const cached = await t.query(internal.wechat.ops.getCachedWeChatToken, {
-      key: "miniprogram",
-      now,
+      key: getWeChatTokenCacheKey(BASE_CONFIG.appId),
+      now: now + 5_000,
     });
 
-    expect(cached?.accessToken).toBe("live-tok-2");
+    expect(cached).toEqual({
+      accessToken: "live-tok-2",
+      expiresAt: now + 5_000 + 7_200_000,
+    });
   });
 
   test("validates token and API HTTP/JSON error branches and double-expiry responses", async () => {
-    const now = Date.UTC(2026, 11, 10, 9, 0, 0);
+    const now = Date.UTC(2030, 5, 15, 11, 0, 0);
     let cachedToken: null | { accessToken: string; expiresAt: number } = null;
     const mutationNames: string[] = [];
 
@@ -289,6 +353,15 @@ describe("wechat/client shared V8 access-token and API retry helpers", () => {
         async () => new Response("err", { status: 502 }),
       ),
     ).rejects.toThrow(/HTTP 502/);
+
+    await expect(
+      getWeChatAccessToken(
+        mockCtx,
+        BASE_CONFIG,
+        now,
+        async () => new Response("<html>not json</html>", { status: 200 }),
+      ),
+    ).rejects.toThrow(/not valid JSON/);
 
     await expect(
       getWeChatAccessToken(mockCtx, BASE_CONFIG, now, async () =>
@@ -329,6 +402,22 @@ describe("wechat/client shared V8 access-token and API retry helpers", () => {
           payload: {},
         },
         now,
+        async () => new Response("not-json", { status: 200 }),
+      ),
+    ).rejects.toThrow(
+      /decode wechat subscribe response: response is not valid JSON/,
+    );
+
+    await expect(
+      callWeChatApiWithTokenRetry(
+        mockCtx,
+        BASE_CONFIG,
+        {
+          errorLabel: "wechat subscribe",
+          path: "/cgi-bin/message/subscribe/send",
+          payload: {},
+        },
+        now,
         async () => Response.json([]),
       ),
     ).rejects.toThrow(
@@ -345,7 +434,7 @@ describe("wechat/client shared V8 access-token and API retry helpers", () => {
       },
       now,
       async (url) => {
-        if (String(url).includes("/cgi-bin/token")) {
+        if (String(url).includes("/cgi-bin/stable_token")) {
           return Response.json({ access_token: "refreshed", expires_in: 7200 });
         }
 

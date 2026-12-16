@@ -6,7 +6,13 @@ import { getDocByRawIdOrThrow } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import { charLength } from "../../lib/text";
 import { resolveMediaUrl, resolveOwnedStorageId } from "../../uploads/model";
-import { getUserOrThrow, resolveUpdatedOwnedMedia } from "./profile";
+import {
+  getActiveUserOrThrow,
+  getUserOrThrow,
+  resolveUpdatedOwnedMedia,
+} from "./profile";
+
+export const MAX_PETS_PER_OWNER = 20;
 
 const DEFAULT_CAT_IMAGE = "/assets/pets/cat.jpg";
 const DEFAULT_DOG_IMAGE = "/assets/pets/dog.jpg";
@@ -26,7 +32,7 @@ type ValidatedPetFields = {
   species: "狗" | "猫";
 };
 
-const getDefaultPetImage = (species: "狗" | "猫"): string =>
+const getDefaultPetImage = (species: string): string =>
   species === "猫" ? DEFAULT_CAT_IMAGE : DEFAULT_DOG_IMAGE;
 
 const isDefaultPetImagePath = (value: string): boolean =>
@@ -51,7 +57,9 @@ const validatePetFields = (params: {
     );
   }
 
-  if (params.species !== "猫" && params.species !== "狗") {
+  const species = params.species.trim();
+
+  if (species !== "猫" && species !== "狗") {
     throw createAppError("VALIDATION_ERROR", "目前仅支持猫、狗");
   }
 
@@ -101,7 +109,7 @@ const validatePetFields = (params: {
     flags,
     name,
     note,
-    species: params.species,
+    species,
   };
 };
 
@@ -139,8 +147,7 @@ export const buildPetView = async (
   ctx: MutationCtx | QueryCtx,
   pet: Doc<"pets">,
 ): Promise<PetView> => {
-  const defaultImage =
-    pet.species === "猫" ? DEFAULT_CAT_IMAGE : DEFAULT_DOG_IMAGE;
+  const defaultImage = getDefaultPetImage(pet.species);
   const resolvedImage = await resolveMediaUrl(
     ctx,
     pet.imageStorageId,
@@ -166,14 +173,11 @@ export const listPetsForOwner = async (
 ): Promise<PetView[]> => {
   await getUserOrThrow(ctx, ownerId);
 
-  const pets: Doc<"pets">[] = [];
-
-  for await (const pet of ctx.db
+  const pets = await ctx.db
     .query("pets")
     .withIndex("by_owner_id", (q) => q.eq("ownerId", ownerId))
-    .order("asc")) {
-    pets.push(pet);
-  }
+    .order("asc")
+    .take(MAX_PETS_PER_OWNER);
 
   return await Promise.all(pets.map((pet) => buildPetView(ctx, pet)));
 };
@@ -205,9 +209,21 @@ export const createPetTx = async (
     species: string;
   },
 ): Promise<PetView> => {
-  await getUserOrThrow(ctx, params.ownerId);
+  await getActiveUserOrThrow(ctx, params.ownerId);
 
   const validated = validatePetFields(params);
+  const existingPets = await ctx.db
+    .query("pets")
+    .withIndex("by_owner_id", (q) => q.eq("ownerId", params.ownerId))
+    .take(MAX_PETS_PER_OWNER);
+
+  if (existingPets.length >= MAX_PETS_PER_OWNER) {
+    throw createAppError(
+      "VALIDATION_ERROR",
+      `最多创建 ${String(MAX_PETS_PER_OWNER)} 张宠物名片`,
+    );
+  }
+
   const trimmedImage = params.image.trim();
   const defaultImage = getDefaultPetImage(validated.species);
   let imageStorageId: Id<"_storage"> | null = null;
@@ -260,7 +276,7 @@ export const updatePetTx = async (
     species: string;
   },
 ): Promise<PetView> => {
-  await getUserOrThrow(ctx, params.ownerId);
+  await getActiveUserOrThrow(ctx, params.ownerId);
   const existing = await getOwnedPetOrThrow(ctx, params.petId, params.ownerId);
   const validated = validatePetFields(params);
 

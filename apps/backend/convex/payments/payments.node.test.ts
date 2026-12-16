@@ -12,6 +12,8 @@ import type { Id } from "../_generated/dataModel";
 import type { TestConvexInstance } from "../test.setup";
 
 import { api, internal } from "../_generated/api";
+import { cancelAllWorkpools } from "../lib/workpool";
+import { listInFlightWithdrawalTransfersQuery } from "../marketplace/model";
 import {
   createTestConvex,
   createTestUserSession,
@@ -20,6 +22,11 @@ import {
   makeTaskDoc,
   signUpTestAdmin,
 } from "../test.setup";
+import {
+  isWeChatPayEnvConfigured,
+  listExpiredPendingPaymentsForReconcileQuery,
+  listProcessingRefundsQuery,
+} from "./model";
 import {
   createWeChatPayClient,
   decryptWeChatResource,
@@ -134,6 +141,7 @@ const buildSignedWebhook = (
   payloadObject: Record<string, unknown>,
   timestampSec: number,
   associatedData: string,
+  serial = PLATFORM_SERIAL,
 ) => {
   const resourceNonce = "0123456789ab";
   const ciphertext = encryptWeChatPayload(
@@ -162,11 +170,93 @@ const buildSignedWebhook = (
   return {
     headers: {
       nonce: headerNonce,
-      serial: PLATFORM_SERIAL,
+      serial,
       signature,
       timestamp,
     },
     rawBody,
+  };
+};
+
+const runReconcileBatch = async (
+  t: TestConvexInstance,
+  options: { batchSize?: number } = {},
+): Promise<{
+  expiredCount: number;
+  latePaymentsApplied: number;
+  reconciledRefunds: number;
+  reconciledTransfers: number;
+}> => {
+  const limit = options.batchSize ?? 50;
+  const now = Date.now();
+  const wechatConfigured = isWeChatPayEnvConfigured();
+  const { expiredPayments, inFlightTransfers, processingRefunds } = await t.run(
+    async (ctx) => {
+      const [expiredEntries, refunds, transfers] = await Promise.all([
+        listExpiredPendingPaymentsForReconcileQuery(ctx, { limit, now }),
+        wechatConfigured
+          ? listProcessingRefundsQuery(ctx, { limit, now })
+          : Promise.resolve([]),
+        wechatConfigured
+          ? listInFlightWithdrawalTransfersQuery(ctx, { limit, now })
+          : Promise.resolve([]),
+      ]);
+
+      return {
+        expiredPayments: expiredEntries.map((entry) => entry.candidate),
+        inFlightTransfers: transfers,
+        processingRefunds: refunds,
+      };
+    },
+  );
+
+  let expiredCount = 0;
+  let latePaymentsApplied = 0;
+  let reconciledRefunds = 0;
+  let reconciledTransfers = 0;
+
+  for (const candidate of expiredPayments) {
+    const result = await t.action(
+      internal.payments.node.reconcileExpiredPendingPayment,
+      candidate,
+    );
+
+    if (result.expired) {
+      expiredCount += 1;
+    }
+
+    if (result.latePaymentApplied) {
+      latePaymentsApplied += 1;
+    }
+  }
+
+  for (const refund of processingRefunds) {
+    const result = await t.action(
+      internal.payments.node.reconcileProcessingRefund,
+      refund,
+    );
+
+    if (result.reconciled) {
+      reconciledRefunds += 1;
+    }
+  }
+
+  for (const transfer of inFlightTransfers) {
+    const result = await t.action(
+      internal.payments.node.reconcileInFlightTransfer,
+      transfer,
+    );
+
+    if (result.reconciled) {
+      reconciledTransfers += 1;
+    }
+  }
+
+  return {
+    expiredCount,
+    latePaymentsApplied,
+    reconciledRefunds,
+    reconciledTransfers,
   };
 };
 
@@ -214,7 +304,6 @@ const seedNodePaymentOrder = async (
         startAt: now + 4 * 60 * 60 * 1000,
         status: "PENDING_PAYMENT",
         timeWindow: "09:00-10:00",
-        version: 1,
       }),
     );
     const orderId = await ctx.db.insert(
@@ -229,7 +318,6 @@ const seedNodePaymentOrder = async (
         status: "UNPAID",
         studentFen: 4250,
         timeWindow: "09:00-10:00",
-        version: 1,
       }),
     );
 
@@ -390,7 +478,6 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
       outTradeNo: "zoo_ord_1",
       payerOpenId: "wx_openid_1",
       paymentId: "pay_1" as Id<"payments">,
-      profitSharing: true,
     });
     expect(jsapi.package).toBe("prepay_id=wx_prepay_verified");
     expect(jsapi.signType).toBe("RSA");
@@ -411,7 +498,6 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
         outTradeNo: "zoo_ord_1",
         payerOpenId: "wx_openid_1",
         paymentId: "pay_1" as Id<"payments">,
-        profitSharing: true,
       }),
     ).rejects.toThrow();
 
@@ -825,7 +911,7 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
       ),
     );
 
-    const maint = await t.action(internal.payments.node.runMaintenance, {
+    const maint = await runReconcileBatch(t, {
       batchSize: 10,
     });
     expect(maint.expiredCount).toBe(1);
@@ -879,7 +965,6 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
         outTradeNo: "zoo_1",
         payerOpenId: "wx_1",
         paymentId: "pay_1" as Id<"payments">,
-        profitSharing: true,
       }),
     ).rejects.toThrow("empty prepay_id");
 
@@ -1261,7 +1346,7 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
         ),
       );
 
-    const maintRes = await t.action(internal.payments.node.runMaintenance, {});
+    const maintRes = await runReconcileBatch(t);
     expect(maintRes.latePaymentsApplied).toBe(1);
     expect(maintRes.expiredCount).toBe(1);
 
@@ -1321,10 +1406,7 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
       },
     });
 
-    const malformedMaint = await t.action(
-      internal.payments.node.runMaintenance,
-      {},
-    );
+    const malformedMaint = await runReconcileBatch(t);
     expect(malformedMaint.expiredCount).toBe(1);
     expect(errorSpy).toHaveBeenCalled();
 
@@ -1453,10 +1535,7 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
         ),
       );
 
-    const isolatedMaint = await t.action(
-      internal.payments.node.runMaintenance,
-      {},
-    );
+    const isolatedMaint = await runReconcileBatch(t);
     expect(isolatedMaint).toEqual({
       expiredCount: 1,
       latePaymentsApplied: 0,
@@ -1742,6 +1821,7 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
       "MCHTRANSFER.BILL.FINISHED",
       {
         mch_id: MCH_ID,
+        openid: wdSuccess.sitter.openId,
         out_bill_no: approvedWd.outBillNo,
         state: "SUCCESS",
         transfer_amount: 200_000,
@@ -1920,6 +2000,8 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
       buildSignedWeChatResponse(
         platform.privateKey,
         {
+          mch_id: MCH_ID,
+          openid: wdMaintWait.sitter.openId,
           out_bill_no: wdMaintWaitRes.outBillNo,
           state: "SUCCESS",
           transfer_amount: 5700,
@@ -1929,18 +2011,43 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
       ),
     );
 
-    const maintTransferRes = await t.action(
-      internal.payments.node.runMaintenance,
-      { batchSize: 10 },
-    );
-    expect(maintTransferRes.reconciledTransfers).toBe(2);
+    const maintTransferWithinGrace = await runReconcileBatch(t, {
+      batchSize: 10,
+    });
+    expect(maintTransferWithinGrace.reconciledTransfers).toBe(1);
 
-    const wdAfterMaint = await t.run(async (ctx) => ({
-      failedWd: await ctx.db.get("withdrawalRequests", wd5xx.withdrawalId),
+    const wdWithinGrace = await t.run(async (ctx) => ({
       paidWd: await ctx.db.get("withdrawalRequests", wdMaintWait.withdrawalId),
+      pendingWd: await ctx.db.get("withdrawalRequests", wd5xx.withdrawalId),
     }));
-    expect(wdAfterMaint.failedWd?.status).toBe("FAILED");
-    expect(wdAfterMaint.paidWd?.status).toBe("PAID");
+    expect(wdWithinGrace.pendingWd?.status).toBe("PROCESSING");
+    expect(wdWithinGrace.paidWd?.status).toBe("PAID");
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("withdrawalRequests", wd5xx.withdrawalId, {
+        updatedAt: now - 10 * 60 * 1000,
+      });
+    });
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ code: "NOT_EXIST", message: "transfer missing" }),
+        { status: 404 },
+      ),
+    );
+    const maintTransferAfterGrace = await runReconcileBatch(t, {
+      batchSize: 10,
+    });
+    expect(maintTransferAfterGrace.reconciledTransfers).toBe(1);
+
+    const wdAfterGrace = await t.run(async (ctx) => ({
+      failedWd: await ctx.db.get("withdrawalRequests", wd5xx.withdrawalId),
+      settlement: await ctx.db.get("settlementRecords", wd5xx.settlementId),
+    }));
+    expect(wdAfterGrace.failedWd?.status).toBe("FAILED");
+    expect(wdAfterGrace.settlement).toMatchObject({
+      status: "ELIGIBLE",
+      withdrawalId: null,
+    });
 
     const refundSeed = await seedNodePaymentOrder(t, now);
     const refundAttempt = await t.mutation(
@@ -1984,6 +2091,398 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
     expect(realApprovedRefund).toMatchObject({
       _id: refundReq.id,
       status: "PROCESSING",
+    });
+  });
+
+  test("blocks double-payout race, enforces strict mchid/amount/openId verification, and keeps NOTPAY/USERPAYING orders from expiring", async () => {
+    vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+    const { merchant, platform } = makeKeyMaterial();
+    const now = Date.now();
+    const nowSec = Math.floor(now / 1000);
+    const t = createTestConvex();
+    const { asAdmin } = await signUpTestAdmin(t);
+
+    stubWeChatPayActionEnv(merchant.privateKey, platform.publicKey);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {
+      return;
+    });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {
+      return;
+    });
+
+    const directFetch = vi.fn<typeof fetch>();
+    const client = createWeChatPayClient(
+      {
+        apiBaseUrl: "https://wechat.test",
+        apiV3Key: API_V3_KEY,
+        appId: APP_ID,
+        mchId: MCH_ID,
+        merchantPrivateKeyPem: merchant.privateKey,
+        merchantSerialNo: MERCHANT_SERIAL,
+        paymentNotifyUrl: "https://example.com/notify",
+        platformPublicKeyPem: platform.publicKey,
+        platformSerialNo: PLATFORM_SERIAL,
+        refundNotifyUrl: "https://example.com/refund",
+        transferNotifyUrl: "https://example.com/transfer",
+      },
+      {
+        fetchFn: directFetch,
+        nonceFn: () => "strictmchnonce01",
+        nowFn: () => nowSec * 1000,
+      },
+    );
+
+    const missingMchRefundHook = buildSignedWebhook(
+      platform.privateKey,
+      "REFUND.SUCCESS",
+      {
+        amount: { refund: 5000 },
+        out_refund_no: "zooR_missing_mch",
+        refund_id: "wx_ref_no_mch",
+        refund_status: "SUCCESS",
+      },
+      nowSec,
+      "refund",
+    );
+    expect(() =>
+      client.parseRefundNotification(
+        missingMchRefundHook.headers,
+        missingMchRefundHook.rawBody,
+      ),
+    ).toThrow("refund notification is for another merchant");
+
+    const missingMchTransferHook = buildSignedWebhook(
+      platform.privateKey,
+      "MCHTRANSFER.BILL.FINISHED",
+      {
+        openid: "wx_open_1",
+        out_bill_no: "W_missing_mch",
+        state: "SUCCESS",
+        transfer_amount: 5000,
+        transfer_bill_no: "wx_tb_no_mch",
+      },
+      nowSec,
+      "mch_payment",
+    );
+    expect(() =>
+      client.parseTransferNotification(
+        missingMchTransferHook.headers,
+        missingMchTransferHook.rawBody,
+      ),
+    ).toThrow("transfer notification is for another merchant");
+
+    directFetch.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        platform.privateKey,
+        {
+          mch_id: "9999999999",
+          out_bill_no: "W_query_bad_mch",
+          state: "SUCCESS",
+          transfer_amount: 5000,
+        },
+        nowSec,
+      ),
+    );
+    await expect(client.queryTransfer("W_query_bad_mch")).rejects.toThrow(
+      "wechat transfer query returned another merchant",
+    );
+
+    const raceOrder = await seedNodePaymentOrder(t, now);
+    const raceWd = await t.run(async (ctx) => {
+      await ctx.db.patch("orders", raceOrder.orderId, { status: "COMPLETED" });
+      await ctx.db.patch("tasks", raceOrder.taskId, { status: "COMPLETED" });
+      const settlementId = await ctx.db.insert(
+        "settlementRecords",
+        makeSettlementDoc(raceOrder.orderId, raceOrder.sitter.userId, {
+          baseAmountFen: 6000,
+          channel: "WECHAT_CHANGE",
+          eligibleAt: now - 30 * 3_600_000,
+          outOrderNo: `settle_race_${raceOrder.orderId}`,
+          ownerFeeFen: 360,
+          ownerPayFen: 6360,
+          platformRevenueFen: 360,
+          sitterFeeFen: 0,
+          sitterPayoutFen: 6000,
+          status: "PROCESSING",
+          taskId: raceOrder.taskId,
+          updatedAt: now - 30 * 60 * 1000,
+        }),
+      );
+      const withdrawalId = await ctx.db.insert("withdrawalRequests", {
+        amountFen: 6000,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 0,
+        netAmountFen: 6000,
+        note: "",
+        outBillNo: "W_sitter_sync_race_1",
+        processedAt: null,
+        settlementIds: [settlementId],
+        sitterId: raceOrder.sitter.userId,
+        status: "PROCESSING",
+        updatedAt: now - 30 * 60 * 1000,
+      });
+      await ctx.db.patch("settlementRecords", settlementId, { withdrawalId });
+
+      return { settlementId, withdrawalId };
+    });
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ code: "NOT_FOUND", message: "in-flight create" }),
+        { status: 404 },
+      ),
+    );
+    const sitterSyncResult = await t.action(
+      internal.payments.node.syncWithdrawalForSitter,
+      {
+        sitterId: raceOrder.sitter.userId,
+        withdrawalId: raceWd.withdrawalId,
+      },
+    );
+    expect(sitterSyncResult.status).toBe("PROCESSING");
+
+    const postSitterSync = await t.run(async (ctx) => ({
+      settlement: await ctx.db.get("settlementRecords", raceWd.settlementId),
+      withdrawal: await ctx.db.get("withdrawalRequests", raceWd.withdrawalId),
+    }));
+    expect(postSitterSync.withdrawal?.status).toBe("PROCESSING");
+    expect(postSitterSync.settlement?.status).toBe("PROCESSING");
+    expect(postSitterSync.settlement?.withdrawalId).toBe(raceWd.withdrawalId);
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("withdrawalRequests", raceWd.withdrawalId, {
+        updatedAt: now,
+      });
+    });
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ code: "NOT_FOUND", message: "in-flight create" }),
+        { status: 404 },
+      ),
+    );
+    const adminSyncWithinGrace = await asAdmin.action(
+      api.marketplace.admin.syncWithdrawal,
+      { id: raceWd.withdrawalId },
+    );
+    expect(adminSyncWithinGrace.status).toBe("PROCESSING");
+
+    const wrongAmountHook = buildSignedWebhook(
+      platform.privateKey,
+      "MCHTRANSFER.BILL.FINISHED",
+      {
+        mch_id: MCH_ID,
+        openid: raceOrder.sitter.openId,
+        out_bill_no: "W_sitter_sync_race_1",
+        state: "SUCCESS",
+        transfer_amount: 5999,
+        transfer_bill_no: "wx_tb_bad_amt",
+      },
+      nowSec,
+      "mch_payment",
+    );
+    await expect(
+      t.action(
+        internal.payments.node.handleTransferNotification,
+        wrongAmountHook,
+      ),
+    ).rejects.toMatchObject({ data: { code: "NOTIFICATION_FAILED" } });
+
+    const missingOpenIdHook = buildSignedWebhook(
+      platform.privateKey,
+      "MCHTRANSFER.BILL.FINISHED",
+      {
+        mch_id: MCH_ID,
+        out_bill_no: "W_sitter_sync_race_1",
+        state: "SUCCESS",
+        transfer_amount: 6000,
+        transfer_bill_no: "wx_tb_no_openid",
+      },
+      nowSec,
+      "mch_payment",
+    );
+    await expect(
+      t.action(
+        internal.payments.node.handleTransferNotification,
+        missingOpenIdHook,
+      ),
+    ).rejects.toMatchObject({ data: { code: "NOTIFICATION_FAILED" } });
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("withdrawalRequests", raceWd.withdrawalId, {
+        status: "FAILED",
+      });
+    });
+    const conflictSuccessHook = buildSignedWebhook(
+      platform.privateKey,
+      "MCHTRANSFER.BILL.FINISHED",
+      {
+        mch_id: MCH_ID,
+        openid: raceOrder.sitter.openId,
+        out_bill_no: "W_sitter_sync_race_1",
+        state: "SUCCESS",
+        transfer_amount: 6000,
+        transfer_bill_no: "wx_tb_double_payout_alarm",
+      },
+      nowSec,
+      "mch_payment",
+    );
+    await expect(
+      t.action(
+        internal.payments.node.handleTransferNotification,
+        conflictSuccessHook,
+      ),
+    ).rejects.toMatchObject({ data: { code: "NOTIFICATION_FAILED" } });
+    expect(errorSpy).toHaveBeenCalled();
+
+    const notPayOrder = await seedNodePaymentOrder(t, now, -5000);
+    const notPayAttempt = await t.mutation(
+      internal.payments.ops.preparePayment,
+      {
+        now: now - 10_000,
+        orderId: notPayOrder.orderId,
+        ownerId: notPayOrder.owner.userId,
+      },
+    );
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: "SYSTEM_ERROR", message: "err" }), {
+          status: 500,
+        }),
+      )
+      .mockResolvedValueOnce(
+        buildSignedWeChatResponse(
+          platform.privateKey,
+          {
+            amount: { total: notPayOrder.amountFen },
+            appid: APP_ID,
+            mchid: MCH_ID,
+            out_trade_no: notPayAttempt.outTradeNo,
+            trade_state: "NOTPAY",
+          },
+          nowSec,
+        ),
+      );
+    const notPayReconcile = await t.action(
+      internal.payments.node.reconcileExpiredPendingPayment,
+      {
+        orderId: notPayOrder.orderId,
+        outTradeNo: notPayAttempt.outTradeNo,
+        taskId: notPayOrder.taskId,
+      },
+    );
+    expect(notPayReconcile).toEqual({
+      expired: false,
+      latePaymentApplied: false,
+    });
+    expect(
+      (
+        await t.run(
+          async (ctx) => await ctx.db.get("orders", notPayOrder.orderId),
+        )
+      )?.status,
+    ).toBe("UNPAID");
+
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ code: "USERPAYING", message: "paying" }),
+          { status: 400 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        buildSignedWeChatResponse(
+          platform.privateKey,
+          {
+            amount: { total: notPayOrder.amountFen },
+            appid: APP_ID,
+            mchid: MCH_ID,
+            out_trade_no: notPayAttempt.outTradeNo,
+            trade_state: "USERPAYING",
+          },
+          nowSec,
+        ),
+      );
+    const userPayingReconcile = await t.action(
+      internal.payments.node.reconcileExpiredPendingPayment,
+      {
+        orderId: notPayOrder.orderId,
+        outTradeNo: notPayAttempt.outTradeNo,
+        taskId: notPayOrder.taskId,
+      },
+    );
+    expect(userPayingReconcile).toEqual({
+      expired: false,
+      latePaymentApplied: false,
+    });
+    expect(warnSpy).toHaveBeenCalled();
+
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: "SYSTEM_ERROR", message: "err" }), {
+          status: 500,
+        }),
+      )
+      .mockResolvedValueOnce(
+        buildSignedWeChatResponse(
+          platform.privateKey,
+          {
+            amount: { total: notPayOrder.amountFen },
+            appid: APP_ID,
+            mchid: MCH_ID,
+            out_trade_no: notPayAttempt.outTradeNo,
+            trade_state: "CLOSED",
+          },
+          nowSec,
+        ),
+      );
+    const closedStateReconcile = await t.action(
+      internal.payments.node.reconcileExpiredPendingPayment,
+      {
+        orderId: notPayOrder.orderId,
+        outTradeNo: notPayAttempt.outTradeNo,
+        taskId: notPayOrder.taskId,
+      },
+    );
+    expect(closedStateReconcile).toEqual({
+      expired: true,
+      latePaymentApplied: false,
+    });
+
+    const orderClosedErrOrder = await seedNodePaymentOrder(t, now, -5000);
+    const orderClosedErrAttempt = await t.mutation(
+      internal.payments.ops.preparePayment,
+      {
+        now: now - 10_000,
+        orderId: orderClosedErrOrder.orderId,
+        ownerId: orderClosedErrOrder.owner.userId,
+      },
+    );
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ code: "ORDERCLOSED", message: "already closed" }),
+          { status: 400 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ code: "SYSTEM_ERROR", message: "query timeout" }),
+          { status: 500 },
+        ),
+      );
+    const orderClosedReconcile = await t.action(
+      internal.payments.node.reconcileExpiredPendingPayment,
+      {
+        orderId: orderClosedErrOrder.orderId,
+        outTradeNo: orderClosedErrAttempt.outTradeNo,
+        taskId: orderClosedErrOrder.taskId,
+      },
+    );
+    expect(orderClosedReconcile).toEqual({
+      expired: true,
+      latePaymentApplied: false,
     });
   });
 
@@ -2100,6 +2599,8 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
       buildSignedWeChatResponse(
         platform.privateKey,
         {
+          mch_id: MCH_ID,
+          openid: refundSeed.sitter.openId,
           out_bill_no: "W_workpool_item_1",
           state: "SUCCESS",
           transfer_amount: 5000,
@@ -2116,5 +2617,889 @@ describe("payments/node WeChat Pay v3 crypto, client, and actions", () => {
         withdrawalId: wdId,
       }),
     ).toEqual({ reconciled: true });
+  });
+
+  test("enforces Wave 2 payment/refund/transfer safety: createChallenge conflict, 429/409 non-auto-fail, strict integer amounts, atomic refund webhook, and cancel audit/rollback", async () => {
+    vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+    const { merchant, platform } = makeKeyMaterial();
+    const now = Date.now();
+    const nowSec = Math.floor(now / 1000);
+    const t = createTestConvex();
+    const { asAdmin } = await signUpTestAdmin(t);
+    stubWeChatPayActionEnv(merchant.privateKey, platform.publicKey);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {
+      return;
+    });
+
+    const directFetch = vi.fn<typeof fetch>();
+    const client = createWeChatPayClient(
+      {
+        apiBaseUrl: "https://wechat.test",
+        apiV3Key: API_V3_KEY,
+        appId: APP_ID,
+        mchId: MCH_ID,
+        merchantPrivateKeyPem: merchant.privateKey,
+        merchantSerialNo: MERCHANT_SERIAL,
+        paymentNotifyUrl: "https://example.com/notify",
+        platformPublicKeyPem: platform.publicKey,
+        platformSerialNo: PLATFORM_SERIAL,
+        refundNotifyUrl: "https://example.com/refund",
+        transferNotifyUrl: "https://example.com/transfer",
+      },
+      {
+        fetchFn: directFetch,
+        nonceFn: () => "strictnonce12345",
+        nowFn: () => nowSec * 1000,
+      },
+    );
+
+    directFetch.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        platform.privateKey,
+        {
+          amount: { refund: 4500.5, total: 4500 },
+          out_refund_no: "zooR_frac",
+          refund_id: "r_frac",
+          status: "SUCCESS",
+        },
+        nowSec,
+      ),
+    );
+    await expect(
+      client.createRefund({
+        outRefundNo: "zooR_frac",
+        outTradeNo: "zoo_1",
+        reason: "test",
+        refundFen: 4500,
+        totalFen: 4500,
+      }),
+    ).rejects.toThrow();
+
+    directFetch.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        platform.privateKey,
+        {
+          out_refund_no: "zooR_missing_amt",
+          refund_id: "r_missing",
+          status: "SUCCESS",
+        },
+        nowSec,
+      ),
+    );
+    await expect(
+      client.createRefund({
+        outRefundNo: "zooR_missing_amt",
+        outTradeNo: "zoo_1",
+        reason: "test",
+        refundFen: 4500,
+        totalFen: 4500,
+      }),
+    ).rejects.toThrow("mismatched refund amount");
+
+    directFetch.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        platform.privateKey,
+        {
+          out_bill_no: "W_mismatch_1",
+          state: "WAIT_USER_CONFIRM",
+          transfer_amount: 4999,
+          transfer_bill_no: "wx_tb_mismatch",
+        },
+        nowSec,
+      ),
+    );
+    await expect(
+      client.createTransfer({
+        amountFen: 5000,
+        openId: "wx_open_1",
+        outBillNo: "W_mismatch_1",
+        remark: "test",
+      }),
+    ).rejects.toThrow("mismatched transfer_amount");
+
+    const raceChallengeSeed = await seedNodePaymentOrder(t, now);
+    fetchSpy.mockImplementationOnce(async () => {
+      await t.run(async (ctx) => {
+        const payment = await ctx.db
+          .query("payments")
+          .withIndex("by_order_id", (q) =>
+            q.eq("orderId", raceChallengeSeed.orderId),
+          )
+          .first();
+
+        if (payment !== null) {
+          await ctx.db.patch("payments", payment._id, { status: "CLOSED" });
+        }
+      });
+
+      return buildSignedWeChatResponse(
+        platform.privateKey,
+        { prepay_id: "prepay_stale_race" },
+        nowSec,
+      );
+    });
+    await expect(
+      t.action(internal.payments.node.createChallenge, {
+        orderId: raceChallengeSeed.orderId,
+        ownerId: raceChallengeSeed.owner.userId,
+      }),
+    ).rejects.toMatchObject({
+      data: { code: "CONFLICT" },
+    });
+
+    const refundRetrySeed = await seedNodePaymentOrder(t, now);
+    const refundRetryAttempt = await t.mutation(
+      internal.payments.ops.preparePayment,
+      {
+        now,
+        orderId: refundRetrySeed.orderId,
+        ownerId: refundRetrySeed.owner.userId,
+      },
+    );
+    await t.mutation(internal.payments.ops.applyPaymentNotice, {
+      amountFen: refundRetrySeed.amountFen,
+      now: now + 500,
+      outTradeNo: refundRetryAttempt.outTradeNo,
+      successAt: now + 500,
+      tradeState: "SUCCESS",
+      transactionId: "wx_tx_retry_429",
+    });
+    const refund429 = await t.mutation(internal.payments.ops.requestRefund, {
+      now: now + 1000,
+      orderId: refundRetrySeed.orderId,
+      ownerId: refundRetrySeed.owner.userId,
+    });
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ code: "FREQUENCY_LIMITED", message: "rate limited" }),
+        { status: 429 },
+      ),
+    );
+    await expect(
+      t.action(internal.payments.node.approveRefund, {
+        refundId: refund429.id,
+        reviewer: "admin",
+      }),
+    ).rejects.toThrow();
+
+    const refundDocAfter429 = await t.run(
+      async (ctx) => await ctx.db.get("refunds", refund429.id),
+    );
+    expect(refundDocAfter429?.status).toBe("PROCESSING");
+
+    fetchSpy.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        platform.privateKey,
+        {
+          out_refund_no: refund429.outRefundNo,
+          refund_id: "wx_ref_zero_amt",
+          status: "SUCCESS",
+        },
+        nowSec,
+      ),
+    );
+    expect(
+      await t.action(internal.payments.node.reconcileProcessingRefund, {
+        amountFen: refundRetrySeed.amountFen,
+        outRefundNo: refund429.outRefundNo,
+        outTradeNo: refundRetryAttempt.outTradeNo,
+        reason: refund429.reason,
+        refundId: refund429.id,
+        totalFen: refundRetrySeed.amountFen,
+      }),
+    ).toEqual({ reconciled: false });
+
+    const refundHook = buildSignedWebhook(
+      platform.privateKey,
+      "REFUND.SUCCESS",
+      {
+        amount: { refund: refundRetrySeed.amountFen },
+        mchid: MCH_ID,
+        out_refund_no: refund429.outRefundNo,
+        refund_id: "wx_ref_atomic_hook",
+        refund_status: "SUCCESS",
+        success_time: new Date(now + 2000).toISOString(),
+      },
+      nowSec,
+      "refund",
+    );
+    expect(
+      await t.action(
+        internal.payments.node.handleRefundNotification,
+        refundHook,
+      ),
+    ).toEqual({ handled: true });
+
+    const wd409Seed = await seedNodePaymentOrder(t, now);
+    const wd409Id = await t.run(async (ctx) => {
+      await ctx.db.patch("orders", wd409Seed.orderId, { status: "COMPLETED" });
+      await ctx.db.patch("tasks", wd409Seed.taskId, { status: "COMPLETED" });
+      const sid = await ctx.db.insert(
+        "settlementRecords",
+        makeSettlementDoc(wd409Seed.orderId, wd409Seed.sitter.userId, {
+          baseAmountFen: 5000,
+          channel: "WECHAT_CHANGE",
+          eligibleAt: now - 30 * 3_600_000,
+          outOrderNo: `settle_409_${wd409Seed.orderId}`,
+          ownerFeeFen: 300,
+          ownerPayFen: 5300,
+          platformRevenueFen: 300,
+          sitterFeeFen: 0,
+          sitterPayoutFen: 5000,
+          status: "PROCESSING",
+          taskId: wd409Seed.taskId,
+          updatedAt: now,
+        }),
+      );
+      const wid = await ctx.db.insert("withdrawalRequests", {
+        amountFen: 5000,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 0,
+        netAmountFen: 5000,
+        note: "原备注",
+        processedAt: null,
+        settlementIds: [sid],
+        sitterId: wd409Seed.sitter.userId,
+        status: "PENDING",
+        updatedAt: now,
+      });
+      await ctx.db.patch("settlementRecords", sid, { withdrawalId: wid });
+
+      return wid;
+    });
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ code: "ALREADY_EXISTS", message: "conflict" }),
+        { status: 409 },
+      ),
+    );
+    await expect(
+      asAdmin.action(api.marketplace.admin.approveWithdrawal, {
+        id: wd409Id,
+      }),
+    ).rejects.toThrow();
+
+    const wdAfter409 = await t.run(
+      async (ctx) => await ctx.db.get("withdrawalRequests", wd409Id),
+    );
+    expect(wdAfter409?.status).toBe("PROCESSING");
+
+    await t.mutation(internal.marketplace.ops.applyWithdrawalTransferResult, {
+      amountFen: 5000,
+      now: now + 1000,
+      outBillNo: wdAfter409?.outBillNo ?? "",
+      packageInfo: "pkg_cancel_test_409",
+      state: "WAIT_USER_CONFIRM",
+      transferBillNo: "wx_tb_cancel_test_409",
+      withdrawalId: wd409Id,
+    });
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ code: "INVALID_REQUEST", message: "cannot cancel" }),
+        { status: 400 },
+      ),
+    );
+    await expect(
+      asAdmin.action(api.marketplace.admin.cancelWithdrawal, {
+        id: wd409Id,
+        reason: "无效撤销",
+      }),
+    ).rejects.toThrow();
+
+    const afterRejectedCancel = await t.run(async (ctx) => ({
+      audits: await ctx.db
+        .query("adminAuditLogs")
+        .withIndex("by_action", (q) => q.eq("action", "WITHDRAWAL_CANCEL"))
+        .take(10),
+      withdrawal: await ctx.db.get("withdrawalRequests", wd409Id),
+    }));
+    expect(afterRejectedCancel.withdrawal?.transferState).toBe(
+      "WAIT_USER_CONFIRM",
+    );
+    expect(afterRejectedCancel.withdrawal?.note).toBe("原备注");
+    expect(
+      afterRejectedCancel.audits.some((a) => a.resourceId === wd409Id),
+    ).toBe(false);
+
+    fetchSpy.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        platform.privateKey,
+        {
+          out_bill_no: wdAfter409?.outBillNo ?? "",
+          state: "CANCELING",
+          transfer_bill_no: "wx_tb_cancel_audit",
+        },
+        nowSec,
+      ),
+    );
+    const acceptedCancel = await asAdmin.action(
+      api.marketplace.admin.cancelWithdrawal,
+      {
+        id: wd409Id,
+        reason: "确认撤销打款",
+      },
+    );
+    expect(acceptedCancel.transferState).toBe("CANCELING");
+    const cancelAudits = await t.run(
+      async (ctx) =>
+        await ctx.db
+          .query("adminAuditLogs")
+          .withIndex("by_action", (q) => q.eq("action", "WITHDRAWAL_CANCEL"))
+          .take(10),
+    );
+    expect(cancelAudits.some((a) => a.resourceId === wd409Id)).toBe(true);
+    expect(errorSpy).toHaveBeenCalled();
+  });
+
+  test("supports Wave 3 zero-downtime platform key rotation, upfront Content-Length guard, required transferNotifyUrl, and enqueueReconcileMaintenance", async () => {
+    const { merchant, platform: primaryPlatform } = makeKeyMaterial();
+    const { platform: secondaryPlatform } = makeKeyMaterial();
+    const secondarySerial = "PUB_KEY_ID_SECONDARY";
+    const now = Date.now();
+    const nowSec = Math.floor(now / 1000);
+
+    stubWeChatPayActionEnv(
+      merchant.privateKey.replaceAll("\n", "\\n"),
+      primaryPlatform.publicKey.replaceAll("\n", "\\n"),
+    );
+
+    vi.stubEnv("WECHAT_PAY_PLATFORM_SECONDARY_SERIAL_NO", secondarySerial);
+    const partialSecondaryConfig = resolveWeChatPayConfigFromEnv();
+    expect(partialSecondaryConfig).not.toBeNull();
+    expect(partialSecondaryConfig?.platformSecondarySerialNo).toBeUndefined();
+    expect(
+      partialSecondaryConfig?.platformSecondaryPublicKeyPem,
+    ).toBeUndefined();
+
+    vi.stubEnv(
+      "WECHAT_PAY_PLATFORM_SECONDARY_PUBLIC_KEY_PEM",
+      secondaryPlatform.publicKey.replaceAll("\n", "\\n"),
+    );
+    const rotatedConfig = resolveWeChatPayConfigFromEnv();
+    expect(rotatedConfig?.platformSecondarySerialNo).toBe(secondarySerial);
+    expect(rotatedConfig?.platformSecondaryPublicKeyPem).toContain(
+      "BEGIN PUBLIC KEY",
+    );
+    expect(rotatedConfig?.transferNotifyUrl).toBe(
+      "https://site.homepet.cn/v1/transfers/wechat/notify",
+    );
+
+    vi.stubEnv("CONVEX_SITE_URL", "");
+    vi.stubEnv("WECHAT_PAY_NOTIFY_URL", "not-a-valid-url");
+    vi.stubEnv("WECHAT_REFUND_NOTIFY_URL", "https://pay.example/refund");
+    vi.stubEnv("WECHAT_TRANSFER_NOTIFY_URL", "");
+    expect(resolveWeChatPayConfigFromEnv()).toBeNull();
+
+    vi.stubEnv("WECHAT_TRANSFER_NOTIFY_URL", "https://pay.example/transfer");
+    expect(resolveWeChatPayConfigFromEnv()?.transferNotifyUrl).toBe(
+      "https://pay.example/transfer",
+    );
+
+    const baseConfig = {
+      apiBaseUrl: "https://wechat.test",
+      apiV3Key: API_V3_KEY,
+      appId: APP_ID,
+      mchId: MCH_ID,
+      merchantPrivateKeyPem: merchant.privateKey,
+      merchantSerialNo: MERCHANT_SERIAL,
+      paymentNotifyUrl: "https://example.com/notify",
+      platformPublicKeyPem: primaryPlatform.publicKey,
+      platformSerialNo: PLATFORM_SERIAL,
+      refundNotifyUrl: "https://example.com/refund",
+    };
+
+    expect(() =>
+      createWeChatPayClient({
+        ...baseConfig,
+        platformSecondarySerialNo: secondarySerial,
+      }),
+    ).toThrow(
+      "platform secondary serial and public key must both be configured",
+    );
+
+    expect(() =>
+      createWeChatPayClient({
+        ...baseConfig,
+        platformSecondaryPublicKeyPem: secondaryPlatform.publicKey,
+      }),
+    ).toThrow(
+      "platform secondary serial and public key must both be configured",
+    );
+
+    const fetchMock = vi.fn<typeof fetch>();
+    const sameSerialClient = createWeChatPayClient(
+      {
+        ...baseConfig,
+        platformSecondaryPublicKeyPem: secondaryPlatform.publicKey,
+        platformSecondarySerialNo: PLATFORM_SERIAL.toLowerCase(),
+      },
+      {
+        fetchFn: fetchMock,
+        nonceFn: () => "rotatenonce00001",
+        nowFn: () => nowSec * 1000,
+      },
+    );
+    const sameSerialPrimaryHook = buildSignedWebhook(
+      primaryPlatform.privateKey,
+      "TRANSACTION.SUCCESS",
+      {
+        amount: { total: 4500 },
+        appid: APP_ID,
+        mchid: MCH_ID,
+        out_trade_no: "zoo_same_serial",
+        success_time: new Date(now).toISOString(),
+        trade_state: "SUCCESS",
+        transaction_id: "tx_same_serial",
+      },
+      nowSec,
+      "transaction",
+      PLATFORM_SERIAL,
+    );
+    expect(
+      sameSerialClient.parsePaymentNotification(
+        sameSerialPrimaryHook.headers,
+        sameSerialPrimaryHook.rawBody,
+      ).notice.transactionId,
+    ).toBe("tx_same_serial");
+
+    const rotatedClient = createWeChatPayClient(
+      {
+        ...baseConfig,
+        platformSecondaryPublicKeyPem: secondaryPlatform.publicKey,
+        platformSecondarySerialNo: secondarySerial,
+      },
+      {
+        fetchFn: fetchMock,
+        nonceFn: () => "rotatenonce00002",
+        nowFn: () => nowSec * 1000,
+      },
+    );
+
+    fetchMock.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        secondaryPlatform.privateKey,
+        {
+          amount: { total: 4500 },
+          appid: APP_ID,
+          mchid: MCH_ID,
+          out_trade_no: "zoo_rot_resp_1",
+          success_time: new Date(now).toISOString(),
+          trade_state: "SUCCESS",
+          transaction_id: "tx_rot_resp_1",
+        },
+        nowSec,
+        secondarySerial.toLowerCase(),
+      ),
+    );
+    const secondarySignedResp =
+      await rotatedClient.queryPayment("zoo_rot_resp_1");
+    expect(secondarySignedResp.transactionId).toBe("tx_rot_resp_1");
+
+    const secondaryPaymentHook = buildSignedWebhook(
+      secondaryPlatform.privateKey,
+      "TRANSACTION.SUCCESS",
+      {
+        amount: { total: 4500 },
+        appid: APP_ID,
+        mchid: MCH_ID,
+        out_trade_no: "zoo_rot_hook_1",
+        success_time: new Date(now).toISOString(),
+        trade_state: "SUCCESS",
+        transaction_id: "tx_rot_hook_1",
+      },
+      nowSec,
+      "transaction",
+      secondarySerial,
+    );
+    expect(
+      rotatedClient.parsePaymentNotification(
+        secondaryPaymentHook.headers,
+        secondaryPaymentHook.rawBody,
+      ).notice.transactionId,
+    ).toBe("tx_rot_hook_1");
+
+    const secondaryRefundHook = buildSignedWebhook(
+      secondaryPlatform.privateKey,
+      "REFUND.SUCCESS",
+      {
+        amount: { refund: 4500 },
+        mchid: MCH_ID,
+        out_refund_no: "zooR_rot_hook_1",
+        refund_id: "wx_ref_rot_1",
+        refund_status: "SUCCESS",
+        success_time: new Date(now).toISOString(),
+      },
+      nowSec,
+      "refund",
+      secondarySerial,
+    );
+    expect(
+      rotatedClient.parseRefundNotification(
+        secondaryRefundHook.headers,
+        secondaryRefundHook.rawBody,
+      ).notice.wechatRefundId,
+    ).toBe("wx_ref_rot_1");
+
+    const secondaryTransferHook = buildSignedWebhook(
+      secondaryPlatform.privateKey,
+      "MCHTRANSFER.BILL.FINISHED",
+      {
+        mch_id: MCH_ID,
+        openid: "wx_open_rot",
+        out_bill_no: "W_rot_1",
+        state: "SUCCESS",
+        transfer_amount: 5000,
+        transfer_bill_no: "wx_tb_rot_1",
+      },
+      nowSec,
+      "mchtransfer",
+      secondarySerial,
+    );
+    expect(
+      rotatedClient.parseTransferNotification(
+        secondaryTransferHook.headers,
+        secondaryTransferHook.rawBody,
+      ).notice.transferBillNo,
+    ).toBe("wx_tb_rot_1");
+
+    const mismatchedSerialHook = buildSignedWebhook(
+      primaryPlatform.privateKey,
+      "TRANSACTION.SUCCESS",
+      {
+        amount: { total: 4500 },
+        appid: APP_ID,
+        mchid: MCH_ID,
+        out_trade_no: "zoo_rot_bad",
+        trade_state: "SUCCESS",
+        transaction_id: "tx_rot_bad",
+      },
+      nowSec,
+      "transaction",
+      secondarySerial,
+    );
+    expect(() =>
+      rotatedClient.parsePaymentNotification(
+        mismatchedSerialHook.headers,
+        mismatchedSerialHook.rawBody,
+      ),
+    ).toThrow("invalid wechat pay notification signature");
+
+    const oversizedResp = new Response("{}", {
+      headers: {
+        "Content-Length": String(2 * 1024 * 1024 + 1),
+        "Content-Type": "application/json",
+      },
+      status: 200,
+    });
+    const textSpy = vi.spyOn(oversizedResp, "text");
+    fetchMock.mockResolvedValueOnce(oversizedResp);
+    await expect(rotatedClient.queryPayment("zoo_oversized")).rejects.toThrow(
+      "wechat pay response exceeded 2 MiB limit",
+    );
+    expect(textSpy).not.toHaveBeenCalled();
+
+    const noTransferNotifyClient = createWeChatPayClient(
+      {
+        ...baseConfig,
+        paymentNotifyUrl: "not-a-valid-url",
+        transferNotifyUrl: "",
+      },
+      {
+        fetchFn: fetchMock,
+        nonceFn: () => "rotatenonce00003",
+        nowFn: () => nowSec * 1000,
+      },
+    );
+    await expect(
+      noTransferNotifyClient.createTransfer({
+        amountFen: 5000,
+        openId: "wx_open_1",
+        outBillNo: "W_no_notify",
+        remark: "test",
+      }),
+    ).rejects.toThrow("wechat transfer notify_url is required");
+
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    stubWeChatPayActionEnv(merchant.privateKey, primaryPlatform.publicKey);
+    const t = createTestConvex();
+    const expiredSeed = await seedNodePaymentOrder(t, now, -5000);
+    await t.mutation(internal.payments.ops.preparePayment, {
+      now: now - 10_000,
+      orderId: expiredSeed.orderId,
+      ownerId: expiredSeed.owner.userId,
+    });
+    const enqueued = await t.mutation(
+      internal.payments.ops.enqueueReconcileMaintenance,
+      { batchSize: 10 },
+    );
+    expect(enqueued).toEqual({
+      enqueuedExpiredPayments: 1,
+      enqueuedRefunds: 0,
+      enqueuedTransfers: 0,
+    });
+    await t.run(async (ctx) => {
+      await cancelAllWorkpools(ctx);
+    });
+  });
+
+  test("covers syncWithdrawal, syncWithdrawalForSitter, transfer webhook, and late payment webhook branches", async () => {
+    const { merchant, platform } = makeKeyMaterial();
+    const now = Date.now();
+    const nowSec = Math.floor(now / 1000);
+    const t = createTestConvex();
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {
+      return;
+    });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {
+      return;
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    stubWeChatPayActionEnv(merchant.privateKey, platform.publicKey);
+
+    const sitter = await createTestUserSession(t, {
+      now,
+      user: { openId: "wx_sitter_sync_branch", ownerVerified: true },
+    });
+    const owner = await createTestUserSession(t, {
+      now,
+      user: { openId: "wx_owner_sync_branch" },
+    });
+
+    const { paidWdId, procWdId } = await t.run(async (ctx) => {
+      const paid = await ctx.db.insert("withdrawalRequests", {
+        amountFen: 5000,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "wx_tb_paid_skip",
+        feeFen: 0,
+        netAmountFen: 5000,
+        note: "",
+        outBillNo: "W_paid_skip",
+        processedAt: now,
+        settlementIds: [],
+        sitterId: sitter.userId,
+        status: "PAID",
+        updatedAt: now,
+      });
+      const proc = await ctx.db.insert("withdrawalRequests", {
+        amountFen: 5000,
+        channel: "WECHAT_CHANGE",
+        channelOrderId: "",
+        feeFen: 0,
+        netAmountFen: 5000,
+        note: "",
+        outBillNo: "W_proc_branch",
+        processedAt: null,
+        settlementIds: [],
+        sitterId: sitter.userId,
+        status: "PROCESSING",
+        updatedAt: now,
+      });
+
+      return { paidWdId: paid, procWdId: proc };
+    });
+
+    const skippedSync = await t.action(internal.payments.node.syncWithdrawal, {
+      withdrawalId: paidWdId,
+    });
+    expect(skippedSync.status).toBe("PAID");
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ code: "SYSTEM_ERROR", message: "upstream down" }),
+        { status: 500 },
+      ),
+    );
+    await expect(
+      t.action(internal.payments.node.syncWithdrawal, {
+        withdrawalId: procWdId,
+      }),
+    ).rejects.toMatchObject({ data: { code: "WECHAT_PAY_FAILED" } });
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ code: "SYSTEM_ERROR", message: "upstream down" }),
+        { status: 500 },
+      ),
+    );
+    const failedReconcile = await t.action(
+      internal.payments.node.reconcileInFlightTransfer,
+      {
+        amountFen: 5000,
+        outBillNo: "W_proc_branch",
+        status: "PROCESSING",
+        withdrawalId: procWdId,
+      },
+    );
+    expect(failedReconcile).toEqual({ reconciled: false });
+    expect(warnSpy).toHaveBeenCalled();
+
+    fetchSpy.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        platform.privateKey,
+        {
+          mch_id: MCH_ID,
+          openid: sitter.openId,
+          out_bill_no: "W_proc_branch",
+          state: "",
+          transfer_amount: 5000,
+        },
+        nowSec,
+      ),
+    );
+    const emptyStateReconcile = await t.action(
+      internal.payments.node.reconcileInFlightTransfer,
+      {
+        amountFen: 5000,
+        outBillNo: "W_proc_branch",
+        status: "PROCESSING",
+        withdrawalId: procWdId,
+      },
+    );
+    expect(emptyStateReconcile).toEqual({ reconciled: false });
+
+    fetchSpy.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        platform.privateKey,
+        {
+          mch_id: MCH_ID,
+          openid: sitter.openId,
+          out_bill_no: "W_proc_branch",
+          state: "UNKNOWN_TRANSFER_STATE",
+          transfer_amount: 5000,
+        },
+        nowSec,
+      ),
+    );
+    await expect(
+      t.action(internal.payments.node.syncWithdrawal, {
+        withdrawalId: procWdId,
+      }),
+    ).rejects.toMatchObject({ data: { code: "VALIDATION_ERROR" } });
+
+    fetchSpy.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        platform.privateKey,
+        {
+          mch_id: MCH_ID,
+          openid: sitter.openId,
+          out_bill_no: "W_proc_branch",
+          state: "UNKNOWN_TRANSFER_STATE",
+          transfer_amount: 5000,
+        },
+        nowSec,
+      ),
+    );
+    const badStateReconcile = await t.action(
+      internal.payments.node.reconcileInFlightTransfer,
+      {
+        amountFen: 5000,
+        outBillNo: "W_proc_branch",
+        status: "PROCESSING",
+        withdrawalId: procWdId,
+      },
+    );
+    expect(badStateReconcile).toEqual({ reconciled: false });
+
+    fetchSpy.mockResolvedValueOnce(
+      buildSignedWeChatResponse(
+        platform.privateKey,
+        {
+          mch_id: MCH_ID,
+          openid: sitter.openId,
+          out_bill_no: "W_proc_branch",
+          package_info: "pkg_sitter_sync_ok",
+          state: "WAIT_USER_CONFIRM",
+          transfer_amount: 5000,
+          transfer_bill_no: "wx_tb_sitter_sync",
+        },
+        nowSec,
+      ),
+    );
+    const sitterSynced = await t.action(
+      internal.payments.node.syncWithdrawalForSitter,
+      {
+        sitterId: sitter.userId,
+        withdrawalId: procWdId,
+      },
+    );
+    expect(sitterSynced.status).toBe("WAIT_USER_CONFIRM");
+
+    await expect(
+      t.action(internal.payments.node.handleTransferNotification, {
+        headers: {
+          nonce: "",
+          serial: "",
+          signature: "",
+          timestamp: "",
+        },
+        rawBody: "{}",
+      }),
+    ).rejects.toMatchObject({ data: { code: "INVALID_NOTIFICATION" } });
+
+    const ignoredTransferHook = buildSignedWebhook(
+      platform.privateKey,
+      "OTHER.EVENT",
+      {
+        mch_id: MCH_ID,
+        openid: sitter.openId,
+        out_bill_no: "W_proc_branch",
+        state: "SUCCESS",
+        transfer_amount: 5000,
+      },
+      nowSec,
+      "mchtransfer",
+    );
+    const ignoredTransferRes = await t.action(
+      internal.payments.node.handleTransferNotification,
+      ignoredTransferHook,
+    );
+    expect(ignoredTransferRes).toEqual({ handled: false });
+
+    const lateOrderSeed = await seedNodePaymentOrder(t, now, -5000);
+    const lateAttempt = await t.mutation(internal.payments.ops.preparePayment, {
+      now: now - 10_000,
+      orderId: lateOrderSeed.orderId,
+      ownerId: lateOrderSeed.owner.userId,
+    });
+    const latePayHook = buildSignedWebhook(
+      platform.privateKey,
+      "TRANSACTION.SUCCESS",
+      {
+        amount: { total: lateOrderSeed.amountFen },
+        appid: APP_ID,
+        mchid: MCH_ID,
+        out_trade_no: lateAttempt.outTradeNo,
+        success_time: new Date(now).toISOString(),
+        trade_state: "SUCCESS",
+        transaction_id: "wx_tx_late_hook_warn",
+      },
+      nowSec,
+      "transaction",
+    );
+    const latePayHookRes = await t.action(
+      internal.payments.node.handlePaymentNotification,
+      latePayHook,
+    );
+    expect(latePayHookRes).toEqual({ handled: true, late: true });
+
+    const unconfiguredSyncResult = await (async () => {
+      vi.unstubAllEnvs();
+
+      return await t.action(internal.payments.node.syncWithdrawalForSitter, {
+        sitterId: sitter.userId,
+        withdrawalId: procWdId,
+      });
+    })();
+    expect(unconfiguredSyncResult.status).toBe("WAIT_USER_CONFIRM");
+    expect(owner.userId).toBeTruthy();
+    expect(errorSpy).toHaveBeenCalled();
   });
 });

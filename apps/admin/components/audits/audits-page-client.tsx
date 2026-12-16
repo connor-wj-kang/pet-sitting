@@ -67,6 +67,7 @@ type AuditLogItem = FunctionReturnType<
 const PAGE_SIZE = 30;
 
 const ALL_AUDIT_ACTIONS: readonly AuditAction[] = [
+  "ADMIN_ACCOUNT_CREATED",
   "ADMIN_ACCOUNT_STATUS_UPDATED",
   "COMMUNITY_POST_APPROVED",
   "COMMUNITY_POST_REJECTED",
@@ -75,6 +76,7 @@ const ALL_AUDIT_ACTIONS: readonly AuditAction[] = [
   "IDENTITY_PII_VIEWED",
   "IDENTITY_VERIFICATION_APPROVED",
   "IDENTITY_VERIFICATION_REJECTED",
+  "LEAD_CREATED",
   "LEAD_REMOVED",
   "LEAD_UPDATED",
   "LEGAL_DOCUMENT_UPDATED",
@@ -118,6 +120,19 @@ const getAuditBadgeVariant = (
   action: AuditLogItem["action"],
 ): SemanticBadgeVariant => {
   switch (action) {
+    case "ADMIN_ACCOUNT_CREATED":
+    case "COMMUNITY_POST_APPROVED":
+    case "IDENTITY_VERIFICATION_APPROVED":
+    case "LEAD_CREATED":
+    case "REFUND_APPROVED":
+    case "REFUND_COMPLETED":
+    case "SETTLEMENT_COMPLETED":
+    case "SITE_SELECTION_SYNCED":
+    case "STUDENT_VERIFICATION_APPROVED":
+    case "USER_ENABLED":
+    case "WITHDRAWAL_APPROVE": {
+      return "default";
+    }
     case "ADMIN_ACCOUNT_STATUS_UPDATED":
     case "DISPUTE_RESOLVED":
     case "FEE_RULE_UPDATED":
@@ -128,17 +143,6 @@ const getAuditBadgeVariant = (
     case "SITTER_EARLY_BIRD_UPDATED":
     case "USER_ROLE_UPDATED": {
       return "secondary";
-    }
-    case "COMMUNITY_POST_APPROVED":
-    case "IDENTITY_VERIFICATION_APPROVED":
-    case "REFUND_APPROVED":
-    case "REFUND_COMPLETED":
-    case "SETTLEMENT_COMPLETED":
-    case "SITE_SELECTION_SYNCED":
-    case "STUDENT_VERIFICATION_APPROVED":
-    case "USER_ENABLED":
-    case "WITHDRAWAL_APPROVE": {
-      return "default";
     }
     case "COMMUNITY_POST_REJECTED":
     case "IDENTITY_PII_VIEWED":

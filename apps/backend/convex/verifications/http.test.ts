@@ -72,11 +72,16 @@ describe("verifications HTTP router & ops", () => {
     expect(okRes.status).toBe(200);
     expect(okRes.json).toMatchObject({
       data: {
-        school: "中国农业大学",
+        school: "",
         verification: "高校徽章审核中",
         verificationStatus: "PENDING",
       },
     });
+
+    const userABeforeApproval = await t.run(async (ctx) => {
+      return await ctx.db.get("users", userA.userId);
+    });
+    expect(userABeforeApproval?.school).toBe("");
 
     const rawRow = await t.run(async (ctx) => {
       return await ctx.db
@@ -84,6 +89,7 @@ describe("verifications HTTP router & ops", () => {
         .withIndex("by_user_id", (q) => q.eq("userId", userA.userId))
         .first();
     });
+    expect(rawRow?.school).toBe("中国农业大学");
     expect(rawRow?.realName.startsWith("enc:v1:")).toBe(true);
     expect(rawRow?.chsiCode.startsWith("enc:v1:")).toBe(true);
 
@@ -267,6 +273,7 @@ describe("verifications HTTP router & ops", () => {
     const http = createTestHttpClient(t);
     const user = await createTestUserSession(t, {
       user: {
+        isSitter: true,
         name: "周同学",
         serviceLatitude: 39.993,
         serviceLongitude: 116.306,
@@ -345,11 +352,17 @@ describe("verifications HTTP router & ops", () => {
           return new Response(
             JSON.stringify({
               Response: {
+                BestFrame: { BestFrame: "BASE64_FAIL_FRAME" },
+                RequestId: "req_http_fail",
                 Text: {
                   Comparemsg: "相似度不足",
                   Comparestatus: -1,
                   ErrCode: 1001,
+                  IdCard: ADULT_ID_B,
                   Livestatus: 0,
+                  Name: "周晓明",
+                  OcrIdCard: ADULT_ID_B,
+                  OcrName: "周晓明",
                   Sim: "32.0",
                 },
               },
@@ -361,10 +374,19 @@ describe("verifications HTTP router & ops", () => {
         return new Response(
           JSON.stringify({
             Response: {
+              BestFrame: { BestFrame: "BASE64_PASS_FRAME" },
+              IdCardData: { OcrFront: "BASE64_ID_FRONT" },
+              RequestId: "req_http_pass",
               Text: {
+                CompareLibType: "1",
                 Comparestatus: 0,
                 ErrCode: 0,
+                ErrMsg: "Success",
+                IdCard: ADULT_ID_B,
                 Livestatus: 0,
+                Name: "周晓明",
+                OcrIdCard: ADULT_ID_B,
+                OcrName: "周晓明",
                 Sim: "97.8",
               },
             },
@@ -462,11 +484,64 @@ describe("verifications HTTP router & ops", () => {
       },
     });
 
+    const storedRows = await t.run(async (ctx) => {
+      const rows = [];
+      for await (const doc of ctx.db
+        .query("identityVerifications")
+        .withIndex("by_user_id", (q) => q.eq("userId", user.userId))) {
+        rows.push(doc);
+      }
+      return rows;
+    });
+
+    for (const row of storedRows) {
+      const resultJson = row.providerResultJson ?? "";
+      expect(resultJson).not.toContain(ADULT_ID_B);
+      expect(resultJson).not.toContain("周晓明");
+      expect(resultJson).not.toContain("IdCard");
+      expect(resultJson).not.toContain("OcrName");
+      expect(resultJson).not.toContain("BASE64_");
+    }
+
+    const passRow = storedRows.find((row) => row.bizToken === "biz_tok_pass");
+    expect(JSON.parse(passRow?.providerResultJson ?? "{}")).toEqual({
+      Response: {
+        RequestId: "req_http_pass",
+        Text: {
+          CompareLibType: "1",
+          Comparestatus: 0,
+          ErrCode: 0,
+          ErrMsg: "Success",
+          LiveStatus: 0,
+          Sim: "97.8",
+        },
+      },
+    });
+
+    const fetchCallsBeforeReplay = fetchSpy.mock.calls.length;
     const completeReplay = await http.post("/v1/identity/faceid/result", {
       body: { bizToken: "biz_tok_pass" },
       token: user.token,
     });
     expect(completeReplay.status).toBe(200);
+    expect(completeReplay.json).toMatchObject({
+      data: {
+        passed: true,
+        pending: false,
+        verification: { status: "VERIFIED" },
+      },
+    });
+    expect(fetchSpy.mock.calls.length).toBe(fetchCallsBeforeReplay);
+
+    const completeRejectedReplay = await http.post(
+      "/v1/identity/faceid/result",
+      {
+        body: { bizToken: "biz_tok_fail" },
+        token: user.token,
+      },
+    );
+    expect(completeRejectedReplay.status).toBe(409);
+    expect(fetchSpy.mock.calls.length).toBe(fetchCallsBeforeReplay);
 
     const updatedUser = await t.run(async (ctx) => {
       return await ctx.db.get("users", user.userId);
@@ -580,6 +655,14 @@ describe("verifications HTTP router & ops", () => {
     });
     expect(submitManual.status).toBe(201);
 
+    const manualRow = await t.run(async (ctx) => {
+      return await ctx.db
+        .query("identityVerifications")
+        .withIndex("by_user_id", (q) => q.eq("userId", user.userId))
+        .first();
+    });
+    expect(manualRow?.bizToken).toBeUndefined();
+
     const dupManual = await http.post("/v1/identity/verification", {
       body: {
         consent: true,
@@ -605,6 +688,12 @@ describe("verifications HTTP router & ops", () => {
       token: user.token,
     });
     expect(faceIdBlockedByManual.status).toBe(409);
+
+    const manualAsFaceIdResult = await http.post("/v1/identity/faceid/result", {
+      body: {},
+      token: user.token,
+    });
+    expect(manualAsFaceIdResult.status).toBe(400);
 
     const user2 = await createTestUserSession(t, { now });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -652,5 +741,256 @@ describe("verifications HTTP router & ops", () => {
       token: user2.token,
     });
     expect(completeFailed.status).toBe(502);
+  });
+
+  test("supersedes expired FaceID sessions, prevents ID squatting, enforces fail-closed PII crypto, and enforces rate limits", async () => {
+    const t = createTestConvex();
+    const http = createTestHttpClient(t);
+    const userA = await createTestUserSession(t, { user: { name: "用户甲" } });
+    const userB = await createTestUserSession(t, { user: { name: "用户乙" } });
+    const userC = await createTestUserSession(t, { user: { name: "用户丙" } });
+
+    vi.stubEnv("TENCENT_FACEID_SECRET_ID", "AKID_TEST");
+    vi.stubEnv("TENCENT_FACEID_SECRET_KEY", "SECRET_TEST");
+    vi.stubEnv("TENCENT_FACEID_RULE_ID", "rule_01");
+
+    let startSeq = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      startSeq += 1;
+
+      return new Response(
+        JSON.stringify({
+          Response: {
+            BizToken: `biz_ttl_${String(startSeq)}`,
+            RequestId: `req_ttl_${String(startSeq)}`,
+            Url: "https://faceid.test/verify",
+          },
+        }),
+        { status: 200 },
+      );
+    });
+
+    const startA = await http.post("/v1/identity/faceid/start", {
+      body: {
+        consent: true,
+        consentVersion: IDENTITY_CONSENT_VERSION,
+        idNumber: ADULT_ID_A,
+        realName: "林晓芸",
+      },
+      token: userA.token,
+    });
+    expect(startA.status).toBe(201);
+
+    const activeManualBlocked = await http.post("/v1/identity/verification", {
+      body: {
+        consent: true,
+        consentVersion: IDENTITY_CONSENT_VERSION,
+        idNumber: ADULT_ID_A,
+        realName: "林晓芸",
+      },
+      token: userA.token,
+    });
+    expect(activeManualBlocked.status).toBe(409);
+
+    const activeOtherUserBlocked = await http.post(
+      "/v1/identity/verification",
+      {
+        body: {
+          consent: true,
+          consentVersion: IDENTITY_CONSENT_VERSION,
+          idNumber: ADULT_ID_A,
+          realName: "林晓芸",
+        },
+        token: userB.token,
+      },
+    );
+    expect(activeOtherUserBlocked.status).toBe(409);
+
+    vi.advanceTimersByTime(30 * 60 * 1000);
+
+    const expiredOtherUserAllowed = await http.post(
+      "/v1/identity/verification",
+      {
+        body: {
+          consent: true,
+          consentVersion: IDENTITY_CONSENT_VERSION,
+          idNumber: ADULT_ID_A,
+          realName: "林晓芸",
+        },
+        token: userB.token,
+      },
+    );
+    expect(expiredOtherUserAllowed.status).toBe(201);
+
+    const expiredManualFallback = await http.post("/v1/identity/verification", {
+      body: {
+        consent: true,
+        consentVersion: IDENTITY_CONSENT_VERSION,
+        idNumber: ADULT_ID_B,
+        realName: "林晓芸",
+      },
+      token: userA.token,
+    });
+    expect(expiredManualFallback.status).toBe(201);
+
+    const userARows = await t.run(async (ctx) => {
+      const rows = [];
+      for await (const doc of ctx.db
+        .query("identityVerifications")
+        .withIndex("by_user_id", (q) => q.eq("userId", userA.userId))) {
+        rows.push(doc);
+      }
+      return rows;
+    });
+    const expiredFaceIdRow = userARows.find(
+      (row) => row.bizToken === "biz_ttl_1",
+    );
+    expect(expiredFaceIdRow?.status).toBe("REJECTED");
+    expect(expiredFaceIdRow?.reviewNote).toBe("人脸核身会话已超时");
+
+    const startC1 = await http.post("/v1/identity/faceid/start", {
+      body: {
+        consent: true,
+        consentVersion: IDENTITY_CONSENT_VERSION,
+        idNumber: "110105199001010029",
+        realName: "陈同学",
+      },
+      token: userC.token,
+    });
+    expect(startC1.status).toBe(201);
+
+    vi.advanceTimersByTime(30 * 60 * 1000);
+
+    const startC2 = await http.post("/v1/identity/faceid/start", {
+      body: {
+        consent: true,
+        consentVersion: IDENTITY_CONSENT_VERSION,
+        idNumber: "110105199001010029",
+        realName: "陈同学",
+      },
+      token: userC.token,
+    });
+    expect(startC2.status).toBe(201);
+
+    const userCRows = await t.run(async (ctx) => {
+      const rows = [];
+      for await (const doc of ctx.db
+        .query("identityVerifications")
+        .withIndex("by_user_id", (q) => q.eq("userId", userC.userId))) {
+        rows.push(doc);
+      }
+      return rows;
+    });
+    expect(
+      userCRows.find((row) => row.bizToken === "biz_ttl_2")?.reviewNote,
+    ).toBe("人脸核身会话已超时");
+
+    const rateLimitUser = await createTestUserSession(t, {
+      user: { name: "限流测试" },
+    });
+
+    for (let index = 0; index < 5; index += 1) {
+      const res = await http.post("/v1/identity/faceid/start", {
+        body: {
+          consent: true,
+          consentVersion: IDENTITY_CONSENT_VERSION,
+          idNumber: "110105198506060027",
+          realName: "王五",
+        },
+        token: rateLimitUser.token,
+      });
+      expect(res.status).toBe(201);
+    }
+
+    const faceIdRateLimited = await http.post("/v1/identity/faceid/start", {
+      body: {
+        consent: true,
+        consentVersion: IDENTITY_CONSENT_VERSION,
+        idNumber: "110105198506060027",
+        realName: "王五",
+      },
+      token: rateLimitUser.token,
+    });
+    expect(faceIdRateLimited.status).toBe(429);
+
+    const { asAdmin } = await signUpTestAdmin(t);
+
+    for (let index = 0; index < 5; index += 1) {
+      const res = await http.post("/v1/student/verification", {
+        body: {
+          chsiCode: `RL00CD34EF5${String(index)}`,
+          enrollmentYear: 2024,
+          major: "计算机",
+          realName: "王五",
+          school: "北京大学",
+          studentNo: `2024000${String(index)}`,
+        },
+        token: rateLimitUser.token,
+      });
+      expect(res.status).toBe(200);
+
+      const pendingPage = await asAdmin.query(
+        api.verifications.admin.listStudentVerifications,
+        { paginationOpts: { cursor: null, numItems: 5 }, status: "PENDING" },
+      );
+      const pendingDoc = pendingPage.page.find(
+        (item) => item.userId === rateLimitUser.userId,
+      );
+
+      if (!pendingDoc) {
+        expect.unreachable("Expected pending student verification");
+      }
+
+      await asAdmin.mutation(
+        api.verifications.admin.rejectStudentVerification,
+        {
+          id: pendingDoc._id,
+          reason: "材料不清晰",
+        },
+      );
+    }
+
+    const studentRateLimited = await http.post("/v1/student/verification", {
+      body: {
+        chsiCode: "AB12CD34EF56",
+        enrollmentYear: 2024,
+        major: "计算机",
+        realName: "王五",
+        school: "北京大学",
+        studentNo: "20240009",
+      },
+      token: rateLimitUser.token,
+    });
+    expect(studentRateLimited.status).toBe(429);
+
+    const failClosedUser = await createTestUserSession(t, {
+      user: { name: "无密钥用户" },
+    });
+    vi.stubEnv("PII_ENCRYPTION_KEY", "");
+    vi.stubEnv("IS_TEST", "false");
+
+    const studentNoKey = await http.post("/v1/student/verification", {
+      body: {
+        chsiCode: "ZZ11YY22XX33",
+        enrollmentYear: 2024,
+        major: "法学",
+        realName: "赵六",
+        school: "复旦大学",
+        studentNo: "20248888",
+      },
+      token: failClosedUser.token,
+    });
+    expect(studentNoKey.status).toBe(500);
+
+    const identityNoKey = await http.post("/v1/identity/verification", {
+      body: {
+        consent: true,
+        consentVersion: IDENTITY_CONSENT_VERSION,
+        idNumber: ADULT_ID_A,
+        realName: "赵六",
+      },
+      token: failClosedUser.token,
+    });
+    expect(identityNoKey.status).toBe(500);
   });
 });

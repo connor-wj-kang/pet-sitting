@@ -23,8 +23,6 @@ import {
   ACTIVE_TASK_STATUSES,
   buildTaskView,
   MAX_VISIT_DAYS,
-  setIfIso,
-  setIfNonEmpty,
   taskViewValidator,
 } from "../orders/model";
 import schema from "../schema";
@@ -38,8 +36,17 @@ import {
   profileViewValidator,
 } from "../users/model";
 
-const DEFAULT_HOME_LAT = 39.9998;
-const DEFAULT_HOME_LNG = 116.3269;
+const HOME_MAX_ACTIVE_TASKS = 20;
+
+const setIfNonEmpty = <K extends string>(
+  target: Partial<Record<K, string>>,
+  key: K,
+  value: string | undefined,
+): void => {
+  if (value !== undefined && value.length > 0) {
+    target[key] = value;
+  }
+};
 
 const homeCardItemValidator = v.object({
   description: v.string(),
@@ -143,50 +150,46 @@ const buildActiveServiceTrack = async (
       continue;
     }
 
-    const orderId = ctx.db.normalizeId("orders", task.orderId);
-    const [sitterDoc, orderDoc, visitDocs] = await Promise.all([
-      ctx.db.get("users", task.winner.id),
-      orderId !== null ? ctx.db.get("orders", orderId) : Promise.resolve(null),
-      ctx.db
-        .query("taskVisits")
-        .withIndex("by_task_id_and_day_index", (q) => q.eq("taskId", task.id))
-        .order("desc")
-        .take(MAX_VISIT_DAYS),
-    ]);
-
     let homeLat = address?.latitude ?? 0;
     let homeLng = address?.longitude ?? 0;
 
     if (
       taskDoc.latitude !== null &&
       taskDoc.longitude !== null &&
-      taskDoc.latitude !== 0 &&
-      taskDoc.longitude !== 0
+      isValidCoord(taskDoc.latitude, taskDoc.longitude)
     ) {
       homeLat = taskDoc.latitude;
       homeLng = taskDoc.longitude;
     }
 
-    let sitterLat = sitterDoc?.serviceLatitude ?? 0;
-    let sitterLng = sitterDoc?.serviceLongitude ?? 0;
+    if (!isValidCoord(homeLat, homeLng)) {
+      continue;
+    }
 
-    const visitWithCheckIn = visitDocs.find(
-      (visit) => visit.checkInLat !== 0 && visit.checkInLng !== 0,
+    const visitDocs = await ctx.db
+      .query("taskVisits")
+      .withIndex("by_task_id_and_day_index", (q) => q.eq("taskId", task.id))
+      .order("desc")
+      .take(MAX_VISIT_DAYS);
+
+    const visitWithCheckIn = visitDocs.find((visit) =>
+      isValidCoord(visit.checkInLat, visit.checkInLng),
     );
+
+    let sitterLat = 0;
+    let sitterLng = 0;
 
     if (visitWithCheckIn !== undefined) {
       sitterLat = visitWithCheckIn.checkInLat;
       sitterLng = visitWithCheckIn.checkInLng;
+    } else if (task.winner.locationEnabled) {
+      const sitterDoc = await ctx.db.get("users", task.winner.id);
+      sitterLat = sitterDoc?.serviceLatitude ?? 0;
+      sitterLng = sitterDoc?.serviceLongitude ?? 0;
     }
 
-    if (homeLat === 0 || homeLng === 0) {
-      homeLat = DEFAULT_HOME_LAT;
-      homeLng = DEFAULT_HOME_LNG;
-    }
-
-    if (sitterLat === 0 || sitterLng === 0) {
-      sitterLat = homeLat + 0.0018;
-      sitterLng = homeLng + 0.0021;
+    if (!isValidCoord(sitterLat, sitterLng)) {
+      continue;
     }
 
     const distanceKm = roundKm(
@@ -216,7 +219,7 @@ const buildActiveServiceTrack = async (
     };
 
     setIfNonEmpty(track, "petImage", task.pet.image);
-    setIfIso(track, "checkedInAt", orderDoc?.checkInAt);
+    setIfNonEmpty(track, "checkedInAt", task.order?.checkInAt);
 
     return track;
   }
@@ -249,13 +252,16 @@ export const getOwnerHomeData = async (
 
   const [profile, address, petDocs, taskDocs, community] = await Promise.all([
     buildProfileView(ctx, user, now),
-    getOwnerAddressForUser(ctx, ownerId),
+    getOwnerAddressForUser(ctx, ownerId, {
+      piiKeys,
+      skipUserCheck: true,
+    }),
     ctx.db
       .query("pets")
       .withIndex("by_owner_id", (q) => q.eq("ownerId", ownerId))
       .order("asc")
       .take(100),
-    activeTaskStream.take(50),
+    activeTaskStream.take(HOME_MAX_ACTIVE_TASKS),
     getCommunitySummaryData(ctx, ownerId, 2),
   ]);
 

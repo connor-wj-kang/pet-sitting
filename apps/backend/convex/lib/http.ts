@@ -50,10 +50,56 @@ export type ClientMetadata = {
 
 export type DomainHttpRouter = HonoWithConvex<ActionCtx, ApiVariables>;
 
+const AUTH_TIMESTAMP_BUCKET_MS = 60_000;
 const BEARER_HEADER_PATTERN = /^Bearer\s+(.+)$/i;
+const CONTENT_LENGTH_PATTERN = /^\d+$/;
 const MAX_HEADER_LENGTH = 512;
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
 const TEXT_ENCODER = new TextEncoder();
+
+export const parseContentLengthHeader = (
+  raw: string | undefined,
+): null | number => {
+  if (raw === undefined) {
+    return null;
+  }
+
+  const trimmed = raw.trim();
+
+  if (!CONTENT_LENGTH_PATTERN.test(trimmed)) {
+    return null;
+  }
+
+  return Number(trimmed);
+};
+
+const extractRightmostForwardedIp = (raw: string | undefined): string => {
+  if (raw === undefined) {
+    return "";
+  }
+
+  const parts = raw.split(",");
+
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    const candidate = parts[index]?.trim() ?? "";
+
+    if (candidate.length > 0) {
+      return candidate;
+    }
+  }
+
+  return "";
+};
+
+const assertJsonContentLength = <E extends ApiEnv>(c: Context<E>): void => {
+  const contentLength = parseContentLengthHeader(
+    c.req.header("content-length"),
+  );
+
+  if (contentLength !== null && contentLength > MAX_JSON_BODY_BYTES) {
+    throw createAppError("INVALID_JSON", "请求体过大");
+  }
+};
 
 const assertJsonBodySize = (rawText: string): void => {
   if (TEXT_ENCODER.encode(rawText).byteLength > MAX_JSON_BODY_BYTES) {
@@ -83,14 +129,11 @@ export const extractBearerToken = <E extends ApiEnv>(c: Context<E>): string => {
 export const getClientMetadata = <E extends ApiEnv>(
   c: Context<E>,
 ): ClientMetadata => {
-  const cfIp = (c.req.header("cf-connecting-ip") ?? "").trim();
-  const forwarded = (c.req.header("x-forwarded-for") ?? "").trim();
-  const firstForwarded = forwarded.split(",")[0]?.trim() ?? "";
   const realIp = (c.req.header("x-real-ip") ?? "").trim();
-  const clientIp = (cfIp || firstForwarded || realIp).slice(
-    0,
-    MAX_HEADER_LENGTH,
+  const forwardedIp = extractRightmostForwardedIp(
+    c.req.header("x-forwarded-for"),
   );
+  const clientIp = (realIp || forwardedIp).slice(0, MAX_HEADER_LENGTH);
   const userAgent = (c.req.header("user-agent") ?? "")
     .trim()
     .slice(0, MAX_HEADER_LENGTH);
@@ -138,7 +181,7 @@ export const parseLimitQuery = (
   }
 
   if (options?.max !== undefined && truncated > options.max) {
-    return fallback;
+    return options.max;
   }
 
   return truncated;
@@ -149,6 +192,7 @@ export const parseJsonBody = async <T, E extends ApiEnv = ApiEnv>(
   schema: z.ZodType<T>,
   options?: { allowEmpty?: boolean },
 ): Promise<T> => {
+  assertJsonContentLength(c);
   const rawText = await c.req.text();
   assertJsonBodySize(rawText);
   let parsedJson: unknown;
@@ -190,8 +234,11 @@ export const requireUserMiddleware = createMiddleware<AuthenticatedApiEnv>(
       throw createAppError("UNAUTHORIZED", "请先登录");
     }
 
+    const nowBucket =
+      Math.floor(Date.now() / AUTH_TIMESTAMP_BUCKET_MS) *
+      AUTH_TIMESTAMP_BUCKET_MS;
     const user = await c.env.runQuery(internal.users.ops.authenticate, {
-      now: Date.now(),
+      now: nowBucket,
       token,
     });
 

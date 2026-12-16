@@ -17,6 +17,7 @@ import { maskIdNumber } from "./lib/pii";
 import { clearAllRateLimits } from "./lib/rateLimit";
 import { getShanghaiDateString } from "./lib/time";
 import { clearAllAggregates, triggers } from "./lib/triggers";
+import { clearAllWorkflows } from "./lib/workflow";
 import { cancelAllWorkpools } from "./lib/workpool";
 
 type OrderInsert = WithoutSystemFields<Doc<"orders">>;
@@ -24,9 +25,9 @@ type SettlementInsert = WithoutSystemFields<Doc<"settlementRecords">>;
 type TaskInsert = WithoutSystemFields<Doc<"tasks">>;
 type UserInsert = WithoutSystemFields<Doc<"users">>;
 
-export const isTestEnvironment = (): boolean => env.IS_TEST === "true";
+const isTestEnvironment = (): boolean => env.IS_TEST === "true";
 
-export const testingMutation = customMutation(mutation, {
+const testingMutation = customMutation(mutation, {
   args: {},
   input: async () => {
     if (!isTestEnvironment()) {
@@ -258,11 +259,13 @@ export const clearAll = testingMutation({
         });
       }
 
+      // WHY: @convex-dev/auth/components/password exposes no delete mutation; deleting adminAccounts + authUsername prevents orphaned password rows from colliding with newly created accounts.
       await ctx.runMutation(components.authUsername.public.deleteUsername, {
         userId: adminAccount._id,
       });
     }
 
+    await clearAllWorkflows(ctx);
     await clearAllCommunityHugCounters(ctx);
 
     for (const table of ALL_TABLES) {

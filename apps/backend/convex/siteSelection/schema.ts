@@ -1,7 +1,7 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-export const siteSelectionPoiSourceValidator = v.union(
+const siteSelectionPoiSourceValidator = v.union(
   v.literal("AMAP"),
   v.literal("BASELINE"),
 );
@@ -34,6 +34,4 @@ export const siteSelectionSnapshotsTable = defineTable({
   subwayStationCount: v.number(),
   updatedAt: v.number(),
   zoneCode: v.string(),
-})
-  .index("by_zone_code", ["zoneCode"])
-  .index("by_district", ["district"]);
+}).index("by_zone_code", ["zoneCode"]);

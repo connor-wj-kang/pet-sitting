@@ -2,6 +2,7 @@ export {
   formatDisputeView,
   hasOpenDisputeForOrder,
   hydrateDispute,
+  hydrateDisputes,
   openDisputeTx,
   resolveDisputeTx,
   validateDisputeResolution,
@@ -20,6 +21,7 @@ export {
 export {
   createFrozenSettlementTx,
   hydrateSettlement,
+  hydrateSettlements,
   markSettlementEligibleTx,
   releaseEligibleSettlementsTx,
   settleRecordTx,
@@ -57,6 +59,8 @@ export {
   formatWithdrawalRecordView,
   getWithdrawalPolicyLimits,
   hydrateWithdrawal,
+  hydrateWithdrawals,
+  MAX_SETTLEMENTS_PER_WITHDRAWAL,
   rejectWithdrawalTx,
   requestWithdrawalTx,
 } from "./withdrawalRequests";
@@ -67,6 +71,7 @@ export {
   listInFlightWithdrawalTransfersQuery,
   makeWithdrawalOutBillNo,
   markWithdrawalCancelRequestedTx,
+  rollbackWithdrawalCancelRequestTx,
   startWithdrawalTransferTx,
   type WithdrawalTransferNotifyEvent,
 } from "./withdrawalTransfers";

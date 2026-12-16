@@ -5,12 +5,12 @@ import type { QueryCtx } from "../_generated/server";
 import { getLeadStats, leadStatsValidator } from "../leads/model";
 import { getShanghaiDateString } from "../lib/time";
 import {
-  communityPostsAggregate,
   disputesAggregate,
   identityVerificationsAggregate,
   ordersByShanghaiDateAggregate,
   ordersByStatusAggregate,
   ordersRevenueAggregate,
+  publicCommunityPostsAggregate,
   refundsAggregate,
   settlementsAggregate,
   studentVerificationsAggregate,
@@ -55,12 +55,11 @@ export const getAdminOverview = async (ctx: QueryCtx, dayStartMs: number) => {
     pendingIdentities,
     pendingVerifications,
     pendingRefunds,
-    pendingCommunity,
+    pendingCommunityCounts,
     openDisputeCounts,
     eligibleSettlements,
     frozenSettlementSums,
-    activeOrderCounts,
-    completedOrderCounts,
+    orderStatusCounts,
     todayOrders,
     grossPaidSums,
     platformRevenueSums,
@@ -77,7 +76,10 @@ export const getAdminOverview = async (ctx: QueryCtx, dayStartMs: number) => {
     identityVerificationsAggregate.count(ctx, { namespace: "PENDING" }),
     studentVerificationsAggregate.count(ctx, { namespace: "PENDING" }),
     refundsAggregate.count(ctx, { namespace: "REQUESTED" }),
-    communityPostsAggregate.count(ctx, { namespace: "PENDING" }),
+    publicCommunityPostsAggregate.countBatch(ctx, [
+      { namespace: "PUBLIC:PENDING" },
+      { namespace: "PRIVATE:PENDING" },
+    ]),
     disputesAggregate.countBatch(ctx, [
       { namespace: "OPEN" },
       { namespace: "UNDER_REVIEW" },
@@ -95,8 +97,7 @@ export const getAdminOverview = async (ctx: QueryCtx, dayStartMs: number) => {
       { namespace: "IN_SERVICE" },
       { namespace: "PENDING_CONFIRM" },
       { namespace: "DISPUTED" },
-    ]),
-    ordersByStatusAggregate.countBatch(ctx, [
+      { namespace: "REFUNDING" },
       { namespace: "COMPLETED" },
       { namespace: "SETTLED" },
     ]),
@@ -110,6 +111,7 @@ export const getAdminOverview = async (ctx: QueryCtx, dayStartMs: number) => {
       { namespace: "COMPLETED" },
       { namespace: "SETTLED" },
       { namespace: "DISPUTED" },
+      { namespace: "REFUNDING" },
     ]),
     ordersRevenueAggregate.sumBatch(ctx, [
       { namespace: "COMPLETED" },
@@ -126,17 +128,33 @@ export const getAdminOverview = async (ctx: QueryCtx, dayStartMs: number) => {
     disabledVerified = 0,
     disabledOther = 0,
   ] = userCounts;
+  const [
+    unpaidOrders = 0,
+    paidOrders = 0,
+    inServiceOrders = 0,
+    pendingConfirmOrders = 0,
+    disputedOrders = 0,
+    refundingOrders = 0,
+    completedOnlyOrders = 0,
+    settledOrders = 0,
+  ] = orderStatusCounts;
 
   return {
-    activeOrders: sumNumbers(activeOrderCounts),
-    completedOrders: sumNumbers(completedOrderCounts),
+    activeOrders:
+      unpaidOrders +
+      paidOrders +
+      inServiceOrders +
+      pendingConfirmOrders +
+      disputedOrders +
+      refundingOrders,
+    completedOrders: completedOnlyOrders + settledOrders,
     disabledUsers: disabledVerified + disabledOther,
     eligibleSettlements,
     frozenSettlementFen: sumNumbers(frozenSettlementSums),
     grossPaidFen: sumNumbers(grossPaidSums),
     leads,
     openDisputes: sumNumbers(openDisputeCounts),
-    pendingCommunity,
+    pendingCommunity: sumNumbers(pendingCommunityCounts),
     pendingIdentities,
     pendingRefunds,
     pendingVerifications,

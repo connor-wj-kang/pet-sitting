@@ -5,7 +5,8 @@ import {
   extractModelJson,
   getZhipuClientConfigFromEnv,
   isZhipuAiConfigured,
-  readZhipuStringField,
+  nonEmptyOr,
+  zhipuStringFieldSchema,
 } from "./zhipu";
 
 describe("lib/zhipu", () => {
@@ -58,12 +59,19 @@ describe("lib/zhipu", () => {
     expect(() => extractModelJson("[]")).toThrow(/not an object/);
   });
 
-  test("reads trimmed string and numeric fields from JSON records", () => {
-    expect(readZhipuStringField({ a: "  hello  " }, ["missing", "a"])).toBe(
-      "hello",
-    );
-    expect(readZhipuStringField({ num: 42 }, ["num"])).toBe("42");
-    expect(readZhipuStringField({ flag: true }, ["flag"])).toBe("");
+  test("coerces string/number/nullish Zhipu fields and resolves nonEmptyOr fallbacks", () => {
+    expect(zhipuStringFieldSchema.parse("  hello  ")).toBe("hello");
+    expect(zhipuStringFieldSchema.parse(42)).toBe("42");
+    expect(zhipuStringFieldSchema.parse(Number.NaN)).toBe("");
+    expect(zhipuStringFieldSchema.parse(Number.POSITIVE_INFINITY)).toBe("");
+    expect(zhipuStringFieldSchema.parse(null)).toBe("");
+    expect(zhipuStringFieldSchema.parse(undefined)).toBe("");
+    expect(zhipuStringFieldSchema.parse(true)).toBe("");
+    expect(zhipuStringFieldSchema.parse({ nested: "x" })).toBe("");
+
+    expect(nonEmptyOr("  hello  ", "fallback")).toBe("hello");
+    expect(nonEmptyOr("   ", "fallback")).toBe("fallback");
+    expect(nonEmptyOr("", "fallback")).toBe("fallback");
   });
 
   test("calls Zhipu chat completions, handles errors, and aborts on timeout", async () => {

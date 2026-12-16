@@ -18,7 +18,6 @@ import {
   applyRefundResultTx,
   buildRefundCompletedNotificationArgs,
   completeRefundTx,
-  expiredPendingPaymentValidator,
   expirePendingPaymentTx,
   failRefundTx,
   formatRefundView,
@@ -27,19 +26,20 @@ import {
   getRefundByOutRefundNoQuery,
   hydrateAdminRefund,
   isWeChatPayEnvConfigured,
-  listExpiredPendingPaymentsQuery,
+  listExpiredPendingPaymentsForReconcileQuery,
   listProcessingRefundsQuery,
   markPaymentFailedTx,
   markPaymentPreparedTx,
   paymentAttemptValidator,
   paymentRefValidator,
   preparePaymentTx,
-  processingRefundCandidateValidator,
   refundViewValidator,
   requestRefundTx,
   startRefundTx,
   validateRefundFailError,
 } from "./model";
+
+const RECONCILE_LEASE_MS = 5 * 60 * 1000;
 
 export const preparePayment = internalMutation({
   args: {
@@ -113,16 +113,6 @@ export const applyPaymentNotice = internalMutation({
     transactionId: v.string(),
   },
   handler: async (ctx, args) => {
-    const existingPayment = await ctx.db
-      .query("payments")
-      .withIndex("by_out_trade_no", (q) =>
-        q.eq("outTradeNo", args.outTradeNo.trim()),
-      )
-      .first();
-    const wasAlreadyPaid =
-      existingPayment?.status === "PAID" ||
-      existingPayment?.status === "PAID_LATE";
-
     const result = await applyPaymentNoticeTx(ctx, {
       amountFen: args.amountFen,
       now: args.now,
@@ -132,30 +122,30 @@ export const applyPaymentNotice = internalMutation({
       transactionId: args.transactionId,
     });
 
-    if (!wasAlreadyPaid && !result.late) {
-      const order = await ctx.db.get("orders", result.orderId);
-
-      if (order !== null) {
-        await dispatchSubscribeNotification(ctx, {
-          eventType: "ORDER_PAID",
+    if (!result.alreadyPaid && !result.late) {
+      await dispatchSubscribeNotification(ctx, {
+        eventType: "ORDER_PAID",
+        now: args.now,
+        page: `pages/student/fulfill/index?id=${result.order._id}`,
+        payload: buildOrderStatusPayload({
+          hint: `${result.order.serviceDate} ${result.order.timeWindow}待上门`,
           now: args.now,
-          page: `pages/student/fulfill/index?id=${order._id}`,
-          payload: buildOrderStatusPayload({
-            hint: `${order.serviceDate} ${order.timeWindow}待上门`,
-            now: args.now,
-            serviceName: formatServiceLabel(
-              order.serviceCategory,
-              order.community,
-            ),
-            status: "新订单已支付",
-          }),
-          templateKey: "ORDER_STATUS",
-          userId: order.studentId,
-        });
-      }
+          serviceName: formatServiceLabel(
+            result.order.serviceCategory,
+            result.order.community,
+          ),
+          status: "新订单已支付",
+        }),
+        templateKey: "ORDER_STATUS",
+        userId: result.order.studentId,
+      });
     }
 
-    return result;
+    return {
+      late: result.late,
+      orderId: result.orderId,
+      paymentId: result.paymentId,
+    };
   },
   returns: v.object({
     late: v.boolean(),
@@ -312,40 +302,31 @@ export const applyRefundResult = internalMutation({
   args: {
     amountFen: v.number(),
     now: v.number(),
-    refundId: v.id("refunds"),
+    outRefundNo: v.optional(v.string()),
+    refundId: v.optional(v.id("refunds")),
     status: v.string(),
     successAt: v.nullable(v.number()),
     wechatRefundId: v.string(),
   },
   handler: async (ctx, args) => {
-    const existingRefund = await ctx.db.get("refunds", args.refundId);
-    const wasAlreadySuccess = existingRefund?.status === "SUCCESS";
-
     const result = await applyRefundResultTx(ctx, {
       amountFen: args.amountFen,
       now: args.now,
+      outRefundNo: args.outRefundNo,
       refundId: args.refundId,
       status: args.status,
       successAt: args.successAt,
       wechatRefundId: args.wechatRefundId,
     });
 
-    if (
-      !wasAlreadySuccess &&
-      result.status === "SUCCESS" &&
-      existingRefund !== null
-    ) {
-      const order = await ctx.db.get("orders", existingRefund.orderId);
-
-      if (order !== null) {
-        await dispatchSubscribeNotification(
-          ctx,
-          buildRefundCompletedNotificationArgs(order, args.now),
-        );
-      }
+    if (result.justCompleted) {
+      await dispatchSubscribeNotification(
+        ctx,
+        buildRefundCompletedNotificationArgs(result.order, args.now),
+      );
     }
 
-    return result;
+    return result.refund;
   },
   returns: refundViewValidator,
 });
@@ -376,20 +357,6 @@ export const getPaymentOutTradeNoForOrder = internalQuery({
   returns: v.nullable(v.string()),
 });
 
-export const listExpiredPendingPayments = internalQuery({
-  args: {
-    limit: v.optional(v.number()),
-    now: v.number(),
-  },
-  handler: async (ctx, args) => {
-    return await listExpiredPendingPaymentsQuery(ctx, {
-      limit: args.limit ?? 50,
-      now: args.now,
-    });
-  },
-  returns: v.array(expiredPendingPaymentValidator),
-});
-
 export const expirePendingPayment = internalMutation({
   args: {
     now: v.number(),
@@ -402,18 +369,6 @@ export const expirePendingPayment = internalMutation({
     });
   },
   returns: v.boolean(),
-});
-
-export const listProcessingRefunds = internalQuery({
-  args: {
-    limit: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    return await listProcessingRefundsQuery(ctx, {
-      limit: args.limit ?? 50,
-    });
-  },
-  returns: v.array(processingRefundCandidateValidator),
 });
 
 export const enqueueReconcileMaintenance = internalMutation({
@@ -430,17 +385,44 @@ export const enqueueReconcileMaintenance = internalMutation({
   }> => {
     const now = Date.now();
     const limit = args.batchSize ?? 50;
+    const leaseUntil = now + RECONCILE_LEASE_MS;
     const wechatConfigured = isWeChatPayEnvConfigured();
-    const [expiredPayments, processingRefunds, inFlightTransfers] =
+    const [expiredPaymentEntries, processingRefunds, inFlightTransfers] =
       await Promise.all([
-        listExpiredPendingPaymentsQuery(ctx, { limit, now }),
+        listExpiredPendingPaymentsForReconcileQuery(ctx, { limit, now }),
         wechatConfigured
-          ? listProcessingRefundsQuery(ctx, { limit })
+          ? listProcessingRefundsQuery(ctx, { limit, now })
           : Promise.resolve([]),
         wechatConfigured
-          ? listInFlightWithdrawalTransfersQuery(ctx, { limit })
+          ? listInFlightWithdrawalTransfersQuery(ctx, { limit, now })
           : Promise.resolve([]),
       ]);
+
+    await Promise.all([
+      ...expiredPaymentEntries.flatMap(({ paymentId }) =>
+        paymentId !== null
+          ? [
+              ctx.db.patch("payments", paymentId, {
+                nextReconcileAt: leaseUntil,
+              }),
+            ]
+          : [],
+      ),
+      ...processingRefunds.map((refund) =>
+        ctx.db.patch("refunds", refund.refundId, {
+          nextReconcileAt: leaseUntil,
+        }),
+      ),
+      ...inFlightTransfers.map((transfer) =>
+        ctx.db.patch("withdrawalRequests", transfer.withdrawalId, {
+          nextReconcileAt: leaseUntil,
+        }),
+      ),
+    ]);
+
+    const expiredPayments = expiredPaymentEntries.map(
+      (entry) => entry.candidate,
+    );
 
     const [expiredWorkIds, refundWorkIds, transferWorkIds]: [
       string[],

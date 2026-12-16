@@ -2,6 +2,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type {
   AdminCommunityPostItem,
+  BeginMachineImageReviewResult,
   CommunityModerationStatus,
   CommunityPostView,
   CommunityRiskLevel,
@@ -9,6 +10,7 @@ import type {
   MachineVerdict,
   PostForAiModeration,
   PostForMachineReview,
+  RecordMachineMediaSubmissionResult,
   SubmissionImageInfo,
 } from "./validators";
 
@@ -19,7 +21,7 @@ import { createAppError } from "../../lib/errors";
 import { STORAGE_REF_PREFIX } from "../../lib/media";
 import { rateLimiter } from "../../lib/rateLimit";
 import { charLength, truncateChars } from "../../lib/text";
-import { getShanghaiDateString, toIsoString } from "../../lib/time";
+import { toIsoString } from "../../lib/time";
 import { publicCommunityPostsAggregate } from "../../lib/triggers";
 import {
   resolveMediaUrl,
@@ -27,11 +29,14 @@ import {
   resolveOwnedStorageIds,
 } from "../../uploads/model";
 import {
+  buildCommunityModerationText,
   getModerationPolicyFromEnv,
+  hasWeChatCallbackConfigFromEnv,
   isAiReviewedPost,
   isWeChatMachineReviewEnabled,
   isZhipuAiConfigured,
   pickMachineReason,
+  reconcileMachinePost,
   resolveNextAiReviewStatus,
   reviewContent,
   reviewLocalContent,
@@ -40,16 +45,38 @@ import {
   COMMUNITY_NEW_USER_WINDOW_MS,
   getRiskPriority,
   higherRisk,
+  MACHINE_MEDIA_REVIEW_TTL_MS,
   MAX_COMMUNITY_CONTENT_CHARS,
   MAX_COMMUNITY_IMAGES,
   MAX_COMMUNITY_MILESTONE_CHARS,
+  MAX_COMMUNITY_PET_LABEL_CHARS,
   normalizeMood,
   normalizeVisibility,
   validatePostRejectReason,
 } from "./validators";
 
 const DEFAULT_SUMMARY_LIMIT = 3;
+const HTTP_URL_PATTERN = /^https?:\/\/\S+$/i;
 const MAX_SUMMARY_LIMIT = 20;
+
+const resolveAuthorAvatarMap = async (
+  ctx: MutationCtx | QueryCtx,
+  authorsById: ReadonlyMap<Id<"users">, Doc<"users">>,
+): Promise<Map<Id<"users">, string>> => {
+  const entries = await Promise.all(
+    [...authorsById.entries()].map(async ([authorId, author]) => {
+      const avatarUrl = await resolveMediaUrl(
+        ctx,
+        author.avatarStorageId,
+        author.avatarUrl,
+      );
+
+      return [authorId, avatarUrl] as const;
+    }),
+  );
+
+  return new Map(entries);
+};
 
 export const resolveCommunityPostHugCount = async (
   ctx: Pick<QueryCtx, "runQuery">,
@@ -161,19 +188,24 @@ export const hydrateCommunityPost = async (
   ctx: MutationCtx | QueryCtx,
   post: Doc<"communityPosts">,
   prefetchedAuthor?: Doc<"users"> | null,
+  options?: {
+    authorAvatarUrl?: string;
+    hugCount?: number;
+  },
 ): Promise<AdminCommunityPostItem> => {
   const [author, resolvedImageUrls, hugCount] = await Promise.all([
     prefetchedAuthor !== undefined
       ? Promise.resolve(prefetchedAuthor)
       : ctx.db.get("users", post.authorId),
     resolveMediaUrls(ctx, post.imageStorageIds, post.imageUrls),
-    resolveCommunityPostHugCount(ctx, post),
+    options?.hugCount !== undefined
+      ? Promise.resolve(options.hugCount)
+      : resolveCommunityPostHugCount(ctx, post),
   ]);
-  const avatarUrl = await resolveMediaUrl(
-    ctx,
-    author?.avatarStorageId,
-    author?.avatarUrl,
-  );
+  const avatarUrl =
+    options?.authorAvatarUrl !== undefined
+      ? options.authorAvatarUrl
+      : await resolveMediaUrl(ctx, author?.avatarStorageId, author?.avatarUrl);
 
   return {
     _creationTime: post._creationTime,
@@ -208,6 +240,7 @@ export const hydrateCommunityPosts = async (
     "users",
     posts.map((post) => post.authorId),
   );
+  const avatarByAuthorId = await resolveAuthorAvatarMap(ctx, authorsById);
 
   return await Promise.all(
     posts.map(
@@ -216,6 +249,9 @@ export const hydrateCommunityPosts = async (
           ctx,
           post,
           authorsById.get(post.authorId) ?? null,
+          {
+            authorAvatarUrl: avatarByAuthorId.get(post.authorId) ?? "",
+          },
         ),
     ),
   );
@@ -226,25 +262,34 @@ export const hydrateCommunityPostView = async (
   post: Doc<"communityPosts">,
   viewerId: Id<"users">,
   prefetchedAuthor?: Doc<"users"> | null,
+  options?: {
+    authorAvatarUrl?: string;
+    hugCount?: number;
+    huggedByMe?: boolean;
+  },
 ): Promise<CommunityPostView> => {
-  const [author, images, hug, hugCount] = await Promise.all([
+  const [author, images, huggedByMe, hugCount] = await Promise.all([
     prefetchedAuthor !== undefined
       ? Promise.resolve(prefetchedAuthor)
       : ctx.db.get("users", post.authorId),
     resolveMediaUrls(ctx, post.imageStorageIds, post.imageUrls),
-    ctx.db
-      .query("communityPostHugs")
-      .withIndex("by_post_id_and_user_id", (q) =>
-        q.eq("postId", post._id).eq("userId", viewerId),
-      )
-      .unique(),
-    resolveCommunityPostHugCount(ctx, post),
+    options?.huggedByMe !== undefined
+      ? Promise.resolve(options.huggedByMe)
+      : ctx.db
+          .query("communityPostHugs")
+          .withIndex("by_post_id_and_user_id", (q) =>
+            q.eq("postId", post._id).eq("userId", viewerId),
+          )
+          .unique()
+          .then((hug) => hug !== null),
+    options?.hugCount !== undefined
+      ? Promise.resolve(options.hugCount)
+      : resolveCommunityPostHugCount(ctx, post),
   ]);
-  const avatar = await resolveMediaUrl(
-    ctx,
-    author?.avatarStorageId,
-    author?.avatarUrl,
-  );
+  const avatar =
+    options?.authorAvatarUrl !== undefined
+      ? options.authorAvatarUrl
+      : await resolveMediaUrl(ctx, author?.avatarStorageId, author?.avatarUrl);
   const mine = post.authorId === viewerId;
   const exposeModeration = mine && post.moderationStatus !== "APPROVED";
 
@@ -259,7 +304,7 @@ export const hydrateCommunityPostView = async (
     content: post.content,
     createdAt: toIsoString(post._creationTime),
     hugCount,
-    huggedByMe: hug !== null,
+    huggedByMe,
     id: post._id,
     images,
     mine,
@@ -313,6 +358,7 @@ export const hydrateCommunityPostViews = async (
     "users",
     posts.map((post) => post.authorId),
   );
+  const avatarByAuthorId = await resolveAuthorAvatarMap(ctx, authorsById);
 
   return await Promise.all(
     posts.map(
@@ -322,6 +368,9 @@ export const hydrateCommunityPostViews = async (
           post,
           viewerId,
           authorsById.get(post.authorId) ?? null,
+          {
+            authorAvatarUrl: avatarByAuthorId.get(post.authorId) ?? "",
+          },
         ),
     ),
   );
@@ -367,7 +416,7 @@ export const getPostForMachineReviewQuery = async (
 
   return {
     authorId: post.authorId,
-    content: post.content,
+    content: buildCommunityModerationText(post),
     moderationStatus: post.moderationStatus,
     postId: post._id,
   };
@@ -399,6 +448,7 @@ export const getPostForAiModerationQuery = async (
     imageUrls,
     milestoneText: post.milestoneText,
     mood: normalizeMood(post.mood),
+    petBreed: post.petBreed,
     petName: post.petName,
     postId: post._id,
   };
@@ -457,6 +507,7 @@ export const createPostTx = async (
     visibility?: string;
   },
 ): Promise<{
+  authorOpenId: string;
   needsAiModeration: boolean;
   needsMachineReview: boolean;
   post: CommunityPostView;
@@ -497,15 +548,45 @@ export const createPostTx = async (
   const totalImageCount =
     resolvedMedia.imageStorageIds.length + resolvedMedia.imageUrls.length;
 
+  const milestoneText = truncateChars(
+    (args.milestoneText ?? "").trim(),
+    MAX_COMMUNITY_MILESTONE_CHARS,
+  );
+  let petName = (args.petName ?? "").trim();
+  let petBreed = (args.petBreed ?? "").trim();
+  const rawPetId = (args.petId ?? "").trim();
+  let petId: Id<"pets"> | null =
+    rawPetId.length > 0 ? ctx.db.normalizeId("pets", rawPetId) : null;
+
+  if (petId !== null) {
+    const pet = await ctx.db.get("pets", petId);
+
+    if (!pet || pet.ownerId !== args.authorId) {
+      petId = null;
+    } else if (petName.length === 0) {
+      petName = pet.name;
+      petBreed = pet.breed.trim().length > 0 ? pet.breed.trim() : pet.species;
+    }
+  }
+
+  petName = truncateChars(petName.trim(), MAX_COMMUNITY_PET_LABEL_CHARS);
+  petBreed = truncateChars(petBreed.trim(), MAX_COMMUNITY_PET_LABEL_CHARS);
+
   const mood = normalizeMood(args.mood);
   const visibility = normalizeVisibility(args.visibility);
   const policy = getModerationPolicyFromEnv();
   const machineReviewEnabled =
     visibility === "PUBLIC" && isWeChatMachineReviewEnabled();
+  const moderationText = buildCommunityModerationText({
+    content,
+    milestoneText,
+    petBreed,
+    petName,
+  });
   const review =
     visibility === "PRIVATE" || machineReviewEnabled
-      ? reviewLocalContent(policy, content, totalImageCount)
-      : reviewContent(policy, content, totalImageCount);
+      ? reviewLocalContent(policy, moderationText, totalImageCount)
+      : reviewContent(policy, moderationText, totalImageCount);
 
   if (review.action === "REJECT") {
     throw createAppError(
@@ -515,12 +596,11 @@ export const createPostTx = async (
   }
 
   const isNewUser = now - author._creationTime < COMMUNITY_NEW_USER_WINDOW_MS;
-  const rateKey = `${args.authorId}:${getShanghaiDateString(now)}`;
   const rateBucket = isNewUser
     ? "communityPostNewUser"
     : "communityPostRegular";
   const rateResult = await rateLimiter.limit(ctx, rateBucket, {
-    key: rateKey,
+    key: args.authorId,
   });
 
   if (!rateResult.ok) {
@@ -555,29 +635,20 @@ export const createPostTx = async (
     }
   }
 
-  const milestoneText = truncateChars(
-    (args.milestoneText ?? "").trim(),
-    MAX_COMMUNITY_MILESTONE_CHARS,
-  );
-  let petName = (args.petName ?? "").trim();
-  let petBreed = (args.petBreed ?? "").trim();
-  const rawPetId = (args.petId ?? "").trim();
-  let petId: Id<"pets"> | null =
-    rawPetId.length > 0 ? ctx.db.normalizeId("pets", rawPetId) : null;
+  const needsAiModeration =
+    !machineReviewEnabled &&
+    moderationStatus === "PENDING" &&
+    isZhipuAiConfigured();
 
-  if (petId !== null) {
-    const pet = await ctx.db.get("pets", petId);
-
-    if (!pet || pet.ownerId !== args.authorId) {
-      petId = null;
-    } else if (petName.length === 0) {
-      petName = pet.name;
-      petBreed = pet.breed.trim().length > 0 ? pet.breed.trim() : pet.species;
-    }
-  }
+  const initialAiReviewStatus =
+    moderationStatus === "APPROVED" || machineReviewEnabled
+      ? "SKIPPED"
+      : needsAiModeration
+        ? "QUEUED"
+        : "PENDING";
 
   const postId = await ctx.db.insert("communityPosts", {
-    aiReviewStatus: moderationStatus === "APPROVED" ? "SKIPPED" : "PENDING",
+    aiReviewStatus: initialAiReviewStatus,
     authorId: args.authorId,
     content,
     hugCount: 0,
@@ -598,20 +669,20 @@ export const createPostTx = async (
     visibility,
   });
 
-  const needsAiModeration =
-    !machineReviewEnabled &&
-    moderationStatus === "PENDING" &&
-    isZhipuAiConfigured();
-
   const inserted = await getCommunityPostOrThrow(ctx, postId);
   const post = await hydrateCommunityPostView(
     ctx,
     inserted,
     args.authorId,
     author,
+    {
+      hugCount: 0,
+      huggedByMe: false,
+    },
   );
 
   return {
+    authorOpenId: author.openId,
     needsAiModeration,
     needsMachineReview: machineReviewEnabled,
     post,
@@ -634,7 +705,16 @@ export const applyMachineTextReviewTx = async (
   const post = await getCommunityPostOrThrow(ctx, args.postId);
 
   if (post.moderationStatus !== "PENDING") {
-    const view = await hydrateCommunityPostView(ctx, post, post.authorId);
+    const view = await hydrateCommunityPostView(
+      ctx,
+      post,
+      post.authorId,
+      undefined,
+      {
+        hugCount: post.hugCount,
+        huggedByMe: false,
+      },
+    );
 
     return {
       needsImages: false,
@@ -645,7 +725,11 @@ export const applyMachineTextReviewTx = async (
 
   const submissionImages = await resolvePostSubmissionImages(ctx, post);
   const policy = getModerationPolicyFromEnv();
-  const local = reviewLocalContent(policy, post.content, 0);
+  const local = reviewLocalContent(
+    policy,
+    buildCommunityModerationText(post),
+    0,
+  );
 
   let nextStatus: CommunityModerationStatus = "PENDING";
   let nextRisk: CommunityRiskLevel = post.moderationRisk;
@@ -702,11 +786,18 @@ export const applyMachineTextReviewTx = async (
     }
   }
 
+  const isMachineDecision =
+    nextStatus === "APPROVED" || nextStatus === "REJECTED";
+  const nextAiReviewStatus = needsImages
+    ? "SKIPPED"
+    : resolveNextAiReviewStatus(post, nextStatus);
   const patch = {
-    aiReviewStatus: resolveNextAiReviewStatus(post, nextStatus),
+    aiReviewStatus: nextAiReviewStatus,
     moderationReason: nextReason,
     moderationRisk: nextRisk,
     moderationStatus: nextStatus,
+    reviewedAt: isMachineDecision ? args.now : post.reviewedAt,
+    reviewedBy: isMachineDecision ? "machine" : post.reviewedBy,
     riskPriority: getRiskPriority(nextRisk),
   };
 
@@ -716,6 +807,11 @@ export const applyMachineTextReviewTx = async (
     ctx,
     { ...post, ...patch },
     post.authorId,
+    undefined,
+    {
+      hugCount: post.hugCount,
+      huggedByMe: false,
+    },
   );
 
   return {
@@ -723,6 +819,183 @@ export const applyMachineTextReviewTx = async (
     post: view,
     submissionImages: needsImages ? submissionImages : [],
   };
+};
+
+export const beginMachineImageReviewTx = async (
+  ctx: MutationCtx,
+  args: {
+    now: number;
+    postId: Id<"communityPosts">;
+  },
+): Promise<BeginMachineImageReviewResult> => {
+  const post = await getCommunityPostOrThrow(ctx, args.postId);
+
+  if (post.moderationStatus !== "PENDING") {
+    return {
+      expiresAt: args.now,
+      ready: false,
+      status: post.moderationStatus,
+      submissionImages: [],
+    };
+  }
+
+  const submissionImages = await resolvePostSubmissionImages(ctx, post);
+
+  if (submissionImages.length === 0) {
+    return {
+      expiresAt: args.now,
+      ready: false,
+      status: post.moderationStatus,
+      submissionImages: [],
+    };
+  }
+
+  const fallback = async (
+    reason: string,
+  ): Promise<BeginMachineImageReviewResult> => {
+    const nextRisk = higherRisk(post.moderationRisk, "MEDIUM");
+
+    await ctx.db.patch("communityPosts", post._id, {
+      aiReviewStatus: resolveNextAiReviewStatus(post, "PENDING"),
+      moderationReason: reason,
+      moderationRisk: nextRisk,
+      moderationStatus: "PENDING",
+      riskPriority: getRiskPriority(nextRisk),
+    });
+
+    return {
+      expiresAt: args.now,
+      ready: false,
+      status: "PENDING",
+      submissionImages: [],
+    };
+  };
+
+  if (!hasWeChatCallbackConfigFromEnv()) {
+    return await fallback("图片机器审核未配置回调验签，转人工复核");
+  }
+
+  if (
+    submissionImages.some((item) => !HTTP_URL_PATTERN.test(item.url.trim()))
+  ) {
+    return await fallback("图片机器审核未配置公网访问地址，转人工复核");
+  }
+
+  await ctx.db.patch("communityPosts", post._id, {
+    aiReviewStatus: resolveNextAiReviewStatus(post, "MACHINE_REVIEWING"),
+    moderationReason: "图片机器审核中",
+    moderationRisk: "MEDIUM",
+    moderationStatus: "MACHINE_REVIEWING",
+    riskPriority: getRiskPriority("MEDIUM"),
+  });
+
+  return {
+    expiresAt: args.now + MACHINE_MEDIA_REVIEW_TTL_MS,
+    ready: true,
+    status: "MACHINE_REVIEWING",
+    submissionImages,
+  };
+};
+
+export const recordMachineMediaSubmissionTx = async (
+  ctx: MutationCtx,
+  args: {
+    expiresAt: number;
+    imagePath: string;
+    now: number;
+    postId: Id<"communityPosts">;
+    storageId: Id<"_storage"> | null;
+    traceId: string;
+  },
+): Promise<RecordMachineMediaSubmissionResult> => {
+  const post = await ctx.db.get("communityPosts", args.postId);
+
+  if (post === null) {
+    return { postStatus: null, recorded: false };
+  }
+
+  const traceId = args.traceId.trim();
+  const imagePath = args.imagePath.trim();
+  const allowedPaths = new Set<string>([
+    ...post.imageStorageIds.map(
+      (storageId) => `${STORAGE_REF_PREFIX}${storageId}`,
+    ),
+    ...post.imageUrls.map((url) => url.trim()).filter((url) => url.length > 0),
+  ]);
+
+  if (traceId.length === 0 || !allowedPaths.has(imagePath)) {
+    throw createAppError("VALIDATION_ERROR", "图片机器审核记录无效");
+  }
+
+  const existingReview = await ctx.db
+    .query("communityMediaReviews")
+    .withIndex("by_trace_id", (q) => q.eq("traceId", traceId))
+    .first();
+
+  if (existingReview !== null) {
+    return { postStatus: post.moderationStatus, recorded: false };
+  }
+
+  await ctx.db.insert("communityMediaReviews", {
+    errcode: 0,
+    errmsg: "",
+    expiresAt: args.expiresAt,
+    imagePath,
+    label: 0,
+    postId: post._id,
+    status: "PENDING",
+    storageId: args.storageId,
+    suggest: "",
+    traceId,
+    updatedAt: args.now,
+  });
+
+  if (post.moderationStatus === "PENDING") {
+    await ctx.db.patch("communityPosts", post._id, {
+      aiReviewStatus: resolveNextAiReviewStatus(post, "MACHINE_REVIEWING"),
+      moderationReason: "图片机器审核中",
+      moderationRisk: "MEDIUM",
+      moderationStatus: "MACHINE_REVIEWING",
+      riskPriority: getRiskPriority("MEDIUM"),
+    });
+  }
+
+  const postStatus = await reconcileMachinePost(ctx, post._id, args.now);
+
+  return { postStatus, recorded: true };
+};
+
+export const failMachineImageReviewTx = async (
+  ctx: MutationCtx,
+  args: {
+    postId: Id<"communityPosts">;
+    reason: string;
+  },
+): Promise<CommunityModerationStatus | null> => {
+  const post = await ctx.db.get("communityPosts", args.postId);
+
+  if (post === null) {
+    return null;
+  }
+
+  if (
+    post.moderationStatus !== "PENDING" &&
+    post.moderationStatus !== "MACHINE_REVIEWING"
+  ) {
+    return post.moderationStatus;
+  }
+
+  const nextRisk = higherRisk(post.moderationRisk, "MEDIUM");
+
+  await ctx.db.patch("communityPosts", post._id, {
+    aiReviewStatus: resolveNextAiReviewStatus(post, "PENDING"),
+    moderationReason: args.reason,
+    moderationRisk: nextRisk,
+    moderationStatus: "PENDING",
+    riskPriority: getRiskPriority(nextRisk),
+  });
+
+  return "PENDING";
 };
 
 export const markMachineReviewingTx = async (
@@ -745,7 +1018,10 @@ export const markMachineReviewingTx = async (
     (post.moderationStatus !== "PENDING" &&
       post.moderationStatus !== "MACHINE_REVIEWING")
   ) {
-    return await hydrateCommunityPostView(ctx, post, post.authorId);
+    return await hydrateCommunityPostView(ctx, post, post.authorId, undefined, {
+      hugCount: post.hugCount,
+      huggedByMe: false,
+    });
   }
 
   const allowedPaths = new Set<string>([
@@ -821,6 +1097,11 @@ export const markMachineReviewingTx = async (
     ctx,
     { ...post, ...patch },
     post.authorId,
+    undefined,
+    {
+      hugCount: post.hugCount,
+      huggedByMe: false,
+    },
   );
 };
 
@@ -850,6 +1131,16 @@ export const reviewCommunityPostAdminTx = async (
   const isApprove = args.action === "APPROVE";
   const nextStatus = isApprove ? "APPROVED" : "REJECTED";
   const reviewNote = isApprove ? "" : validatePostRejectReason(args.reason);
+
+  if (
+    existing.moderationStatus === nextStatus &&
+    existing.reviewNote === reviewNote
+  ) {
+    return await hydrateCommunityPost(ctx, existing, undefined, {
+      hugCount: existing.hugCount,
+    });
+  }
+
   const patch = {
     aiReviewStatus: resolveNextAiReviewStatus(existing, nextStatus),
     moderationStatus: nextStatus,
@@ -868,8 +1159,15 @@ export const reviewCommunityPostAdminTx = async (
     resourceType: "community_post",
   });
 
-  return await hydrateCommunityPost(ctx, {
-    ...existing,
-    ...patch,
-  });
+  return await hydrateCommunityPost(
+    ctx,
+    {
+      ...existing,
+      ...patch,
+    },
+    undefined,
+    {
+      hugCount: existing.hugCount,
+    },
+  );
 };

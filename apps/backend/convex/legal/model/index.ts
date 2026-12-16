@@ -9,6 +9,7 @@ export {
   type AgreementRole,
   getCurrentAgreement,
   getIdentityConsentHash,
+  getRequiredAgreement,
   IDENTITY_CONSENT_CONTENT,
   IDENTITY_CONSENT_VERSION,
   normalizeAgreementItems,
@@ -21,7 +22,10 @@ export {
 export {
   computeUserAgreementHash,
   DEFAULT_USER_AGREEMENT,
+  getPublicUserAgreementData,
   getUserAgreementData,
+  type PublicUserAgreementView,
+  publicUserAgreementViewValidator,
   resetUserAgreementTx,
   saveUserAgreementTx,
   USER_AGREEMENT_DOC_KEY,

@@ -7,7 +7,9 @@ import { v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 
+import { createAppError } from "../lib/errors";
 import { adminMutation, adminQuery } from "../lib/functions";
+import { rateLimiter } from "../lib/rateLimit";
 import { dispatchSubscribeNotification } from "../notifications/dispatch";
 import { buildAuditResultPayload } from "../notifications/model";
 import {
@@ -28,6 +30,19 @@ import {
   identityVerificationStatusValidator,
   studentVerificationStatusValidator,
 } from "./schema";
+
+const enforceAdminPiiRevealRateLimit = async (
+  ctx: MutationCtx,
+  adminId: Id<"adminAccounts">,
+): Promise<void> => {
+  const limit = await rateLimiter.limit(ctx, "adminPiiReveal", {
+    key: adminId,
+  });
+
+  if (!limit.ok) {
+    throw createAppError("RATE_LIMITED", "操作过于频繁，请稍后再试");
+  }
+};
 
 const notifyVerificationAuditResult = async (
   ctx: MutationCtx,
@@ -76,8 +91,11 @@ export const revealStudentPii = adminMutation({
     id: v.id("studentVerifications"),
   },
   handler: async (ctx, args) => {
+    await enforceAdminPiiRevealRateLimit(ctx, ctx.admin.userId);
+
     return await revealStudentVerificationPiiTx(ctx, {
       actor: ctx.admin.actor,
+      actorRole: ctx.admin.account.role,
       id: args.id,
     });
   },
@@ -158,8 +176,11 @@ export const revealIdentityPii = adminMutation({
     id: v.id("identityVerifications"),
   },
   handler: async (ctx, args) => {
+    await enforceAdminPiiRevealRateLimit(ctx, ctx.admin.userId);
+
     return await revealIdentityVerificationPiiTx(ctx, {
       actor: ctx.admin.actor,
+      actorRole: ctx.admin.account.role,
       id: args.id,
     });
   },

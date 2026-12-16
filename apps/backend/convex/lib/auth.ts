@@ -12,6 +12,29 @@ export type AdminActor = {
   userId: Id<"adminAccounts">;
 };
 
+export const getCachedAdminUsername = (
+  account: Pick<Doc<"adminAccounts">, "username">,
+): null | string => {
+  return account.username !== undefined && account.username.length > 0
+    ? account.username
+    : null;
+};
+
+export const resolveAdminUsername = async (
+  ctx: Pick<QueryCtx, "runQuery">,
+  account: Pick<Doc<"adminAccounts">, "_id" | "username">,
+): Promise<null | string> => {
+  const cached = getCachedAdminUsername(account);
+
+  if (cached !== null) {
+    return cached;
+  }
+
+  return await ctx.runQuery(components.authUsername.public.getUsername, {
+    userId: account._id,
+  });
+};
+
 export const getOptionalAdmin = async (
   ctx: MutationCtx | QueryCtx,
 ): Promise<AdminActor | null> => {
@@ -27,12 +50,7 @@ export const getOptionalAdmin = async (
     return null;
   }
 
-  const username =
-    account.username !== undefined && account.username.length > 0
-      ? account.username
-      : await ctx.runQuery(components.authUsername.public.getUsername, {
-          userId,
-        });
+  const username = await resolveAdminUsername(ctx, account);
 
   return {
     account,
