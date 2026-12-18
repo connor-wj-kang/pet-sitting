@@ -122,6 +122,12 @@ import type * as payments_model_validators from "../payments/model/validators.js
 import type * as payments_node from "../payments/node.js";
 import type * as payments_node_types from "../payments/node/types.js";
 import type * as payments_ops from "../payments/ops.js";
+import type * as petPlaces_admin from "../petPlaces/admin.js";
+import type * as petPlaces_model_amap from "../petPlaces/model/amap.js";
+import type * as petPlaces_model_index from "../petPlaces/model/index.js";
+import type * as petPlaces_model_openData from "../petPlaces/model/openData.js";
+import type * as petPlaces_model_places from "../petPlaces/model/places.js";
+import type * as petPlaces_ops from "../petPlaces/ops.js";
 import type * as siteSelection_admin from "../siteSelection/admin.js";
 import type * as siteSelection_amap from "../siteSelection/amap.js";
 import type * as siteSelection_model_beijingCatalog from "../siteSelection/model/beijingCatalog.js";
@@ -129,6 +135,9 @@ import type * as siteSelection_model_scoring from "../siteSelection/model/scorin
 import type * as siteSelection_model_snapshots from "../siteSelection/model/snapshots.js";
 import type * as siteSelection_ops from "../siteSelection/ops.js";
 import type * as siteSelection_workflows from "../siteSelection/workflows.js";
+import type * as sitterTools_http from "../sitterTools/http.js";
+import type * as sitterTools_model from "../sitterTools/model.js";
+import type * as sitterTools_ops from "../sitterTools/ops.js";
 import type * as testingFunctions from "../testingFunctions.js";
 import type * as uploads_http from "../uploads/http.js";
 import type * as uploads_model from "../uploads/model.js";
@@ -274,6 +283,12 @@ declare const fullApi: ApiFromModules<{
   "payments/node": typeof payments_node;
   "payments/node/types": typeof payments_node_types;
   "payments/ops": typeof payments_ops;
+  "petPlaces/admin": typeof petPlaces_admin;
+  "petPlaces/model/amap": typeof petPlaces_model_amap;
+  "petPlaces/model/index": typeof petPlaces_model_index;
+  "petPlaces/model/openData": typeof petPlaces_model_openData;
+  "petPlaces/model/places": typeof petPlaces_model_places;
+  "petPlaces/ops": typeof petPlaces_ops;
   "siteSelection/admin": typeof siteSelection_admin;
   "siteSelection/amap": typeof siteSelection_amap;
   "siteSelection/model/beijingCatalog": typeof siteSelection_model_beijingCatalog;
@@ -281,6 +296,9 @@ declare const fullApi: ApiFromModules<{
   "siteSelection/model/snapshots": typeof siteSelection_model_snapshots;
   "siteSelection/ops": typeof siteSelection_ops;
   "siteSelection/workflows": typeof siteSelection_workflows;
+  "sitterTools/http": typeof sitterTools_http;
+  "sitterTools/model": typeof sitterTools_model;
+  "sitterTools/ops": typeof sitterTools_ops;
   testingFunctions: typeof testingFunctions;
   "uploads/http": typeof uploads_http;
   "uploads/model": typeof uploads_model;

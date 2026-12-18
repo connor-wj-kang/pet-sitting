@@ -1,5 +1,9 @@
 import type { AppInstance, AuthProfile } from "../../../utils/api.js";
 import type {
+  SitterPersonaCode,
+  SitterPersonaOption,
+} from "../../../utils/sitter-posters.js";
+import type {
   SkylineShellBinding,
   SkylineShellState,
 } from "../../../utils/skyline.js";
@@ -14,6 +18,10 @@ import {
   requestData,
 } from "../../../utils/api.js";
 import { money, tapFeedback } from "../../../utils/format.js";
+import {
+  formatPersonaLabel,
+  SITTER_PERSONA_OPTIONS,
+} from "../../../utils/sitter-posters.js";
 import {
   bindSkylineShell,
   createSkylineShellDefaults,
@@ -63,7 +71,9 @@ type StudentProfileResponse = {
   primaryRole?: "OWNER" | "SITTER";
   rating?: number;
   school?: string;
+  serviceCommunity?: string;
   serviceRadiusKm?: number;
+  sitterPersona?: SitterPersonaCode;
   verificationExpiresAt?: number | string;
   verificationNote?: string;
   verificationStatus?: string;
@@ -83,12 +93,15 @@ type VerifyPageCustom = {
   closeChsiSheet: () => void;
   closePrefsSheet: () => void;
   executeClearCache: () => Promise<void>;
+  goBrowseHall: () => void;
+  goCardEdit: () => void;
   goGuide: () => void;
   goIdentity: () => void;
   goOwnerBack: () => void;
   goProfile: () => void;
   loadProfile: () => Promise<void>;
   noop: () => void;
+  onCommunityInput: (event: WechatMiniprogram.Input) => void;
   onFieldInput: (
     event: WechatMiniprogram.CustomEvent<
       { value: string },
@@ -116,6 +129,13 @@ type VerifyPageCustom = {
       Record<string, never>,
       Record<string, never>,
       { value?: number | string }
+    >,
+  ) => void;
+  selectPersona: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { code?: string }
     >,
   ) => void;
   selectRadius: (
@@ -163,6 +183,9 @@ type VerifyPageData = {
   menu: MenuItem[];
   onboardingAgreed: boolean;
   onboardingMode: boolean;
+  personaInput: SitterPersonaCode;
+  personaLabel: string;
+  personaOptions: SitterPersonaOption[];
   radiusInput: number;
   radiusOptions: number[];
   realNameInput: string;
@@ -171,6 +194,7 @@ type VerifyPageData = {
   reviewNote: string;
   savingPrefs: boolean;
   schoolInput: string;
+  serviceCommunityInput: string;
   showChsiSheet: boolean;
   showPrefsSheet: boolean;
   skyline: SkylineShellState;
@@ -204,6 +228,12 @@ const dateText = (value?: null | number | string): string => {
 
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
+
+const isPersonaCode = (value: unknown): value is SitterPersonaCode =>
+  value === "HOMEMAKER" ||
+  value === "NEIGHBOR" ||
+  value === "PRO_SITTER" ||
+  value === "STUDENT";
 
 const isVerifyField = (value: unknown): value is VerifyField =>
   value === "chsiCodeInput" ||
@@ -322,6 +352,9 @@ Page<VerifyPageData, VerifyPageCustom>({
     menu: MENU,
     onboardingAgreed: false,
     onboardingMode: false,
+    personaInput: "NEIGHBOR",
+    personaLabel: "同小区邻居",
+    personaOptions: SITTER_PERSONA_OPTIONS,
     radiusInput: 5,
     radiusOptions: RADIUS_OPTIONS,
     realNameInput: "",
@@ -330,6 +363,7 @@ Page<VerifyPageData, VerifyPageCustom>({
     reviewNote: "",
     savingPrefs: false,
     schoolInput: "",
+    serviceCommunityInput: "",
     showChsiSheet: false,
     showPrefsSheet: false,
     skyline: createSkylineShellDefaults(),
@@ -355,6 +389,16 @@ Page<VerifyPageData, VerifyPageCustom>({
     } catch (error) {
       void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     }
+  },
+
+  goBrowseHall() {
+    tapFeedback();
+    void wx.reLaunch({ url: "/pages/student/hall/index" });
+  },
+
+  goCardEdit() {
+    tapFeedback();
+    void wx.navigateTo({ url: "/pages/student/card-edit/index" });
   },
 
   goGuide() {
@@ -444,9 +488,18 @@ Page<VerifyPageData, VerifyPageCustom>({
           return item;
         }),
         onboardingMode: student.isSitter === false,
+        personaInput: isPersonaCode(student.sitterPersona)
+          ? student.sitterPersona
+          : student.verified
+            ? "STUDENT"
+            : "NEIGHBOR",
+        personaLabel: formatPersonaLabel(
+          student.sitterPersona || (student.verified ? "STUDENT" : "NEIGHBOR"),
+        ),
         radiusInput: radiusKm,
         reviewNote: student.verificationNote || "",
         schoolInput: student.school || "",
+        serviceCommunityInput: student.serviceCommunity || "",
         student: { ...student, avatar: mediaUrl(student.avatar) },
       });
     } catch (error) {
@@ -457,6 +510,10 @@ Page<VerifyPageData, VerifyPageCustom>({
   },
 
   noop() {},
+
+  onCommunityInput(event) {
+    this.setData({ serviceCommunityInput: event.detail.value });
+  },
 
   onFieldInput(event) {
     const field = event.currentTarget.dataset.field;
@@ -536,6 +593,13 @@ Page<VerifyPageData, VerifyPageCustom>({
     }
   },
 
+  onShareAppMessage() {
+    return {
+      path: "/pages/student/verify/index?entry=recruit",
+      title: "同小区上门喂猫/遛狗招募 · 免费报告卡工具 + 早鸟 0 佣金",
+    };
+  },
+
   onShow() {
     void this.loadProfile();
     void syncSubscribeTemplates();
@@ -602,7 +666,9 @@ Page<VerifyPageData, VerifyPageCustom>({
             acceptedCategories,
             intro: this.data.introInput.trim(),
             maxDogWeightKg: this.data.maxDogWeightInput,
+            serviceCommunity: this.data.serviceCommunityInput.trim(),
             serviceRadiusKm: this.data.radiusInput,
+            sitterPersona: this.data.personaInput,
           },
           method: "POST",
         },
@@ -610,9 +676,9 @@ Page<VerifyPageData, VerifyPageCustom>({
       getApp<AppInstance>().setProfile(registered.profile);
       void wx.showToast({
         icon: "success",
-        title: "入驻成功，欢迎加入宠护师端",
+        title: "入驻成功，欢迎进入工作台",
       });
-      void wx.reLaunch({ url: "/pages/student/hall/index" });
+      void wx.reLaunch({ url: "/pages/student/workbench/index" });
     } catch (error) {
       void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     } finally {
@@ -706,6 +772,18 @@ Page<VerifyPageData, VerifyPageCustom>({
 
     if (DOG_WEIGHT_OPTIONS.includes(value)) {
       this.setData({ maxDogWeightInput: value });
+    }
+  },
+
+  selectPersona(event) {
+    const code = event.currentTarget.dataset.code;
+
+    if (isPersonaCode(code)) {
+      tapFeedback();
+      this.setData({
+        personaInput: code,
+        personaLabel: formatPersonaLabel(code),
+      });
     }
   },
 

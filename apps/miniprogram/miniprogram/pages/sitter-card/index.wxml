@@ -1,0 +1,173 @@
+<view class="skyline-page {{skyline.viewportClass}}">
+    <pet-backdrop variant="soft" />
+    <nav-bar title="宠护师公开名片" back />
+
+    <scroll-view class="skyline-scroll" type="list" scroll-y>
+        <view
+            class="page {{!loading && card ? 'page-with-bar' : 'page-no-tab'}} sitter-card-page"
+            style="{{skyline.pagePaddingStyle}}"
+        >
+            <view wx:if="{{loading}}" class="skeleton-stack">
+                <view class="skeleton-card skeleton-row">
+                    <view class="skeleton-avatar"></view>
+                    <view class="grow">
+                        <view class="skeleton-line skeleton-line-lg"></view>
+                        <view class="skeleton-line skeleton-line-md"></view>
+                    </view>
+                </view>
+            </view>
+
+            <view wx:elif="{{error}}" class="card state-card">
+                <view class="state-icon-box state-icon-box-danger">
+                    <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+                </view>
+                <view class="state-title">名片暂时无法查看</view>
+                <view class="state-desc">{{error}}</view>
+            </view>
+
+            <block wx:elif="{{card}}">
+                <!-- 名片核心身份与信任背书 -->
+                <view class="card sc-hero">
+                    <view class="row sc-head">
+                        <image wx:if="{{card.avatar}}" class="sc-avatar" src="{{card.avatar}}" mode="aspectFill" />
+                        <view wx:else class="sc-avatar sc-avatar-fallback">{{initial}}</view>
+                        <view class="grow sc-head-info">
+                            <view class="row sc-name-row">
+                                <text class="sc-name">{{card.name}}</text>
+                                <view class="sc-persona-pill">{{card.personaLabel}}</view>
+                            </view>
+                            <view class="row sc-badges">
+                                <view wx:if="{{card.verified}}" class="verified">18+ 实名核验</view>
+                                <view wx:if="{{card.studentVerified}}" class="badge-chip">高校学籍徽章</view>
+                                <view wx:if="{{card.earlyBird}}" class="badge-chip badge-chip-warm">早鸟0佣</view>
+                            </view>
+                            <view class="tiny muted sc-loc">
+                                📍 {{card.serviceCommunity || card.school || '周边邻里上门'}} · 服务半径 {{card.serviceRadiusKm}}km
+                            </view>
+                        </view>
+                    </view>
+
+                    <view class="sc-metrics">
+                        <view class="sc-metric-cell">
+                            <text class="sc-metric-val sc-metric-gold tabular">★ {{ratingText}}</text>
+                            <text class="tiny tertiary">平台口碑</text>
+                        </view>
+                        <view class="sc-metric-cell">
+                            <text class="sc-metric-val tabular">{{card.doneCount}} 单</text>
+                            <text class="tiny tertiary">累计完单</text>
+                        </view>
+                        <view class="sc-metric-cell">
+                            <text class="sc-metric-val tabular">≤ {{card.maxDogWeightKg}}kg</text>
+                            <text class="tiny tertiary">可遛犬重</text>
+                        </view>
+                    </view>
+                </view>
+
+                <!-- 30 秒真人视频自我介绍 -->
+                <view wx:if="{{card.introVideoUrl}}" class="card sc-section">
+                    <view class="between sc-section-head">
+                        <text class="small bold">30 秒真人视频自我介绍</text>
+                        <view class="tiny sc-video-tag">{{card.introVideoDurationSec || 15}} 秒 · 本人实拍</view>
+                    </view>
+                    <video
+                        class="sc-video"
+                        src="{{card.introVideoUrl}}"
+                        object-fit="cover"
+                        show-center-play-btn
+                    ></video>
+                </view>
+
+                <!-- 透明价目表 -->
+                <view class="card sc-section">
+                    <view class="between sc-section-head">
+                        <text class="small bold">透明上门价目表</text>
+                        <text class="tiny tertiary">预约时可按需沟通</text>
+                    </view>
+                    <view class="sc-rate-grid">
+                        <view class="sc-rate-box sc-rate-warm">
+                            <text class="tiny muted">上门喂养基础价</text>
+                            <text class="sc-rate-price sc-price-warm tabular">¥{{feedText}}</text>
+                            <text class="tiny tertiary">添粮换水铲屎+实拍报告</text>
+                        </view>
+                        <view class="sc-rate-box sc-rate-warm">
+                            <text class="tiny muted">上门遛狗基础价</text>
+                            <text class="sc-rate-price sc-price-warm tabular">¥{{walkText}}</text>
+                            <text class="tiny tertiary">牵绳遛弯+饮水排便清理</text>
+                        </view>
+                        <view class="sc-rate-box">
+                            <text class="tiny muted">多宠加价</text>
+                            <text class="sc-rate-price sc-price-sage tabular">+¥{{extraPetText}}/只</text>
+                            <text class="tiny tertiary">同户多只毛孩子更省心</text>
+                        </view>
+                        <view class="sc-rate-box">
+                            <text class="tiny muted">法定节假日</text>
+                            <text class="sc-rate-price sc-price-sage tabular">¥{{holidayText}}</text>
+                            <text class="tiny tertiary">春节/五一/国庆建议早约</text>
+                        </view>
+                    </view>
+                </view>
+
+                <!-- 特色标签与个人简介 -->
+                <view class="card sc-section">
+                    <view class="small bold sc-bio-title">个人特点与养宠经历</view>
+                    <view wx:if="{{card.sitterTags.length}}" class="sc-tags">
+                        <view class="badge-chip" wx:for="{{card.sitterTags}}" wx:key="*this">{{item}}</view>
+                    </view>
+                    <view class="small muted sc-intro">
+                        {{card.intro || '同小区常住爱宠人，耐心细致，每次上门都会发带时间水印的照护报告与关门反锁确认。'}}
+                    </view>
+                </view>
+
+                <!-- 近期公开上门照护报告 -->
+                <view wx:if="{{card.recentReports.length}}" class="card sc-section">
+                    <view class="between sc-section-head">
+                        <text class="small bold">近期上门报告样例</text>
+                        <text class="tiny tertiary">点开查看详情</text>
+                    </view>
+                    <view class="sc-report-list">
+                        <view
+                            wx:for="{{card.recentReports}}"
+                            wx:key="id"
+                            class="sc-report-row"
+                            hover-class="row-hover"
+                            data-code="{{item.shareCode}}"
+                            bindtap="openReport"
+                        >
+                            <image wx:if="{{item.coverUrl}}" class="sc-rep-thumb" src="{{item.coverUrl}}" mode="aspectFill" />
+                            <view wx:else class="sc-rep-thumb sc-rep-thumb-empty">
+                                <image class="sc-rep-svg" src="/assets/icons/paw-sage.svg" mode="aspectFit" />
+                            </view>
+                            <view class="grow">
+                                <view class="small bold">{{item.petName}} · 已打卡 {{item.checkCount}} 项</view>
+                                <view class="tiny muted">{{item.visitDate}} · {{item.durationMinutes}} 分钟{{item.communityLabel ? (' · ' + item.communityLabel) : ''}}</view>
+                            </view>
+                            <text class="tiny sc-rep-arrow">看报告 ›</text>
+                        </view>
+                    </view>
+                </view>
+
+                <!-- 平台下单保障说明 -->
+                <view class="card-cream sc-section sc-protect">
+                    <view class="row sc-protect-head">
+                        <image class="sc-shield" src="/assets/icons/shield.svg" mode="aspectFit" />
+                        <text class="small bold">在小程序直接预约，更省心更有保障</text>
+                    </view>
+                    <view class="tiny muted sc-protect-desc">{{card.protectionNotice}}</view>
+                </view>
+            </block>
+        </view>
+    </scroll-view>
+
+    <view wx:if="{{!loading && card}}" class="skyline-bottom-bar" style="{{skyline.bottomBarPaddingStyle}}">
+        <view class="skyline-bottom-bar-inner">
+            <button class="btn-ghost sc-bar-share" hover-class="button-hover" open-type="share">分享名片</button>
+            <button
+                class="btn-primary sc-bar-book"
+                hover-class="button-hover"
+                loading="{{booking}}"
+                disabled="{{booking}}"
+                bindtap="bookDirect"
+            >找 TA 直接预约</button>
+        </view>
+    </view>
+</view>

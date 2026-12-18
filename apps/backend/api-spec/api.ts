@@ -99,6 +99,11 @@ export type PublicApiType = {
             | "LEAD_UPDATED"
             | "LEGAL_DOCUMENT_UPDATED"
             | "ORDER_CANCELLED_BY_ADMIN"
+            | "PET_PLACE_CREATED"
+            | "PET_PLACE_DELETED"
+            | "PET_PLACE_UPDATED"
+            | "PET_PLACES_AMAP_SYNCED"
+            | "PET_PLACES_OPEN_DATA_IMPORTED"
             | "REFUND_APPROVED"
             | "REFUND_COMPLETED"
             | "REFUND_FAILED"
@@ -149,6 +154,11 @@ export type PublicApiType = {
               | "LEAD_UPDATED"
               | "LEGAL_DOCUMENT_UPDATED"
               | "ORDER_CANCELLED_BY_ADMIN"
+              | "PET_PLACE_CREATED"
+              | "PET_PLACE_DELETED"
+              | "PET_PLACE_UPDATED"
+              | "PET_PLACES_AMAP_SYNCED"
+              | "PET_PLACES_OPEN_DATA_IMPORTED"
               | "REFUND_APPROVED"
               | "REFUND_COMPLETED"
               | "REFUND_FAILED"
@@ -1804,6 +1814,304 @@ export type PublicApiType = {
       >;
     };
   };
+  petPlaces: {
+    admin: {
+      createPlace: FunctionReference<
+        "mutation",
+        "public",
+        {
+          acceptsLargeDog?: boolean;
+          address: string;
+          businessArea?: string;
+          catFriendly?: boolean;
+          category: "GROOMING" | "PARK" | "VET";
+          costText?: string;
+          district: string;
+          dogPolicy:
+            "FORBIDDEN" | "FRIENDLY" | "LEASH_ONLY" | "OUTER_ONLY" | "UNKNOWN";
+          hasOffLeashArea?: boolean;
+          hasSelfWash?: boolean;
+          hasWasteBag?: boolean;
+          latitude: number | null;
+          longitude: number | null;
+          name: string;
+          openTime?: string;
+          operatorNote?: string;
+          parkingNote?: string;
+          partnerStatus?: "CONTACTED" | "NONE" | "PARTNERED" | "TARGET";
+          phone?: string;
+        },
+        {
+          _creationTime: number;
+          _id: Id<"petPlaces">;
+          acceptsLargeDog: boolean;
+          adcode: string;
+          address: string;
+          amapPoiId?: string;
+          amapTypeCode: string;
+          businessArea: string;
+          catFriendly: boolean;
+          category: "GROOMING" | "PARK" | "VET";
+          city: string;
+          costText: string;
+          district: string;
+          dogPolicy:
+            "FORBIDDEN" | "FRIENDLY" | "LEASH_ONLY" | "OUTER_ONLY" | "UNKNOWN";
+          geohash4?: string;
+          geohash5?: string;
+          hasOffLeashArea: boolean;
+          hasSelfWash: boolean;
+          hasWasteBag: boolean;
+          latitude: number | null;
+          longitude: number | null;
+          name: string;
+          nameKey: string;
+          openDataAuthority: string;
+          openDataParkLevel: string;
+          openTime: string;
+          operatorNote: string;
+          parkingNote: string;
+          partnerStatus: "CONTACTED" | "NONE" | "PARTNERED" | "TARGET";
+          phone: string;
+          rating: number | null;
+          source: "AMAP" | "BEIJING_OPEN_DATA" | "MANUAL";
+          sources: Array<"AMAP" | "BEIJING_OPEN_DATA" | "MANUAL">;
+          syncedAt: number;
+          updatedAt: number;
+          verifiedAt: number | null;
+        }
+      >;
+      deletePlace: FunctionReference<
+        "mutation",
+        "public",
+        { id: Id<"petPlaces"> },
+        { deleted: true; name: string }
+      >;
+      getStats: FunctionReference<
+        "query",
+        "public",
+        Record<string, never>,
+        {
+          amapConfigured: boolean;
+          byDistrict: Array<{
+            count: number;
+            district: string;
+            groomingCount: number;
+            parkCount: number;
+          }>;
+          contactedOrPartneredCount: number;
+          dogFriendlyCount: number;
+          forbiddenCount: number;
+          geocodedCount: number;
+          groomingCount: number;
+          openDataCount: number;
+          parkCount: number;
+          totalCount: number;
+          unverifiedCount: number;
+          vetCount: number;
+        }
+      >;
+      importOpenData: FunctionReference<
+        "action",
+        "public",
+        {
+          defaultCategory?: "GROOMING" | "PARK" | "VET";
+          geocodeMissing?: boolean;
+          rawText: string;
+        },
+        {
+          created: number;
+          geocoded: number;
+          parsed: number;
+          skipped: number;
+          updated: number;
+        }
+      >;
+      list: FunctionReference<
+        "query",
+        "public",
+        {
+          category?: "GROOMING" | "PARK" | "VET";
+          district?: string;
+          dogPolicy?:
+            "FORBIDDEN" | "FRIENDLY" | "LEASH_ONLY" | "OUTER_ONLY" | "UNKNOWN";
+          paginationOpts: {
+            cursor: string | null;
+            endCursor?: string | null;
+            id?: number;
+            maximumBytesRead?: number;
+            maximumRowsRead?: number;
+            numItems: number;
+          };
+          partnerStatus?: "CONTACTED" | "NONE" | "PARTNERED" | "TARGET";
+          search?: string;
+          source?: "AMAP" | "BEIJING_OPEN_DATA" | "MANUAL";
+        },
+        {
+          continueCursor: string;
+          isDone: boolean;
+          page: Array<{
+            _creationTime: number;
+            _id: Id<"petPlaces">;
+            acceptsLargeDog: boolean;
+            adcode: string;
+            address: string;
+            amapPoiId?: string;
+            amapTypeCode: string;
+            businessArea: string;
+            catFriendly: boolean;
+            category: "GROOMING" | "PARK" | "VET";
+            city: string;
+            costText: string;
+            district: string;
+            dogPolicy:
+              | "FORBIDDEN"
+              | "FRIENDLY"
+              | "LEASH_ONLY"
+              | "OUTER_ONLY"
+              | "UNKNOWN";
+            geohash4?: string;
+            geohash5?: string;
+            hasOffLeashArea: boolean;
+            hasSelfWash: boolean;
+            hasWasteBag: boolean;
+            latitude: number | null;
+            longitude: number | null;
+            name: string;
+            nameKey: string;
+            openDataAuthority: string;
+            openDataParkLevel: string;
+            openTime: string;
+            operatorNote: string;
+            parkingNote: string;
+            partnerStatus: "CONTACTED" | "NONE" | "PARTNERED" | "TARGET";
+            phone: string;
+            rating: number | null;
+            source: "AMAP" | "BEIJING_OPEN_DATA" | "MANUAL";
+            sources: Array<"AMAP" | "BEIJING_OPEN_DATA" | "MANUAL">;
+            syncedAt: number;
+            updatedAt: number;
+            verifiedAt: number | null;
+          }>;
+          pageStatus?: "SplitRecommended" | "SplitRequired" | null;
+          splitCursor?: string | null;
+        }
+      >;
+      listMapPoints: FunctionReference<
+        "query",
+        "public",
+        {
+          category?: "GROOMING" | "PARK" | "VET";
+          district?: string;
+          dogPolicy?:
+            "FORBIDDEN" | "FRIENDLY" | "LEASH_ONLY" | "OUTER_ONLY" | "UNKNOWN";
+          partnerStatus?: "CONTACTED" | "NONE" | "PARTNERED" | "TARGET";
+          search?: string;
+          source?: "AMAP" | "BEIJING_OPEN_DATA" | "MANUAL";
+        },
+        Array<{
+          _id: Id<"petPlaces">;
+          address: string;
+          businessArea: string;
+          catFriendly: boolean;
+          category: "GROOMING" | "PARK" | "VET";
+          district: string;
+          dogPolicy:
+            "FORBIDDEN" | "FRIENDLY" | "LEASH_ONLY" | "OUTER_ONLY" | "UNKNOWN";
+          hasOffLeashArea: boolean;
+          hasSelfWash: boolean;
+          latitude: number;
+          longitude: number;
+          name: string;
+          openTime: string;
+          partnerStatus: "CONTACTED" | "NONE" | "PARTNERED" | "TARGET";
+          phone: string;
+          rating: number | null;
+          sources: Array<"AMAP" | "BEIJING_OPEN_DATA" | "MANUAL">;
+        }>
+      >;
+      syncFromAmap: FunctionReference<
+        "action",
+        "public",
+        {
+          category: "ALL" | "GROOMING" | "PARK" | "VET";
+          districtAdcode: string;
+          maxPages?: number;
+        },
+        {
+          created: number;
+          district: string;
+          fetched: number;
+          requestsMade: number;
+          skipped: number;
+          updated: number;
+        }
+      >;
+      updatePlace: FunctionReference<
+        "mutation",
+        "public",
+        {
+          acceptsLargeDog?: boolean;
+          address?: string;
+          businessArea?: string;
+          catFriendly?: boolean;
+          costText?: string;
+          dogPolicy?:
+            "FORBIDDEN" | "FRIENDLY" | "LEASH_ONLY" | "OUTER_ONLY" | "UNKNOWN";
+          hasOffLeashArea?: boolean;
+          hasSelfWash?: boolean;
+          hasWasteBag?: boolean;
+          id: Id<"petPlaces">;
+          latitude?: number | null;
+          longitude?: number | null;
+          openTime?: string;
+          operatorNote?: string;
+          parkingNote?: string;
+          partnerStatus?: "CONTACTED" | "NONE" | "PARTNERED" | "TARGET";
+          phone?: string;
+        },
+        {
+          _creationTime: number;
+          _id: Id<"petPlaces">;
+          acceptsLargeDog: boolean;
+          adcode: string;
+          address: string;
+          amapPoiId?: string;
+          amapTypeCode: string;
+          businessArea: string;
+          catFriendly: boolean;
+          category: "GROOMING" | "PARK" | "VET";
+          city: string;
+          costText: string;
+          district: string;
+          dogPolicy:
+            "FORBIDDEN" | "FRIENDLY" | "LEASH_ONLY" | "OUTER_ONLY" | "UNKNOWN";
+          geohash4?: string;
+          geohash5?: string;
+          hasOffLeashArea: boolean;
+          hasSelfWash: boolean;
+          hasWasteBag: boolean;
+          latitude: number | null;
+          longitude: number | null;
+          name: string;
+          nameKey: string;
+          openDataAuthority: string;
+          openDataParkLevel: string;
+          openTime: string;
+          operatorNote: string;
+          parkingNote: string;
+          partnerStatus: "CONTACTED" | "NONE" | "PARTNERED" | "TARGET";
+          phone: string;
+          rating: number | null;
+          source: "AMAP" | "BEIJING_OPEN_DATA" | "MANUAL";
+          sources: Array<"AMAP" | "BEIJING_OPEN_DATA" | "MANUAL">;
+          syncedAt: number;
+          updatedAt: number;
+          verifiedAt: number | null;
+        }
+      >;
+    };
+  };
   siteSelection: {
     admin: {
       getAmapSyncStatus: FunctionReference<
@@ -2008,7 +2316,11 @@ export type PublicApiType = {
           earlyBird: boolean;
           earlyBirdQuota: number;
           earlyBirdUsed: number;
+          extraPetPriceFen?: number;
+          feedBasePriceFen?: number;
+          holidayPriceFen?: number;
           intro: string;
+          introVideoDurationSec?: number;
           isSitter?: boolean;
           locationUpdatedAt: number | null;
           maxDogWeightKg: number;
@@ -2019,14 +2331,18 @@ export type PublicApiType = {
           rating: number;
           resolvedAvatarUrl: string | null;
           school: string;
+          serviceCommunity?: string;
           serviceRadiusKm: number;
           sitterLocationActive?: boolean;
+          sitterPersona?: "HOMEMAKER" | "NEIGHBOR" | "PRO_SITTER" | "STUDENT";
           sitterRegisteredAt?: number;
+          sitterTags?: Array<string>;
           studentStatus:
             "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
           studentVerified: boolean;
           updatedAt: number;
           verificationExpiresAt: number | null;
+          walkBasePriceFen?: number;
         } | null
       >;
       list: FunctionReference<
@@ -2060,7 +2376,11 @@ export type PublicApiType = {
             earlyBird: boolean;
             earlyBirdQuota: number;
             earlyBirdUsed: number;
+            extraPetPriceFen?: number;
+            feedBasePriceFen?: number;
+            holidayPriceFen?: number;
             intro: string;
+            introVideoDurationSec?: number;
             isSitter?: boolean;
             locationUpdatedAt: number | null;
             maxDogWeightKg: number;
@@ -2071,14 +2391,18 @@ export type PublicApiType = {
             rating: number;
             resolvedAvatarUrl: string | null;
             school: string;
+            serviceCommunity?: string;
             serviceRadiusKm: number;
             sitterLocationActive?: boolean;
+            sitterPersona?: "HOMEMAKER" | "NEIGHBOR" | "PRO_SITTER" | "STUDENT";
             sitterRegisteredAt?: number;
+            sitterTags?: Array<string>;
             studentStatus:
               "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
             studentVerified: boolean;
             updatedAt: number;
             verificationExpiresAt: number | null;
+            walkBasePriceFen?: number;
           }>;
           pageStatus?: "SplitRecommended" | "SplitRequired" | null;
           splitCursor?: string | null;
@@ -2101,7 +2425,11 @@ export type PublicApiType = {
           earlyBird: boolean;
           earlyBirdQuota: number;
           earlyBirdUsed: number;
+          extraPetPriceFen?: number;
+          feedBasePriceFen?: number;
+          holidayPriceFen?: number;
           intro: string;
+          introVideoDurationSec?: number;
           isSitter?: boolean;
           locationUpdatedAt: number | null;
           maxDogWeightKg: number;
@@ -2112,14 +2440,18 @@ export type PublicApiType = {
           rating: number;
           resolvedAvatarUrl: string | null;
           school: string;
+          serviceCommunity?: string;
           serviceRadiusKm: number;
           sitterLocationActive?: boolean;
+          sitterPersona?: "HOMEMAKER" | "NEIGHBOR" | "PRO_SITTER" | "STUDENT";
           sitterRegisteredAt?: number;
+          sitterTags?: Array<string>;
           studentStatus:
             "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
           studentVerified: boolean;
           updatedAt: number;
           verificationExpiresAt: number | null;
+          walkBasePriceFen?: number;
         }
       >;
       updateRole: FunctionReference<
@@ -2139,7 +2471,11 @@ export type PublicApiType = {
           earlyBird: boolean;
           earlyBirdQuota: number;
           earlyBirdUsed: number;
+          extraPetPriceFen?: number;
+          feedBasePriceFen?: number;
+          holidayPriceFen?: number;
           intro: string;
+          introVideoDurationSec?: number;
           isSitter?: boolean;
           locationUpdatedAt: number | null;
           maxDogWeightKg: number;
@@ -2150,14 +2486,18 @@ export type PublicApiType = {
           rating: number;
           resolvedAvatarUrl: string | null;
           school: string;
+          serviceCommunity?: string;
           serviceRadiusKm: number;
           sitterLocationActive?: boolean;
+          sitterPersona?: "HOMEMAKER" | "NEIGHBOR" | "PRO_SITTER" | "STUDENT";
           sitterRegisteredAt?: number;
+          sitterTags?: Array<string>;
           studentStatus:
             "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
           studentVerified: boolean;
           updatedAt: number;
           verificationExpiresAt: number | null;
+          walkBasePriceFen?: number;
         }
       >;
       updateStatus: FunctionReference<
@@ -2177,7 +2517,11 @@ export type PublicApiType = {
           earlyBird: boolean;
           earlyBirdQuota: number;
           earlyBirdUsed: number;
+          extraPetPriceFen?: number;
+          feedBasePriceFen?: number;
+          holidayPriceFen?: number;
           intro: string;
+          introVideoDurationSec?: number;
           isSitter?: boolean;
           locationUpdatedAt: number | null;
           maxDogWeightKg: number;
@@ -2188,14 +2532,18 @@ export type PublicApiType = {
           rating: number;
           resolvedAvatarUrl: string | null;
           school: string;
+          serviceCommunity?: string;
           serviceRadiusKm: number;
           sitterLocationActive?: boolean;
+          sitterPersona?: "HOMEMAKER" | "NEIGHBOR" | "PRO_SITTER" | "STUDENT";
           sitterRegisteredAt?: number;
+          sitterTags?: Array<string>;
           studentStatus:
             "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
           studentVerified: boolean;
           updatedAt: number;
           verificationExpiresAt: number | null;
+          walkBasePriceFen?: number;
         }
       >;
     };

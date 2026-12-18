@@ -372,14 +372,15 @@ Page<StudentTaskPageData, StudentTaskPageCustom>({
     if (!this.data.identityVerified) {
       wx.showModal({
         confirmColor: getModalConfirmColor("sage"),
-        confirmText: "去认证",
-        content: "报价前需要核验真实身份。实名资料审核通过后即可报价。",
+        confirmText: "去实名并接单",
+        content:
+          "实名不是为了管你：① 信用背书拿高价，业主才敢放心开密码锁；② 平台协议与履约留痕兜底，避免丢物或宠物异常纠纷背锅。1 分钟提交即可接单。",
         success: (result) => {
           if (result.confirm) {
             this.goIdentity();
           }
         },
-        title: "请先完成实名认证",
+        title: "接单前最后一步：18+ 实名核验",
       });
       return;
     }

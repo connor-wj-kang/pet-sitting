@@ -13,5 +13,20 @@ describe("workspace api spec", () => {
     expect(getFunctionName(api.leads.admin.remove)).toBe("leads/admin:remove");
     expect(getFunctionName(api.leads.admin.stats)).toBe("leads/admin:stats");
     expect(getFunctionName(api.leads.admin.update)).toBe("leads/admin:update");
+    expect(getFunctionName(api.petPlaces.admin.getStats)).toBe(
+      "petPlaces/admin:getStats",
+    );
+    expect(getFunctionName(api.petPlaces.admin.list)).toBe(
+      "petPlaces/admin:list",
+    );
+    expect(getFunctionName(api.petPlaces.admin.listMapPoints)).toBe(
+      "petPlaces/admin:listMapPoints",
+    );
+    expect(getFunctionName(api.petPlaces.admin.syncFromAmap)).toBe(
+      "petPlaces/admin:syncFromAmap",
+    );
+    expect(getFunctionName(api.petPlaces.admin.importOpenData)).toBe(
+      "petPlaces/admin:importOpenData",
+    );
   });
 });

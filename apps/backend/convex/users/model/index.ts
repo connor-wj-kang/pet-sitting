@@ -48,6 +48,8 @@ export {
   getUserOrThrow,
   hydrateAdminUser,
   isStudentVerificationActive,
+  normalizeOptionalCommunity,
+  normalizeOptionalSitterPersona,
   registerSitterTx,
   resolveEffectiveIsSitter,
   resolveEffectivePrimaryRole,

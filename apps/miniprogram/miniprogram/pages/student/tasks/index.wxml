@@ -1,5 +1,5 @@
 <view class="skyline-page {{skyline.viewportClass}}">
-    <nav-bar title="我的任务" />
+    <nav-bar title="平台接单记录" back />
 
     <scroll-view
         class="skyline-scroll"
@@ -102,5 +102,5 @@
         </view>
     </scroll-view>
 
-    <tab-bar role="student" active="tasks" />
+    <tab-bar role="student" active="workbench" />
 </view>

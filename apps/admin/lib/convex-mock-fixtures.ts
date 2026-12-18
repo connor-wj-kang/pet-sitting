@@ -37,6 +37,13 @@ type OrderDetail = NonNullable<
 type OrderItem = FunctionReturnType<
   typeof api.orders.admin.listOrders
 >["page"][number];
+type PetPlaceItem = FunctionReturnType<
+  typeof api.petPlaces.admin.list
+>["page"][number];
+type PetPlaceMapPoint = FunctionReturnType<
+  typeof api.petPlaces.admin.listMapPoints
+>[number];
+type PetPlacesStats = FunctionReturnType<typeof api.petPlaces.admin.getStats>;
 type RefundItem = FunctionReturnType<
   typeof api.orders.admin.listRefunds
 >["page"][number];
@@ -562,6 +569,199 @@ const normalizePhone = (raw: string): string => {
   return raw.trim().replaceAll(/\D/g, "");
 };
 
+const createInitialPetPlaces = (): PetPlaceItem[] => [
+  {
+    _creationTime: BASE_TIMESTAMP - 2 * DAY_MS,
+    _id: "pet_place_mock_01" as PetPlaceItem["_id"],
+    acceptsLargeDog: true,
+    adcode: "110108",
+    address: "海淀区西北旺镇唐家岭路",
+    amapPoiId: "B000A83C36",
+    amapTypeCode: "110101",
+    businessArea: "西北旺",
+    category: "PARK",
+    catFriendly: false,
+    city: "北京市",
+    costText: "免费",
+    district: "海淀区",
+    dogPolicy: "LEASH_ONLY",
+    geohash4: "wx4g",
+    geohash5: "wx4g3",
+    hasOffLeashArea: true,
+    hasSelfWash: false,
+    hasWasteBag: true,
+    latitude: 40.0685,
+    longitude: 116.2698,
+    name: "中关村森林公园",
+    nameKey: "海淀区::中关村森林公园",
+    openDataAuthority: "海淀区园林绿化局",
+    openDataParkLevel: "郊野公园",
+    openTime: "06:00-21:00",
+    operatorNote: "东门步道牵绳遛狗友好，周末早间狗友活跃。",
+    parkingNote: "南门地面停车场每小时 6 元",
+    partnerStatus: "TARGET",
+    phone: "010-62881234",
+    rating: 4.7,
+    source: "AMAP",
+    sources: ["AMAP", "BEIJING_OPEN_DATA"],
+    syncedAt: BASE_TIMESTAMP - HOUR_MS,
+    updatedAt: BASE_TIMESTAMP - HOUR_MS,
+    verifiedAt: BASE_TIMESTAMP - HOUR_MS,
+  },
+  {
+    _creationTime: BASE_TIMESTAMP - 3 * DAY_MS,
+    _id: "pet_place_mock_02" as PetPlaceItem["_id"],
+    acceptsLargeDog: true,
+    adcode: "110108",
+    address: "海淀区永丰路 88 号底商",
+    amapPoiId: "B0FFG7721A",
+    amapTypeCode: "070000",
+    businessArea: "永丰",
+    category: "GROOMING",
+    catFriendly: true,
+    city: "北京市",
+    costText: "98",
+    district: "海淀区",
+    dogPolicy: "FRIENDLY",
+    geohash4: "wx4g",
+    geohash5: "wx4g2",
+    hasOffLeashArea: false,
+    hasSelfWash: true,
+    hasWasteBag: false,
+    latitude: 40.0721,
+    longitude: 116.2564,
+    name: "永丰爪爪猫狗洗护自助洗馆",
+    nameKey: "海淀区::永丰爪爪猫狗洗护自助洗馆",
+    openDataAuthority: "",
+    openDataParkLevel: "",
+    openTime: "09:30-21:00",
+    operatorNote: "提供独立猫咪洗护间与 24h 自助洗，老板已同意置换桌牌物料。",
+    parkingNote: "门口商业临停车位",
+    partnerStatus: "PARTNERED",
+    phone: "010-82401111",
+    rating: 4.9,
+    source: "AMAP",
+    sources: ["AMAP"],
+    syncedAt: BASE_TIMESTAMP - 2 * HOUR_MS,
+    updatedAt: BASE_TIMESTAMP - 2 * HOUR_MS,
+    verifiedAt: BASE_TIMESTAMP - 2 * HOUR_MS,
+  },
+  {
+    _creationTime: BASE_TIMESTAMP - 4 * DAY_MS,
+    _id: "pet_place_mock_03" as PetPlaceItem["_id"],
+    acceptsLargeDog: false,
+    adcode: "110108",
+    address: "海淀区新建宫门路 19 号",
+    amapPoiId: "B000A7BD6C",
+    amapTypeCode: "110101",
+    businessArea: "中关村",
+    category: "PARK",
+    catFriendly: false,
+    city: "北京市",
+    costText: "30",
+    district: "海淀区",
+    dogPolicy: "FORBIDDEN",
+    geohash4: "wx4e",
+    geohash5: "wx4eq",
+    hasOffLeashArea: false,
+    hasSelfWash: false,
+    hasWasteBag: false,
+    latitude: 39.9999,
+    longitude: 116.2755,
+    name: "颐和园",
+    nameKey: "海淀区::颐和园",
+    openDataAuthority: "北京市公园管理中心",
+    openDataParkLevel: "历史名园",
+    openTime: "06:30-19:00",
+    operatorNote: "市属历史名园禁止携宠入内。",
+    parkingNote: "北宫门停车场",
+    partnerStatus: "NONE",
+    phone: "010-62881144",
+    rating: 4.9,
+    source: "BEIJING_OPEN_DATA",
+    sources: ["AMAP", "BEIJING_OPEN_DATA"],
+    syncedAt: BASE_TIMESTAMP - 5 * HOUR_MS,
+    updatedAt: BASE_TIMESTAMP - 5 * HOUR_MS,
+    verifiedAt: BASE_TIMESTAMP - 5 * HOUR_MS,
+  },
+  {
+    _creationTime: BASE_TIMESTAMP - 5 * DAY_MS,
+    _id: "pet_place_mock_04" as PetPlaceItem["_id"],
+    acceptsLargeDog: true,
+    adcode: "110105",
+    address: "朝阳区将台地区东八间房村",
+    amapPoiId: "B000A85B02",
+    amapTypeCode: "110101",
+    businessArea: "将台",
+    category: "PARK",
+    catFriendly: false,
+    city: "北京市",
+    costText: "免费",
+    district: "朝阳区",
+    dogPolicy: "FRIENDLY",
+    geohash4: "wx4g",
+    geohash5: "wx4gk",
+    hasOffLeashArea: true,
+    hasSelfWash: false,
+    hasWasteBag: true,
+    latitude: 39.9694,
+    longitude: 116.4978,
+    name: "将府公园",
+    nameKey: "朝阳区::将府公园",
+    openDataAuthority: "朝阳区园林绿化局",
+    openDataParkLevel: "郊野公园",
+    openTime: "06:00-21:00",
+    operatorNote: "朝阳人气宠物友好郊野公园，周末适合拉新。",
+    parkingNote: "南门与东门均有停车位",
+    partnerStatus: "CONTACTED",
+    phone: "010-64331088",
+    rating: 4.8,
+    source: "AMAP",
+    sources: ["AMAP", "BEIJING_OPEN_DATA"],
+    syncedAt: BASE_TIMESTAMP - 6 * HOUR_MS,
+    updatedAt: BASE_TIMESTAMP - 6 * HOUR_MS,
+    verifiedAt: BASE_TIMESTAMP - 6 * HOUR_MS,
+  },
+  {
+    _creationTime: BASE_TIMESTAMP - 6 * DAY_MS,
+    _id: "pet_place_mock_05" as PetPlaceItem["_id"],
+    acceptsLargeDog: true,
+    adcode: "110108",
+    address: "海淀区中关村南大街 32 号",
+    amapPoiId: "B0FFH10293",
+    amapTypeCode: "090701",
+    businessArea: "中关村",
+    category: "VET",
+    catFriendly: true,
+    city: "北京市",
+    costText: "220",
+    district: "海淀区",
+    dogPolicy: "FRIENDLY",
+    geohash4: "wx4e",
+    geohash5: "wx4er",
+    hasOffLeashArea: false,
+    hasSelfWash: false,
+    hasWasteBag: false,
+    latitude: 39.9562,
+    longitude: 116.3228,
+    name: "芭比堂中关村宠物医院",
+    nameKey: "海淀区::芭比堂中关村宠物医院",
+    openDataAuthority: "",
+    openDataParkLevel: "",
+    openTime: "09:00-22:00",
+    operatorNote: "含急诊转诊，作为上门照护应急医疗合作备选。",
+    parkingNote: "院内停车",
+    partnerStatus: "TARGET",
+    phone: "010-62189988",
+    rating: 4.7,
+    source: "AMAP",
+    sources: ["AMAP"],
+    syncedAt: BASE_TIMESTAMP - 8 * HOUR_MS,
+    updatedAt: BASE_TIMESTAMP - 8 * HOUR_MS,
+    verifiedAt: null,
+  },
+];
+
 const computeStats = (leads: readonly LeadDocument[]): LeadStats => {
   return leads.reduce<LeadStats>(
     (acc, lead) => {
@@ -614,6 +814,7 @@ export const createDefaultMockConvexClient = () => {
   let settlements = createInitialSettlements();
   let withdrawals = createInitialWithdrawals();
   let userAgreement = createInitialUserAgreement();
+  let petPlaces = createInitialPetPlaces();
   let audits = createInitialAudits();
   let nextSequence = 5;
 
@@ -737,6 +938,385 @@ export const createDefaultMockConvexClient = () => {
   client.setQueryResolver(api.dispatch.admin.compare, () =>
     createMockDispatchComparison(),
   );
+
+  const filterMockPetPlaces = (args: {
+    category?: PetPlaceItem["category"];
+    district?: string;
+    dogPolicy?: PetPlaceItem["dogPolicy"];
+    partnerStatus?: PetPlaceItem["partnerStatus"];
+    search?: string;
+    source?: PetPlaceItem["source"];
+  }): PetPlaceItem[] => {
+    const needle = (args.search ?? "").trim().toLowerCase();
+
+    return petPlaces.filter((place) => {
+      if (args.category !== undefined && place.category !== args.category) {
+        return false;
+      }
+
+      if (
+        args.district !== undefined &&
+        args.district.trim().length > 0 &&
+        place.district !== args.district.trim()
+      ) {
+        return false;
+      }
+
+      if (args.dogPolicy !== undefined && place.dogPolicy !== args.dogPolicy) {
+        return false;
+      }
+
+      if (
+        args.partnerStatus !== undefined &&
+        place.partnerStatus !== args.partnerStatus
+      ) {
+        return false;
+      }
+
+      if (
+        args.source !== undefined &&
+        place.source !== args.source &&
+        !place.sources.includes(args.source)
+      ) {
+        return false;
+      }
+
+      if (needle.length > 0) {
+        return [
+          place.name,
+          place.district,
+          place.address,
+          place.businessArea,
+          place.operatorNote,
+          place.openDataParkLevel,
+        ].some((field) => field.toLowerCase().includes(needle));
+      }
+
+      return true;
+    });
+  };
+
+  client.setQueryResolver(api.petPlaces.admin.getStats, (): PetPlacesStats => {
+    const byDistrictMap = new Map<
+      string,
+      {
+        count: number;
+        district: string;
+        groomingCount: number;
+        parkCount: number;
+      }
+    >();
+
+    for (const place of petPlaces) {
+      const current = byDistrictMap.get(place.district) ?? {
+        count: 0,
+        district: place.district,
+        groomingCount: 0,
+        parkCount: 0,
+      };
+      current.count += 1;
+
+      if (place.category === "PARK") {
+        current.parkCount += 1;
+      }
+
+      if (place.category === "GROOMING") {
+        current.groomingCount += 1;
+      }
+
+      byDistrictMap.set(place.district, current);
+    }
+
+    return {
+      amapConfigured: true,
+      byDistrict: [...byDistrictMap.values()].sort(
+        (left, right) => right.count - left.count,
+      ),
+      contactedOrPartneredCount: petPlaces.filter(
+        (item) =>
+          item.partnerStatus === "CONTACTED" ||
+          item.partnerStatus === "PARTNERED",
+      ).length,
+      dogFriendlyCount: petPlaces.filter(
+        (item) =>
+          item.dogPolicy === "FRIENDLY" || item.dogPolicy === "LEASH_ONLY",
+      ).length,
+      forbiddenCount: petPlaces.filter((item) => item.dogPolicy === "FORBIDDEN")
+        .length,
+      geocodedCount: petPlaces.filter(
+        (item) => item.latitude !== null && item.longitude !== null,
+      ).length,
+      groomingCount: petPlaces.filter((item) => item.category === "GROOMING")
+        .length,
+      openDataCount: petPlaces.filter((item) =>
+        item.sources.includes("BEIJING_OPEN_DATA"),
+      ).length,
+      parkCount: petPlaces.filter((item) => item.category === "PARK").length,
+      totalCount: petPlaces.length,
+      unverifiedCount: petPlaces.filter((item) => item.verifiedAt === null)
+        .length,
+      vetCount: petPlaces.filter((item) => item.category === "VET").length,
+    };
+  });
+
+  client.setQueryResolver(api.petPlaces.admin.list, (args) => {
+    return {
+      continueCursor: "",
+      isDone: true,
+      page: filterMockPetPlaces(args),
+    };
+  });
+
+  client.setQueryResolver(
+    api.petPlaces.admin.listMapPoints,
+    (args): PetPlaceMapPoint[] => {
+      return filterMockPetPlaces(args)
+        .filter(
+          (
+            item,
+          ): item is PetPlaceItem & { latitude: number; longitude: number } =>
+            item.latitude !== null && item.longitude !== null,
+        )
+        .map((item) => ({
+          _id: item._id,
+          address: item.address,
+          businessArea: item.businessArea,
+          category: item.category,
+          catFriendly: item.catFriendly,
+          district: item.district,
+          dogPolicy: item.dogPolicy,
+          hasOffLeashArea: item.hasOffLeashArea,
+          hasSelfWash: item.hasSelfWash,
+          latitude: item.latitude,
+          longitude: item.longitude,
+          name: item.name,
+          openTime: item.openTime,
+          partnerStatus: item.partnerStatus,
+          phone: item.phone,
+          rating: item.rating,
+          sources: item.sources,
+        }));
+    },
+  );
+
+  client.setAction(api.petPlaces.admin.syncFromAmap, (args) => {
+    const now = Date.now();
+    const id =
+      `pet_place_mock_gen_${String(nextSequence).padStart(3, "0")}` as PetPlaceItem["_id"];
+    nextSequence += 1;
+    const districtName = args.districtAdcode === "110105" ? "朝阳区" : "海淀区";
+    const syncedPlace: PetPlaceItem = {
+      _creationTime: now,
+      _id: id,
+      acceptsLargeDog: true,
+      adcode: args.districtAdcode,
+      address: `${districtName}示范路 18 号`,
+      amapPoiId: `B0MOCK${String(nextSequence)}`,
+      amapTypeCode: args.category === "GROOMING" ? "070000" : "110101",
+      businessArea: districtName === "朝阳区" ? "望京" : "西北旺",
+      category: args.category === "ALL" ? "PARK" : args.category,
+      catFriendly: args.category === "GROOMING",
+      city: "北京市",
+      costText: "",
+      district: districtName,
+      dogPolicy: "UNKNOWN",
+      geohash4: "wx4g",
+      geohash5: "wx4g3",
+      hasOffLeashArea: false,
+      hasSelfWash: false,
+      hasWasteBag: false,
+      latitude: districtName === "朝阳区" ? 39.995 : 40.062,
+      longitude: districtName === "朝阳区" ? 116.472 : 116.268,
+      name: `${districtName}高德同步示例点位 ${String(nextSequence)}`,
+      nameKey: `${districtName}::高德同步示例点位${String(nextSequence)}`,
+      openDataAuthority: "",
+      openDataParkLevel: "",
+      openTime: "08:00-20:00",
+      operatorNote: "",
+      parkingNote: "",
+      partnerStatus: "NONE",
+      phone: "",
+      rating: 4.5,
+      source: "AMAP",
+      sources: ["AMAP"],
+      syncedAt: now,
+      updatedAt: now,
+      verifiedAt: null,
+    };
+
+    petPlaces = [syncedPlace, ...petPlaces];
+    appendAudit(
+      "PET_PLACES_AMAP_SYNCED",
+      "pet_place",
+      "pet_places_batch",
+      `高德 POI 同步：${districtName}（${args.category}）`,
+    );
+    client.invalidateQueries();
+
+    return {
+      created: 1,
+      district: districtName,
+      fetched: 1,
+      requestsMade: 1,
+      skipped: 0,
+      updated: 0,
+    };
+  });
+
+  client.setAction(api.petPlaces.admin.importOpenData, (args) => {
+    const lines = args.rawText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    const parsedCount = Math.max(1, lines.length - 1);
+
+    appendAudit(
+      "PET_PLACES_OPEN_DATA_IMPORTED",
+      "pet_place",
+      "pet_places_batch",
+      `北京市公共数据导入（共解析 ${String(parsedCount)} 条）`,
+    );
+    client.invalidateQueries();
+
+    return {
+      created: parsedCount,
+      geocoded: args.geocodeMissing ? 1 : 0,
+      parsed: parsedCount,
+      skipped: 0,
+      updated: 0,
+    };
+  });
+
+  client.setMutation(api.petPlaces.admin.createPlace, (args) => {
+    const now = Date.now();
+    const id =
+      `pet_place_mock_gen_${String(nextSequence).padStart(3, "0")}` as PetPlaceItem["_id"];
+    nextSequence += 1;
+
+    const created: PetPlaceItem = {
+      _creationTime: now,
+      _id: id,
+      acceptsLargeDog: args.acceptsLargeDog ?? false,
+      adcode: "110108",
+      address: args.address.trim(),
+      amapPoiId: undefined,
+      amapTypeCode: "",
+      businessArea: (args.businessArea ?? "").trim(),
+      category: args.category,
+      catFriendly: args.catFriendly ?? false,
+      city: "北京市",
+      costText: (args.costText ?? "").trim(),
+      district: args.district.trim(),
+      dogPolicy: args.dogPolicy,
+      geohash4: undefined,
+      geohash5: undefined,
+      hasOffLeashArea: args.hasOffLeashArea ?? false,
+      hasSelfWash: args.hasSelfWash ?? false,
+      hasWasteBag: args.hasWasteBag ?? false,
+      latitude: args.latitude,
+      longitude: args.longitude,
+      name: args.name.trim(),
+      nameKey: `${args.district.trim()}::${args.name.trim().toLowerCase()}`,
+      openDataAuthority: "",
+      openDataParkLevel: "",
+      openTime: (args.openTime ?? "").trim(),
+      operatorNote: (args.operatorNote ?? "").trim(),
+      parkingNote: (args.parkingNote ?? "").trim(),
+      partnerStatus: args.partnerStatus ?? "NONE",
+      phone: (args.phone ?? "").trim(),
+      rating: null,
+      source: "MANUAL",
+      sources: ["MANUAL"],
+      syncedAt: now,
+      updatedAt: now,
+      verifiedAt: args.dogPolicy !== "UNKNOWN" ? now : null,
+    };
+
+    petPlaces = [created, ...petPlaces];
+    appendAudit("PET_PLACE_CREATED", "pet_place", id, created.name);
+    client.invalidateQueries();
+
+    return created;
+  });
+
+  client.setMutation(api.petPlaces.admin.updatePlace, (args) => {
+    const existing = petPlaces.find((item) => item._id === args.id);
+
+    if (!existing) {
+      throw new ConvexError({ code: "NOT_FOUND", message: "点位记录不存在" });
+    }
+
+    const now = Date.now();
+    const nextPolicy = args.dogPolicy ?? existing.dogPolicy;
+    const updated: PetPlaceItem = {
+      ...existing,
+      ...(args.acceptsLargeDog !== undefined
+        ? { acceptsLargeDog: args.acceptsLargeDog }
+        : {}),
+      ...(args.address !== undefined ? { address: args.address.trim() } : {}),
+      ...(args.businessArea !== undefined
+        ? { businessArea: args.businessArea.trim() }
+        : {}),
+      ...(args.catFriendly !== undefined
+        ? { catFriendly: args.catFriendly }
+        : {}),
+      ...(args.costText !== undefined
+        ? { costText: args.costText.trim() }
+        : {}),
+      dogPolicy: nextPolicy,
+      ...(args.hasOffLeashArea !== undefined
+        ? { hasOffLeashArea: args.hasOffLeashArea }
+        : {}),
+      ...(args.hasSelfWash !== undefined
+        ? { hasSelfWash: args.hasSelfWash }
+        : {}),
+      ...(args.hasWasteBag !== undefined
+        ? { hasWasteBag: args.hasWasteBag }
+        : {}),
+      ...(args.latitude !== undefined ? { latitude: args.latitude } : {}),
+      ...(args.longitude !== undefined ? { longitude: args.longitude } : {}),
+      ...(args.openTime !== undefined
+        ? { openTime: args.openTime.trim() }
+        : {}),
+      ...(args.operatorNote !== undefined
+        ? { operatorNote: args.operatorNote.trim() }
+        : {}),
+      ...(args.parkingNote !== undefined
+        ? { parkingNote: args.parkingNote.trim() }
+        : {}),
+      ...(args.partnerStatus !== undefined
+        ? { partnerStatus: args.partnerStatus }
+        : {}),
+      ...(args.phone !== undefined ? { phone: args.phone.trim() } : {}),
+      updatedAt: now,
+      verifiedAt: nextPolicy !== "UNKNOWN" ? now : existing.verifiedAt,
+    };
+
+    petPlaces = petPlaces.map((item) =>
+      item._id === args.id ? updated : item,
+    );
+    appendAudit("PET_PLACE_UPDATED", "pet_place", args.id, updated.name);
+    client.invalidateQueries();
+
+    return updated;
+  });
+
+  client.setMutation(api.petPlaces.admin.deletePlace, (args) => {
+    const existing = petPlaces.find((item) => item._id === args.id);
+
+    if (!existing) {
+      throw new ConvexError({ code: "NOT_FOUND", message: "点位记录不存在" });
+    }
+
+    petPlaces = petPlaces.filter((item) => item._id !== args.id);
+    appendAudit("PET_PLACE_DELETED", "pet_place", args.id, existing.name);
+    client.invalidateQueries();
+
+    return {
+      deleted: true as const,
+      name: existing.name,
+    };
+  });
 
   client.setQueryResolver(api.leads.admin.stats, () => computeStats(leads));
 

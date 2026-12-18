@@ -297,3 +297,20 @@ button.confirm-btn {
 .vp-lg .match-banner {
   padding: 16px 20px;
 }
+
+.nurse-card-link-row {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  gap: 8px;
+}
+
+.nurse-card-link {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-sage-soft);
+  color: var(--brand-sage-dark);
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}

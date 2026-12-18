@@ -364,7 +364,7 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
           Boolean(app.globalData.ownerOverride);
 
         if (!allowOwner && home.profile.primaryRole === "SITTER") {
-          void wx.reLaunch({ url: "/pages/student/hall/index" });
+          void wx.reLaunch({ url: "/pages/student/workbench/index" });
           return;
         }
       }
@@ -512,7 +512,7 @@ Page<OwnerHomePageData, OwnerHomePageCustom>({
     this.allowOwnerOverride = allowOwner;
 
     if (!allowOwner && app.globalData.profile?.primaryRole === "SITTER") {
-      void wx.reLaunch({ url: "/pages/student/hall/index" });
+      void wx.reLaunch({ url: "/pages/student/workbench/index" });
       return;
     }
 

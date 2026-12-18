@@ -110,18 +110,18 @@ const OWNER_TABS: TabItem[] = [
 
 const STUDENT_TABS: TabItem[] = [
   {
+    activeIcon: "/assets/icons/tab-tasks-active.svg",
+    icon: "/assets/icons/tab-tasks.svg",
+    key: "workbench",
+    label: "工作台",
+    url: "/pages/student/workbench/index",
+  },
+  {
     activeIcon: "/assets/icons/tab-hall-active.svg",
     icon: "/assets/icons/tab-hall.svg",
     key: "hall",
     label: "大厅",
     url: "/pages/student/hall/index",
-  },
-  {
-    activeIcon: "/assets/icons/tab-tasks-active.svg",
-    icon: "/assets/icons/tab-tasks.svg",
-    key: "tasks",
-    label: "任务",
-    url: "/pages/student/tasks/index",
   },
   {
     activeIcon: "/assets/icons/tab-earnings-active.svg",

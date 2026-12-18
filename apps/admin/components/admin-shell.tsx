@@ -7,6 +7,7 @@ import { api } from "@pet-sitting/backend/api-spec";
 import { useConvexAuth, useQuery } from "convex/react";
 import {
   ChevronsUpDown,
+  Compass,
   FileText,
   GitCompareArrows,
   GraduationCap,
@@ -115,6 +116,11 @@ const NAV_GROUPS: readonly NavGroup[] = [
         href: "/site-selection",
         icon: MapPin,
         label: "北京选址热力",
+      },
+      {
+        href: "/pet-places",
+        icon: Compass,
+        label: "北京宠物点位",
       },
     ],
     label: "运营总览",

@@ -11,6 +11,7 @@ import {
   request,
   requestData,
   upload,
+  uploadVideo,
 } from "@miniprogram/utils/api.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -434,6 +435,38 @@ describe("miniprogram utils/api", () => {
 
     await expect(upload("wxfile://invalid-shape.jpg")).rejects.toThrow(
       "上传响应格式不正确",
+    );
+
+    wxMock.uploadFile.mockImplementationOnce((options) => {
+      options.success?.({
+        data: JSON.stringify({
+          data: {
+            mimeType: "video/mp4",
+            path: "storage:vid01",
+            url: "https://api.homepet.cn/api/storage/vid01",
+          },
+        }),
+        statusCode: 200,
+      });
+    });
+
+    await expect(uploadVideo("wxfile://intro.mp4")).resolves.toEqual({
+      mimeType: "video/mp4",
+      path: "storage:vid01",
+      url: "https://api.homepet.cn/api/storage/vid01",
+    });
+    expect(wxMock.uploadFile).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        timeout: 60000,
+        url: "https://site.homepet.cn/v1/uploads/video",
+      }),
+    );
+
+    wxMock.uploadFile.mockImplementationOnce((options) => {
+      options.fail?.({});
+    });
+    await expect(uploadVideo("wxfile://broken.mp4")).rejects.toThrow(
+      "视频上传失败",
     );
   });
 });

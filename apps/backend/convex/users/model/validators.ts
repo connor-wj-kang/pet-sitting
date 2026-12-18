@@ -6,7 +6,7 @@ import type { Doc } from "../../_generated/dataModel";
 
 import { serviceCategoryValidator } from "../../lib/validators";
 import schema from "../../schema";
-import { userPrimaryRoleValidator } from "../schema";
+import { sitterPersonaValidator, userPrimaryRoleValidator } from "../schema";
 
 export type AdminUserItem = Infer<typeof adminUserItemValidator>;
 export type LoginSessionView = Infer<typeof loginSessionValidator>;
@@ -17,6 +17,7 @@ export type ProfileView = Infer<typeof profileViewValidator>;
 export type ReviewView = Infer<typeof reviewViewValidator>;
 export type ServiceCategory = Doc<"users">["acceptedCategories"][number];
 export type SitterMatchResultView = Infer<typeof sitterMatchResultValidator>;
+export type SitterPersona = Infer<typeof sitterPersonaValidator>;
 export type SitterRegistrationView = Infer<
   typeof sitterRegistrationViewValidator
 >;
@@ -59,6 +60,7 @@ export const authenticatedUserValidator = userDocValidator.pick(
 export const adminUserItemValidator = userDocValidator
   .omit(
     "avatarStorageId",
+    "introVideoStorageId",
     "openId",
     "serviceGeohash4",
     "serviceGeohash5",
@@ -134,7 +136,9 @@ export const studentViewValidator = v.object({
   primaryRole: userPrimaryRoleValidator,
   rating: v.number(),
   school: v.string(),
+  serviceCommunity: v.optional(v.string()),
   serviceRadiusKm: v.number(),
+  sitterPersona: v.optional(sitterPersonaValidator),
   verification: v.string(),
   verificationExpiresAt: v.optional(v.string()),
   verificationNote: v.string(),

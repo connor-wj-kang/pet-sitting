@@ -16,7 +16,7 @@ export const useTempDirs = (prefix: string): { makeTempDir: () => string } => {
   });
 
   const makeTempDir = (): string => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), prefix));
     tempDirs.push(dir);
     return dir;
   };

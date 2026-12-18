@@ -1,0 +1,184 @@
+<view class="skyline-page {{skyline.viewportClass}}">
+    <pet-backdrop variant="soft" />
+    <nav-bar title="宠护师工作台" />
+
+    <scroll-view
+        class="skyline-scroll"
+        type="list"
+        scroll-y
+        refresher-enabled="{{true}}"
+        refresher-triggered="{{refreshing}}"
+        refresher-default-style="{{skyline.refresherStyle}}"
+        bind:refresherrefresh="onRefresh"
+    >
+        <view class="page workbench-page" style="{{skyline.pagePaddingStyle}}">
+            <view wx:if="{{loading}}" class="skeleton-stack">
+                <view class="skeleton-card">
+                    <view class="skeleton-line skeleton-line-lg"></view>
+                    <view class="skeleton-line skeleton-line-md"></view>
+                </view>
+                <view class="skeleton-card">
+                    <view class="skeleton-line skeleton-line-lg"></view>
+                    <view class="skeleton-line skeleton-line-sm"></view>
+                </view>
+            </view>
+
+            <view wx:elif="{{error}}" class="card state-card">
+                <view class="state-icon-box state-icon-box-danger">
+                    <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+                </view>
+                <view class="state-title">工作台暂时没连上</view>
+                <view class="state-desc">{{error}}</view>
+                <view class="state-actions">
+                    <button class="btn-sage" hover-class="button-hover" bindtap="retry">重新加载</button>
+                </view>
+            </view>
+
+            <block wx:elif="{{card}}">
+                <!-- 身份与 0 抽成单机工具头 -->
+                <view class="wb-hero">
+                    <view class="between wb-hero-top">
+                        <view class="row wb-user grow">
+                            <image wx:if="{{card.avatar}}" class="wb-avatar" src="{{card.avatar}}" mode="aspectFill" />
+                            <view wx:else class="wb-avatar wb-avatar-fallback">{{initial}}</view>
+                            <view class="grow wb-user-info">
+                                <view class="row wb-name-row">
+                                    <text class="wb-name ellipsis-1" overflow="ellipsis" max-lines="{{1}}">{{card.name}}</text>
+                                    <view class="persona-pill">{{card.personaLabel}}</view>
+                                </view>
+                                <text class="tiny muted wb-area ellipsis-1" overflow="ellipsis" max-lines="{{1}}">{{card.serviceCommunity || '未设置小区标签 · 点下方名片补充'}} · 半径 {{card.serviceRadiusKm}}km</text>
+                            </view>
+                        </view>
+                        <view class="preview-pill" hover-class="tap-press" bindtap="goPublicCard">预览名片 ›</view>
+                    </view>
+
+                    <view class="wb-value-banner">
+                        <view class="wb-free-tag">0 抽成免费工具</view>
+                        <text class="tiny wb-value-text grow">接小红书/闲鱼/业主群私单也能免费用 · 报告自带预约钩子</text>
+                    </view>
+                </view>
+
+                <!-- 非阻塞实名提示：只谈涨价与防背锅 -->
+                <view wx:if="{{!identityVerified}}" class="kyc-nudge" hover-class="tap-press" bindtap="goIdentity">
+                    <view class="kyc-nudge-icon">
+                        <image class="kyc-svg" src="/assets/icons/shield.svg" mode="aspectFit" />
+                    </view>
+                    <view class="grow">
+                        <view class="small bold">实名认证 = 信用背书拿高价 + 平台兜底防背锅</view>
+                        <view class="tiny muted kyc-sub">免费工具不限使用；完成实名后可抢平台高薪单并点亮核验徽章</view>
+                    </view>
+                    <text class="kyc-arrow">去认证 ›</text>
+                </view>
+
+                <!-- 核心双工具卡片 -->
+                <view class="section wb-section">
+                    <view class="section-head">
+                        <text class="section-title">接私单免费效率工具</text>
+                        <text class="tiny tertiary">小红书精装出图</text>
+                    </view>
+
+                    <view class="tool-grid">
+                        <view class="card tool-card tool-card-primary" hover-class="tap-press" bindtap="goReportCreate">
+                            <view class="between tool-top">
+                                <view class="tool-icon-box tool-icon-warm">
+                                    <image class="tool-svg" src="/assets/icons/camera.svg" mode="aspectFit" />
+                                </view>
+                                <view class="tool-badge-warm">最高频</view>
+                            </view>
+                            <view class="tool-title">上门服务报告卡</view>
+                            <view class="tiny muted tool-desc">时间/定位水印 · 打卡清单 · 一键生成小红书长图或微信发宠主</view>
+                            <view class="tool-cta tool-cta-warm">立即生成报告 ›</view>
+                        </view>
+
+                        <view class="card tool-card tool-card-sage" hover-class="tap-press" bindtap="goCardEdit">
+                            <view class="between tool-top">
+                                <view class="tool-icon-box tool-icon-sage">
+                                    <image class="tool-svg" src="/assets/icons/share-card.svg" mode="aspectFit" />
+                                </view>
+                                <view class="tool-badge-sage">{{card.introVideoUrl ? '含30s视频' : '可传视频'}}</view>
+                            </view>
+                            <view class="tool-title">公开名片 &amp; 价目海报</view>
+                            <view class="tiny muted tool-desc">喂养 ¥{{feedPriceText}} / 遛狗 ¥{{walkPriceText}} · 同小区标签 · 一键出海报</view>
+                            <view class="tool-cta tool-cta-sage">编辑并出图 ›</view>
+                        </view>
+                    </view>
+                </view>
+
+                <!-- 平台接单快捷入口 -->
+                <view class="quick-strip">
+                    <view class="card quick-tile" hover-class="tap-press" bindtap="goPlatformTasks">
+                        <view class="between quick-head">
+                            <text class="small bold">平台接单记录</text>
+                            <view wx:if="{{activeTaskCount > 0}}" class="count-pill tabular">{{activeTaskCount}} 进行中</view>
+                            <text wx:else class="tiny tertiary">查看 ›</text>
+                        </view>
+                        <view class="tiny muted quick-sub">查看直约邀请、报价进度与到场履约</view>
+                    </view>
+
+                    <view class="card quick-tile" hover-class="tap-press" bindtap="goHall">
+                        <view class="between quick-head">
+                            <text class="small bold">附近高薪单大厅</text>
+                            <text class="tiny quick-sage">顺路连刷 ›</text>
+                        </view>
+                        <view class="tiny muted quick-sub">同小区顺路连刷 2–3 家，时薪轻松破百</view>
+                    </view>
+                </view>
+
+                <!-- 最近生成的独立上门报告 -->
+                <view class="section wb-section">
+                    <view class="section-head">
+                        <text class="section-title">最近生成的上门报告</text>
+                        <text class="section-extra" hover-class="bar-btn-hover" bindtap="goReportCreate">+ 新建报告</text>
+                    </view>
+
+                    <view wx:if="{{reports.length}}" class="report-list">
+                        <view
+                            wx:for="{{reports}}"
+                            wx:key="id"
+                            class="card report-item"
+                            hover-class="tap-press"
+                            data-code="{{item.shareCode}}"
+                            bindtap="goPublicReport"
+                        >
+                            <image wx:if="{{item.coverUrl}}" class="report-thumb" src="{{item.coverUrl}}" mode="aspectFill" />
+                            <view wx:else class="report-thumb report-thumb-empty">
+                                <image class="report-thumb-svg" src="/assets/icons/paw-sage.svg" mode="aspectFit" />
+                            </view>
+                            <view class="grow report-body">
+                                <view class="between report-top">
+                                    <text class="bold report-pet ellipsis-1" overflow="ellipsis" max-lines="{{1}}">{{item.petName}}{{item.ownerLabel ? (' · ' + item.ownerLabel) : ''}}</text>
+                                    <text class="tiny tertiary tabular report-date">{{item.visitDate}}</text>
+                                </view>
+                                <view class="tiny muted report-meta">
+                                    已完成 {{item.checkCount}} 项照护 · {{item.durationMinutes}} 分钟{{item.communityLabel ? (' · ' + item.communityLabel) : ''}}
+                                </view>
+                                <view class="between report-foot">
+                                    <text class="tiny report-link">免登录预览 / 保存长图 ›</text>
+                                    <text
+                                        class="tiny report-del"
+                                        data-id="{{item.id}}"
+                                        data-name="{{item.petName}}"
+                                        catchtap="deleteReport"
+                                    >删除</text>
+                                </view>
+                            </view>
+                        </view>
+                    </view>
+
+                    <view wx:else class="card state-card report-empty">
+                        <view class="state-icon-box state-icon-box-sage">
+                            <image class="state-icon-svg" src="/assets/icons/camera.svg" mode="aspectFit" />
+                        </view>
+                        <view class="state-title">还没有生成过上门报告卡</view>
+                        <view class="state-desc">下次去给私单客户喂猫/遛狗时，花 20 秒勾选打卡项，一键出小红书精装长图发给主人，专业感拉满！</view>
+                        <view class="state-actions">
+                            <button class="btn-primary" hover-class="button-hover" bindtap="goReportCreate">试着生成第 1 份免费报告</button>
+                        </view>
+                    </view>
+                </view>
+            </block>
+        </view>
+    </scroll-view>
+
+    <tab-bar role="student" active="workbench" />
+</view>

@@ -1,3 +1,8 @@
+import type { Context } from "hono";
+
+import type { AuthenticatedApiEnv } from "../lib/http";
+import type { AllowedUploadMimeType, AllowedVideoMimeType } from "../lib/media";
+
 import { internal } from "../_generated/api";
 import { createAppError } from "../lib/errors";
 import {
@@ -8,10 +13,23 @@ import {
 } from "../lib/http";
 import {
   detectImageMimeType,
+  detectVideoMimeType,
   extensionForMimeType,
   MAX_UPLOAD_BYTES,
+  MAX_VIDEO_UPLOAD_BYTES,
   STORAGE_REF_PREFIX,
 } from "../lib/media";
+
+type UploadKindConfig = {
+  detectMimeType: (
+    bytes: Uint8Array,
+  ) => AllowedUploadMimeType | AllowedVideoMimeType | null;
+  emptyMessage: string;
+  maxBytes: number;
+  maxRequestBytes: number;
+  oversizeMessage: string;
+  unsupportedMessage: string;
+};
 
 const MAGIC_BYTE_SNIFF_BYTES = 32;
 const MAX_UPLOAD_MULTIPART_OVERHEAD_BYTES = 64 * 1024;
@@ -19,16 +37,20 @@ const MAX_UPLOAD_MULTIPART_OVERHEAD_BYTES = 64 * 1024;
 export const MAX_UPLOAD_REQUEST_BYTES =
   MAX_UPLOAD_BYTES + MAX_UPLOAD_MULTIPART_OVERHEAD_BYTES;
 
-export const uploadsHttp = createDomainRouter();
+export const MAX_VIDEO_UPLOAD_REQUEST_BYTES =
+  MAX_VIDEO_UPLOAD_BYTES + MAX_UPLOAD_MULTIPART_OVERHEAD_BYTES;
 
-uploadsHttp.post("/", requireUserMiddleware, async (c) => {
+const handleMediaUpload = async (
+  c: Context<AuthenticatedApiEnv>,
+  config: UploadKindConfig,
+): Promise<Response> => {
   const user = c.var.currentUser;
   const contentLength = parseContentLengthHeader(
     c.req.header("content-length"),
   );
 
-  if (contentLength !== null && contentLength > MAX_UPLOAD_REQUEST_BYTES) {
-    throw createAppError("UPLOAD_ERROR", "图片不能超过 8MB");
+  if (contentLength !== null && contentLength > config.maxRequestBytes) {
+    throw createAppError("UPLOAD_ERROR", config.oversizeMessage);
   }
 
   let formData: FormData;
@@ -43,20 +65,20 @@ uploadsHttp.post("/", requireUserMiddleware, async (c) => {
   const file = formData.get("file");
 
   if (!(file instanceof Blob) || file.size === 0) {
-    throw createAppError("UPLOAD_ERROR", "请选择需要上传的图片");
+    throw createAppError("UPLOAD_ERROR", config.emptyMessage);
   }
 
-  if (file.size > MAX_UPLOAD_BYTES) {
-    throw createAppError("UPLOAD_ERROR", "图片不能超过 8MB");
+  if (file.size > config.maxBytes) {
+    throw createAppError("UPLOAD_ERROR", config.oversizeMessage);
   }
 
   const headerBytes = new Uint8Array(
     await file.slice(0, MAGIC_BYTE_SNIFF_BYTES).arrayBuffer(),
   );
-  const mimeType = detectImageMimeType(headerBytes);
+  const mimeType = config.detectMimeType(headerBytes);
 
   if (mimeType === null) {
-    throw createAppError("UPLOAD_ERROR", "仅支持 JPG、PNG、WebP、GIF 图片");
+    throw createAppError("UPLOAD_ERROR", config.unsupportedMessage);
   }
 
   await c.env.runMutation(internal.uploads.ops.reserveUploadQuota, {
@@ -97,4 +119,28 @@ uploadsHttp.post("/", requireUserMiddleware, async (c) => {
     },
     200,
   );
+};
+
+export const uploadsHttp = createDomainRouter();
+
+uploadsHttp.post("/", requireUserMiddleware, async (c) => {
+  return await handleMediaUpload(c, {
+    detectMimeType: detectImageMimeType,
+    emptyMessage: "请选择需要上传的图片",
+    maxBytes: MAX_UPLOAD_BYTES,
+    maxRequestBytes: MAX_UPLOAD_REQUEST_BYTES,
+    oversizeMessage: "图片不能超过 8MB",
+    unsupportedMessage: "仅支持 JPG、PNG、WebP、GIF 图片",
+  });
+});
+
+uploadsHttp.post("/video", requireUserMiddleware, async (c) => {
+  return await handleMediaUpload(c, {
+    detectMimeType: detectVideoMimeType,
+    emptyMessage: "请选择需要上传的介绍视频",
+    maxBytes: MAX_VIDEO_UPLOAD_BYTES,
+    maxRequestBytes: MAX_VIDEO_UPLOAD_REQUEST_BYTES,
+    oversizeMessage: "视频不能超过 20MB",
+    unsupportedMessage: "仅支持 MP4 或 MOV 格式的 30 秒以内视频",
+  });
 });
