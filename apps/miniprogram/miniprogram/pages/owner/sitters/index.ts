@@ -66,6 +66,13 @@ type SittersPageCustom = {
   confirmChoice: () => void;
   goAddressManage: () => void;
   goOpenPublish: () => void;
+  goSitterCard: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { id?: string }
+    >,
+  ) => void;
   loadMatch: (showLoading?: boolean) => Promise<void>;
   onRefresh: () => Promise<void>;
   retry: () => void;
@@ -195,6 +202,19 @@ Page<SittersPageData, SittersPageCustom>({
     tapFeedback();
     void wx.navigateTo({
       url: `/pages/owner/publish/index?category=${this.data.category || "FEEDING"}`,
+    });
+  },
+
+  goSitterCard(event) {
+    const id = event.currentTarget.dataset.id || "";
+
+    if (!id) {
+      return;
+    }
+
+    tapFeedback();
+    void wx.navigateTo({
+      url: `/pages/sitter-card/index?id=${encodeURIComponent(id)}`,
     });
   },
 

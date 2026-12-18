@@ -28,6 +28,8 @@ import {
 type HallPageCustom = {
   filterByCategory: (list: HallTaskView[], filter: string) => HallTaskView[];
   getCurrentLocation: () => Promise<WechatMiniprogram.GetLocationSuccessCallbackResult>;
+  goCardEdit: () => void;
+  goReportCreate: () => void;
   goTask: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
@@ -148,6 +150,16 @@ Page<HallPageData, HallPageCustom>({
     });
   },
 
+  goCardEdit() {
+    tapFeedback();
+    void wx.navigateTo({ url: "/pages/student/card-edit/index" });
+  },
+
+  goReportCreate() {
+    tapFeedback();
+    void wx.navigateTo({ url: "/pages/student/report-create/index" });
+  },
+
   goTask(event) {
     void wx.navigateTo({
       url: `/pages/student/task/index?id=${event.currentTarget.dataset.id || ""}`,
@@ -176,13 +188,6 @@ Page<HallPageData, HallPageCustom>({
         requestData("/v1/student/profile", parseStudentProfile),
       ]);
       getApp<AppInstance>().setProfile(profile);
-
-      if (student.isSitter === false) {
-        void wx.reLaunch({
-          url: "/pages/student/verify/index?entry=recruit",
-        });
-        return;
-      }
 
       const location = await this.getCurrentLocation();
       await request("/v1/student/location", {

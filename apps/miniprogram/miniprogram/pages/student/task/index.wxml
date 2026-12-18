@@ -154,10 +154,10 @@
             <view wx:if="{{!identityVerified}}" class="identity-warning" hover-class="tap-press" bindtap="goIdentity">
                 <image class="identity-warn-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
                 <view class="grow">
-                    <view class="small bold">{{task.isDirect ? '接单前需完成 18+ 实名认证' : '报价前需完成 18+ 实名认证'}}</view>
-                    <view class="tiny muted">姓名与身份证件号码将加密存储</view>
+                    <view class="small bold">{{task.isDirect ? '接单前最后一步：1 分钟实名核验' : '抢单前最后一步：1 分钟实名核验'}}</view>
+                    <view class="tiny muted">实名背书单价更高 · 平台协议与留痕保障防背锅</view>
                 </view>
-                <text class="identity-link">去认证 ›</text>
+                <text class="identity-link">去实名 ›</text>
             </view>
 
             <view class="consent-list">

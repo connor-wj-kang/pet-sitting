@@ -251,13 +251,18 @@ const requestData = async <T>(
   options: ApiRequestOptions = {},
 ): Promise<T> => parse(await request(path, options));
 
-const upload = async (filePath: string): Promise<UploadResult> => {
+const uploadToEndpoint = async (
+  filePath: string,
+  endpointPath: string,
+  fallbackError: string,
+  timeout: number,
+): Promise<UploadResult> => {
   const app = getApp<AppInstance>();
   const baseUrl = app.globalData.apiBase.replace(/\/$/, "");
   const uploadOnce = (token: string): Promise<UploadResult> =>
     new Promise<UploadResult>((resolve, reject) => {
       wx.uploadFile({
-        fail: (error) => reject(new Error(error.errMsg || "图片上传失败")),
+        fail: (error) => reject(new Error(error.errMsg || fallbackError)),
         filePath,
         header: { Authorization: `Bearer ${token}` },
         name: "file",
@@ -289,8 +294,8 @@ const upload = async (filePath: string): Promise<UploadResult> => {
             errorFromResponse({ data: body, statusCode: response.statusCode }),
           );
         },
-        timeout: 30000,
-        url: `${baseUrl}/v1/uploads`,
+        timeout,
+        url: `${baseUrl}${endpointPath}`,
       });
     });
 
@@ -309,6 +314,12 @@ const upload = async (filePath: string): Promise<UploadResult> => {
     return uploadOnce(token);
   }
 };
+
+const upload = (filePath: string): Promise<UploadResult> =>
+  uploadToEndpoint(filePath, "/v1/uploads", "图片上传失败", 30000);
+
+const uploadVideo = (filePath: string): Promise<UploadResult> =>
+  uploadToEndpoint(filePath, "/v1/uploads/video", "视频上传失败", 60000);
 
 const q = (
   params: Record<string, boolean | null | number | string | undefined>,
@@ -355,4 +366,5 @@ export {
   request,
   requestData,
   upload,
+  uploadVideo,
 };

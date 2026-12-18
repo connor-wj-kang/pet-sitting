@@ -62,7 +62,7 @@
                 <view wx:if="{{student.earlyBirdRemaining > 0}}" class="eb-pill tabular">早鸟 0 佣金剩 {{student.earlyBirdRemaining}} 单</view>
             </view>
             <view class="hall-title tabular">附近 {{filteredTasks.length}} 位毛孩子等你照护</view>
-            <view class="hall-subtitle">按距离与时间排序 · 报价仅主人可见，放心响应</view>
+            <view class="hall-subtitle">同小区顺路连刷 2–3 家，1 小时可赚百元 · 验收后秒提微信零钱</view>
 
             <view class="hall-stat-strip">
                 <view class="stat-pill">
@@ -90,8 +90,8 @@
                 />
             </view>
             <view class="grow">
-                <view class="small bold">{{canTakeOrders ? '18+ 实名核验已通过，随时可接单' : '先完成 18+ 实名核验，就能接单报价啦'}}</view>
-                <view class="tiny muted trust-sub">{{student.verified ? '已点亮「高校学籍徽章」，主人端优先推荐' : '可选补充高校学籍或养宠经历，提升中选率'}}</view>
+                <view class="small bold">{{canTakeOrders ? '18+ 实名核验已通过，随时可抢单' : '先看附近单价，抢单时再完成 18+ 实名'}}</view>
+                <view class="tiny muted trust-sub">{{canTakeOrders ? (student.verified ? '已点亮「高校学籍徽章」，主人端优先推荐' : '社区邻居、宝妈、高校同学均可凭实名接单') : '实名背书单价更高 · 平台协议与履约留痕防背锅'}}</view>
             </view>
             <text class="trust-arrow">›</text>
         </view>
@@ -145,8 +145,12 @@
                 <view class="state-icon-box state-icon-box-sage">
                     <image class="state-icon-svg" src="/assets/icons/paw-sage.svg" mode="aspectFit" />
                 </view>
-                <view class="state-title">附近暂时没有新的照护需求</view>
-                <view class="state-desc">邻居发布新预约后，会第一时间出现在这里</view>
+                <view class="state-title">大厅暂时空闲？先用免费工具接私单！</view>
+                <view class="state-desc">发小红书/闲鱼/业主群接私单也能 0 抽成免费用：一键生成精装上门报告卡和个人价目海报，自带预约入口</view>
+                <view class="state-actions">
+                    <button class="btn-primary" hover-class="button-hover" bindtap="goReportCreate">免费生成上门报告卡</button>
+                    <button class="btn-sage" hover-class="button-hover" bindtap="goCardEdit">制作小红书名片价目海报</button>
+                </view>
             </view>
         </view>
     </block>

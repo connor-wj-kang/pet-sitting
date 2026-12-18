@@ -26,6 +26,13 @@ type ChooseCompressedImagesOptions = {
   sourceType: Array<"album" | "camera">;
 };
 
+type ChooseShortVideoOptions = {
+  maxDuration?: number;
+  onSelect: (video: { durationSec: number; tempFilePath: string }) => void;
+  onUnsupported?: () => void;
+  sourceType: Array<"album" | "camera">;
+};
+
 type FoldState = "folded" | "partiallyFolded" | "unfolded" | "unknown";
 
 type MapThemeColors = {
@@ -175,6 +182,39 @@ const chooseCompressedImages = ({
       success: (result) => {
         const paths = result.tempFilePaths.filter(Boolean);
         onSelect(paths);
+      },
+    });
+    return;
+  }
+
+  onUnsupported?.();
+};
+
+const chooseShortVideo = ({
+  maxDuration = 30,
+  onSelect,
+  onUnsupported,
+  sourceType,
+}: ChooseShortVideoOptions): void => {
+  if (typeof wx.chooseMedia === "function") {
+    wx.chooseMedia({
+      count: 1,
+      maxDuration,
+      mediaType: ["video"],
+      sizeType: ["compressed"],
+      sourceType,
+      success: (result) => {
+        const first = result.tempFiles[0];
+
+        if (!first?.tempFilePath) {
+          return;
+        }
+
+        const durationSec = Math.max(
+          1,
+          Math.min(maxDuration, Math.round(first.duration || 15)),
+        );
+        onSelect({ durationSec, tempFilePath: first.tempFilePath });
       },
     });
     return;
@@ -710,6 +750,7 @@ const enableAlertBeforeUnload = (message: string): void => {
 
 export {
   chooseCompressedImages,
+  chooseShortVideo,
   disableAlertBeforeUnload,
   enableAlertBeforeUnload,
   getCheckboxAccentColor,

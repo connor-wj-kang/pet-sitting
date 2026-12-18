@@ -32,7 +32,9 @@ import {
   taskVisitsTable,
 } from "./orders/schema";
 import { paymentsTable, refundsTable } from "./payments/schema";
+import { petPlacesTable } from "./petPlaces/schema";
 import { siteSelectionSnapshotsTable } from "./siteSelection/schema";
+import { standaloneVisitReportsTable } from "./sitterTools/schema";
 import { uploadsTable } from "./uploads/schema";
 import {
   ownerAddressesTable,
@@ -67,11 +69,13 @@ export default defineSchema({
   ownerAddresses: ownerAddressesTable,
   payments: paymentsTable,
   petDailyTips: petDailyTipsTable,
+  petPlaces: petPlacesTable,
   pets: petsTable,
   refunds: refundsTable,
   reviews: reviewsTable,
   settlementRecords: settlementRecordsTable,
   siteSelectionSnapshots: siteSelectionSnapshotsTable,
+  standaloneVisitReports: standaloneVisitReportsTable,
   studentSlots: studentSlotsTable,
   studentVerifications: studentVerificationsTable,
   tasks: tasksTable,

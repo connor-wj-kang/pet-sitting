@@ -9,6 +9,7 @@ import { marketplaceHttp } from "./marketplace/http";
 import { notificationsHttp } from "./notifications/http";
 import { ordersHttp } from "./orders/http";
 import { paymentsHttp } from "./payments/http";
+import { sitterToolsHttp } from "./sitterTools/http";
 import { uploadsHttp } from "./uploads/http";
 import { usersHttp } from "./users/http";
 import { verificationsHttp } from "./verifications/http";
@@ -37,5 +38,6 @@ app.route("/v1", paymentsHttp);
 app.route("/v1", marketplaceHttp);
 app.route("/v1", notificationsHttp);
 app.route("/v1", communityHttp);
+app.route("/v1", sitterToolsHttp);
 
 export default new HttpRouterWithHono(app);

@@ -58,7 +58,12 @@ const sitterProfileFieldsSchema = z.object({
   serviceRadiusKm: z.number().optional(),
 });
 
-const registerSitterRequestSchema = sitterProfileFieldsSchema.strict();
+const registerSitterRequestSchema = sitterProfileFieldsSchema
+  .extend({
+    serviceCommunity: z.string().optional(),
+    sitterPersona: z.string().optional(),
+  })
+  .strict();
 
 const updateSitterProfileRequestSchema = sitterProfileFieldsSchema;
 
@@ -298,7 +303,9 @@ usersHttp.post("/sitter/register", requireUserMiddleware, async (c) => {
     intro: body.intro,
     maxDogWeightKg: body.maxDogWeightKg,
     now: Date.now(),
+    serviceCommunity: body.serviceCommunity,
     serviceRadiusKm: body.serviceRadiusKm,
+    sitterPersona: body.sitterPersona,
     userId: c.var.currentUser._id,
   });
 

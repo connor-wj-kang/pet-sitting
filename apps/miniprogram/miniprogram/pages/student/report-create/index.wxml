@@ -1,0 +1,192 @@
+<view class="skyline-page {{skyline.viewportClass}}">
+    <pet-backdrop variant="soft" />
+    <nav-bar title="生成上门报告卡" back />
+
+    <scroll-view class="skyline-scroll" type="list" scroll-y>
+        <view class="page page-no-tab report-create-page" style="{{skyline.pagePaddingStyle}}">
+            <view class="rc-intro-banner">
+                <view class="rc-free-pill">私单免费 · 0 抽成</view>
+                <text class="tiny muted grow">一键生成带时间/定位水印的精装报告卡，发微信给主人免登录直接查看</text>
+            </view>
+
+            <view class="card rc-card">
+                <view class="form-label">毛孩子信息</view>
+                <input
+                    class="soft-field"
+                    maxlength="24"
+                    cursor-spacing="24"
+                    value="{{petName}}"
+                    placeholder-style="{{skyline.placeholderStyle}}"
+                    placeholder="毛孩子名字，例如：糯米 / 团子"
+                    bindinput="onPetNameInput"
+                />
+
+                <view class="rc-field-title">宠物类型</view>
+                <view class="chips">
+                    <view class="chip {{petType === 'CAT' ? 'chip-sitter-active' : ''}}" hover-class="chip-hover" data-value="CAT" bindtap="selectPetType">猫咪</view>
+                    <view class="chip {{petType === 'DOG' ? 'chip-sitter-active' : ''}}" hover-class="chip-hover" data-value="DOG" bindtap="selectPetType">狗狗</view>
+                    <view class="chip {{petType === 'OTHER' ? 'chip-sitter-active' : ''}}" hover-class="chip-hover" data-value="OTHER" bindtap="selectPetType">其他萌宠</view>
+                </view>
+
+                <view class="rc-field-title">宠主称呼（选填）</view>
+                <input
+                    class="soft-field"
+                    maxlength="32"
+                    cursor-spacing="24"
+                    value="{{ownerLabel}}"
+                    placeholder-style="{{skyline.placeholderStyle}}"
+                    placeholder="例如：林女士 / 3号楼邻居（勿填门锁密码）"
+                    bindinput="onOwnerLabelInput"
+                />
+            </view>
+
+            <view class="card rc-card">
+                <view class="between">
+                    <view class="form-label rc-no-mb">时间与位置水印</view>
+                    <view class="loc-btn" hover-class="tap-press" bindtap="chooseLocationTag">
+                        <image class="loc-svg" src="/assets/icons/pin.svg" mode="aspectFit" />
+                        <text>{{locationLabel ? '已标记定位' : '选择位置水印'}}</text>
+                    </view>
+                </view>
+
+                <view class="rc-field-title">所在小区或片区（选填）</view>
+                <input
+                    class="soft-field"
+                    maxlength="40"
+                    cursor-spacing="24"
+                    value="{{communityLabel}}"
+                    placeholder-style="{{skyline.placeholderStyle}}"
+                    placeholder="例如：魏公村·韦伯豪家园"
+                    bindinput="onCommunityInput"
+                />
+
+                <view class="rc-field-title">服务时段水印</view>
+                <input
+                    class="soft-field"
+                    maxlength="24"
+                    cursor-spacing="24"
+                    value="{{visitTimeLabel}}"
+                    placeholder-style="{{skyline.placeholderStyle}}"
+                    placeholder="例如：19:10-19:40"
+                    bindinput="onTimeLabelInput"
+                />
+
+                <view class="rc-field-title">本次服务时长</view>
+                <view class="chips">
+                    <view
+                        wx:for="{{durationOptions}}"
+                        wx:key="*this"
+                        class="chip {{durationMinutes === item ? 'chip-sitter-active' : ''}}"
+                        hover-class="chip-hover"
+                        data-value="{{item}}"
+                        bindtap="selectDuration"
+                    >{{item}} 分钟</view>
+                </view>
+            </view>
+
+            <view class="card rc-card">
+                <view class="form-label">照护完成打卡清单（点击勾选）</view>
+                <view class="chips">
+                    <view
+                        wx:for="{{checkOptions}}"
+                        wx:key="label"
+                        class="chip {{item.selected ? 'chip-sitter-active' : ''}}"
+                        hover-class="chip-hover"
+                        data-label="{{item.label}}"
+                        bindtap="toggleCheckItem"
+                    >{{item.selected ? ('✓ ' + item.label) : item.label}}</view>
+                </view>
+
+                <view class="rc-field-title">照护实拍照片（最多 4 张，建议含进食/猫砂/关门照）</view>
+                <view class="photo-grid">
+                    <view class="photo-item" wx:for="{{photos}}" wx:key="path">
+                        <image class="photo-img" src="{{item.url}}" mode="aspectFill" />
+                        <view class="photo-del" data-index="{{index}}" bindtap="removePhoto">×</view>
+                    </view>
+                    <view wx:if="{{photos.length < 4}}" class="photo-add" hover-class="tap-press" bindtap="choosePhotos">
+                        <image class="photo-add-svg" src="/assets/icons/camera.svg" mode="aspectFit" />
+                        <text class="tiny muted">{{uploading ? '上传中…' : '拍照/选图'}}</text>
+                    </view>
+                </view>
+
+                <view class="rc-field-title">今日照护日记（展示给主人）</view>
+                <textarea
+                    class="textarea rc-note"
+                    disable-default-padding
+                    maxlength="300"
+                    cursor-spacing="24"
+                    value="{{note}}"
+                    placeholder-style="{{skyline.placeholderStyle}}"
+                    placeholder="记录毛孩子干饭、喝水、精神状态与关门确认情况…"
+                    bindinput="onNoteInput"
+                />
+
+                <view class="privacy-guard">
+                    <image class="privacy-guard-svg" src="/assets/icons/lock.svg" mode="aspectFit" />
+                    <text class="tiny grow">隐私安全红线：严禁在报告中记录门锁密码或详细门牌，仅记录交接与照护状态。</text>
+                </view>
+            </view>
+
+            <button
+                class="btn-primary rc-submit"
+                hover-class="button-hover"
+                loading="{{submitting}}"
+                disabled="{{submitting || uploading}}"
+                bindtap="submitReport"
+            >生成精装上门报告卡</button>
+        </view>
+    </scroll-view>
+
+    <!-- 离屏 Canvas 渲染小红书风精装长图 -->
+    <canvas type="2d" id="reportPosterCanvas" class="offscreen-canvas" style="width: 750px; height: 1220px;"></canvas>
+</view>
+
+<!-- 报告海报与微信转发抽屉 -->
+<root-portal wx:if="{{showPosterSheet}}">
+    <view
+        class="sheet-mask {{skyline.viewportClass}}"
+        style="{{skyline.sheetMaskPaddingStyle}}"
+        bindtap="closePosterSheet"
+    >
+        <view class="sheet poster-sheet" catchtap="noop">
+            <view class="sheet-grabber"></view>
+            <view class="sheet-head">
+                <text class="sheet-title">上门报告卡已生成</text>
+                <view class="sheet-close" hover-class="tap-press" bindtap="closePosterSheet" aria-role="button" aria-label="关闭">×</view>
+            </view>
+
+            <scroll-view class="poster-preview-wrap" type="list" scroll-y>
+                <view class="poster-preview-inner">
+                    <view wx:if="{{posterLoading}}" class="poster-loading tiny muted">正在绘制小红书精装长图…</view>
+                    <image
+                        wx:elif="{{posterTempPath}}"
+                        class="poster-preview-img"
+                        src="{{posterTempPath}}"
+                        mode="widthFix"
+                        bindtap="previewPoster"
+                    />
+                    <view wx:else class="poster-loading tiny muted">可直接点击下方按钮转发给微信客户</view>
+                </view>
+            </scroll-view>
+
+            <view class="poster-actions">
+                <button
+                    class="btn-primary"
+                    hover-class="button-hover"
+                    disabled="{{!posterTempPath}}"
+                    bindtap="savePosterToAlbum"
+                >保存精装长图（发小红书/微信）</button>
+                <button
+                    class="btn-sage"
+                    hover-class="button-hover"
+                    open-type="share"
+                >直接转发小程序卡片给宠主</button>
+                <button
+                    class="btn-ghost"
+                    hover-class="button-hover"
+                    bindtap="goPublicReport"
+                >预览宠主收到的免登录页面</button>
+            </view>
+        </view>
+    </view>
+</root-portal>

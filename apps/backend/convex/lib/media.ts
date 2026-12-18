@@ -1,7 +1,10 @@
 export type AllowedUploadMimeType =
   "image/gif" | "image/jpeg" | "image/png" | "image/webp";
 
+export type AllowedVideoMimeType = "video/mp4" | "video/quicktime";
+
 export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+export const MAX_VIDEO_UPLOAD_BYTES = 20 * 1024 * 1024;
 export const STORAGE_REF_PREFIX = "storage:";
 
 export const detectImageMimeType = (
@@ -59,15 +62,45 @@ export const detectImageMimeType = (
   return null;
 };
 
-const MIME_TYPE_EXTENSIONS: Record<AllowedUploadMimeType, string> = {
+export const detectVideoMimeType = (
+  bytes: Uint8Array,
+): AllowedVideoMimeType | null => {
+  if (
+    bytes.length >= 12 &&
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    if (
+      bytes[8] === 0x71 &&
+      bytes[9] === 0x74 &&
+      bytes[10] === 0x20 &&
+      bytes[11] === 0x20
+    ) {
+      return "video/quicktime";
+    }
+
+    return "video/mp4";
+  }
+
+  return null;
+};
+
+const MIME_TYPE_EXTENSIONS: Record<
+  AllowedUploadMimeType | AllowedVideoMimeType,
+  string
+> = {
   "image/gif": ".gif",
   "image/jpeg": ".jpg",
   "image/png": ".png",
   "image/webp": ".webp",
+  "video/mp4": ".mp4",
+  "video/quicktime": ".mov",
 };
 
 export const extensionForMimeType = (
-  mimeType: AllowedUploadMimeType,
+  mimeType: AllowedUploadMimeType | AllowedVideoMimeType,
 ): string => {
   return MIME_TYPE_EXTENSIONS[mimeType];
 };

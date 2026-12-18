@@ -450,6 +450,29 @@
   font-weight: 700;
 }
 
+.onboard-peek-btn {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-sage);
+  border-radius: var(--radius-pill);
+  background: var(--bg-overlay);
+  color: var(--brand-sage-dark);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.persona-pill {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-sage-soft);
+  color: var(--brand-sage-dark);
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
 .onboard-form-card {
   margin-top: 12px;
   padding: 16px 14px;

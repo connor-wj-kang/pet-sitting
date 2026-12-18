@@ -131,10 +131,10 @@ describe("scripts/validate-miniprogram.ts", () => {
   it("validates the migrated apps/miniprogram/miniprogram TypeScript project", () => {
     const output = runValidator(REAL_MINIPROGRAM_DIR);
     expect(output).toContain("Mini program checks OK:");
-    expect(output).toContain("21 pages");
-    expect(output).toContain("24 WXML files");
-    expect(output).toContain("25 WXSS files");
-    expect(output).toContain("34 TS files");
+    expect(output).toContain("26 pages");
+    expect(output).toContain("29 WXML files");
+    expect(output).toContain("30 WXSS files");
+    expect(output).toContain("40 TS files");
   });
 
   it("rejects unclosed WXML tags and accepts paired image/textarea tags", () => {

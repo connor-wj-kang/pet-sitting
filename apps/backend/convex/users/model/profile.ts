@@ -13,6 +13,7 @@ import type {
   AdminUserItem,
   ProfileView,
   ServiceCategory,
+  SitterPersona,
   SitterRegistrationView,
   StudentView,
   UserAccountStatus,
@@ -68,11 +69,53 @@ const BADGE_EARLY_BIRD = "EARLY_BIRD";
 const BADGE_GOLD_SITTER = "GOLD_SITTER";
 const BADGE_IDENTITY_VERIFIED = "IDENTITY_VERIFIED";
 const DEFAULT_USERS_PAGE_SIZE = 20;
+const MAX_COMMUNITY_CHARS = 40;
 const MAX_DISABLE_REASON_LENGTH = 200;
 const MAX_EARLY_BIRD_QUOTA = 100;
 const MAX_INTRO_CHARS = 200;
 const MAX_USERS_PAGE_SIZE = 100;
 const MAX_USERS_ROWS_READ = 1000;
+
+export const normalizeOptionalSitterPersona = (
+  raw: string | undefined,
+): SitterPersona | undefined => {
+  if (raw === undefined) {
+    return undefined;
+  }
+
+  const normalized = raw.trim().toUpperCase();
+
+  if (normalized.length === 0) {
+    return undefined;
+  }
+
+  if (
+    normalized === "HOMEMAKER" ||
+    normalized === "NEIGHBOR" ||
+    normalized === "PRO_SITTER" ||
+    normalized === "STUDENT"
+  ) {
+    return normalized;
+  }
+
+  throw createAppError("VALIDATION_ERROR", "宠护师身份标签无效");
+};
+
+export const normalizeOptionalCommunity = (
+  raw: string | undefined,
+): string | undefined => {
+  if (raw === undefined) {
+    return undefined;
+  }
+
+  const trimmed = raw.trim();
+
+  if (charLength(trimmed) > MAX_COMMUNITY_CHARS) {
+    throw createAppError("VALIDATION_ERROR", "所在小区或片区不能超过 40 字");
+  }
+
+  return trimmed;
+};
 
 export const boundUsersPaginationOpts = (
   paginationOpts: PaginationOptions,
@@ -650,7 +693,13 @@ export const buildStudentView = async (
     primaryRole: resolveEffectivePrimaryRole(user),
     rating: options?.maskRating === true ? 0 : user.rating,
     school: user.school,
+    ...(user.serviceCommunity !== undefined && user.serviceCommunity.length > 0
+      ? { serviceCommunity: user.serviceCommunity }
+      : {}),
     serviceRadiusKm: user.serviceRadiusKm,
+    ...(user.sitterPersona !== undefined
+      ? { sitterPersona: user.sitterPersona }
+      : {}),
     verification: studentVerificationLabel(user, now),
     ...(user.verificationExpiresAt !== null
       ? { verificationExpiresAt: toIsoString(user.verificationExpiresAt) }
@@ -819,7 +868,9 @@ export const registerSitterTx = async (
     intro?: string;
     maxDogWeightKg?: number;
     now: number;
+    serviceCommunity?: string;
     serviceRadiusKm?: number;
+    sitterPersona?: string;
     userId: Id<"users">;
   },
 ): Promise<SitterRegistrationView> => {
@@ -832,6 +883,8 @@ export const registerSitterTx = async (
     now: params.now,
     serviceRadiusKm: params.serviceRadiusKm,
   });
+  const serviceCommunity = normalizeOptionalCommunity(params.serviceCommunity);
+  const sitterPersona = normalizeOptionalSitterPersona(params.sitterPersona);
   const patch = {
     ...sitterFields,
     ...computeSitterLocationIndexFields({
@@ -840,6 +893,8 @@ export const registerSitterTx = async (
     }),
     isSitter: true,
     primaryRole: "SITTER" as const,
+    ...(serviceCommunity !== undefined ? { serviceCommunity } : {}),
+    ...(sitterPersona !== undefined ? { sitterPersona } : {}),
     sitterRegisteredAt: user.sitterRegisteredAt ?? params.now,
   };
 

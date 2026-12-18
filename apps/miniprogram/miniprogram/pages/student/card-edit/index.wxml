@@ -1,0 +1,254 @@
+<view class="skyline-page {{skyline.viewportClass}}">
+    <pet-backdrop variant="soft" />
+    <nav-bar title="公开名片与价目表" back />
+
+    <scroll-view class="skyline-scroll" type="list" scroll-y>
+        <view class="page page-no-tab card-edit-page" style="{{skyline.pagePaddingStyle}}">
+            <view wx:if="{{loading}}" class="skeleton-stack">
+                <view class="skeleton-card">
+                    <view class="skeleton-line skeleton-line-lg"></view>
+                    <view class="skeleton-line skeleton-line-md"></view>
+                </view>
+            </view>
+
+            <view wx:elif="{{error}}" class="card state-card">
+                <view class="state-icon-box state-icon-box-danger">
+                    <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+                </view>
+                <view class="state-title">名片资料加载失败</view>
+                <view class="state-desc">{{error}}</view>
+                <view class="state-actions">
+                    <button class="btn-sage" hover-class="button-hover" bindtap="loadCard">重新加载</button>
+                </view>
+            </view>
+
+            <block wx:else>
+                <!-- 身份定位与小区信任标签 -->
+                <view class="card ce-card">
+                    <view class="form-label">你的宠护师身份（双轨开放，不限学生）</view>
+                    <view class="persona-grid">
+                        <view
+                            wx:for="{{personaOptions}}"
+                            wx:key="code"
+                            class="persona-card {{persona === item.code ? 'persona-card-active' : ''}}"
+                            hover-class="tap-press"
+                            data-code="{{item.code}}"
+                            bindtap="selectPersona"
+                        >
+                            <view class="small bold persona-title">{{item.label}}</view>
+                            <view class="tiny muted persona-desc">{{item.desc}}</view>
+                        </view>
+                    </view>
+
+                    <view class="ce-field-title">同小区 / 1 公里信任标签（强加分项）</view>
+                    <input
+                        class="soft-field"
+                        maxlength="40"
+                        cursor-spacing="24"
+                        value="{{serviceCommunity}}"
+                        placeholder-style="{{skyline.placeholderStyle}}"
+                        placeholder="例如：魏公村·紫竹桥 1km 邻居 / 富力城同楼栋"
+                        bindinput="onCommunityInput"
+                    />
+
+                    <view class="ce-field-title">日常可接服务半径</view>
+                    <view class="chips">
+                        <view
+                            wx:for="{{radiusOptions}}"
+                            wx:key="*this"
+                            class="chip {{serviceRadiusKm === item ? 'chip-sitter-active' : ''}}"
+                            hover-class="chip-hover"
+                            data-value="{{item}}"
+                            bindtap="selectRadius"
+                        >{{item}} km</view>
+                    </view>
+                </view>
+
+                <!-- 透明价目表 -->
+                <view class="card ce-card">
+                    <view class="form-label">自定义价目表（单位：元 / 次）</view>
+                    <view class="price-grid">
+                        <view class="price-field-box">
+                            <view class="tiny muted price-field-label">上门喂养基础价</view>
+                            <input
+                                class="soft-field tabular"
+                                type="number"
+                                maxlength="4"
+                                cursor-spacing="24"
+                                placeholder-style="{{skyline.placeholderStyle}}"
+                                value="{{feedPriceYuan}}"
+                                data-field="feedPriceYuan"
+                                bindinput="onPriceInput"
+                            />
+                        </view>
+                        <view class="price-field-box">
+                            <view class="tiny muted price-field-label">上门遛狗基础价</view>
+                            <input
+                                class="soft-field tabular"
+                                type="number"
+                                maxlength="4"
+                                cursor-spacing="24"
+                                placeholder-style="{{skyline.placeholderStyle}}"
+                                value="{{walkPriceYuan}}"
+                                data-field="walkPriceYuan"
+                                bindinput="onPriceInput"
+                            />
+                        </view>
+                        <view class="price-field-box">
+                            <view class="tiny muted price-field-label">多宠加价（每多1只）</view>
+                            <input
+                                class="soft-field tabular"
+                                type="number"
+                                maxlength="4"
+                                cursor-spacing="24"
+                                placeholder-style="{{skyline.placeholderStyle}}"
+                                value="{{extraPetPriceYuan}}"
+                                data-field="extraPetPriceYuan"
+                                bindinput="onPriceInput"
+                            />
+                        </view>
+                        <view class="price-field-box">
+                            <view class="tiny muted price-field-label">节假日单次价</view>
+                            <input
+                                class="soft-field tabular"
+                                type="number"
+                                maxlength="4"
+                                cursor-spacing="24"
+                                placeholder-style="{{skyline.placeholderStyle}}"
+                                value="{{holidayPriceYuan}}"
+                                data-field="holidayPriceYuan"
+                                bindinput="onPriceInput"
+                            />
+                        </view>
+                    </view>
+                </view>
+
+                <!-- 30 秒真人视频自我介绍 -->
+                <view class="card ce-card">
+                    <view class="between">
+                        <view class="form-label ce-no-mb">30 秒真人视频介绍（大幅降低防备心）</view>
+                        <view class="ce-video-pill">信任利器</view>
+                    </view>
+                    <view class="tiny muted ce-video-tip">
+                        拍一段 15–30 秒微笑自我介绍（说说住哪片区、养宠经验），业主敢放心开门并愿意给更高单价。
+                    </view>
+
+                    <view wx:if="{{introVideoUrl}}" class="video-preview-box">
+                        <video
+                            class="intro-video-player"
+                            src="{{introVideoUrl}}"
+                            object-fit="cover"
+                            show-center-play-btn
+                        ></video>
+                        <view class="between video-meta-bar">
+                            <text class="tiny muted">已上传 · 约 {{introVideoDurationSec || 15}} 秒</text>
+                            <view class="row video-meta-actions">
+                                <text class="tiny video-action-sage" bindtap="chooseIntroVideo">重新录制</text>
+                                <text class="tiny video-action-del" bindtap="removeIntroVideo">移除</text>
+                            </view>
+                        </view>
+                    </view>
+                    <view wx:else class="video-upload-box" hover-class="tap-press" bindtap="chooseIntroVideo">
+                        <image class="video-upload-svg" src="/assets/icons/camera.svg" mode="aspectFit" />
+                        <view class="small bold">{{uploadingVideo ? '正在上传视频…' : '拍摄或上传 30 秒真人介绍视频'}}</view>
+                        <view class="tiny muted">支持 MP4 / MOV，不超过 20MB</view>
+                    </view>
+                </view>
+
+                <!-- 信任标签与个人简介 -->
+                <view class="card ce-card">
+                    <view class="form-label">特色与信任标签（最多选 6 个）</view>
+                    <view class="chips">
+                        <view
+                            wx:for="{{tagOptions}}"
+                            wx:key="label"
+                            class="chip {{item.selected ? 'chip-sitter-active' : ''}}"
+                            hover-class="chip-hover"
+                            data-label="{{item.label}}"
+                            bindtap="toggleTag"
+                        >{{item.selected ? ('✓ ' + item.label) : item.label}}</view>
+                    </view>
+
+                    <view class="ce-field-title">个人简介与养宠经历</view>
+                    <textarea
+                        class="textarea ce-intro"
+                        disable-default-padding
+                        maxlength="200"
+                        cursor-spacing="24"
+                        value="{{intro}}"
+                        placeholder-style="{{skyline.placeholderStyle}}"
+                        placeholder="例如：魏公村常住宝妈，养猫 6 年会喂药剪指甲，可顺路连刷，全程拍照反馈…"
+                        bindinput="onIntroInput"
+                    />
+                </view>
+
+                <!-- 主操作按钮组 -->
+                <view class="ce-actions">
+                    <button
+                        class="btn-primary"
+                        hover-class="button-hover"
+                        loading="{{saving}}"
+                        disabled="{{saving || uploadingVideo}}"
+                        bindtap="saveAndGeneratePoster"
+                    >保存并生成小红书名片价目海报</button>
+                    <view class="ce-sub-actions">
+                        <button
+                            class="btn-sage ce-sub-btn"
+                            hover-class="button-hover"
+                            loading="{{saving}}"
+                            disabled="{{saving || uploadingVideo}}"
+                            bindtap="saveCard"
+                        >仅保存设置</button>
+                        <button
+                            class="btn-ghost ce-sub-btn"
+                            hover-class="button-hover"
+                            bindtap="goPublicPreview"
+                        >预览我的名片</button>
+                    </view>
+                </view>
+            </block>
+        </view>
+    </scroll-view>
+
+    <canvas type="2d" id="cardPosterCanvas" class="offscreen-canvas" style="width: 750px; height: 1140px;"></canvas>
+</view>
+
+<!-- 名片海报预览与保存抽屉 -->
+<root-portal wx:if="{{showPosterSheet}}">
+    <view
+        class="sheet-mask {{skyline.viewportClass}}"
+        style="{{skyline.sheetMaskPaddingStyle}}"
+        bindtap="closePosterSheet"
+    >
+        <view class="sheet poster-sheet" catchtap="noop">
+            <view class="sheet-grabber"></view>
+            <view class="sheet-head">
+                <text class="sheet-title">名片价目海报已就绪</text>
+                <view class="sheet-close" hover-class="tap-press" bindtap="closePosterSheet" aria-role="button" aria-label="关闭">×</view>
+            </view>
+
+            <scroll-view class="poster-preview-wrap" type="list" scroll-y>
+                <view class="poster-preview-inner">
+                    <view wx:if="{{posterLoading}}" class="poster-loading tiny muted">正在绘制小红书风名片海报…</view>
+                    <image
+                        wx:elif="{{posterTempPath}}"
+                        class="poster-preview-img"
+                        src="{{posterTempPath}}"
+                        mode="widthFix"
+                        bindtap="previewPoster"
+                    />
+                </view>
+            </scroll-view>
+
+            <view class="poster-actions">
+                <button
+                    class="btn-primary"
+                    hover-class="button-hover"
+                    disabled="{{!posterTempPath}}"
+                    bindtap="savePosterToAlbum"
+                >保存到相册（发小红书 / 闲鱼 / 朋友圈）</button>
+                <button class="btn-sage" hover-class="button-hover" open-type="share">直接转发名片给微信宠主</button>
+            </view>
+        </view>
+    </view>
+</root-portal>

@@ -41,30 +41,56 @@
         <view class="onboard-hero">
             <view class="onboard-kicker">
                 <image class="onboard-kicker-icon" src="/assets/icons/paw-sage.svg" mode="aspectFit" />
-                <text>喂宠到家 · 邻里宠护师招募</text>
+                <text>喂宠到家 · 社区邻居 &amp; 高校双轨招募</text>
             </view>
-            <view class="onboard-title">成为核验宠护师，用课余时间陪伴毛孩子</view>
+            <view class="onboard-title">同小区顺路照护，轻松赚零花</view>
             <view class="tiny onboard-sub">
-                完成入驻后，你的微信账号将默认进入宠护师端，支持 1–20km 灵活接单。
+                同小区邻居、宝妈、社区阿姨、高校同学均可 0 押金加入！免费用上门报告卡与名片海报，先看附近高薪单、抢单时再实名。
             </view>
             <view class="onboard-perks">
                 <view class="onboard-perk">
-                    <text class="onboard-perk-title">早鸟 0 佣金</text>
-                    <text class="tiny muted">前 10 单平台免抽佣</text>
+                    <text class="onboard-perk-title">同小区连刷</text>
+                    <text class="tiny muted">1小时连刷可赚百元</text>
                 </view>
                 <view class="onboard-perk">
-                    <text class="onboard-perk-title">秒到微信零钱</text>
-                    <text class="tiny muted">商家转账 0 手续费</text>
+                    <text class="onboard-perk-title">私单免费工具</text>
+                    <text class="tiny muted">报告卡+名片0抽成</text>
                 </view>
                 <view class="onboard-perk">
-                    <text class="onboard-perk-title">全程安全留痕</text>
-                    <text class="tiny muted">GPS 打卡与资金托管</text>
+                    <text class="onboard-perk-title">秒提微信零钱</text>
+                    <text class="tiny muted">早鸟前10单免佣金</text>
                 </view>
+            </view>
+            <view class="onboard-peek-btn" hover-class="tap-press" bindtap="goBrowseHall">
+                先看附近有哪些高薪单（免实名预览） ›
             </view>
         </view>
 
         <view class="card onboard-form-card">
-            <view class="field-prompt no-top">你想承接哪些服务？（可多选）</view>
+            <view class="field-prompt no-top">你的身份标签（不限高校学生）</view>
+            <view class="chips">
+                <view
+                    wx:for="{{personaOptions}}"
+                    wx:key="code"
+                    class="chip {{personaInput === item.code ? 'chip-sitter-active' : ''}}"
+                    hover-class="chip-hover"
+                    data-code="{{item.code}}"
+                    bindtap="selectPersona"
+                >{{item.label}}</view>
+            </view>
+
+            <view class="field-prompt">常驻小区或片区（选填，点亮「1km 邻居」标签）</view>
+            <input
+                class="soft-field"
+                maxlength="40"
+                cursor-spacing="24"
+                placeholder-style="{{skyline.placeholderStyle}}"
+                value="{{serviceCommunityInput}}"
+                bindinput="onCommunityInput"
+                placeholder="例如：魏公村·紫竹桥 / 太阳宫 / 双井富力城"
+            />
+
+            <view class="field-prompt">你想承接哪些服务？（可多选）</view>
             <view class="chips">
                 <view class="chip {{acceptFeeding ? 'chip-sitter-active' : ''}}" hover-class="chip-hover" data-value="FEEDING" bindtap="toggleCategory">上门喂养</view>
                 <view class="chip {{acceptWalking ? 'chip-sitter-active' : ''}}" hover-class="chip-hover" data-value="WALKING" bindtap="toggleCategory">上门遛狗</view>
@@ -105,12 +131,12 @@
                 placeholder-style="{{skyline.placeholderStyle}}"
                 value="{{introInput}}"
                 bindinput="onIntroInput"
-                placeholder="例如：中国农大在读，家里养猫 3 年，细心有耐心…"
+                placeholder="例如：同小区常住宝妈/爱宠邻居，家里养猫 3 年，早晚顺路可连刷…"
             />
 
             <view class="agree-row" hover-class="row-hover" bindtap="toggleOnboardingAgreed">
                 <view class="agree-dot {{onboardingAgreed ? 'agree-dot-on' : ''}}">{{onboardingAgreed ? '✓' : ''}}</view>
-                <text class="tiny muted grow">我已阅读并同意<text class="onboard-link" catchtap="openUserAgreement">《喂宠到家用户协议与宠护师行为规范》</text>，确认入驻后将默认打开宠护师接单端（接单前须完成 18+ 实名认证）。</text>
+                <text class="tiny muted grow">我已阅读并同意<text class="onboard-link" catchtap="openUserAgreement">《喂宠到家用户协议与宠护师行为规范》</text>，入驻后可使用全部免费私单工具，接平台订单前完成 18+ 实名认证即可。</text>
             </view>
 
             <button
@@ -119,7 +145,7 @@
                 loading="{{registering}}"
                 disabled="{{registering}}"
                 bindtap="registerAsSitter"
-            >确认入驻，开启宠护师端</button>
+            >0 门槛加入，打开宠护师工作台</button>
         </view>
 
         <view class="onboard-escape" hover-class="bar-btn-hover" bindtap="goGuide">
@@ -139,13 +165,14 @@
             <view class="grow">
                 <view class="row name-row">
                     <text class="verify-name">{{student.name}}</text>
+                    <view class="persona-pill">{{personaLabel}}</view>
                     <view wx:if="{{student.verified}}" class="verified">
                         <view class="verified-check">✓</view>
                         <text>高校徽章</text>
                     </view>
                     <view wx:elif="{{isPending}}" class="status-pill status-accent">审核中</view>
                 </view>
-                <view class="tiny muted school">{{student.school || '邻里宠护师'}} · 点击编辑头像和昵称 ›</view>
+                <view class="tiny muted school">{{serviceCommunityInput || student.school || '邻里宠护师'}} · 点击编辑头像和昵称 ›</view>
                 <view class="verify-stats">
                     <view class="stat-chip">
                         <text class="stat-num tabular">{{student.doneCount}}</text>
@@ -190,12 +217,23 @@
                 <text class="tiny tertiary">徽章越多越受主人青睐</text>
             </view>
 
+            <view class="drawer-trigger trust-row" hover-class="drawer-trigger-hover" bindtap="goCardEdit">
+                <view class="drawer-trigger-icon">
+                    <image class="drawer-trigger-svg" src="/assets/icons/share-card.svg" mode="aspectFit" />
+                </view>
+                <view class="grow">
+                    <view class="small bold">我的公开名片 &amp; 价目海报</view>
+                    <view class="tiny muted">设置同小区标签、透明价目与 30 秒真人视频介绍</view>
+                </view>
+                <text class="drawer-trigger-arrow arrow-sage">去编辑 ›</text>
+            </view>
+
             <view class="drawer-trigger trust-row" hover-class="drawer-trigger-hover" bindtap="goIdentity">
                 <view class="drawer-trigger-icon">
                     <image class="drawer-trigger-svg" src="/assets/icons/shield.svg" mode="aspectFit" />
                 </view>
                 <view class="grow">
-                    <view class="small bold">18+ 实名核验</view>
+                    <view class="small bold">18+ 实名核验（接单涨价+防背锅）</view>
                     <view class="tiny muted">{{identityStatusText}}</view>
                 </view>
                 <text class="drawer-trigger-arrow {{identityVerified ? 'arrow-sage' : ''}}">{{identityVerified ? '已通过 ›' : '去认证 ›'}}</text>
@@ -206,9 +244,9 @@
                     <image class="drawer-trigger-svg" src="/assets/icons/heart.svg" mode="aspectFit" />
                 </view>
                 <view class="grow">
-                    <view class="small bold">高校学籍徽章（选填加分）</view>
+                    <view class="small bold">高校学籍徽章（在校生选填加分）</view>
                     <view class="tiny muted">
-                        {{student.verified ? ('已点亮 · 有效期至 ' + (expiresText || '长期')) : isPending ? '审核中，通常 1 个工作日内完成' : isRejected ? '上次未通过，点此重新提交' : '点亮后主页优先展示，提升中选率'}}
+                        {{student.verified ? ('已点亮 · 有效期至 ' + (expiresText || '长期')) : isPending ? '审核中，通常 1 个工作日内完成' : isRejected ? '上次未通过，点此重新提交' : '社区邻居/宝妈无需填写，在校同学点亮享校友背书'}}
                     </view>
                 </view>
                 <text class="drawer-trigger-arrow {{student.verified ? 'arrow-sage' : ''}}">{{student.verified ? '已点亮 ›' : isPending ? '查看 ›' : '去点亮 ›'}}</text>

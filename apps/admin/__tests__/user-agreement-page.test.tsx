@@ -76,7 +76,8 @@ describe("UserAgreementPageClient", () => {
     const contentInput = screen.getByLabelText("协议正文");
 
     await user.clear(dateInput);
-    await user.type(dateInput, "2026-02-30");
+    await user.click(dateInput);
+    await user.paste("2026-02-30");
     await user.click(screen.getByRole("button", { name: "保存并发布" }));
     expect(
       screen.getByText("生效日期格式不正确，请使用 YYYY-MM-DD 格式"),
@@ -86,17 +87,23 @@ describe("UserAgreementPageClient", () => {
     expect(dateInput).toHaveValue("2026-12-12");
 
     await user.clear(titleInput);
-    await user.type(titleInput, "喂宠到家用户服务协议（2026 修订版）");
+    await user.click(titleInput);
+    await user.paste("喂宠到家用户服务协议（2026 修订版）");
     await user.clear(versionInput);
-    await user.type(versionInput, "2026-12-20");
+    await user.click(versionInput);
+    await user.paste("2026-12-20");
     await user.clear(dateInput);
-    await user.type(dateInput, "2026-12-20");
+    await user.click(dateInput);
+    await user.paste("2026-12-20");
     await user.clear(operatorInput);
-    await user.type(operatorInput, "北京喂宠科技有限公司");
+    await user.click(operatorInput);
+    await user.paste("北京喂宠科技有限公司");
     await user.clear(contactInput);
-    await user.type(contactInput, "400-800-9999（09:00–21:00）");
+    await user.click(contactInput);
+    await user.paste("400-800-9999（09:00–21:00）");
     await user.clear(contentInput);
-    await user.type(contentInput, LONG_VALID_CONTENT);
+    await user.click(contentInput);
+    await user.paste(LONG_VALID_CONTENT);
 
     await user.click(screen.getByRole("tab", { name: "小程序端预览" }));
     expect(

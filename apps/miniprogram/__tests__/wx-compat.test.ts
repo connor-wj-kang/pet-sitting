@@ -1,5 +1,6 @@
 import {
   chooseCompressedImages,
+  chooseShortVideo,
   disableAlertBeforeUnload,
   enableAlertBeforeUnload,
   getCheckboxAccentColor,
@@ -919,5 +920,81 @@ describe("miniprogram utils/wx-compat.ts", () => {
       reason: "api unavailable",
       version: "",
     });
+  });
+
+  it("handles chooseShortVideo selection, duration clamping, empty result, and unsupported runtime", () => {
+    const onSelect = vi.fn();
+    const chooseMedia = vi.fn(
+      (options: {
+        maxDuration?: number;
+        mediaType: string[];
+        success?: (res: {
+          tempFiles: Array<{ duration?: number; tempFilePath: string }>;
+        }) => void;
+      }) => {
+        options.success?.({
+          tempFiles: [{ duration: 48.6, tempFilePath: "wxfile://intro.mp4" }],
+        });
+      },
+    );
+    setWx({ chooseMedia });
+
+    chooseShortVideo({
+      maxDuration: 30,
+      onSelect,
+      sourceType: ["album", "camera"],
+    });
+    expect(chooseMedia).toHaveBeenCalledWith(
+      expect.objectContaining({
+        count: 1,
+        maxDuration: 30,
+        mediaType: ["video"],
+      }),
+    );
+    expect(onSelect).toHaveBeenCalledWith({
+      durationSec: 30,
+      tempFilePath: "wxfile://intro.mp4",
+    });
+
+    const onSelectFallback = vi.fn();
+    setWx({
+      chooseMedia: (options: {
+        success?: (res: {
+          tempFiles: Array<{ duration?: number; tempFilePath: string }>;
+        }) => void;
+      }) => {
+        options.success?.({
+          tempFiles: [{ duration: 0, tempFilePath: "wxfile://short.mp4" }],
+        });
+      },
+    });
+    chooseShortVideo({
+      onSelect: onSelectFallback,
+      sourceType: ["camera"],
+    });
+    expect(onSelectFallback).toHaveBeenCalledWith({
+      durationSec: 15,
+      tempFilePath: "wxfile://short.mp4",
+    });
+
+    const onSelectEmpty = vi.fn();
+    setWx({
+      chooseMedia: (options: {
+        success?: (res: { tempFiles: Array<{ tempFilePath: string }> }) => void;
+      }) => {
+        options.success?.({ tempFiles: [] });
+      },
+    });
+    chooseShortVideo({ onSelect: onSelectEmpty, sourceType: ["album"] });
+    expect(onSelectEmpty).not.toHaveBeenCalled();
+
+    const onUnsupported = vi.fn();
+    setWx({});
+    chooseShortVideo({
+      onSelect: onSelectEmpty,
+      onUnsupported,
+      sourceType: ["album"],
+    });
+    expect(onUnsupported).toHaveBeenCalledTimes(1);
   });
 });

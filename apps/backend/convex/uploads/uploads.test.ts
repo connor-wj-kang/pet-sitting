@@ -27,6 +27,10 @@ const PNG_BYTES = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
 ]);
 const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+const MP4_BYTES = new Uint8Array([
+  0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00,
+  0x00, 0x02, 0x00,
+]);
 
 const createUploadRequest = (
   token: string,
@@ -797,5 +801,39 @@ describe("uploads domain", () => {
         await ctx.db.system.get("_storage", multiSeed.storageB),
       ).toBeNull();
     });
+  });
+
+  test("uploads short intro video via POST /v1/uploads/video and rejects invalid video files", async () => {
+    const t = createTestConvex();
+    const { token } = await createTestUserSession(t);
+
+    const invalidResp = await t.fetch(
+      "/v1/uploads/video",
+      createUploadRequest(token, new Blob([PNG_BYTES]), "not-video.png"),
+    );
+    expect(invalidResp.status).toBe(400);
+
+    const okResp = await t.fetch(
+      "/v1/uploads/video",
+      createUploadRequest(token, new Blob([MP4_BYTES]), "intro.mp4"),
+    );
+    expect(okResp.status).toBe(200);
+
+    const payload = (await okResp.json()) as {
+      data: {
+        filename: string;
+        mimeType: string;
+        path: string;
+        size: number;
+        storageId: string;
+        url: string;
+      };
+    };
+
+    expect(payload.data.mimeType).toBe("video/mp4");
+    expect(payload.data.filename).toBe(`${payload.data.storageId}.mp4`);
+    expect(payload.data.size).toBe(MP4_BYTES.byteLength);
+    expect(payload.data.path).toBe(`storage:${payload.data.storageId}`);
+    expect(payload.data.url.length).toBeGreaterThan(0);
   });
 });

@@ -130,6 +130,10 @@
             </view>
 
             <view class="small nurse-intro">{{item.introText}}</view>
+            <view class="between nurse-card-link-row">
+              <text class="tiny tertiary">想看 TA 的价目表、真人介绍视频或上门报告？</text>
+              <text class="tiny nurse-card-link" data-id="{{item.id}}" catchtap="goSitterCard">看公开名片 ›</text>
+            </view>
 
             <view wx:if="{{item.reviews.length}}" class="review-box">
               <view class="tiny tertiary review-label">主人们这样评价 TA</view>
