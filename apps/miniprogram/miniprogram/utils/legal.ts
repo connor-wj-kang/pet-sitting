@@ -7,6 +7,8 @@ export type AgreementSection = {
   shortLabel: string;
 };
 
+export type AgreementViewerRole = "owner" | "sitter";
+
 export type ParsedAgreementContent = {
   preamble: string[];
   sections: AgreementSection[];
@@ -146,6 +148,38 @@ export const parseAgreementSections = (
     preamble,
     sections,
   };
+};
+
+const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+export const normalizeAgreementViewerRole = (
+  rawRole?: string,
+): AgreementViewerRole => {
+  const normalized = (rawRole ?? "").trim().toLowerCase();
+
+  return normalized === "sitter" || normalized === "student"
+    ? "sitter"
+    : "owner";
+};
+
+export const formatAgreementUpdatedDate = (
+  updatedAt: null | number,
+): string => {
+  if (updatedAt === null || !Number.isFinite(updatedAt)) {
+    return "";
+  }
+
+  const shanghaiDate = new Date(updatedAt + SHANGHAI_OFFSET_MS);
+
+  if (!Number.isFinite(shanghaiDate.getTime())) {
+    return "";
+  }
+
+  const year = shanghaiDate.getUTCFullYear();
+  const month = String(shanghaiDate.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(shanghaiDate.getUTCDate()).padStart(2, "0");
+
+  return `${String(year)}-${month}-${day}`;
 };
 
 export const shortContentHash = (hash: string): string => {

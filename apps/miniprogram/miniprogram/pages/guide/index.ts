@@ -195,12 +195,12 @@ const SITTER_STEPS: GuideStep[] = [
     badge: "第 1 步 · 实名与徽章",
     points: [
       {
-        desc: "进入底部「我的 → 18+ 实名核验」提交实名认证。实名通过后才可参与报价接单，也是后续提现至微信零钱的必要条件。",
-        title: "18+ 实名核验（必做）",
+        desc: "同小区邻居、宝妈、专业宠护师与高校同学均可 0 押金加入并免费使用工作台工具；参与平台报价接单或微信零钱提现前，进入「我的 → 18+ 实名核验」完成一次实名认证即可。",
+        title: "18+ 实名核验（平台接单与提现必做）",
       },
       {
-        desc: "在校大学生可在「我的 → 高校学籍徽章」填写学信网在线验证码，点亮后主页优先展示，显著提升宠主中选率。",
-        title: "高校学籍徽章（选填加分）",
+        desc: "在校大学生可在「我的 → 高校学籍徽章」选填学信网在线验证码，点亮校友背书徽章；社区邻居/宝妈无需填写。",
+        title: "高校学籍徽章（在校生选填加分）",
       },
     ],
     stepNo: "01",
@@ -215,7 +215,7 @@ const SITTER_STEPS: GuideStep[] = [
     badge: "第 2 步 · 定位与授权",
     points: [
       {
-        desc: "打开底部「大厅」，点击顶部定位栏获取当前位置（或在「我的 → 接单偏好与服务范围」调整 1–20km 服务半径与可接品类），系统才会匹配周边订单。",
+        desc: "打开底部「大厅」会自动请求当前位置以匹配周边订单；在「我的 → 接单偏好与服务范围」可自由调整 1–20km 服务半径与可接品类。",
         title: "怎么设置接单位置与范围",
       },
       {
@@ -414,7 +414,7 @@ Page<GuidePageData, GuidePageCustom>({
 
       case "service_agreement": {
         void wx.navigateTo({
-          url: `/pages/agreement/index?role=${this.data.role}`,
+          url: `/pages/agreement/index?role=${this.data.isSitter ? "sitter" : "owner"}`,
         });
         return;
       }
@@ -460,7 +460,7 @@ Page<GuidePageData, GuidePageCustom>({
 
       case "user_agreement": {
         void wx.navigateTo({
-          url: `/pages/user-agreement/index?role=${this.data.role}`,
+          url: `/pages/user-agreement/index?role=${this.data.isSitter ? "sitter" : "owner"}`,
         });
       }
     }

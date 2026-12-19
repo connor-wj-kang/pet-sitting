@@ -1,5 +1,6 @@
 import type {
   AgreementSection,
+  AgreementViewerRole,
   UserAgreementDocument,
 } from "../../utils/legal.js";
 import type {
@@ -10,6 +11,8 @@ import type {
 import { getErrorMessage, requestData } from "../../utils/api.js";
 import { tapFeedback } from "../../utils/format.js";
 import {
+  formatAgreementUpdatedDate,
+  normalizeAgreementViewerRole,
   parseAgreementSections,
   parseUserAgreementResponse,
   shortContentHash,
@@ -19,8 +22,6 @@ import {
   createSkylineShellDefaults,
 } from "../../utils/skyline.js";
 import { openPrivacyContract } from "../../utils/wx-compat.js";
-
-type AgreementViewerRole = "owner" | "sitter";
 
 type UserAgreementPageCustom = {
   copyHash: () => void;
@@ -51,6 +52,7 @@ type UserAgreementPageData = {
   sections: AgreementSection[];
   shortHash: string;
   skyline: SkylineShellState;
+  updatedDateText: string;
 };
 
 const skylineBindings = new WeakMap<object, SkylineShellBinding>();
@@ -85,6 +87,7 @@ Page<UserAgreementPageData, UserAgreementPageCustom>({
     sections: [],
     shortHash: "",
     skyline: createSkylineShellDefaults(),
+    updatedDateText: "",
   },
 
   async loadAgreement() {
@@ -108,6 +111,7 @@ Page<UserAgreementPageData, UserAgreementPageCustom>({
         preamble: parsed.preamble,
         sections: parsed.sections,
         shortHash: shortContentHash(agreement.contentHash),
+        updatedDateText: formatAgreementUpdatedDate(agreement.updatedAt),
       });
     } catch (error) {
       const message = getErrorMessage(error, "用户协议加载失败，请稍后重试");
@@ -125,8 +129,7 @@ Page<UserAgreementPageData, UserAgreementPageCustom>({
   onLoad(options) {
     skylineBindings.get(this)?.();
     skylineBindings.set(this, bindSkylineShell(this));
-    const role: AgreementViewerRole =
-      options.role === "sitter" ? "sitter" : "owner";
+    const role = normalizeAgreementViewerRole(options.role);
 
     this.setData({ role });
     void this.loadAgreement();

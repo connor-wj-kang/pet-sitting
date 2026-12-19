@@ -361,7 +361,7 @@ const UserAgreementEditor = ({
                       onChange={(event) => {
                         updateField("version", event.target.value);
                       }}
-                      placeholder="例如：2026-12-12 或 v1.1.0"
+                      placeholder="例如：2026-12-19 或 v1.1.0"
                       value={draft.version}
                     />
                     <FieldDescription>
@@ -380,7 +380,7 @@ const UserAgreementEditor = ({
                       onChange={(event) => {
                         updateField("effectiveDate", event.target.value);
                       }}
-                      placeholder="2026-12-12"
+                      placeholder="2026-12-19"
                       value={draft.effectiveDate}
                     />
                     <FieldDescription>
