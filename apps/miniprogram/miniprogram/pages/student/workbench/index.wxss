@@ -28,7 +28,7 @@
   --wb-shadow-pass: 0 4px 16px rgba(46, 38, 34, 0.07);
   --wb-shadow-btn-warm: 0 4px 12px rgba(184, 83, 40, 0.24);
 
-  padding-top: 4px;
+  padding-top: 16px;
   padding-bottom: 32px;
   box-sizing: border-box;
 }
@@ -238,14 +238,18 @@
   border: 0;
   border-radius: 999px;
   background: var(--wb-sage-cta);
-  color: var(--wb-ink-on-accent);
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1;
   box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
+}
+
+.wb-error-cta-text {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--wb-ink-on-accent);
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .wb-pass {
@@ -359,7 +363,8 @@
   color: var(--wb-ink-on-accent);
   font-size: 12px;
   font-weight: 700;
-  line-height: 1;
+  line-height: 16px;
+  text-align: center;
   flex-shrink: 0;
 }
 
@@ -539,9 +544,9 @@
 .wb-studio {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   margin-top: 16px;
-  padding: 12px 16px;
+  padding: 16px;
   border: 1px solid var(--wb-border-warm);
   border-radius: 16px;
   background: var(--wb-bg-surface-elevated);
@@ -634,13 +639,10 @@
   gap: 8px;
   width: 100%;
   min-height: 48px;
-  margin-left: 0;
-  margin-right: 0;
   padding: 0 16px;
   border: 0;
   border-radius: 999px;
   background: var(--wb-warm-cta);
-  color: var(--wb-ink-on-accent);
   box-shadow: var(--wb-shadow-btn-warm);
   box-sizing: border-box;
   transition:
@@ -653,6 +655,7 @@
   font-weight: 700;
   color: var(--wb-ink-on-accent);
   line-height: 1;
+  white-space: nowrap;
 }
 
 .wb-studio-cta-arrow {
@@ -660,6 +663,7 @@
   font-weight: 700;
   color: var(--wb-ink-on-accent);
   line-height: 1;
+  white-space: nowrap;
 }
 
 .wb-ops {
@@ -679,12 +683,12 @@
 .wb-ops-tile {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: center;
   gap: 8px;
   flex: 1;
   min-width: 0;
   min-height: 76px;
-  padding: 12px 16px;
+  padding: 16px;
   border: 1px solid var(--wb-border-subtle);
   border-radius: 16px;
   background: var(--wb-bg-surface);
@@ -1094,20 +1098,22 @@
   justify-content: center;
   width: 100%;
   min-height: 44px;
-  margin-left: 0;
-  margin-right: 0;
   padding: 0 16px;
   border: 1px solid var(--wb-border-sage-strong);
   border-radius: 999px;
   background: var(--wb-bg-pass);
-  color: var(--wb-sage-dark);
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1;
   box-sizing: border-box;
   transition:
     transform 0.12s var(--ease-out),
     opacity 0.12s var(--ease-out);
+}
+
+.wb-empty-cta-text {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--wb-sage-dark);
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .wb-studio-cta.button-hover,

@@ -56,7 +56,15 @@
                 </view>
                 <text class="wb-error-title">工作台暂时没连上</text>
                 <text class="wb-error-desc">{{error}}</text>
-                <button class="wb-error-cta" hover-class="button-hover" bindtap="retry">重新加载</button>
+                <view
+                    class="wb-error-cta"
+                    hover-class="button-hover"
+                    bindtap="retry"
+                    aria-role="button"
+                    aria-label="重新加载"
+                >
+                    <text class="wb-error-cta-text">重新加载</text>
+                </view>
             </view>
 
             <block wx:elif="{{card}}">
@@ -139,7 +147,7 @@
                             aria-role="button"
                             aria-label="编辑名片与海报"
                         >
-                            <image class="wb-pass-edit-icon" src="/assets/icons/share-card.svg" mode="aspectFit" />
+                            <image class="wb-pass-edit-icon" src="/assets/icons/share-card-sage.svg" mode="aspectFit" />
                             <text class="wb-pass-btn-edit-text">编辑名片与海报</text>
                         </view>
                     </view>
@@ -148,7 +156,7 @@
                 <view class="wb-studio">
                     <view class="wb-studio-top">
                         <view class="wb-studio-medallion">
-                            <image class="wb-studio-icon" src="/assets/icons/camera.svg" mode="aspectFit" />
+                            <image class="wb-studio-icon" src="/assets/icons/camera-warm.svg" mode="aspectFit" />
                         </view>
 
                         <view class="wb-studio-copy">
@@ -162,10 +170,16 @@
                         </view>
                     </view>
 
-                    <button class="wb-studio-cta" hover-class="button-hover" bindtap="goReportCreate">
+                    <view
+                        class="wb-studio-cta"
+                        hover-class="button-hover"
+                        bindtap="goReportCreate"
+                        aria-role="button"
+                        aria-label="生成上门服务报告卡"
+                    >
                         <text class="wb-studio-cta-text">生成上门服务报告卡</text>
                         <text class="wb-studio-cta-arrow">→</text>
-                    </button>
+                    </view>
                 </view>
 
                 <view class="wb-ops">
@@ -211,7 +225,7 @@
                         aria-label="去实名认证"
                     >
                         <view class="wb-kyc-left">
-                            <image class="wb-kyc-icon" src="/assets/icons/shield.svg" mode="aspectFit" />
+                            <image class="wb-kyc-icon" src="/assets/icons/shield-amber.svg" mode="aspectFit" />
                             <text class="wb-kyc-text ellipsis-1" overflow="ellipsis" max-lines="{{1}}">实名认证点亮核验徽章，解锁平台高薪单</text>
                         </view>
                         <text class="wb-kyc-action">去认证 ›</text>
@@ -304,7 +318,15 @@
                                 <text class="wb-empty-desc">20 秒勾选照护项，一键出精装长图发给私单宠主</text>
                             </view>
                         </view>
-                        <button class="wb-empty-cta" hover-class="button-hover" bindtap="goReportCreate">生成第 1 份免费报告</button>
+                        <view
+                            class="wb-empty-cta"
+                            hover-class="button-hover"
+                            bindtap="goReportCreate"
+                            aria-role="button"
+                            aria-label="生成第 1 份免费报告"
+                        >
+                            <text class="wb-empty-cta-text">生成第 1 份免费报告</text>
+                        </view>
                     </view>
                 </view>
             </block>

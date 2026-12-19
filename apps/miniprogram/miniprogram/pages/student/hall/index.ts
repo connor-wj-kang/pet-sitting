@@ -73,6 +73,7 @@ type HallPageData = {
 
 type HallTaskView = DecoratedTask & {
   isEarlyBird: boolean;
+  locationLineText: string;
   modeLabel: string;
   myBidText: string;
   netHint: string;
@@ -246,10 +247,17 @@ Page<HallPageData, HallPageCustom>({
               : "预算上限";
         const payoutQualifier =
           task.mode === "direct" ? view.visitDaysText : modeLabel;
+        const communityText = view.community || "";
+        const locationLineText = view.distanceText
+          ? communityText
+            ? `${communityText} · 约 ${view.distanceText}km`
+            : `约 ${view.distanceText}km`
+          : communityText;
 
         return {
           ...view,
           isEarlyBird: earlyBird,
+          locationLineText,
           modeLabel,
           myBidText: task.myBid ? money(task.myBid.priceFen) : "",
           netHint: earlyBird

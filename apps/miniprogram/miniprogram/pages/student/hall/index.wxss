@@ -51,6 +51,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  width: 100%;
 }
 
 .hero-radius {
@@ -63,6 +64,8 @@
 }
 
 .hero-radius-text {
+  flex: 1;
+  min-width: 0;
   font-size: 12px;
   font-weight: 700;
   color: var(--brand-sage-dark);
@@ -108,6 +111,7 @@
 }
 
 .hero-title {
+  width: 100%;
   margin-top: 4px;
   font-size: 20px;
   font-weight: 700;
@@ -117,6 +121,7 @@
 }
 
 .hero-subtitle {
+  width: 100%;
   margin-top: 4px;
   font-size: 14px;
   font-weight: 400;
@@ -130,6 +135,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  width: 100%;
   margin-top: 16px;
   padding-top: 16px;
   border-style: solid;
@@ -142,7 +148,9 @@
   display: flex;
   flex-direction: row;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: 16px;
+  flex: 1;
   min-width: 0;
 }
 
@@ -188,6 +196,7 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  width: 100%;
   margin-top: 16px;
   padding: 16px;
   border: 1px solid var(--border-warm);
@@ -201,6 +210,7 @@
   flex-direction: row;
   align-items: center;
   gap: 16px;
+  width: 100%;
 }
 
 .hero-unverified-medallion {
@@ -225,6 +235,7 @@
 }
 
 .hero-unverified-title {
+  width: 100%;
   font-size: 14px;
   font-weight: 700;
   color: var(--ink-primary);
@@ -232,13 +243,14 @@
 }
 
 .hero-unverified-desc {
+  width: 100%;
   font-size: 12px;
   font-weight: 400;
   color: var(--ink-secondary);
   line-height: 1.45;
 }
 
-button.hero-unverified-btn {
+.hero-unverified-box button.hero-unverified-btn {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -261,7 +273,7 @@ button.hero-unverified-btn {
     opacity 0.12s var(--ease-out);
 }
 
-.hero-unverified-btn.button-hover {
+.hero-unverified-box button.hero-unverified-btn.button-hover {
   transform: scale(0.97);
   opacity: 0.9;
 }
@@ -272,6 +284,7 @@ button.hero-unverified-btn {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  width: 100%;
   margin-top: 16px;
 }
 
@@ -327,6 +340,7 @@ button.hero-unverified-btn {
 .hall-section {
   display: flex;
   flex-direction: column;
+  width: 100%;
   margin-top: 24px;
 }
 
@@ -336,6 +350,7 @@ button.hero-unverified-btn {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+  width: 100%;
   padding: 0 4px 8px;
   box-sizing: border-box;
 }
@@ -352,6 +367,7 @@ button.hero-unverified-btn {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  width: 100%;
 }
 
 .task-card {
@@ -379,6 +395,7 @@ button.hero-unverified-btn {
   flex-direction: row;
   align-items: center;
   gap: 16px;
+  width: 100%;
 }
 
 .pet-portrait-frame {
@@ -415,6 +432,7 @@ button.hero-unverified-btn {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+  width: 100%;
 }
 
 .task-name-group {
@@ -427,14 +445,17 @@ button.hero-unverified-btn {
 }
 
 .task-pet-name {
+  min-width: 0;
+  flex-shrink: 1;
   font-size: 16px;
   font-weight: 700;
   color: var(--ink-primary);
   line-height: 1.3;
-  flex-shrink: 0;
 }
 
 .task-category {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 14px;
   font-weight: 500;
   color: var(--ink-secondary);
@@ -462,6 +483,7 @@ button.hero-unverified-btn {
   flex-direction: row;
   align-items: center;
   gap: 4px;
+  width: 100%;
   min-width: 0;
 }
 
@@ -479,6 +501,7 @@ button.hero-unverified-btn {
   flex-direction: row;
   align-items: center;
   gap: 8px;
+  width: 100%;
   margin-top: 4px;
 }
 
@@ -511,6 +534,7 @@ button.hero-unverified-btn {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  width: 100%;
   margin-top: 16px;
   padding: 16px;
   border-radius: var(--radius-md);
@@ -527,6 +551,7 @@ button.hero-unverified-btn {
   flex-direction: row;
   align-items: baseline;
   gap: 8px;
+  width: 100%;
   min-width: 0;
 }
 
@@ -562,6 +587,7 @@ button.hero-unverified-btn {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  width: 100%;
   margin-top: 16px;
 }
 
@@ -578,6 +604,8 @@ button.hero-unverified-btn {
   flex-direction: row;
   align-items: baseline;
   gap: 4px;
+  width: 100%;
+  min-width: 0;
 }
 
 .payout-amount {
@@ -593,9 +621,13 @@ button.hero-unverified-btn {
   font-weight: 500;
   color: var(--ink-secondary);
   line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .payout-net {
+  width: 100%;
+  min-width: 0;
   font-size: 12px;
   font-weight: 600;
   color: var(--brand-sage-dark);
@@ -666,6 +698,7 @@ button.hero-unverified-btn {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  width: 100%;
 }
 
 .empty-intro-card {
@@ -673,6 +706,7 @@ button.hero-unverified-btn {
   flex-direction: row;
   align-items: center;
   gap: 16px;
+  width: 100%;
   padding: 16px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -708,6 +742,7 @@ button.hero-unverified-btn {
 }
 
 .empty-intro-title {
+  width: 100%;
   font-size: 16px;
   font-weight: 700;
   color: var(--ink-primary);
@@ -715,6 +750,7 @@ button.hero-unverified-btn {
 }
 
 .empty-intro-desc {
+  width: 100%;
   font-size: 14px;
   font-weight: 400;
   color: var(--ink-secondary);
@@ -726,6 +762,7 @@ button.hero-unverified-btn {
   flex-direction: row;
   align-items: stretch;
   gap: 16px;
+  width: 100%;
 }
 
 .starter-card {
@@ -763,6 +800,7 @@ button.hero-unverified-btn {
 }
 
 .starter-kicker {
+  width: 100%;
   margin-top: 16px;
   font-size: 12px;
   font-weight: 700;
@@ -775,6 +813,7 @@ button.hero-unverified-btn {
 }
 
 .starter-title {
+  width: 100%;
   margin-top: 4px;
   font-size: 16px;
   font-weight: 700;
@@ -783,6 +822,7 @@ button.hero-unverified-btn {
 }
 
 .starter-desc {
+  width: 100%;
   margin-top: 8px;
   flex: 1;
   font-size: 12px;
@@ -856,32 +896,42 @@ button.hero-unverified-btn {
 }
 
 .error-title {
+  align-self: stretch;
+  width: 100%;
   margin-top: 16px;
   font-size: 18px;
   font-weight: 700;
   color: var(--ink-primary);
   line-height: 1.35;
+  text-align: center;
+  box-sizing: border-box;
 }
 
 .error-desc {
-  max-width: 280px;
+  align-self: stretch;
+  width: 100%;
   margin-top: 8px;
+  padding: 0 16px;
   font-size: 14px;
   font-weight: 400;
   color: var(--ink-secondary);
   line-height: 1.6;
+  text-align: center;
+  box-sizing: border-box;
 }
 
 .error-actions {
   display: flex;
   flex-direction: column;
+  align-self: center;
   gap: 8px;
   width: 100%;
   max-width: 240px;
   margin-top: 24px;
+  box-sizing: border-box;
 }
 
-button.btn-full-sage {
+.error-actions button.btn-full-sage {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -904,7 +954,7 @@ button.btn-full-sage {
     opacity 0.12s var(--ease-out);
 }
 
-button.btn-full-ghost {
+.error-actions button.btn-full-ghost {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -926,8 +976,8 @@ button.btn-full-ghost {
     opacity 0.12s var(--ease-out);
 }
 
-.btn-full-sage.button-hover,
-.btn-full-ghost.button-hover {
+.error-actions button.btn-full-sage.button-hover,
+.error-actions button.btn-full-ghost.button-hover {
   transform: scale(0.97);
   opacity: 0.9;
 }
@@ -935,6 +985,7 @@ button.btn-full-ghost {
 .skel-wrap {
   display: flex;
   flex-direction: column;
+  width: 100%;
 }
 
 .skel-block {
@@ -948,6 +999,7 @@ button.btn-full-ghost {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  width: 100%;
   padding: 16px;
   border: 1px solid var(--border-sage);
   border-radius: var(--radius-lg);
@@ -964,6 +1016,7 @@ button.btn-full-ghost {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
+  width: 100%;
   padding-top: 16px;
   border-style: solid;
   border-color: var(--border-sage);
@@ -1036,6 +1089,7 @@ button.btn-full-ghost {
   flex-direction: row;
   align-items: center;
   gap: 8px;
+  width: 100%;
   margin-top: 16px;
   padding: 4px 0;
   box-sizing: border-box;
@@ -1060,12 +1114,14 @@ button.btn-full-ghost {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  width: 100%;
 }
 
 .skel-card {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  width: 100%;
   padding: 16px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -1156,6 +1212,10 @@ button.btn-full-ghost {
   padding: 32px;
 }
 
+.vp-md .error-desc {
+  padding: 0 48px;
+}
+
 .vp-lg .task-list,
 .vp-lg .skel-card-list {
   gap: 24px;
@@ -1173,7 +1233,7 @@ button.btn-full-ghost {
   }
 
   .editorial-hero,
-  button.hero-unverified-btn,
+  .hero-unverified-box button.hero-unverified-btn,
   .task-card,
   .cta-primary,
   .empty-intro-card,
@@ -1182,7 +1242,7 @@ button.btn-full-ghost {
   .starter-cta,
   .starter-cta-warm,
   .error-state-card,
-  button.btn-full-sage,
+  .error-actions button.btn-full-sage,
   .skel-card {
     box-shadow: none;
   }

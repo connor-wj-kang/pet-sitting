@@ -231,7 +231,7 @@
                                     <view class="task-title-row">
                                         <view class="task-name-group">
                                             <text class="task-pet-name ellipsis-1" overflow="ellipsis" max-lines="{{1}}">{{item.pet.name}}</text>
-                                            <text class="task-category ellipsis-1" overflow="ellipsis" max-lines="{{1}}">{{item.categoryLabel}}</text>
+                                            <text class="task-category">{{item.categoryLabel}}</text>
                                         </view>
                                         <view class="task-countdown tabular">
                                             <image class="ico-14" src="/assets/icons/clock.svg" mode="aspectFit" />
@@ -244,7 +244,7 @@
                                             src="{{item.isDirect ? '/assets/icons/pin.svg' : '/assets/icons/pin-sage.svg'}}"
                                             mode="aspectFit"
                                         />
-                                        <text class="task-location-text tabular ellipsis-1" overflow="ellipsis" max-lines="{{1}}">{{item.community}}<text wx:if="{{item.distanceText}}"> · 约 {{item.distanceText}}km</text></text>
+                                        <text class="task-location-text tabular ellipsis-1" overflow="ellipsis" max-lines="{{1}}">{{item.locationLineText}}</text>
                                     </view>
                                     <view class="task-badge-row">
                                         <view wx:if="{{item.isDirect}}" class="editorial-tag editorial-tag-direct">
