@@ -55,7 +55,14 @@ const toPublicAgreementPayload = (view: {
 });
 
 describe("legal/model validation", () => {
-  test("validates and normalizes valid user agreement input", () => {
+  test("validates default user agreement template and normalizes custom input", () => {
+    const validatedDefault = validateUserAgreementInput(DEFAULT_USER_AGREEMENT);
+
+    expect(validatedDefault.operatorName).toBe(
+      "北京市毛茸手录科技店(个体工商户)",
+    );
+    expect(validatedDefault.effectiveDate).toBe("2026-12-19");
+
     const normalized = validateUserAgreementInput({
       ...VALID_CUSTOM_AGREEMENT,
       content: `  ${VALID_CUSTOM_AGREEMENT.content.replaceAll("\n", "\r\n")}  `,

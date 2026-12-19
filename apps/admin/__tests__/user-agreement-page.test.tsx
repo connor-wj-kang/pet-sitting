@@ -84,7 +84,7 @@ describe("UserAgreementPageClient", () => {
     ).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "还原未保存修改" }));
-    expect(dateInput).toHaveValue("2026-12-12");
+    expect(dateInput).toHaveValue("2026-12-19");
 
     await user.clear(titleInput);
     await user.click(titleInput);

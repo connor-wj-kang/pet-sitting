@@ -17,6 +17,7 @@ import {
 import { requestSubscribe } from "../../utils/subscribe.js";
 import {
   getCheckboxAccentColor,
+  openPrivacyContract,
   subscribeThemeChange,
 } from "../../utils/wx-compat.js";
 
@@ -49,6 +50,7 @@ type IdentityPageCustom = {
       { field?: string }
     >,
   ) => void;
+  openPrivacyGuidelines: () => void;
   openUserAgreement: () => void;
   queryFaceIdResult: (silent?: boolean) => Promise<void>;
   relaunchFaceId: () => void;
@@ -287,6 +289,10 @@ Page<IdentityPageData, IdentityPageCustom>({
     skylineBindings.delete(this);
     this.unsubscribeTheme?.();
     this.unsubscribeTheme = undefined;
+  },
+
+  openPrivacyGuidelines() {
+    openPrivacyContract();
   },
 
   openUserAgreement() {

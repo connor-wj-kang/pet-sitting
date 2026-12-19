@@ -1,3 +1,4 @@
+import type { AgreementViewerRole } from "../../utils/legal.js";
 import type {
   SkylineShellBinding,
   SkylineShellState,
@@ -9,21 +10,31 @@ import {
   isRecord,
   requestData,
 } from "../../utils/api.js";
+import { tapFeedback } from "../../utils/format.js";
+import {
+  normalizeAgreementViewerRole,
+  shortContentHash,
+} from "../../utils/legal.js";
 import {
   bindSkylineShell,
   createSkylineShellDefaults,
 } from "../../utils/skyline.js";
+import { openPrivacyContract } from "../../utils/wx-compat.js";
 
 type AgreementDocument = {
   content?: string;
+  contentHash?: string;
   items?: string[];
+  requiredItems?: Array<{ code: string; label: string }>;
   sections?: Array<{ body?: string; title?: string }>;
   title?: string;
   version?: string;
 };
 
 type AgreementPageCustom = {
-  loadAgreement: (role: AgreementRole) => Promise<void>;
+  copyHash: () => void;
+  loadAgreement: (role: AgreementViewerRole) => Promise<void>;
+  openPrivacyGuidelines: () => void;
   openUserAgreement: () => void;
   retry: () => void;
 };
@@ -32,18 +43,19 @@ type AgreementPageData = {
   agreement: AgreementDocument | null;
   error: string;
   loading: boolean;
-  role: AgreementRole;
+  navTitle: string;
+  role: AgreementViewerRole;
+  shortHash: string;
   skyline: SkylineShellState;
 };
-
-type AgreementRole = "owner" | "sitter";
 
 const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 
 const isAgreementDocument = (value: unknown): value is AgreementDocument =>
   isRecord(value) &&
   (value.title === undefined || typeof value.title === "string") &&
-  (value.version === undefined || typeof value.version === "string");
+  (value.version === undefined || typeof value.version === "string") &&
+  (value.contentHash === undefined || typeof value.contentHash === "string");
 
 const parseAgreementDocument = (value: unknown): AgreementDocument => {
   if (!isAgreementDocument(value)) {
@@ -54,11 +66,29 @@ const parseAgreementDocument = (value: unknown): AgreementDocument => {
 };
 
 Page<AgreementPageData, AgreementPageCustom>({
+  copyHash() {
+    const hash = this.data.agreement?.contentHash;
+
+    if (!hash) {
+      return;
+    }
+
+    tapFeedback();
+    void wx.setClipboardData({
+      data: hash,
+      success: () => {
+        void wx.showToast({ icon: "success", title: "已复制内容摘要" });
+      },
+    });
+  },
+
   data: {
     agreement: null,
     error: "",
     loading: true,
+    navTitle: "服务协议",
     role: "owner",
+    shortHash: "",
     skyline: createSkylineShellDefaults(),
   },
 
@@ -68,8 +98,15 @@ Page<AgreementPageData, AgreementPageCustom>({
         `/v1/agreements/current?role=${role}`,
         parseAgreementDocument,
       );
-      this.setData({ agreement, error: "", loading: false });
-      void wx.setNavigationBarTitle({ title: agreement.title || "服务协议" });
+      this.setData({
+        agreement,
+        error: "",
+        loading: false,
+        navTitle: agreement.title || "服务协议",
+        shortHash: agreement.contentHash
+          ? shortContentHash(agreement.contentHash)
+          : "",
+      });
     } catch (error) {
       const message = getErrorMessage(error);
       this.setData({ error: message, loading: false });
@@ -80,7 +117,7 @@ Page<AgreementPageData, AgreementPageCustom>({
   onLoad(options) {
     skylineBindings.get(this)?.();
     skylineBindings.set(this, bindSkylineShell(this));
-    const role: AgreementRole = options.role === "sitter" ? "sitter" : "owner";
+    const role = normalizeAgreementViewerRole(options.role);
     this.setData({ role });
     void this.loadAgreement(role);
   },
@@ -90,7 +127,13 @@ Page<AgreementPageData, AgreementPageCustom>({
     skylineBindings.delete(this);
   },
 
+  openPrivacyGuidelines() {
+    tapFeedback();
+    openPrivacyContract();
+  },
+
   openUserAgreement() {
+    tapFeedback();
     void wx.navigateTo({
       url: `/pages/user-agreement/index?role=${this.data.role}`,
     });

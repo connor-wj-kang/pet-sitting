@@ -284,7 +284,7 @@ Page<EarningsPageData, EarningsPageCustom>({
     loading: true,
     pendingText: "0",
     policy: {
-      arrivalText: "T+1 工作日到账微信零钱（0 手续费）",
+      arrivalText: "审核通过后在微信内确认收款，实时到账零钱（0 手续费）",
       coolingHours: 24,
       maxDailyText: "5000",
       minAmountFen: 5000,
@@ -356,7 +356,7 @@ Page<EarningsPageData, EarningsPageCustom>({
         withdrawHint = `满 ¥${money(minAmountFen)} 可申请提现（当前可提 ¥${money(availableFen)}）`;
       } else {
         canWithdraw = true;
-        withdrawHint = `本次可全额提现 ¥${money(availableFen)} · 预计 T+1 工作日到账微信零钱`;
+        withdrawHint = `本次可全额提现 ¥${money(availableFen)} · 审核通过后点确认收款实时到账微信零钱`;
       }
 
       const withdrawals: DecoratedWithdrawal[] = (
@@ -406,7 +406,8 @@ Page<EarningsPageData, EarningsPageCustom>({
         pendingText: money(earnings.pendingFen),
         policy: {
           arrivalText:
-            rawPolicy.arrivalText || "T+1 工作日到账微信零钱（0 手续费）",
+            rawPolicy.arrivalText ||
+            "审核通过后在微信内确认收款，实时到账零钱（0 手续费）",
           coolingHours,
           maxDailyText: money(maxDailyFen),
           minAmountFen,

@@ -177,13 +177,22 @@
   text-align: center;
 }
 
+.legal-links-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
 .agreement-link-note {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: center;
   min-height: 36px;
-  margin-top: 4px;
   color: var(--brand-warm-dark);
   font-size: 13px;
   font-weight: 600;

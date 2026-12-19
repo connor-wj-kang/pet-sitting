@@ -32,6 +32,7 @@ import {
 } from "../../../utils/subscribe.js";
 import {
   getModalConfirmColor,
+  openPrivacyContract,
   openPrivacyManagement,
 } from "../../../utils/wx-compat.js";
 
@@ -120,6 +121,7 @@ type VerifyPageCustom = {
   onRefresh: () => Promise<void>;
   openChsiSheet: () => void;
   openPrefsSheet: () => void;
+  openPrivacyGuidelines: () => void;
   openUserAgreement: () => void;
   registerAsSitter: () => Promise<void>;
   retry: () => void;
@@ -618,6 +620,11 @@ Page<VerifyPageData, VerifyPageCustom>({
   openPrefsSheet() {
     tapFeedback();
     this.setData({ showPrefsSheet: true });
+  },
+
+  openPrivacyGuidelines() {
+    tapFeedback();
+    openPrivacyContract();
   },
 
   openUserAgreement() {

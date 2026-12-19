@@ -1,4 +1,6 @@
 import {
+  formatAgreementUpdatedDate,
+  normalizeAgreementViewerRole,
   parseAgreementSections,
   parseUserAgreementResponse,
   shortContentHash,
@@ -99,5 +101,24 @@ describe("miniprogram/utils/legal", () => {
     });
     expect(shortContentHash("abcdef0123456789")).toBe("abcdef012345");
     expect(shortContentHash("  short123  ")).toBe("short123");
+  });
+
+  test("normalizes viewer roles including student alias and formats updated dates in Asia/Shanghai", () => {
+    expect(normalizeAgreementViewerRole("sitter")).toBe("sitter");
+    expect(normalizeAgreementViewerRole(" SITTER ")).toBe("sitter");
+    expect(normalizeAgreementViewerRole("student")).toBe("sitter");
+    expect(normalizeAgreementViewerRole("Student")).toBe("sitter");
+    expect(normalizeAgreementViewerRole("owner")).toBe("owner");
+    expect(normalizeAgreementViewerRole("")).toBe("owner");
+    expect(normalizeAgreementViewerRole()).toBe("owner");
+
+    expect(formatAgreementUpdatedDate(null)).toBe("");
+    expect(formatAgreementUpdatedDate(Number.NaN)).toBe("");
+    expect(formatAgreementUpdatedDate(Date.UTC(2026, 11, 18, 16, 30, 0))).toBe(
+      "2026-12-19",
+    );
+    expect(formatAgreementUpdatedDate(Date.UTC(2026, 11, 18, 15, 59, 0))).toBe(
+      "2026-12-18",
+    );
   });
 });

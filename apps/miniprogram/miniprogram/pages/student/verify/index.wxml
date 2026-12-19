@@ -136,7 +136,7 @@
 
             <view class="agree-row" hover-class="row-hover" bindtap="toggleOnboardingAgreed">
                 <view class="agree-dot {{onboardingAgreed ? 'agree-dot-on' : ''}}">{{onboardingAgreed ? '✓' : ''}}</view>
-                <text class="tiny muted grow">我已阅读并同意<text class="onboard-link" catchtap="openUserAgreement">《喂宠到家用户协议与宠护师行为规范》</text>，入驻后可使用全部免费私单工具，接平台订单前完成 18+ 实名认证即可。</text>
+                <text class="tiny muted grow">我已阅读并同意<text class="onboard-link" catchtap="openUserAgreement">《喂宠到家用户协议》</text>与<text class="onboard-link" catchtap="openPrivacyGuidelines">《小程序隐私保护指引》</text>，入驻后可使用全部免费私单工具，接平台订单前完成 18+ 实名认证即可。</text>
             </view>
 
             <button

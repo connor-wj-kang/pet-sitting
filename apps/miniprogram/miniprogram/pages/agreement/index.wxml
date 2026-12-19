@@ -1,5 +1,5 @@
 <view class="skyline-page {{skyline.viewportClass}}">
-    <nav-bar title="服务协议" back />
+    <nav-bar title="{{navTitle}}" back />
 
     <scroll-view class="skyline-scroll" type="list" scroll-y>
         <view class="page page-no-tab agreement-page" style="{{skyline.pagePaddingStyle}}">
@@ -29,7 +29,7 @@
                         <view class="status-pill status-neutral tabular">版本 {{agreement.version}}</view>
                     </view>
                     <view class="agreement-title">{{agreement.title}}</view>
-                    <view wx:if="{{agreement.contentHash}}" class="agreement-version tabular">内容摘要 {{agreement.contentHash}}</view>
+                    <view wx:if="{{shortHash}}" class="agreement-version tabular" hover-class="row-hover" bindtap="copyHash">内容指纹 {{shortHash}}（点此复制）</view>
                     <view class="agreement-content-box">
                         <scroll-view class="agreement-content" type="list" scroll-y>
                             <view class="agreement-content-inner">
@@ -51,6 +51,14 @@
                     <view class="grow">
                         <view class="small bold">查看平台《用户服务协议》全文</view>
                         <view class="tiny muted user-agreement-entry-desc">了解平台角色、双边费率、取消退款、紧急就医授权及争议规则</view>
+                    </view>
+                    <text class="user-agreement-entry-arrow">›</text>
+                </view>
+
+                <view class="card user-agreement-entry" hover-class="tap-press" bindtap="openPrivacyGuidelines">
+                    <view class="grow">
+                        <view class="small bold">查看《喂宠到家小程序隐私保护指引》</view>
+                        <view class="tiny muted user-agreement-entry-desc">查看微信官方托管的正式隐私保护与权限说明</view>
                     </view>
                     <text class="user-agreement-entry-arrow">›</text>
                 </view>

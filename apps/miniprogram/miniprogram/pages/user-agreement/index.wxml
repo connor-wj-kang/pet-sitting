@@ -46,6 +46,10 @@
                     <view class="hero-title">{{agreement.title}}</view>
                     <view class="hero-meta">
                         <text class="tiny muted tabular">生效日期：{{agreement.effectiveDate}}</text>
+                        <block wx:if="{{updatedDateText}}">
+                            <text class="tiny tertiary">·</text>
+                            <text class="tiny muted tabular">更新日期：{{updatedDateText}}</text>
+                        </block>
                         <text class="tiny tertiary">·</text>
                         <text class="tiny muted">{{agreement.operatorName}}</text>
                     </view>

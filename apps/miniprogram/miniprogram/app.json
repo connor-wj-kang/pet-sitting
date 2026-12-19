@@ -50,7 +50,7 @@
   },
   "permission": {
     "scope.userLocation": {
-      "desc": "用于匹配 5 公里内的喂宠任务，并在成交前隐藏主人详细门牌"
+      "desc": "用于按服务范围匹配附近喂宠/遛宠任务及上门履约签到，成交前隐藏详细门牌"
     }
   },
   "requiredPrivateInfos": ["getLocation", "chooseLocation"],
