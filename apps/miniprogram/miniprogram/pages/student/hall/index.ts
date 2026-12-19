@@ -52,9 +52,11 @@ type HallPageCustom = {
 };
 
 type HallPageData = {
+  allCount: number;
   canTakeOrders: boolean;
   categoryFilter: string;
   error: string;
+  feedingCount: number;
   filteredTasks: HallTaskView[];
   loading: boolean;
   locating: boolean;
@@ -65,12 +67,16 @@ type HallPageData = {
   skyline: SkylineShellState;
   student: null | StudentProfile;
   tasks: HallTaskView[];
+  verifyPillText: string;
+  walkingCount: number;
 };
 
 type HallTaskView = DecoratedTask & {
+  isEarlyBird: boolean;
   modeLabel: string;
   myBidText: string;
   netHint: string;
+  payoutQualifier: string;
 };
 
 type StudentProfile = {
@@ -113,11 +119,24 @@ const extractErrMsg = (error: unknown): string => {
   return "";
 };
 
+const resolveVerifyPillText = (
+  canTakeOrders: boolean,
+  schoolVerified: boolean,
+): string => {
+  if (!canTakeOrders) {
+    return "未实名 · 仅浏览";
+  }
+
+  return schoolVerified ? "实名 · 高校徽章 ›" : "18+ 已实名 ›";
+};
+
 Page<HallPageData, HallPageCustom>({
   data: {
+    allCount: 0,
     canTakeOrders: false,
     categoryFilter: "ALL",
     error: "",
+    feedingCount: 0,
     filteredTasks: [],
     loading: true,
     locating: false,
@@ -128,6 +147,8 @@ Page<HallPageData, HallPageCustom>({
     skyline: createSkylineShellDefaults(),
     student: null,
     tasks: [],
+    verifyPillText: "未实名 · 仅浏览",
+    walkingCount: 0,
   },
 
   filterByCategory(list, filter) {
@@ -223,20 +244,33 @@ Page<HallPageData, HallPageCustom>({
             : task.mode === "fixed"
               ? "一口价"
               : "预算上限";
+        const payoutQualifier =
+          task.mode === "direct" ? view.visitDaysText : modeLabel;
 
         return {
           ...view,
+          isEarlyBird: earlyBird,
           modeLabel,
           myBidText: task.myBid ? money(task.myBid.priceFen) : "",
           netHint: earlyBird
             ? `早鸟 0 佣金 · 预计全额 ¥${netEstimate}`
             : `预计到手约 ¥${netEstimate}（${tierHint}）`,
+          payoutQualifier,
         };
       });
+      const canTakeOrders = Boolean(profile.verified);
       const categoryFilter = this.data.categoryFilter;
+      const feedingCount = decorated.filter(
+        (item) => item.serviceCategory === "FEEDING",
+      ).length;
+      const walkingCount = decorated.filter(
+        (item) => item.serviceCategory === "WALKING",
+      ).length;
       this.setData({
-        canTakeOrders: Boolean(profile.verified),
+        allCount: decorated.length,
+        canTakeOrders,
         error: "",
+        feedingCount,
         filteredTasks: this.filterByCategory(decorated, categoryFilter),
         loading: false,
         locating: false,
@@ -248,6 +282,11 @@ Page<HallPageData, HallPageCustom>({
             : "新入驻",
         student,
         tasks: decorated,
+        verifyPillText: resolveVerifyPillText(
+          canTakeOrders,
+          Boolean(student.verified),
+        ),
+        walkingCount,
       });
     } catch (error) {
       const locationDenied =
