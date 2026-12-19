@@ -54,6 +54,7 @@ type HallTaskView = {
   id?: string;
   isDirect: boolean;
   isEarlyBird: boolean;
+  locationLineText: string;
   modeLabel: string;
   myBidText: string;
   netHint: string;
@@ -297,17 +298,20 @@ describe("student/hall redesigned Scheme C page logic", () => {
     expect(page.data.tasks[0]).toMatchObject({
       isDirect: true,
       isEarlyBird: true,
+      locationLineText: "静安嘉里苑 · 约 0.4km",
       modeLabel: "熟人直约",
       netHint: "早鸟 0 佣金 · 预计全额 ¥68",
       payoutQualifier: "单日服务",
     });
     expect(page.data.tasks[1]).toMatchObject({
       isEarlyBird: true,
+      locationLineText: "仁恒河滨花园 · 约 0.9km",
       modeLabel: "一口价",
       payoutQualifier: "一口价",
     });
     expect(page.data.tasks[2]).toMatchObject({
       isEarlyBird: false,
+      locationLineText: "静安府东区 · 约 1.2km",
       modeLabel: "预算上限",
       myBidText: "65",
       netHint: "预计到手约 ¥67.50（平台 10%）",
