@@ -1,5 +1,11 @@
 import type { CanvasLike } from "../../../utils/moment-card.js";
 import type {
+  ReportCheckOption,
+  ReportFieldErrors,
+  ReportPetType,
+  ReportReadiness,
+} from "../../../utils/report-form.js";
+import type {
   SkylineShellBinding,
   SkylineShellState,
 } from "../../../utils/skyline.js";
@@ -14,6 +20,16 @@ import {
 } from "../../../utils/api.js";
 import { tapFeedback } from "../../../utils/format.js";
 import {
+  buildCurrentTimeLabel,
+  buildDefaultCheckOptions,
+  buildReportReadiness,
+  DURATION_OPTIONS,
+  MAX_REPORT_PHOTOS,
+  validateDoorPasswordSafe,
+  validatePetName,
+  validateReportForm,
+} from "../../../utils/report-form.js";
+import {
   formatPersonaLabel,
   renderVisitReportPoster,
   VISIT_CHECK_ITEM_PRESETS,
@@ -26,11 +42,6 @@ import {
   chooseCompressedImages,
   getModalConfirmColor,
 } from "../../../utils/wx-compat.js";
-
-type CheckOption = {
-  label: string;
-  selected: boolean;
-};
 
 type CreatedReport = {
   checkItems: string[];
@@ -53,9 +64,13 @@ type DraftPhoto = {
   url: string;
 };
 
+type FocusedField =
+  "" | "communityLabel" | "note" | "ownerLabel" | "petName" | "visitTimeLabel";
+
 type ReportCreateCustom = {
   chooseLocationTag: () => void;
   choosePhotos: () => void;
+  clearLocationTag: () => void;
   closePosterSheet: () => void;
   generatePoster: (report: CreatedReport) => Promise<void>;
   getCanvasNode: (selector: string) => Promise<CanvasLike | null>;
@@ -63,10 +78,25 @@ type ReportCreateCustom = {
   loadDefaults: () => Promise<void>;
   noop: () => void;
   onCommunityInput: (event: WechatMiniprogram.Input) => void;
+  onFieldBlur: () => void;
+  onFieldFocus: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { field?: string }
+    >,
+  ) => void;
   onNoteInput: (event: WechatMiniprogram.Input) => void;
   onOwnerLabelInput: (event: WechatMiniprogram.Input) => void;
   onPetNameInput: (event: WechatMiniprogram.Input) => void;
   onTimeLabelInput: (event: WechatMiniprogram.Input) => void;
+  previewPhoto: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { index?: number | string }
+    >,
+  ) => void;
   previewPoster: () => void;
   removePhoto: (
     event: WechatMiniprogram.TouchEvent<
@@ -91,6 +121,7 @@ type ReportCreateCustom = {
     >,
   ) => void;
   submitReport: () => Promise<void>;
+  syncFormState: (patch: Partial<ReportCreateData>) => void;
   toggleCheckItem: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
@@ -101,19 +132,26 @@ type ReportCreateCustom = {
 };
 
 type ReportCreateData = {
-  checkOptions: CheckOption[];
+  checkError: boolean;
+  checkOptions: ReportCheckOption[];
   communityLabel: string;
   createdReport: CreatedReport | null;
   durationMinutes: number;
   durationOptions: number[];
+  focusedField: FocusedField;
   locationLabel: string;
   note: string;
+  noteError: string;
   ownerLabel: string;
+  ownerLabelError: string;
   petName: string;
-  petType: "CAT" | "DOG" | "OTHER";
+  petNameError: string;
+  petType: ReportPetType;
   photos: DraftPhoto[];
   posterLoading: boolean;
   posterTempPath: string;
+  readiness: ReportReadiness;
+  scrollIntoViewId: string;
   showPosterSheet: boolean;
   sitterName: string;
   sitterPersonaLabel: string;
@@ -126,21 +164,26 @@ type ReportCreateData = {
 
 const skylineBindings = new WeakMap<object, SkylineShellBinding>();
 
-const DEFAULT_CHECKED = new Set([
-  "关门反锁确认",
-  "已换鲜水",
-  "已添粮喂食",
-  "已清理猫砂",
-]);
-const DURATION_OPTIONS = [20, 30, 45, 60];
+const INITIAL_CHECK_OPTIONS = buildDefaultCheckOptions(
+  VISIT_CHECK_ITEM_PRESETS,
+);
 
-const buildCurrentTimeLabel = (): string => {
-  const now = new Date();
-  const hh = String(now.getHours()).padStart(2, "0");
-  const mm = String(now.getMinutes()).padStart(2, "0");
-
-  return `${hh}:${mm} 上门打卡`;
+const EMPTY_ERRORS: ReportFieldErrors = {
+  checkError: false,
+  noteError: "",
+  ownerLabelError: "",
+  petNameError: "",
 };
+
+const INITIAL_READINESS = buildReportReadiness({
+  checkOptions: INITIAL_CHECK_OPTIONS,
+  errors: EMPTY_ERRORS,
+  note: "",
+  petName: "",
+  photoCount: 0,
+  submitting: false,
+  uploading: false,
+});
 
 const parseCreatedReport = (value: unknown): CreatedReport => {
   if (!isRecord(value) || typeof value.id !== "string") {
@@ -242,7 +285,7 @@ Page<ReportCreateData, ReportCreateCustom>({
   },
 
   choosePhotos() {
-    const remaining = 4 - this.data.photos.length;
+    const remaining = MAX_REPORT_PHOTOS - this.data.photos.length;
 
     if (remaining <= 0 || this.data.uploading) {
       return;
@@ -256,16 +299,18 @@ Page<ReportCreateData, ReportCreateCustom>({
           return;
         }
 
-        this.setData({ uploading: true });
+        this.syncFormState({ uploading: true });
         void Promise.all(paths.map((filePath) => upload(filePath)))
           .then((uploaded) => {
-            const next = this.data.photos.concat(
-              uploaded.map((item) => ({
-                path: item.path,
-                url: mediaUrl(item.url),
-              })),
-            );
-            this.setData({ photos: next.slice(0, 4) });
+            const next = this.data.photos
+              .concat(
+                uploaded.map((item) => ({
+                  path: item.path,
+                  url: mediaUrl(item.url),
+                })),
+              )
+              .slice(0, MAX_REPORT_PHOTOS);
+            this.syncFormState({ photos: next });
           })
           .catch((error: unknown) => {
             void wx.showToast({
@@ -274,7 +319,7 @@ Page<ReportCreateData, ReportCreateCustom>({
             });
           })
           .finally(() => {
-            this.setData({ uploading: false });
+            this.syncFormState({ uploading: false });
           });
       },
       onUnsupported: () => {
@@ -284,27 +329,40 @@ Page<ReportCreateData, ReportCreateCustom>({
     });
   },
 
+  clearLocationTag() {
+    if (!this.data.locationLabel) {
+      return;
+    }
+
+    tapFeedback();
+    this.setData({ locationLabel: "" });
+  },
+
   closePosterSheet() {
     this.setData({ showPosterSheet: false });
   },
 
   data: {
-    checkOptions: VISIT_CHECK_ITEM_PRESETS.map((label) => ({
-      label,
-      selected: DEFAULT_CHECKED.has(label),
-    })),
+    checkError: false,
+    checkOptions: INITIAL_CHECK_OPTIONS.map((item) => ({ ...item })),
     communityLabel: "",
     createdReport: null,
     durationMinutes: 30,
     durationOptions: DURATION_OPTIONS,
+    focusedField: "",
     locationLabel: "",
     note: "",
+    noteError: "",
     ownerLabel: "",
+    ownerLabelError: "",
     petName: "",
+    petNameError: "",
     petType: "CAT",
     photos: [],
     posterLoading: false,
     posterTempPath: "",
+    readiness: INITIAL_READINESS,
+    scrollIntoViewId: "",
     showPosterSheet: false,
     sitterName: "邻里宠护师",
     sitterPersonaLabel: "同小区邻居",
@@ -396,6 +454,26 @@ Page<ReportCreateData, ReportCreateCustom>({
     this.setData({ communityLabel: event.detail.value });
   },
 
+  onFieldBlur() {
+    if (this.data.focusedField) {
+      this.setData({ focusedField: "" });
+    }
+  },
+
+  onFieldFocus(event) {
+    const field = event.currentTarget.dataset.field;
+
+    if (
+      field === "petName" ||
+      field === "ownerLabel" ||
+      field === "communityLabel" ||
+      field === "visitTimeLabel" ||
+      field === "note"
+    ) {
+      this.setData({ focusedField: field });
+    }
+  },
+
   onLoad() {
     skylineBindings.get(this)?.();
     skylineBindings.set(this, bindSkylineShell(this));
@@ -403,15 +481,28 @@ Page<ReportCreateData, ReportCreateCustom>({
   },
 
   onNoteInput(event) {
-    this.setData({ note: event.detail.value });
+    const note = event.detail.value;
+    this.syncFormState({
+      note,
+      noteError: validateDoorPasswordSafe(note),
+    });
   },
 
   onOwnerLabelInput(event) {
-    this.setData({ ownerLabel: event.detail.value });
+    const ownerLabel = event.detail.value;
+    this.syncFormState({
+      ownerLabel,
+      ownerLabelError: validateDoorPasswordSafe(ownerLabel),
+    });
   },
 
   onPetNameInput(event) {
-    this.setData({ petName: event.detail.value });
+    const petName = event.detail.value;
+    const nextError = this.data.petNameError ? validatePetName(petName) : "";
+    this.syncFormState({
+      petName,
+      petNameError: nextError,
+    });
   },
 
   onShareAppMessage() {
@@ -440,6 +531,21 @@ Page<ReportCreateData, ReportCreateCustom>({
     skylineBindings.delete(this);
   },
 
+  previewPhoto(event) {
+    const idx = Number(event.currentTarget.dataset.index);
+    const current = this.data.photos[idx];
+
+    if (!Number.isInteger(idx) || !current) {
+      return;
+    }
+
+    tapFeedback();
+    void wx.previewImage({
+      current: current.url,
+      urls: this.data.photos.map((item) => item.url),
+    });
+  },
+
   previewPoster() {
     if (!this.data.posterTempPath) {
       return;
@@ -454,14 +560,14 @@ Page<ReportCreateData, ReportCreateCustom>({
   removePhoto(event) {
     const idx = Number(event.currentTarget.dataset.index);
 
-    if (!Number.isInteger(idx) || idx < 0) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= this.data.photos.length) {
       return;
     }
 
     tapFeedback();
     const next = this.data.photos.slice();
     next.splice(idx, 1);
-    this.setData({ photos: next });
+    this.syncFormState({ photos: next });
   },
 
   savePosterToAlbum() {
@@ -522,24 +628,42 @@ Page<ReportCreateData, ReportCreateCustom>({
       return;
     }
 
-    const petName = this.data.petName.trim();
+    const validation = validateReportForm({
+      checkOptions: this.data.checkOptions,
+      note: this.data.note,
+      ownerLabel: this.data.ownerLabel,
+      petName: this.data.petName,
+    });
 
-    if (!petName) {
-      void wx.showToast({ icon: "none", title: "请填写毛孩子名字" });
+    if (validation.hasError) {
+      this.syncFormState({
+        checkError: validation.errors.checkError,
+        noteError: validation.errors.noteError,
+        ownerLabelError: validation.errors.ownerLabelError,
+        petNameError: validation.errors.petNameError,
+        scrollIntoViewId: "",
+      });
+      this.setData({ scrollIntoViewId: validation.firstErrorSectionId });
+      void wx.showToast({
+        icon: "none",
+        title: validation.firstErrorMessage,
+      });
       return;
     }
 
+    const petName = this.data.petName.trim();
     const checkItems = this.data.checkOptions
       .filter((item) => item.selected)
       .map((item) => item.label);
 
-    if (checkItems.length === 0) {
-      void wx.showToast({ icon: "none", title: "请至少勾选一项照护打卡" });
-      return;
-    }
-
     tapFeedback();
-    this.setData({ submitting: true });
+    this.syncFormState({
+      checkError: false,
+      noteError: "",
+      ownerLabelError: "",
+      petNameError: "",
+      submitting: true,
+    });
 
     try {
       const created = await requestData(
@@ -573,8 +697,38 @@ Page<ReportCreateData, ReportCreateCustom>({
         title: getErrorMessage(error, "生成报告失败"),
       });
     } finally {
-      this.setData({ submitting: false });
+      this.syncFormState({ submitting: false });
     }
+  },
+
+  syncFormState(patch) {
+    const checkOptions = patch.checkOptions ?? this.data.checkOptions;
+    const note = patch.note ?? this.data.note;
+    const petName = patch.petName ?? this.data.petName;
+    const photos = patch.photos ?? this.data.photos;
+    const submitting = patch.submitting ?? this.data.submitting;
+    const uploading = patch.uploading ?? this.data.uploading;
+    const errors: ReportFieldErrors = {
+      checkError: patch.checkError ?? this.data.checkError,
+      noteError: patch.noteError ?? this.data.noteError,
+      ownerLabelError: patch.ownerLabelError ?? this.data.ownerLabelError,
+      petNameError: patch.petNameError ?? this.data.petNameError,
+    };
+
+    const readiness = buildReportReadiness({
+      checkOptions,
+      errors,
+      note,
+      petName,
+      photoCount: photos.length,
+      submitting,
+      uploading,
+    });
+
+    this.setData({
+      ...patch,
+      readiness,
+    });
   },
 
   toggleCheckItem(event) {
@@ -585,10 +739,13 @@ Page<ReportCreateData, ReportCreateCustom>({
     }
 
     tapFeedback();
-    this.setData({
-      checkOptions: this.data.checkOptions.map((item) =>
-        item.label === label ? { ...item, selected: !item.selected } : item,
-      ),
+    const checkOptions = this.data.checkOptions.map((item) =>
+      item.label === label ? { ...item, selected: !item.selected } : item,
+    );
+    const hasSelected = checkOptions.some((item) => item.selected);
+    this.syncFormState({
+      checkError: hasSelected ? false : this.data.checkError,
+      checkOptions,
     });
   },
 });
