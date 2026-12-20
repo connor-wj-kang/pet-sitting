@@ -7,6 +7,7 @@ import { hashSessionToken } from "../lib/session";
 import {
   authenticatedUserValidator,
   buildProfileView,
+  completeOnboardingTx,
   createPetTx,
   findNearbySitters,
   getEffectiveStudentFields,
@@ -166,6 +167,19 @@ export const updateProfile = internalMutation({
   },
   handler: async (ctx, args) => {
     return await updateProfileTx(ctx, args);
+  },
+  returns: profileViewValidator,
+});
+
+export const completeOnboarding = internalMutation({
+  args: {
+    agreed: v.boolean(),
+    now: v.number(),
+    role: v.string(),
+    userId: v.id("users"),
+  },
+  handler: async (ctx, args) => {
+    return await completeOnboardingTx(ctx, args);
   },
   returns: profileViewValidator,
 });

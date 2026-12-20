@@ -20,6 +20,7 @@ import type {
   UserPrimaryRole,
 } from "./validators";
 
+import { getUserAgreementData } from "../../legal/model";
 import { clampInt } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
 import {
@@ -234,6 +235,9 @@ export const hydrateAdminUser = async (
     locationUpdatedAt: user.locationUpdatedAt,
     maxDogWeightKg: user.maxDogWeightKg,
     name: user.name,
+    ...(user.onboardingCompletedAt !== undefined
+      ? { onboardingCompletedAt: user.onboardingCompletedAt }
+      : {}),
     ownerVerified: user.ownerVerified,
     phoneMask: user.phoneMask,
     ...(user.primaryRole !== undefined
@@ -252,6 +256,9 @@ export const hydrateAdminUser = async (
     studentStatus: user.studentStatus,
     studentVerified: user.studentVerified,
     updatedAt: user.updatedAt,
+    ...(user.userAgreementVersion !== undefined
+      ? { userAgreementVersion: user.userAgreementVersion }
+      : {}),
     verificationExpiresAt: user.verificationExpiresAt,
   };
 };
@@ -529,6 +536,12 @@ export const resolveEffectivePrimaryRole = (
   return user.primaryRole ?? "OWNER";
 };
 
+export const resolveEffectiveOnboardingCompleted = (
+  user: Pick<Doc<"users">, "onboardingCompletedAt">,
+): boolean => {
+  return user.onboardingCompletedAt !== undefined;
+};
+
 export const resolveUpdatedOwnedMedia = async (
   ctx: MutationCtx | QueryCtx,
   params: {
@@ -605,6 +618,8 @@ export const buildProfileView = async (
     intro: user.intro,
     isSitter: resolveEffectiveIsSitter(user),
     name: user.name,
+    onboardingCompleted: resolveEffectiveOnboardingCompleted(user),
+    onboardingCompletedAt: user.onboardingCompletedAt ?? null,
     phoneMask: user.phoneMask,
     primaryRole: resolveEffectivePrimaryRole(user),
     rating: user.rating,
@@ -612,6 +627,7 @@ export const buildProfileView = async (
     serviceRadiusKm: user.serviceRadiusKm,
     studentStatus: effectiveStudent.studentStatus,
     studentVerified: effectiveStudent.studentVerified,
+    userAgreementVersion: user.userAgreementVersion ?? "",
     verified: user.ownerVerified,
   };
 };
@@ -861,6 +877,66 @@ export const updateSitterProfileTx = async (
   return await buildStudentView(ctx, { ...user, ...patch }, params.now);
 };
 
+const normalizeOnboardingRole = (raw: string): UserPrimaryRole => {
+  const normalized = raw.trim().toUpperCase();
+
+  if (normalized === "OWNER") {
+    return "OWNER";
+  }
+
+  if (normalized === "SITTER") {
+    return "SITTER";
+  }
+
+  throw createAppError("VALIDATION_ERROR", "请选择有效的用户身份");
+};
+
+export const completeOnboardingTx = async (
+  ctx: MutationCtx,
+  params: {
+    agreed: boolean;
+    now: number;
+    role: string;
+    userId: Id<"users">;
+  },
+): Promise<ProfileView> => {
+  if (!params.agreed) {
+    throw createAppError(
+      "VALIDATION_ERROR",
+      "请先阅读并同意用户服务协议与隐私保护指引",
+    );
+  }
+
+  const user = await getActiveUserOrThrow(ctx, params.userId);
+  const role = normalizeOnboardingRole(params.role);
+  const agreement = await getUserAgreementData(ctx);
+  const onboardingPatch = {
+    onboardingCompletedAt: user.onboardingCompletedAt ?? params.now,
+    primaryRole: role,
+    privacyPolicyAcceptedAt: params.now,
+    updatedAt: params.now,
+    userAgreementAcceptedAt: params.now,
+    userAgreementHash: agreement.contentHash,
+    userAgreementVersion: agreement.version,
+  };
+  const patch =
+    role === "SITTER"
+      ? {
+          ...onboardingPatch,
+          ...computeSitterLocationIndexFields({
+            ...user,
+            isSitter: true,
+          }),
+          isSitter: true,
+          sitterRegisteredAt: user.sitterRegisteredAt ?? params.now,
+        }
+      : onboardingPatch;
+
+  await ctx.db.patch("users", user._id, patch);
+
+  return await buildProfileView(ctx, { ...user, ...patch }, params.now);
+};
+
 export const registerSitterTx = async (
   ctx: MutationCtx,
   params: {
@@ -875,6 +951,7 @@ export const registerSitterTx = async (
   },
 ): Promise<SitterRegistrationView> => {
   const user = await getActiveUserOrThrow(ctx, params.userId);
+  const agreement = await getUserAgreementData(ctx);
   const sitterFields = buildValidatedSitterFieldsPatch({
     acceptedCategories: params.acceptedCategories,
     fallbackCategories: effectiveAcceptedCategories(user),
@@ -892,10 +969,15 @@ export const registerSitterTx = async (
       isSitter: true,
     }),
     isSitter: true,
+    onboardingCompletedAt: user.onboardingCompletedAt ?? params.now,
     primaryRole: "SITTER" as const,
+    privacyPolicyAcceptedAt: params.now,
     ...(serviceCommunity !== undefined ? { serviceCommunity } : {}),
     ...(sitterPersona !== undefined ? { sitterPersona } : {}),
     sitterRegisteredAt: user.sitterRegisteredAt ?? params.now,
+    userAgreementAcceptedAt: params.now,
+    userAgreementHash: agreement.contentHash,
+    userAgreementVersion: agreement.version,
   };
 
   await ctx.db.patch("users", user._id, patch);

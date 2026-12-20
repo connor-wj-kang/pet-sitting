@@ -18,6 +18,7 @@ import {
   requestData,
 } from "../../../utils/api.js";
 import { money, tapFeedback } from "../../../utils/format.js";
+import { WELCOME_PAGE_URL } from "../../../utils/onboarding.js";
 import {
   formatPersonaLabel,
   SITTER_PERSONA_OPTIONS,
@@ -386,7 +387,7 @@ Page<VerifyPageData, VerifyPageCustom>({
 
       void wx.showToast({ icon: "success", title: "本地缓存已清理" });
       setTimeout(() => {
-        void wx.reLaunch({ url: "/pages/owner/home/index" });
+        void wx.reLaunch({ url: WELCOME_PAGE_URL });
       }, 350);
     } catch (error) {
       void wx.showToast({ icon: "none", title: getErrorMessage(error) });
@@ -415,7 +416,7 @@ Page<VerifyPageData, VerifyPageCustom>({
 
   goOwnerBack() {
     tapFeedback();
-    void wx.reLaunch({ url: "/pages/owner/home/index" });
+    void wx.reLaunch({ url: WELCOME_PAGE_URL });
   },
 
   goProfile() {
