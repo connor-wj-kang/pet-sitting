@@ -9,6 +9,8 @@
   --rc-bg-bar: #fffdf9;
   --rc-bg-row-focus: #fdfbf7;
   --rc-bg-row-error: #fff9f8;
+  --rc-bg-photo-add: #f2f7f4;
+  --rc-bg-photo-badge: #fffdf9;
   --rc-bg-photo-chip: rgba(38, 31, 27, 0.72);
   --rc-bg-photo-cover: rgba(38, 31, 27, 0.68);
   --rc-ink-primary: #261f1b;
@@ -35,7 +37,8 @@
   --rc-border-card: rgba(82, 70, 62, 0.08);
   --rc-border-field: rgba(82, 70, 62, 0.12);
   --rc-border-checkbox: rgba(82, 70, 62, 0.28);
-  --rc-border-dashed: rgba(82, 70, 62, 0.28);
+  --rc-border-photo-add: rgba(47, 92, 70, 0.24);
+  --rc-border-photo-badge: rgba(47, 92, 70, 0.14);
   --rc-border-photo: rgba(38, 31, 27, 0.08);
   --rc-border-photo-chip: rgba(255, 253, 249, 0.24);
   --rc-shadow-card: 0 1px 4px rgba(38, 31, 27, 0.04);
@@ -612,9 +615,12 @@
   width: calc((100% - 12px) / 2);
   height: 120px;
   border-radius: 12px;
-  border: 1px dashed var(--rc-border-dashed);
-  background: var(--rc-bg-well-soft);
+  border: 1px solid var(--rc-border-photo-add);
+  background: var(--rc-bg-photo-add);
   box-sizing: border-box;
+  transition:
+    transform 0.12s var(--ease-out),
+    opacity 0.12s var(--ease-out);
 }
 
 .rc-photo-add-wide {
@@ -626,9 +632,12 @@
   min-height: 80px;
   padding: 16px;
   border-radius: 12px;
-  border: 1px dashed var(--rc-border-dashed);
-  background: var(--rc-bg-well-soft);
+  border: 1px solid var(--rc-border-photo-add);
+  background: var(--rc-bg-photo-add);
   box-sizing: border-box;
+  transition:
+    transform 0.12s var(--ease-out),
+    opacity 0.12s var(--ease-out);
 }
 
 .rc-photo-add-badge {
@@ -639,7 +648,9 @@
   width: 40px;
   height: 40px;
   border-radius: 999px;
-  background: var(--rc-brand-sage-soft);
+  border: 1px solid var(--rc-border-photo-badge);
+  background: var(--rc-bg-photo-badge);
+  box-sizing: border-box;
   flex-shrink: 0;
 }
 
@@ -1066,6 +1077,8 @@ button.rc-btn-tertiary {
     --rc-bg-bar: #1f1b18;
     --rc-bg-row-focus: #26211d;
     --rc-bg-row-error: #2b1a19;
+    --rc-bg-photo-add: #1b2822;
+    --rc-bg-photo-badge: #24382f;
     --rc-bg-photo-chip: rgba(20, 17, 15, 0.78);
     --rc-bg-photo-cover: rgba(20, 17, 15, 0.74);
     --rc-ink-primary: #f3ede6;
@@ -1092,7 +1105,8 @@ button.rc-btn-tertiary {
     --rc-border-card: rgba(245, 236, 226, 0.1);
     --rc-border-field: rgba(245, 236, 226, 0.16);
     --rc-border-checkbox: rgba(245, 236, 226, 0.34);
-    --rc-border-dashed: rgba(245, 236, 226, 0.28);
+    --rc-border-photo-add: rgba(142, 208, 174, 0.28);
+    --rc-border-photo-badge: rgba(142, 208, 174, 0.18);
     --rc-border-photo: rgba(245, 236, 226, 0.12);
     --rc-border-photo-chip: rgba(245, 236, 226, 0.24);
     --rc-shadow-card: none;
