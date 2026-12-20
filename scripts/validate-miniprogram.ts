@@ -256,6 +256,42 @@ const validateSkylineAppConfig = (app: Record<string, unknown>): void => {
   validateSkylineRendererOptions(app.rendererOptions, "app.json", true);
 };
 
+const MAX_PERMISSION_DESC_LENGTH = 30;
+
+const validatePermissionConfig = (app: Record<string, unknown>): void => {
+  if (app.permission === undefined) {
+    return;
+  }
+
+  if (!isRecord(app.permission)) {
+    throw new Error("app.json permission must be an object");
+  }
+
+  for (const [scope, entry] of Object.entries(app.permission)) {
+    if (!isRecord(entry) || typeof entry.desc !== "string") {
+      throw new Error(
+        `app.json permission["${scope}"].desc must be a non-empty string`,
+      );
+    }
+
+    const trimmed = entry.desc.trim();
+
+    if (trimmed.length === 0) {
+      throw new Error(
+        `app.json permission["${scope}"].desc must be a non-empty string`,
+      );
+    }
+
+    const charCount = Array.from(trimmed).length;
+
+    if (charCount > MAX_PERMISSION_DESC_LENGTH) {
+      throw new Error(
+        `app.json permission["${scope}"].desc exceeds ${String(MAX_PERMISSION_DESC_LENGTH)} characters (got ${String(charCount)}, WeChat errcode 80058)`,
+      );
+    }
+  }
+};
+
 const validateSkylinePageConfig = (
   pageConfig: Record<string, unknown>,
   context: string,
@@ -1409,6 +1445,7 @@ export const validateMiniprogram = (
   }
 
   validateSkylineAppConfig(app);
+  validatePermissionConfig(app);
   const themeTokens = validateThemeConfig(resolvedRoot, app);
   validateThemeReferences(themeTokens, app.window, "app.json window");
 
