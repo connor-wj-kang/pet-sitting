@@ -36,6 +36,12 @@ const completeOnboardingRequestSchema = z
   })
   .strict();
 
+const switchPrimaryRoleRequestSchema = z
+  .object({
+    role: z.string(),
+  })
+  .strict();
+
 const saveOwnerAddressRequestSchema = z.object({
   community: z.string().optional().default(""),
   detail: z.string().optional().default(""),
@@ -166,6 +172,20 @@ usersHttp.post("/onboarding/complete", requireUserMiddleware, async (c) => {
     internal.users.ops.completeOnboarding,
     {
       agreed: body.agreed,
+      now: Date.now(),
+      role: body.role,
+      userId: c.var.currentUser._id,
+    },
+  );
+
+  return okData(c, profile, 200);
+});
+
+usersHttp.post("/onboarding/switch-role", requireUserMiddleware, async (c) => {
+  const body = await parseJsonBody(c, switchPrimaryRoleRequestSchema);
+  const profile = await c.env.runMutation(
+    internal.users.ops.switchPrimaryRole,
+    {
       now: Date.now(),
       role: body.role,
       userId: c.var.currentUser._id,

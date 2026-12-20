@@ -1,6 +1,10 @@
 import type { AuthProfile } from "@miniprogram/utils/api";
 
 import {
+  buildRoleSwitchBlockedContent,
+  buildRoleSwitchConfirmContent,
+  formatShanghaiDate,
+  getRoleSwitchCooldownDate,
   normalizeOnboardingRole,
   OWNER_HOME_URL,
   resolveBoundLandingUrl,
@@ -16,6 +20,7 @@ type WelcomePageData = {
   error: string;
   existingSitter: boolean;
   pendingRole: "" | "OWNER" | "SITTER";
+  selectedRole: "" | "OWNER" | "SITTER";
   skyline: {
     viewportClass: string;
   };
@@ -28,6 +33,7 @@ type WelcomePageInstance = {
   closeConsentSheet: () => void;
   confirmConsentAndEnter: () => Promise<void>;
   data: WelcomePageData;
+  onConfirmEnter: () => void;
   onLoad: () => void;
   onSelectRole: (event: {
     currentTarget: { dataset: { role?: string } };
@@ -126,9 +132,11 @@ const setupWelcomePage = async ({
         data: {
           data: {
             isSitter: role === "SITTER",
+            nextRoleSwitchAt: null,
             onboardingCompleted: true,
             onboardingCompletedAt: 1_900_000_000_000,
             primaryRole: role,
+            roleSwitchedAt: null,
             userAgreementVersion: "2026-12-19",
           },
         },
@@ -198,7 +206,7 @@ const setupWelcomePage = async ({
 };
 
 describe("miniprogram/utils/onboarding", () => {
-  it("normalizes onboarding roles and computes bound landing urls", () => {
+  it("normalizes onboarding roles, landing urls, and 1-year switch cooldown messaging", () => {
     expect(WELCOME_PAGE_URL).toBe("/pages/welcome/index");
     expect(normalizeOnboardingRole("owner")).toBe("OWNER");
     expect(normalizeOnboardingRole(" SITTER ")).toBe("SITTER");
@@ -227,6 +235,36 @@ describe("miniprogram/utils/onboarding", () => {
         primaryRole: "SITTER",
       }),
     ).toBe(SITTER_WORKBENCH_URL);
+
+    const switchedMs = Date.UTC(2026, 11, 20, 10, 0, 0);
+    const nextMs = Date.UTC(2027, 11, 20, 10, 0, 0);
+    expect(formatShanghaiDate(null)).toBe("");
+    expect(formatShanghaiDate(Number.NaN)).toBe("");
+    expect(formatShanghaiDate(switchedMs)).toBe("2026-12-20");
+    expect(
+      getRoleSwitchCooldownDate(
+        { nextRoleSwitchAt: nextMs, roleSwitchedAt: switchedMs },
+        switchedMs + 1000,
+      ),
+    ).toBe("2027-12-20");
+    expect(
+      getRoleSwitchCooldownDate(
+        { nextRoleSwitchAt: nextMs, roleSwitchedAt: switchedMs },
+        nextMs + 1000,
+      ),
+    ).toBeNull();
+
+    expect(buildRoleSwitchConfirmContent("SITTER")).toContain("1 年");
+    expect(buildRoleSwitchConfirmContent("OWNER")).toContain("宠物主端");
+    expect(
+      buildRoleSwitchBlockedContent(
+        { roleSwitchedAt: switchedMs },
+        "2027-12-20",
+      ),
+    ).toContain("2026-12-20");
+    expect(buildRoleSwitchBlockedContent(null, "2027-12-20")).toContain(
+      "2027-12-20",
+    );
   });
 });
 
@@ -290,13 +328,14 @@ describe("pages/welcome/index", () => {
     expect(page.data.checking).toBe(true);
   });
 
-  it("opens consent sheet when tapping a role before checking agreement, then binds and enters on confirm", async () => {
+  it("allows changing selected role freely before confirming and opens consent sheet if unchecked", async () => {
     const {
       appGlobalData,
       navigateTo,
       openPrivacyContract,
       page,
       reLaunch,
+      showToast,
       wxRequest,
     } = await setupWelcomePage({
       authMeProfile: {
@@ -312,7 +351,16 @@ describe("pages/welcome/index", () => {
     expect(page.data.checking).toBe(false);
     expect(reLaunch).not.toHaveBeenCalled();
 
+    page.onConfirmEnter();
+    expect(showToast).toHaveBeenCalledTimes(1);
+
+    page.onSelectRole({ currentTarget: { dataset: { role: "SITTER" } } });
+    expect(page.data.selectedRole).toBe("SITTER");
     page.onSelectRole({ currentTarget: { dataset: { role: "OWNER" } } });
+    expect(page.data.selectedRole).toBe("OWNER");
+    expect(wxRequest).toHaveBeenCalledTimes(1);
+
+    page.onConfirmEnter();
     expect(page.data.pendingRole).toBe("OWNER");
     expect(wxRequest).toHaveBeenCalledTimes(1);
 
@@ -338,7 +386,7 @@ describe("pages/welcome/index", () => {
     expect(reLaunch).toHaveBeenCalledWith({ url: OWNER_HOME_URL });
   });
 
-  it("binds sitter role in one tap when agreement is already checked", async () => {
+  it("binds sitter role when selected and agreement is checked before confirming", async () => {
     const { appGlobalData, page, reLaunch, wxRequest } = await setupWelcomePage(
       {
         authMeProfile: {
@@ -356,6 +404,10 @@ describe("pages/welcome/index", () => {
     expect(page.data.agreed).toBe(true);
 
     page.onSelectRole({ currentTarget: { dataset: { role: "SITTER" } } });
+    expect(page.data.selectedRole).toBe("SITTER");
+    expect(wxRequest).toHaveBeenCalledTimes(1);
+
+    page.onConfirmEnter();
     await flushMicrotasks();
 
     expect(page.data.pendingRole).toBe("");

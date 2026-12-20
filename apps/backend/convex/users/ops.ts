@@ -34,6 +34,7 @@ import {
   sitterRegistrationViewValidator,
   studentLocationViewValidator,
   studentViewValidator,
+  switchPrimaryRoleTx,
   updatePetTx,
   updateProfileTx,
   updateSitterProfileTx,
@@ -180,6 +181,18 @@ export const completeOnboarding = internalMutation({
   },
   handler: async (ctx, args) => {
     return await completeOnboardingTx(ctx, args);
+  },
+  returns: profileViewValidator,
+});
+
+export const switchPrimaryRole = internalMutation({
+  args: {
+    now: v.number(),
+    role: v.string(),
+    userId: v.id("users"),
+  },
+  handler: async (ctx, args) => {
+    return await switchPrimaryRoleTx(ctx, args);
   },
   returns: profileViewValidator,
 });

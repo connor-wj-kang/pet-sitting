@@ -27,6 +27,7 @@ type WelcomePageCustom = {
   closeConsentSheet: () => void;
   confirmConsentAndEnter: () => Promise<void>;
   noop: () => void;
+  onConfirmEnter: () => void;
   onSelectRole: (
     event: WechatMiniprogram.TouchEvent<
       Record<string, never>,
@@ -47,6 +48,7 @@ type WelcomePageData = {
   error: string;
   existingSitter: boolean;
   pendingRole: "" | OnboardingRole;
+  selectedRole: "" | OnboardingRole;
   skyline: SkylineShellState;
   submitting: boolean;
   submittingRole: "" | OnboardingRole;
@@ -124,12 +126,38 @@ Page<WelcomePageData, WelcomePageCustom>({
     error: "",
     existingSitter: false,
     pendingRole: "",
+    selectedRole: "",
     skyline: createSkylineShellDefaults(),
     submitting: false,
     submittingRole: "",
   },
 
   noop() {},
+
+  onConfirmEnter() {
+    if (this.data.submitting) {
+      return;
+    }
+
+    const role = normalizeOnboardingRole(this.data.selectedRole);
+
+    if (!role) {
+      void wx.showToast({
+        icon: "none",
+        title: "请先选择「成为主人」或「成为宠护师」",
+      });
+      return;
+    }
+
+    tapFeedback();
+
+    if (!this.data.agreed) {
+      this.setData({ pendingRole: role });
+      return;
+    }
+
+    void this.submitRole(role);
+  },
 
   onLoad() {
     skylineBindings.get(this)?.();
@@ -161,13 +189,7 @@ Page<WelcomePageData, WelcomePageCustom>({
     }
 
     tapFeedback();
-
-    if (!this.data.agreed) {
-      this.setData({ pendingRole: role });
-      return;
-    }
-
-    void this.submitRole(role);
+    this.setData({ selectedRole: role });
   },
 
   onUnload() {
@@ -182,7 +204,8 @@ Page<WelcomePageData, WelcomePageCustom>({
 
   openUserAgreement() {
     tapFeedback();
-    const roleParam = this.data.pendingRole === "SITTER" ? "sitter" : "owner";
+    const activeRole = this.data.pendingRole || this.data.selectedRole;
+    const roleParam = activeRole === "SITTER" ? "sitter" : "owner";
     void wx.navigateTo({
       url: `/pages/user-agreement/index?role=${roleParam}`,
     });

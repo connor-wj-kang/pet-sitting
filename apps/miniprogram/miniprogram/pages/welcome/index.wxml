@@ -30,17 +30,18 @@
                         <text class="hero-kicker-text">邻里安心上门喂宠与遛狗</text>
                     </view>
                     <view class="welcome-title">选择你的身份</view>
-                    <view class="small muted welcome-sub">同意协议并完成绑定后，下次打开将直接进入对应首页，无需重复选择。</view>
+                    <view class="small muted welcome-sub">先点选身份（确认前可随时改选），同意协议并确认进入后，下次打开将直达你的专属首页。</view>
                 </view>
 
                 <view class="role-grid">
                     <view
-                        class="role-card role-card-owner {{submitting && submittingRole !== 'OWNER' ? 'role-card-muted' : ''}}"
+                        class="role-card role-card-owner {{selectedRole === 'OWNER' ? 'role-card-owner-active' : ''}}"
                         hover-class="tap-press"
                         data-role="OWNER"
                         bindtap="onSelectRole"
-                        aria-role="button"
-                        aria-label="成为宠物主"
+                        aria-role="radio"
+                        aria-checked="{{selectedRole === 'OWNER'}}"
+                        aria-label="成为主人"
                     >
                         <view class="role-card-top">
                             <view class="role-medallion role-medallion-owner">
@@ -52,6 +53,9 @@
                                     <view class="role-tag role-tag-owner">预约上门照护</view>
                                 </view>
                                 <view class="tiny muted role-lead">找同小区实名宠护师上门喂猫、换水、铲砂或遛狗</view>
+                            </view>
+                            <view class="role-radio {{selectedRole === 'OWNER' ? 'role-radio-owner-on' : ''}}">
+                                <text wx:if="{{selectedRole === 'OWNER'}}" class="role-radio-check">✓</text>
                             </view>
                         </view>
 
@@ -65,19 +69,15 @@
                                 <text class="tiny muted grow">到门 GPS 签到、实拍留痕与微信资金托管</text>
                             </view>
                         </view>
-
-                        <view class="role-cta-bar role-cta-owner">
-                            <text class="role-cta-text">{{submittingRole === 'OWNER' ? '正在进入宠物主端…' : '成为主人并进入'}}</text>
-                            <text class="role-cta-arrow">›</text>
-                        </view>
                     </view>
 
                     <view
-                        class="role-card role-card-sitter {{submitting && submittingRole !== 'SITTER' ? 'role-card-muted' : ''}}"
+                        class="role-card role-card-sitter {{selectedRole === 'SITTER' ? 'role-card-sitter-active' : ''}}"
                         hover-class="tap-press"
                         data-role="SITTER"
                         bindtap="onSelectRole"
-                        aria-role="button"
+                        aria-role="radio"
+                        aria-checked="{{selectedRole === 'SITTER'}}"
                         aria-label="成为宠护师"
                     >
                         <view class="role-card-top">
@@ -91,6 +91,9 @@
                                 </view>
                                 <view class="tiny muted role-lead">同小区邻居、宝妈与高校同学皆可加入，顺路赚零花</view>
                             </view>
+                            <view class="role-radio {{selectedRole === 'SITTER' ? 'role-radio-sitter-on' : ''}}">
+                                <text wx:if="{{selectedRole === 'SITTER'}}" class="role-radio-check">✓</text>
+                            </view>
                         </view>
 
                         <view class="role-points">
@@ -102,11 +105,6 @@
                                 <view class="role-dot role-dot-sitter"></view>
                                 <text class="tiny muted grow">早鸟前 10 单免平台佣金，微信零钱实时收款</text>
                             </view>
-                        </view>
-
-                        <view class="role-cta-bar role-cta-sitter">
-                            <text class="role-cta-text">{{submittingRole === 'SITTER' ? '正在进入宠护师端…' : '成为宠护师并进入'}}</text>
-                            <text class="role-cta-arrow">›</text>
                         </view>
                     </view>
                 </view>
@@ -127,12 +125,19 @@
                 aria-role="checkbox"
                 aria-checked="{{agreed}}"
             >
-                <view class="consent-box {{agreed ? 'consent-box-on' : ''}}">{{agreed ? '✓' : ''}}</view>
+                <view class="consent-box {{agreed ? (selectedRole === 'SITTER' ? 'consent-box-sage-on' : 'consent-box-on') : ''}}">{{agreed ? '✓' : ''}}</view>
                 <text class="consent-text grow">我已阅读并同意<text class="consent-link" catchtap="openUserAgreement">《喂宠到家用户服务协议》</text>与<text class="consent-link" catchtap="openPrivacyGuidelines">《喂宠到家小程序隐私保护指引》</text></text>
             </view>
-            <view class="tiny muted consent-hint">
-                {{agreed ? '已同意协议，点击上方「成为主人」或「成为宠护师」即可直接进入' : '请先勾选同意协议，再点击上方任一身份卡片进入'}}
-            </view>
+
+            <button
+                class="{{selectedRole === 'SITTER' ? 'btn-sage' : 'btn-primary'}} welcome-enter-btn {{!selectedRole || submitting ? 'btn-disabled' : ''}}"
+                hover-class="button-hover"
+                loading="{{submitting}}"
+                disabled="{{submitting}}"
+                bindtap="onConfirmEnter"
+            >
+                {{submittingRole === 'SITTER' ? '正在进入宠护师端…' : submittingRole === 'OWNER' ? '正在进入宠物主端…' : selectedRole === 'SITTER' ? '确认成为宠护师并进入' : selectedRole === 'OWNER' ? '确认成为主人并进入' : '请先选择上方身份'}}
+            </button>
         </view>
     </view>
 

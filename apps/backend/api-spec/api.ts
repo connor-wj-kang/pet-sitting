@@ -2331,6 +2331,7 @@ export type PublicApiType = {
           primaryRole?: "OWNER" | "SITTER";
           rating: number;
           resolvedAvatarUrl: string | null;
+          roleSwitchedAt?: number;
           school: string;
           serviceCommunity?: string;
           serviceRadiusKm: number;
@@ -2393,6 +2394,7 @@ export type PublicApiType = {
             primaryRole?: "OWNER" | "SITTER";
             rating: number;
             resolvedAvatarUrl: string | null;
+            roleSwitchedAt?: number;
             school: string;
             serviceCommunity?: string;
             serviceRadiusKm: number;
@@ -2444,6 +2446,7 @@ export type PublicApiType = {
           primaryRole?: "OWNER" | "SITTER";
           rating: number;
           resolvedAvatarUrl: string | null;
+          roleSwitchedAt?: number;
           school: string;
           serviceCommunity?: string;
           serviceRadiusKm: number;
@@ -2492,6 +2495,7 @@ export type PublicApiType = {
           primaryRole?: "OWNER" | "SITTER";
           rating: number;
           resolvedAvatarUrl: string | null;
+          roleSwitchedAt?: number;
           school: string;
           serviceCommunity?: string;
           serviceRadiusKm: number;
@@ -2540,6 +2544,7 @@ export type PublicApiType = {
           primaryRole?: "OWNER" | "SITTER";
           rating: number;
           resolvedAvatarUrl: string | null;
+          roleSwitchedAt?: number;
           school: string;
           serviceCommunity?: string;
           serviceRadiusKm: number;
