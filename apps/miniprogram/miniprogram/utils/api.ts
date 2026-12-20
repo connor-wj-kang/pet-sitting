@@ -18,9 +18,11 @@ export type AuthProfile = {
   identityStatus?: string;
   isSitter?: boolean;
   name?: string;
+  nextRoleSwitchAt?: null | number;
   onboardingCompleted?: boolean;
   onboardingCompletedAt?: null | number;
   primaryRole?: "OWNER" | "SITTER";
+  roleSwitchedAt?: null | number;
   userAgreementVersion?: string;
   verified?: boolean;
 };

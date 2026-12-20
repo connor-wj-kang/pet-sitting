@@ -9,10 +9,17 @@ import {
   getErrorMessage,
   isRecord,
   mediaUrl,
+  parseAuthProfile,
   requestData,
 } from "../../../utils/api.js";
 import { tapFeedback } from "../../../utils/format.js";
-import { WELCOME_PAGE_URL } from "../../../utils/onboarding.js";
+import {
+  buildRoleSwitchBlockedContent,
+  buildRoleSwitchConfirmContent,
+  getRoleSwitchCooldownDate,
+  SITTER_WORKBENCH_URL,
+  WELCOME_PAGE_URL,
+} from "../../../utils/onboarding.js";
 import {
   bindSkylineShell,
   createSkylineShellDefaults,
@@ -60,6 +67,7 @@ type OwnerMePageCustom = {
   clearAddrFocus: () => void;
   closeAddressSheet: () => void;
   executeLogout: () => Promise<void>;
+  executeSwitchToSitter: () => Promise<void>;
   focusAddrDetail: () => void;
   goAddPet: () => void;
   goEditPet: (
@@ -91,6 +99,7 @@ type OwnerMePageCustom = {
   onRefresh: () => Promise<void>;
   openAddressSheet: () => void;
   pendingOpenAddress?: boolean;
+  reselectRole: () => void;
   retry: () => void;
   saveAddress: () => Promise<void>;
   useCurrentGPS: () => void;
@@ -354,6 +363,28 @@ Page<OwnerMePageData, OwnerMePageCustom>({
     }
   },
 
+  async executeSwitchToSitter() {
+    try {
+      const profile = await requestData(
+        "/v1/onboarding/switch-role",
+        parseAuthProfile,
+        {
+          data: { role: "SITTER" },
+          method: "POST",
+        },
+      );
+      const app = getApp<AppInstance>();
+      app.setProfile(profile);
+      app.globalData.ownerOverride = false;
+      void wx.showToast({ icon: "success", title: "已切换为宠护师端" });
+      setTimeout(() => {
+        void wx.reLaunch({ url: SITTER_WORKBENCH_URL });
+      }, 350);
+    } catch (error) {
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+    }
+  },
+
   focusAddrDetail() {
     this.setData({ focusAddrDetail: true });
   },
@@ -545,6 +576,37 @@ Page<OwnerMePageData, OwnerMePageCustom>({
     this.setData({
       ...buildAddressDraft(this.data.address),
       showAddressSheet: true,
+    });
+  },
+
+  reselectRole() {
+    tapFeedback();
+    const profile =
+      this.data.profile || getApp<AppInstance>().globalData.profile;
+    const nextDate = getRoleSwitchCooldownDate(profile);
+
+    if (nextDate) {
+      void wx.showModal({
+        confirmColor: getModalConfirmColor("warm"),
+        confirmText: "知道了",
+        content: buildRoleSwitchBlockedContent(profile, nextDate),
+        showCancel: false,
+        title: "暂不可再次切换身份",
+      });
+      return;
+    }
+
+    wx.showModal({
+      cancelText: "暂不切换",
+      confirmColor: getModalConfirmColor("warm"),
+      confirmText: "确认切换",
+      content: buildRoleSwitchConfirmContent("SITTER"),
+      success: (result) => {
+        if (result.confirm) {
+          void this.executeSwitchToSitter();
+        }
+      },
+      title: "重新选择使用身份",
     });
   },
 

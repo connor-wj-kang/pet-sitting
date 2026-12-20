@@ -567,8 +567,21 @@
   transition: background-color 0.12s var(--ease-out);
 }
 
+.switch-role-link {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  margin-top: 10px;
+  color: var(--ink-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+}
+
 .policy-note {
-  margin-top: 16px;
+  margin-top: 6px;
   text-align: center;
   color: var(--ink-tertiary);
   font-size: 12px;

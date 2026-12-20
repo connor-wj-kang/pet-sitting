@@ -18,7 +18,13 @@ import {
   requestData,
 } from "../../../utils/api.js";
 import { money, tapFeedback } from "../../../utils/format.js";
-import { WELCOME_PAGE_URL } from "../../../utils/onboarding.js";
+import {
+  buildRoleSwitchBlockedContent,
+  buildRoleSwitchConfirmContent,
+  getRoleSwitchCooldownDate,
+  OWNER_HOME_URL,
+  WELCOME_PAGE_URL,
+} from "../../../utils/onboarding.js";
 import {
   formatPersonaLabel,
   SITTER_PERSONA_OPTIONS,
@@ -95,6 +101,7 @@ type VerifyPageCustom = {
   closeChsiSheet: () => void;
   closePrefsSheet: () => void;
   executeClearCache: () => Promise<void>;
+  executeSwitchToOwner: () => Promise<void>;
   goBrowseHall: () => void;
   goCardEdit: () => void;
   goGuide: () => void;
@@ -125,6 +132,7 @@ type VerifyPageCustom = {
   openPrivacyGuidelines: () => void;
   openUserAgreement: () => void;
   registerAsSitter: () => Promise<void>;
+  reselectRole: () => void;
   retry: () => void;
   savePreferences: () => Promise<void>;
   selectMaxDogWeight: (
@@ -164,6 +172,7 @@ type VerifyPageCustom = {
 type VerifyPageData = {
   acceptFeeding: boolean;
   acceptWalking: boolean;
+  accountProfile: AuthProfile | null;
   agreed: boolean;
   availableText: string;
   canSubmit: boolean;
@@ -333,6 +342,7 @@ Page<VerifyPageData, VerifyPageCustom>({
   data: {
     acceptFeeding: true,
     acceptWalking: true,
+    accountProfile: null,
     agreed: false,
     availableText: "0",
     canSubmit: false,
@@ -394,6 +404,28 @@ Page<VerifyPageData, VerifyPageCustom>({
     }
   },
 
+  async executeSwitchToOwner() {
+    try {
+      const profile = await requestData(
+        "/v1/onboarding/switch-role",
+        parseAuthProfile,
+        {
+          data: { role: "OWNER" },
+          method: "POST",
+        },
+      );
+      const app = getApp<AppInstance>();
+      app.setProfile(profile);
+      app.globalData.ownerOverride = true;
+      void wx.showToast({ icon: "success", title: "已切换为宠物主端" });
+      setTimeout(() => {
+        void wx.reLaunch({ url: OWNER_HOME_URL });
+      }, 350);
+    } catch (error) {
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+    }
+  },
+
   goBrowseHall() {
     tapFeedback();
     void wx.reLaunch({ url: "/pages/student/hall/index" });
@@ -425,14 +457,16 @@ Page<VerifyPageData, VerifyPageCustom>({
 
   async loadProfile() {
     try {
-      const [student, earnings, identity] = await Promise.all([
+      const [student, earnings, identity, accountProfile] = await Promise.all([
         requestData("/v1/student/profile", parseStudentProfileResponse),
         requestData("/v1/student/earnings", parseEarningsSummaryResponse),
         requestData(
           "/v1/identity/verification",
           parseIdentityVerificationResponse,
         ),
+        requestData("/v1/auth/me", parseAuthProfile),
       ]);
+      getApp<AppInstance>().setProfile(accountProfile);
       const verification = identity.verification || {};
       const identityVerified = verification.status === "VERIFIED";
       const identityStatusText = identityVerified
@@ -465,6 +499,7 @@ Page<VerifyPageData, VerifyPageCustom>({
       this.setData({
         acceptFeeding,
         acceptWalking,
+        accountProfile,
         availableText: money(earnings.availableFen),
         canSubmit:
           !student.verified && student.verificationStatus !== "PENDING",
@@ -692,6 +727,37 @@ Page<VerifyPageData, VerifyPageCustom>({
     } finally {
       this.setData({ registering: false });
     }
+  },
+
+  reselectRole() {
+    tapFeedback();
+    const profile =
+      this.data.accountProfile || getApp<AppInstance>().globalData.profile;
+    const nextDate = getRoleSwitchCooldownDate(profile);
+
+    if (nextDate) {
+      void wx.showModal({
+        confirmColor: getModalConfirmColor("sage"),
+        confirmText: "知道了",
+        content: buildRoleSwitchBlockedContent(profile, nextDate),
+        showCancel: false,
+        title: "暂不可再次切换身份",
+      });
+      return;
+    }
+
+    wx.showModal({
+      cancelText: "暂不切换",
+      confirmColor: getModalConfirmColor("sage"),
+      confirmText: "确认切换",
+      content: buildRoleSwitchConfirmContent("OWNER"),
+      success: (result) => {
+        if (result.confirm) {
+          void this.executeSwitchToOwner();
+        }
+      },
+      title: "重新选择使用身份",
+    });
   },
 
   retry() {

@@ -32,7 +32,7 @@ import {
   roundKm,
 } from "../../lib/geo";
 import { charLength, normalizeTrimmed } from "../../lib/text";
-import { toIsoString } from "../../lib/time";
+import { getShanghaiDateString, toIsoString } from "../../lib/time";
 import {
   ordersByOwnerStatusAggregate,
   ordersByStudentStatusAggregate,
@@ -76,6 +76,8 @@ const MAX_EARLY_BIRD_QUOTA = 100;
 const MAX_INTRO_CHARS = 200;
 const MAX_USERS_PAGE_SIZE = 100;
 const MAX_USERS_ROWS_READ = 1000;
+
+export const ROLE_SWITCH_COOLDOWN_MS = 365 * 24 * 60 * 60 * 1000;
 
 export const normalizeOptionalSitterPersona = (
   raw: string | undefined,
@@ -245,6 +247,9 @@ export const hydrateAdminUser = async (
       : {}),
     rating: user.rating,
     resolvedAvatarUrl: avatarUrl.length > 0 ? avatarUrl : null,
+    ...(user.roleSwitchedAt !== undefined
+      ? { roleSwitchedAt: user.roleSwitchedAt }
+      : {}),
     school: user.school,
     serviceRadiusKm: user.serviceRadiusKm,
     ...(user.sitterLocationActive !== undefined
@@ -542,6 +547,30 @@ export const resolveEffectiveOnboardingCompleted = (
   return user.onboardingCompletedAt !== undefined;
 };
 
+export const computeNextRoleSwitchAt = (
+  user: Pick<Doc<"users">, "roleSwitchedAt">,
+): null | number => {
+  return user.roleSwitchedAt !== undefined
+    ? user.roleSwitchedAt + ROLE_SWITCH_COOLDOWN_MS
+    : null;
+};
+
+const assertRoleSwitchCooldownElapsed = (
+  user: Pick<Doc<"users">, "roleSwitchedAt">,
+  now: number,
+): void => {
+  const nextSwitchAt = computeNextRoleSwitchAt(user);
+
+  if (nextSwitchAt !== null && now < nextSwitchAt) {
+    const nextDate = getShanghaiDateString(nextSwitchAt);
+
+    throw createAppError(
+      "FORBIDDEN",
+      `切换身份需等待 1 年后方可再次变更，下次可切换日期为 ${nextDate}`,
+    );
+  }
+};
+
 export const resolveUpdatedOwnedMedia = async (
   ctx: MutationCtx | QueryCtx,
   params: {
@@ -618,11 +647,13 @@ export const buildProfileView = async (
     intro: user.intro,
     isSitter: resolveEffectiveIsSitter(user),
     name: user.name,
+    nextRoleSwitchAt: computeNextRoleSwitchAt(user),
     onboardingCompleted: resolveEffectiveOnboardingCompleted(user),
     onboardingCompletedAt: user.onboardingCompletedAt ?? null,
     phoneMask: user.phoneMask,
     primaryRole: resolveEffectivePrimaryRole(user),
     rating: user.rating,
+    roleSwitchedAt: user.roleSwitchedAt ?? null,
     school: user.school,
     serviceRadiusKm: user.serviceRadiusKm,
     studentStatus: effectiveStudent.studentStatus,
@@ -909,6 +940,17 @@ export const completeOnboardingTx = async (
 
   const user = await getActiveUserOrThrow(ctx, params.userId);
   const role = normalizeOnboardingRole(params.role);
+
+  if (
+    user.onboardingCompletedAt !== undefined &&
+    role !== resolveEffectivePrimaryRole(user)
+  ) {
+    throw createAppError(
+      "FORBIDDEN",
+      "已完成身份绑定，如需变更身份请在「我的-重新选择使用身份」中操作",
+    );
+  }
+
   const agreement = await getUserAgreementData(ctx);
   const onboardingPatch = {
     onboardingCompletedAt: user.onboardingCompletedAt ?? params.now,
@@ -937,6 +979,55 @@ export const completeOnboardingTx = async (
   return await buildProfileView(ctx, { ...user, ...patch }, params.now);
 };
 
+export const switchPrimaryRoleTx = async (
+  ctx: MutationCtx,
+  params: {
+    now: number;
+    role: string;
+    userId: Id<"users">;
+  },
+): Promise<ProfileView> => {
+  const user = await getActiveUserOrThrow(ctx, params.userId);
+
+  if (user.onboardingCompletedAt === undefined) {
+    throw createAppError("VALIDATION_ERROR", "请先完成首次身份与协议绑定");
+  }
+
+  const role = normalizeOnboardingRole(params.role);
+  const currentRole = resolveEffectivePrimaryRole(user);
+
+  if (role === currentRole) {
+    throw createAppError(
+      "VALIDATION_ERROR",
+      "当前已处于该使用身份，无需重复切换",
+    );
+  }
+
+  assertRoleSwitchCooldownElapsed(user, params.now);
+
+  const basePatch = {
+    primaryRole: role,
+    roleSwitchedAt: params.now,
+    updatedAt: params.now,
+  };
+  const patch =
+    role === "SITTER"
+      ? {
+          ...basePatch,
+          ...computeSitterLocationIndexFields({
+            ...user,
+            isSitter: true,
+          }),
+          isSitter: true,
+          sitterRegisteredAt: user.sitterRegisteredAt ?? params.now,
+        }
+      : basePatch;
+
+  await ctx.db.patch("users", user._id, patch);
+
+  return await buildProfileView(ctx, { ...user, ...patch }, params.now);
+};
+
 export const registerSitterTx = async (
   ctx: MutationCtx,
   params: {
@@ -951,6 +1042,14 @@ export const registerSitterTx = async (
   },
 ): Promise<SitterRegistrationView> => {
   const user = await getActiveUserOrThrow(ctx, params.userId);
+  const isSwitchingFromBoundOwner =
+    user.onboardingCompletedAt !== undefined &&
+    resolveEffectivePrimaryRole(user) !== "SITTER";
+
+  if (isSwitchingFromBoundOwner) {
+    assertRoleSwitchCooldownElapsed(user, params.now);
+  }
+
   const agreement = await getUserAgreementData(ctx);
   const sitterFields = buildValidatedSitterFieldsPatch({
     acceptedCategories: params.acceptedCategories,
@@ -972,6 +1071,7 @@ export const registerSitterTx = async (
     onboardingCompletedAt: user.onboardingCompletedAt ?? params.now,
     primaryRole: "SITTER" as const,
     privacyPolicyAcceptedAt: params.now,
+    ...(isSwitchingFromBoundOwner ? { roleSwitchedAt: params.now } : {}),
     ...(serviceCommunity !== undefined ? { serviceCommunity } : {}),
     ...(sitterPersona !== undefined ? { sitterPersona } : {}),
     sitterRegisteredAt: user.sitterRegisteredAt ?? params.now,

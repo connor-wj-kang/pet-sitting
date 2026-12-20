@@ -2540,5 +2540,78 @@ describe("users HTTP router & ops", () => {
     expect(sitterDoc?.userAgreementAcceptedAt).toBeTypeOf("number");
     expect(sitterDoc?.userAgreementHash).toMatch(/^[0-9a-f]{64}$/);
     expect(sitterDoc?.sitterRegisteredAt).toBeTypeOf("number");
+
+    const bypassComplete = await fetchUsers(
+      "/v1/onboarding/complete",
+      jsonInit({ agreed: true, role: "SITTER" }, owner.token),
+    );
+    expect(bypassComplete.status).toBe(403);
+    expect(await bypassComplete.json()).toMatchObject({
+      error: { code: "FORBIDDEN" },
+    });
+
+    const sameRoleSwitch = await fetchUsers(
+      "/v1/onboarding/switch-role",
+      jsonInit({ role: "OWNER" }, owner.token),
+    );
+    expect(sameRoleSwitch.status).toBe(400);
+
+    const switchedToSitter = await fetchUsers(
+      "/v1/onboarding/switch-role",
+      jsonInit({ role: "SITTER" }, owner.token),
+    );
+    expect(switchedToSitter.status).toBe(200);
+    const switchedJson = (await switchedToSitter.json()) as {
+      data: {
+        isSitter: boolean;
+        nextRoleSwitchAt: null | number;
+        primaryRole: string;
+        roleSwitchedAt: null | number;
+      };
+    };
+    expect(switchedJson.data.primaryRole).toBe("SITTER");
+    expect(switchedJson.data.isSitter).toBe(true);
+    expect(switchedJson.data.roleSwitchedAt).toBeTypeOf("number");
+    expect(switchedJson.data.nextRoleSwitchAt).toBe(
+      (switchedJson.data.roleSwitchedAt ?? 0) + 365 * 24 * 60 * 60 * 1000,
+    );
+
+    const blockedReturn = await fetchUsers(
+      "/v1/onboarding/switch-role",
+      jsonInit({ role: "OWNER" }, owner.token),
+    );
+    expect(blockedReturn.status).toBe(403);
+    const blockedJson = (await blockedReturn.json()) as {
+      error: { code: string; message: string };
+    };
+    expect(blockedJson.error.code).toBe("FORBIDDEN");
+    expect(blockedJson.error.message).toContain(
+      "切换身份需等待 1 年后方可再次变更",
+    );
+
+    const futureAfterOneYear =
+      (switchedJson.data.roleSwitchedAt ?? Date.now()) +
+      366 * 24 * 60 * 60 * 1000;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(futureAfterOneYear));
+    const freshOwnerToken = await fetchUsers(
+      "/v1/auth/wechat/login",
+      jsonInit({ deviceId: "onboard_owner_1", nickname: "新宠主" }),
+    );
+    const freshToken = (
+      (await freshOwnerToken.json()) as { data: { token: string } }
+    ).data.token;
+
+    const switchedBackAfterYear = await fetchUsers(
+      "/v1/onboarding/switch-role",
+      jsonInit({ role: "OWNER" }, freshToken),
+    );
+    expect(switchedBackAfterYear.status).toBe(200);
+    expect(await switchedBackAfterYear.json()).toMatchObject({
+      data: {
+        primaryRole: "OWNER",
+      },
+    });
+    vi.useRealTimers();
   });
 });

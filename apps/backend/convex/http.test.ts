@@ -47,6 +47,7 @@ const EXPECTED_MINIPROGRAM_ROUTES: readonly [string, string][] = [
   ["POST", "/v1/auth/logout"],
   ["POST", "/v1/profile"],
   ["POST", "/v1/onboarding/complete"],
+  ["POST", "/v1/onboarding/switch-role"],
   ["GET", "/v1/owner/address"],
   ["POST", "/v1/owner/address"],
   ["GET", "/v1/owner/profile"],
@@ -144,13 +145,13 @@ describe("http router", () => {
     });
   });
 
-  test("registers all 63 non-admin /v1 routes with zero /v1/admin/* exposure", () => {
+  test("registers all 64 non-admin /v1 routes with zero /v1/admin/* exposure", () => {
     const routes = http.getRoutes();
     const registered = new Set(
       routes.map(([path, method]) => `${method} ${path}`),
     );
 
-    expect(EXPECTED_MINIPROGRAM_ROUTES).toHaveLength(63);
+    expect(EXPECTED_MINIPROGRAM_ROUTES).toHaveLength(64);
 
     for (const [method, path] of EXPECTED_MINIPROGRAM_ROUTES) {
       expect(registered.has(`${method} ${path}`)).toBe(true);

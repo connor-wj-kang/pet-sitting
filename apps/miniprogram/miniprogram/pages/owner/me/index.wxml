@@ -328,6 +328,13 @@
 
         <button class="logout-row" hover-class="row-hover" bindtap="logout">退出登录</button>
 
+        <view
+          class="switch-role-link"
+          hover-class="bar-btn-hover"
+          bindtap="reselectRole"
+          aria-role="button"
+        >重新选择使用身份</view>
+
         <view class="policy-note">喂宠到家 · 仅提供非医疗类上门喂养与合规遛狗照护</view>
       </block>
     </view>

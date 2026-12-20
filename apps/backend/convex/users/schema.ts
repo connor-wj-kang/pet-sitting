@@ -51,6 +51,7 @@ export const usersTable = defineTable({
   primaryRole: v.optional(userPrimaryRoleValidator),
   privacyPolicyAcceptedAt: v.optional(v.number()),
   rating: v.number(),
+  roleSwitchedAt: v.optional(v.number()),
   school: v.string(),
   serviceCommunity: v.optional(v.string()),
   serviceGeohash4: v.optional(v.string()),
