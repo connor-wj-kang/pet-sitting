@@ -12,6 +12,7 @@ import {
   requestData,
 } from "../../../utils/api.js";
 import { tapFeedback } from "../../../utils/format.js";
+import { WELCOME_PAGE_URL } from "../../../utils/onboarding.js";
 import {
   bindSkylineShell,
   createSkylineShellDefaults,
@@ -346,7 +347,7 @@ Page<OwnerMePageData, OwnerMePageCustom>({
       await getApp<AppInstance>().logout();
       void wx.showToast({ icon: "none", title: "已退出当前登录状态" });
       setTimeout(() => {
-        void wx.reLaunch({ url: "/pages/owner/home/index" });
+        void wx.reLaunch({ url: WELCOME_PAGE_URL });
       }, 350);
     } catch (error) {
       void wx.showToast({ icon: "none", title: getErrorMessage(error) });

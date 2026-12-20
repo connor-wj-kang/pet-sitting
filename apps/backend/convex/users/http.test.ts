@@ -2421,4 +2421,124 @@ describe("users HTTP router & ops", () => {
 
     vi.useRealTimers();
   });
+
+  test("binds role and user agreement via POST /v1/onboarding/complete and persists across subsequent logins", async () => {
+    vi.stubEnv("DEV_AUTH", "true");
+    const t = createTestConvex();
+    const fetchUsers = createUsersFetcher(t);
+    const ownerLoginRes = await fetchUsers(
+      "/v1/auth/wechat/login",
+      jsonInit({ deviceId: "onboard_owner_1", nickname: "新宠主" }),
+    );
+    expect(ownerLoginRes.status).toBe(200);
+    const owner = (
+      (await ownerLoginRes.json()) as {
+        data: { profile: { id: string }; token: string };
+      }
+    ).data;
+    const sitter = await createTestUserSession(t, {
+      user: {
+        name: "新宠护师",
+        openId: "dev:onboard_sitter_1",
+      },
+    });
+
+    const beforeMe = await fetchUsers("/v1/auth/me", {
+      headers: { Authorization: `Bearer ${owner.token}` },
+    });
+    expect(beforeMe.status).toBe(200);
+    expect(await beforeMe.json()).toMatchObject({
+      data: {
+        isSitter: false,
+        onboardingCompleted: false,
+        onboardingCompletedAt: null,
+        primaryRole: "OWNER",
+        userAgreementVersion: "",
+      },
+    });
+
+    const missingConsent = await fetchUsers(
+      "/v1/onboarding/complete",
+      jsonInit({ agreed: false, role: "OWNER" }, owner.token),
+    );
+    expect(missingConsent.status).toBe(400);
+    expect(await missingConsent.json()).toMatchObject({
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "请先阅读并同意用户服务协议与隐私保护指引",
+      },
+    });
+
+    const invalidRole = await fetchUsers(
+      "/v1/onboarding/complete",
+      jsonInit({ agreed: true, role: "ADMIN" }, owner.token),
+    );
+    expect(invalidRole.status).toBe(400);
+    expect(await invalidRole.json()).toMatchObject({
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "请选择有效的用户身份",
+      },
+    });
+
+    const ownerBound = await fetchUsers(
+      "/v1/onboarding/complete",
+      jsonInit({ agreed: true, role: "owner" }, owner.token),
+    );
+    expect(ownerBound.status).toBe(200);
+    const ownerBoundJson = (await ownerBound.json()) as {
+      data: {
+        isSitter: boolean;
+        onboardingCompleted: boolean;
+        onboardingCompletedAt: null | number;
+        primaryRole: string;
+        userAgreementVersion: string;
+      };
+    };
+    expect(ownerBoundJson.data.onboardingCompleted).toBe(true);
+    expect(ownerBoundJson.data.onboardingCompletedAt).toBeTypeOf("number");
+    expect(ownerBoundJson.data.primaryRole).toBe("OWNER");
+    expect(ownerBoundJson.data.isSitter).toBe(false);
+    expect(ownerBoundJson.data.userAgreementVersion).toBe("2026-12-19");
+
+    const ownerRelogin = await fetchUsers(
+      "/v1/auth/wechat/login",
+      jsonInit({ deviceId: "onboard_owner_1", nickname: "新宠主" }),
+    );
+    expect(ownerRelogin.status).toBe(200);
+    expect(await ownerRelogin.json()).toMatchObject({
+      data: {
+        isNewUser: false,
+        profile: {
+          isSitter: false,
+          onboardingCompleted: true,
+          primaryRole: "OWNER",
+          userAgreementVersion: "2026-12-19",
+        },
+      },
+    });
+
+    const sitterBound = await fetchUsers(
+      "/v1/onboarding/complete",
+      jsonInit({ agreed: true, role: "SITTER" }, sitter.token),
+    );
+    expect(sitterBound.status).toBe(200);
+    expect(await sitterBound.json()).toMatchObject({
+      data: {
+        isSitter: true,
+        onboardingCompleted: true,
+        primaryRole: "SITTER",
+        userAgreementVersion: "2026-12-19",
+      },
+    });
+
+    const sitterDoc = await t.run(async (ctx) => {
+      return await ctx.db.get("users", sitter.userId);
+    });
+    expect(sitterDoc?.onboardingCompletedAt).toBeTypeOf("number");
+    expect(sitterDoc?.privacyPolicyAcceptedAt).toBeTypeOf("number");
+    expect(sitterDoc?.userAgreementAcceptedAt).toBeTypeOf("number");
+    expect(sitterDoc?.userAgreementHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(sitterDoc?.sitterRegisteredAt).toBeTypeOf("number");
+  });
 });

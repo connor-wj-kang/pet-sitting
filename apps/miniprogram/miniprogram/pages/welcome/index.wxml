@@ -1,0 +1,194 @@
+<view class="skyline-page {{skyline.viewportClass}}">
+    <pet-backdrop variant="home" />
+    <nav-bar title="喂宠到家" transparent />
+
+    <scroll-view class="skyline-scroll" type="list" scroll-y>
+        <view class="page page-no-tab welcome-page" style="{{skyline.pagePaddingStyle}}">
+            <view wx:if="{{checking}}" class="welcome-splash">
+                <view class="splash-medallion">
+                    <image class="splash-icon" src="/assets/icons/paw.svg" mode="aspectFit" />
+                </view>
+                <view class="splash-title">喂宠到家</view>
+                <view class="tiny muted splash-sub">正在准备你的专属页面…</view>
+            </view>
+
+            <view wx:elif="{{error}}" class="card state-card welcome-error">
+                <view class="state-icon-box state-icon-box-danger">
+                    <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+                </view>
+                <view class="state-title">暂时无法进入</view>
+                <view class="state-desc">{{error}}</view>
+                <view class="state-actions">
+                    <button class="btn-primary" hover-class="button-hover" bindtap="retry">重新连接</button>
+                </view>
+            </view>
+
+            <block wx:else>
+                <view class="welcome-hero">
+                    <view class="hero-kicker">
+                        <image class="hero-kicker-icon" src="/assets/icons/paw.svg" mode="aspectFit" />
+                        <text class="hero-kicker-text">邻里安心上门喂宠与遛狗</text>
+                    </view>
+                    <view class="welcome-title">选择你的身份</view>
+                    <view class="small muted welcome-sub">同意协议并完成绑定后，下次打开将直接进入对应首页，无需重复选择。</view>
+                </view>
+
+                <view class="role-grid">
+                    <view
+                        class="role-card role-card-owner {{submitting && submittingRole !== 'OWNER' ? 'role-card-muted' : ''}}"
+                        hover-class="tap-press"
+                        data-role="OWNER"
+                        bindtap="onSelectRole"
+                        aria-role="button"
+                        aria-label="成为宠物主"
+                    >
+                        <view class="role-card-top">
+                            <view class="role-medallion role-medallion-owner">
+                                <image class="role-sticker" src="/assets/decor/sticker-puppy.svg" mode="aspectFit" />
+                            </view>
+                            <view class="grow role-head-copy">
+                                <view class="role-title-row">
+                                    <text class="role-title">成为主人</text>
+                                    <view class="role-tag role-tag-owner">预约上门照护</view>
+                                </view>
+                                <view class="tiny muted role-lead">找同小区实名宠护师上门喂猫、换水、铲砂或遛狗</view>
+                            </view>
+                        </view>
+
+                        <view class="role-points">
+                            <view class="role-point">
+                                <view class="role-dot role-dot-owner"></view>
+                                <text class="tiny muted grow">成交付款前隐藏详细门牌，保护居家隐私</text>
+                            </view>
+                            <view class="role-point">
+                                <view class="role-dot role-dot-owner"></view>
+                                <text class="tiny muted grow">到门 GPS 签到、实拍留痕与微信资金托管</text>
+                            </view>
+                        </view>
+
+                        <view class="role-cta-bar role-cta-owner">
+                            <text class="role-cta-text">{{submittingRole === 'OWNER' ? '正在进入宠物主端…' : '成为主人并进入'}}</text>
+                            <text class="role-cta-arrow">›</text>
+                        </view>
+                    </view>
+
+                    <view
+                        class="role-card role-card-sitter {{submitting && submittingRole !== 'SITTER' ? 'role-card-muted' : ''}}"
+                        hover-class="tap-press"
+                        data-role="SITTER"
+                        bindtap="onSelectRole"
+                        aria-role="button"
+                        aria-label="成为宠护师"
+                    >
+                        <view class="role-card-top">
+                            <view class="role-medallion role-medallion-sitter">
+                                <image class="role-sticker" src="/assets/decor/sticker-kitty.svg" mode="aspectFit" />
+                            </view>
+                            <view class="grow role-head-copy">
+                                <view class="role-title-row">
+                                    <text class="role-title">成为宠护师</text>
+                                    <view class="role-tag role-tag-sitter">{{existingSitter ? '已入驻宠护师' : '0 押金接单'}}</view>
+                                </view>
+                                <view class="tiny muted role-lead">同小区邻居、宝妈与高校同学皆可加入，顺路赚零花</view>
+                            </view>
+                        </view>
+
+                        <view class="role-points">
+                            <view class="role-point">
+                                <view class="role-dot role-dot-sitter"></view>
+                                <text class="tiny muted grow">免费使用上门报告卡与公开名片海报，私单 0 抽成</text>
+                            </view>
+                            <view class="role-point">
+                                <view class="role-dot role-dot-sitter"></view>
+                                <text class="tiny muted grow">早鸟前 10 单免平台佣金，微信零钱实时收款</text>
+                            </view>
+                        </view>
+
+                        <view class="role-cta-bar role-cta-sitter">
+                            <text class="role-cta-text">{{submittingRole === 'SITTER' ? '正在进入宠护师端…' : '成为宠护师并进入'}}</text>
+                            <text class="role-cta-arrow">›</text>
+                        </view>
+                    </view>
+                </view>
+            </block>
+        </view>
+    </scroll-view>
+
+    <view
+        wx:if="{{!checking && !error}}"
+        class="skyline-bottom-bar welcome-bottom-bar"
+        style="{{skyline.bottomBarPaddingStyle}}"
+    >
+        <view class="welcome-bottom-inner">
+            <view
+                class="consent-bar-row"
+                hover-class="row-hover"
+                bindtap="toggleAgreed"
+                aria-role="checkbox"
+                aria-checked="{{agreed}}"
+            >
+                <view class="consent-box {{agreed ? 'consent-box-on' : ''}}">{{agreed ? '✓' : ''}}</view>
+                <text class="consent-text grow">我已阅读并同意<text class="consent-link" catchtap="openUserAgreement">《喂宠到家用户服务协议》</text>与<text class="consent-link" catchtap="openPrivacyGuidelines">《喂宠到家小程序隐私保护指引》</text></text>
+            </view>
+            <view class="tiny muted consent-hint">
+                {{agreed ? '已同意协议，点击上方「成为主人」或「成为宠护师」即可直接进入' : '请先勾选同意协议，再点击上方任一身份卡片进入'}}
+            </view>
+        </view>
+    </view>
+
+    <root-portal wx:if="{{pendingRole}}">
+        <view
+            class="sheet-mask {{skyline.viewportClass}}"
+            style="{{skyline.sheetMaskPaddingStyle}}"
+            bindtap="closeConsentSheet"
+        >
+            <view class="sheet consent-sheet" catchtap="noop">
+                <view class="sheet-handle"></view>
+                <view class="consent-sheet-head">
+                    <view class="consent-sheet-badge {{pendingRole === 'SITTER' ? 'consent-sheet-badge-sitter' : 'consent-sheet-badge-owner'}}">
+                        <image
+                            class="consent-sheet-icon"
+                            src="{{pendingRole === 'SITTER' ? '/assets/icons/paw-sage.svg' : '/assets/icons/paw.svg'}}"
+                            mode="aspectFit"
+                        />
+                        <text>{{pendingRole === 'SITTER' ? '即将绑定为宠护师' : '即将绑定为宠物主'}}</text>
+                    </view>
+                    <view class="consent-sheet-title">请阅读并同意服务协议与隐私指引</view>
+                    <view class="tiny muted consent-sheet-desc">
+                        确认同意并绑定当前身份后，平台将保存你的协议确认记录，下次打开小程序将直接进入{{pendingRole === 'SITTER' ? '宠护师工作台' : '宠物主首页'}}。
+                    </view>
+                </view>
+
+                <view class="consent-sheet-links">
+                    <view class="consent-sheet-link-row" hover-class="row-hover" bindtap="openUserAgreement">
+                        <image class="consent-doc-icon" src="/assets/icons/document.svg" mode="aspectFit" />
+                        <text class="small bold grow">《喂宠到家用户服务协议》</text>
+                        <text class="consent-sheet-arrow">查看 ›</text>
+                    </view>
+                    <view class="consent-sheet-hairline"></view>
+                    <view class="consent-sheet-link-row" hover-class="row-hover" bindtap="openPrivacyGuidelines">
+                        <image class="consent-doc-icon" src="/assets/icons/lock.svg" mode="aspectFit" />
+                        <text class="small bold grow">《喂宠到家小程序隐私保护指引》</text>
+                        <text class="consent-sheet-arrow">查看 ›</text>
+                    </view>
+                </view>
+
+                <view class="consent-sheet-actions">
+                    <button
+                        class="{{pendingRole === 'SITTER' ? 'btn-sage' : 'btn-primary'}} {{submitting ? 'btn-disabled' : ''}}"
+                        hover-class="button-hover"
+                        loading="{{submitting}}"
+                        disabled="{{submitting}}"
+                        bindtap="confirmConsentAndEnter"
+                    >{{pendingRole === 'SITTER' ? '同意协议并成为宠护师' : '同意协议并成为主人'}}</button>
+                    <button
+                        class="btn-ghost consent-cancel-btn"
+                        hover-class="button-hover"
+                        disabled="{{submitting}}"
+                        bindtap="closeConsentSheet"
+                    >先再看看</button>
+                </view>
+            </view>
+        </view>
+    </root-portal>
+</view>

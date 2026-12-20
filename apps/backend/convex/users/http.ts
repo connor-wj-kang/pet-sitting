@@ -29,6 +29,13 @@ const updateProfileRequestSchema = z.object({
   name: z.string().optional().default(""),
 });
 
+const completeOnboardingRequestSchema = z
+  .object({
+    agreed: z.boolean(),
+    role: z.string(),
+  })
+  .strict();
+
 const saveOwnerAddressRequestSchema = z.object({
   community: z.string().optional().default(""),
   detail: z.string().optional().default(""),
@@ -149,6 +156,21 @@ usersHttp.post("/profile", requireUserMiddleware, async (c) => {
     now: Date.now(),
     userId: c.var.currentUser._id,
   });
+
+  return okData(c, profile, 200);
+});
+
+usersHttp.post("/onboarding/complete", requireUserMiddleware, async (c) => {
+  const body = await parseJsonBody(c, completeOnboardingRequestSchema);
+  const profile = await c.env.runMutation(
+    internal.users.ops.completeOnboarding,
+    {
+      agreed: body.agreed,
+      now: Date.now(),
+      role: body.role,
+      userId: c.var.currentUser._id,
+    },
+  );
 
   return okData(c, profile, 200);
 });

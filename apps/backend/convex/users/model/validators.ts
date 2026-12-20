@@ -62,10 +62,13 @@ export const adminUserItemValidator = userDocValidator
     "avatarStorageId",
     "introVideoStorageId",
     "openId",
+    "privacyPolicyAcceptedAt",
     "serviceGeohash4",
     "serviceGeohash5",
     "serviceLatitude",
     "serviceLongitude",
+    "userAgreementAcceptedAt",
+    "userAgreementHash",
   )
   .extend({
     activeOrders: v.number(),
@@ -86,6 +89,8 @@ export const profileViewValidator = v.object({
   intro: v.string(),
   isSitter: v.boolean(),
   name: v.string(),
+  onboardingCompleted: v.boolean(),
+  onboardingCompletedAt: v.nullable(v.number()),
   phoneMask: v.string(),
   primaryRole: userPrimaryRoleValidator,
   rating: v.number(),
@@ -93,6 +98,7 @@ export const profileViewValidator = v.object({
   serviceRadiusKm: v.number(),
   studentStatus: v.string(),
   studentVerified: v.boolean(),
+  userAgreementVersion: v.string(),
   verified: v.boolean(),
 });
 

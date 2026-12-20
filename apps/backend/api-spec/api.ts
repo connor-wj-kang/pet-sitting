@@ -2325,6 +2325,7 @@ export type PublicApiType = {
           locationUpdatedAt: number | null;
           maxDogWeightKg: number;
           name: string;
+          onboardingCompletedAt?: number;
           ownerVerified: boolean;
           phoneMask: string;
           primaryRole?: "OWNER" | "SITTER";
@@ -2341,6 +2342,7 @@ export type PublicApiType = {
             "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
           studentVerified: boolean;
           updatedAt: number;
+          userAgreementVersion?: string;
           verificationExpiresAt: number | null;
           walkBasePriceFen?: number;
         } | null
@@ -2385,6 +2387,7 @@ export type PublicApiType = {
             locationUpdatedAt: number | null;
             maxDogWeightKg: number;
             name: string;
+            onboardingCompletedAt?: number;
             ownerVerified: boolean;
             phoneMask: string;
             primaryRole?: "OWNER" | "SITTER";
@@ -2401,6 +2404,7 @@ export type PublicApiType = {
               "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
             studentVerified: boolean;
             updatedAt: number;
+            userAgreementVersion?: string;
             verificationExpiresAt: number | null;
             walkBasePriceFen?: number;
           }>;
@@ -2434,6 +2438,7 @@ export type PublicApiType = {
           locationUpdatedAt: number | null;
           maxDogWeightKg: number;
           name: string;
+          onboardingCompletedAt?: number;
           ownerVerified: boolean;
           phoneMask: string;
           primaryRole?: "OWNER" | "SITTER";
@@ -2450,6 +2455,7 @@ export type PublicApiType = {
             "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
           studentVerified: boolean;
           updatedAt: number;
+          userAgreementVersion?: string;
           verificationExpiresAt: number | null;
           walkBasePriceFen?: number;
         }
@@ -2480,6 +2486,7 @@ export type PublicApiType = {
           locationUpdatedAt: number | null;
           maxDogWeightKg: number;
           name: string;
+          onboardingCompletedAt?: number;
           ownerVerified: boolean;
           phoneMask: string;
           primaryRole?: "OWNER" | "SITTER";
@@ -2496,6 +2503,7 @@ export type PublicApiType = {
             "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
           studentVerified: boolean;
           updatedAt: number;
+          userAgreementVersion?: string;
           verificationExpiresAt: number | null;
           walkBasePriceFen?: number;
         }
@@ -2526,6 +2534,7 @@ export type PublicApiType = {
           locationUpdatedAt: number | null;
           maxDogWeightKg: number;
           name: string;
+          onboardingCompletedAt?: number;
           ownerVerified: boolean;
           phoneMask: string;
           primaryRole?: "OWNER" | "SITTER";
@@ -2542,6 +2551,7 @@ export type PublicApiType = {
             "EXPIRED" | "PENDING" | "REJECTED" | "UNVERIFIED" | "VERIFIED";
           studentVerified: boolean;
           updatedAt: number;
+          userAgreementVersion?: string;
           verificationExpiresAt: number | null;
           walkBasePriceFen?: number;
         }
