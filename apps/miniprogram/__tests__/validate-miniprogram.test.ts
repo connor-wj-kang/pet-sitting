@@ -137,6 +137,38 @@ describe("scripts/validate-miniprogram.ts", () => {
     expect(output).toContain("40 TS files");
   });
 
+  it("rejects app.json permission desc exceeding 30 characters", () => {
+    const badPermDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(badPermDir, "app.json"),
+      JSON.stringify(
+        makeSkylineAppJson({
+          permission: {
+            "scope.userLocation": {
+              desc: "用于按服务范围匹配附近喂宠/遛宠任务及上门履约签到，成交前隐藏详细门牌",
+            },
+          },
+        }),
+      ),
+    );
+    expect(() => runValidator(badPermDir)).toThrow(/exceeds 30 characters/);
+
+    const okPermDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(okPermDir, "app.json"),
+      JSON.stringify(
+        makeSkylineAppJson({
+          permission: {
+            "scope.userLocation": {
+              desc: "用于匹配附近喂宠遛宠任务及履约签到，成交前隐藏门牌",
+            },
+          },
+        }),
+      ),
+    );
+    expect(runValidator(okPermDir)).toContain("Mini program checks OK:");
+  });
+
   it("rejects unclosed WXML tags and accepts paired image/textarea tags", () => {
     const wxmlDir = makeMinimalFixture();
     fs.writeFileSync(
