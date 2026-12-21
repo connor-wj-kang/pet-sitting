@@ -39,8 +39,7 @@
 .s-srch,
 .s-lr,
 .s-bhc,
-.s-bc,
-.s-st {
+.s-bc {
   box-sizing: border-box;
 }
 .s-bar {
@@ -59,8 +58,7 @@
 .s-ckh,
 .s-ck,
 .s-sclr,
-.s-fc2,
-.s-stic {
+.s-fc2 {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -138,10 +136,6 @@
 .s-i18 {
   width: 18px;
   height: 18px;
-}
-.s-i24 {
-  width: 24px;
-  height: 24px;
 }
 .s-wk {
   width: 100%;
@@ -350,8 +344,7 @@
   padding-left: 6px;
 }
 .s-fc,
-.s-bhc,
-.s-st {
+.s-bhc {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border-subtle);
@@ -631,18 +624,6 @@ button.s-bo {
 }
 .s-dim {
   opacity: 0.65;
-}
-.s-st {
-  align-items: center;
-  padding: 36px 20px;
-  text-align: center;
-}
-.s-stic {
-  width: 48px;
-  height: 48px;
-  margin-bottom: 12px;
-  border-radius: 50%;
-  background: var(--bg-surface-elevated);
 }
 .s-dk {
   display: none;

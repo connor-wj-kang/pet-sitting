@@ -1,7 +1,7 @@
 <v2-sheet open="{{open}}" title="{{title || '转发到微信'}}" detent="auto" resizable="{{false}}" left-text="取消" has-footer="{{!loading && !error}}" bind:lefttap="onClose" bind:close="onClose">
 <view class="s">
-<view wx:if="{{loading}}" class="card st"><text class="sub">正在准备转发卡片...</text></view>
-<view wx:elif="{{error}}" class="card st"><image class="ai il" src="/assets/icons/v2-alert.svg" mode="aspectFit" /><image class="ai id" src="/assets/icons/v2-alert-dark.svg" mode="aspectFit" /><text class="sub tc">{{error}}</text><view class="out" hover-class="hv" bindtap="onRetry"><text class="t1">重新生成</text></view></view>
+<view wx:if="{{loading}}" class="card skc"><view class="skl skl-s" /><view class="skl skl-l" /><view class="skl skl-m" /><view class="skd" /><view class="hd"><view class="skl skl-xs" /><view class="skl skl-s" /></view><view class="hd"><view class="skl skl-xs" /><view class="skl skl-xs" /></view></view>
+<v2-empty wx:elif="{{error}}" icon="alert" title="无法生成卡片" description="{{error}}" action-label="重新生成" spacing="compact" bind:action="onRetry" />
 <block wx:else>
 <view class="card">
 <text wx:if="{{kicker}}" class="kk">{{kicker}}</text><text wx:if="{{headline}}" class="hl">{{headline}}</text><text wx:if="{{description}}" class="sub">{{description}}</text>

@@ -102,3 +102,27 @@
   width: 10px;
   height: 10px;
 }
+.emp-note {
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--t2);
+}
+.pemp {
+  gap: 10px;
+  min-height: 58px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--bg);
+  box-sizing: border-box;
+}
+.pemp-ic {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--wl);
+  flex-shrink: 0;
+}
+.pemp-svg {
+  width: 20px;
+  height: 20px;
+}

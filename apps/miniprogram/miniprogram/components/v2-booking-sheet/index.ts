@@ -283,6 +283,12 @@ Component({
         this.triggerEvent("close");
       }
     },
+    onEmptyQa() {
+      this.setData({ qa: true });
+    },
+    onEmptyShare() {
+      this.triggerEvent("shareintake", { fromBooking: true });
+    },
     onInp(e: ValEv) {
       const f = e.currentTarget.dataset.f ?? "";
       const v = e.detail.value;

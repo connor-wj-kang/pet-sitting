@@ -35,6 +35,3 @@
   color: var(--t2);
   font-weight: 500;
 }
-.emp {
-  padding: 28px 12px;
-}

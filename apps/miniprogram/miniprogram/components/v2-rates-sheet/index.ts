@@ -197,6 +197,9 @@ Component({
         this.toast(getErrorMessage(err, "保存价目表失败，请重试"));
       }
     },
+    onToggleAdd() {
+      this.setData({ no: !this.data.no });
+    },
     toast(message: string) {
       this.triggerEvent("toast", { message });
     },

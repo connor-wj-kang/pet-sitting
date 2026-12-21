@@ -6,22 +6,9 @@
 <view class="skeleton-card"><view class="skeleton-line skeleton-line-lg" /><view class="skeleton-line skeleton-line-md" /></view>
 <view class="skeleton-card"><view class="skeleton-line skeleton-line-sm" /><view class="skeleton-line skeleton-line-md" /></view>
 </view>
-<view wx:elif="{{err}}" class="i-st">
-<view class="i-stc"><image class="i-i24 i-lt" src="/assets/icons/v2-alert.svg" mode="aspectFit" /><image class="i-i24 i-dk" src="/assets/icons/v2-alert-dark.svg" mode="aspectFit" /></view>
-<text class="state-title">无法打开建档页面</text>
-<text class="state-desc">{{err}}</text>
-<view wx:if="{{code}}" class="state-actions"><button class="i-pb" hover-class="i-bh" data-a="retry" bindtap="onAct">重新加载</button></view>
-</view>
-<view wx:elif="{{st === 'EXPIRED'}}" class="i-st">
-<view class="i-stc"><image class="i-i24 i-lt" src="/assets/icons/v2-alert.svg" mode="aspectFit" /><image class="i-i24 i-dk" src="/assets/icons/v2-alert-dark.svg" mode="aspectFit" /></view>
-<text class="state-title">建档链接已过期</text>
-<text class="state-desc">该建档链接已过期，请联系宠托师重新发送。</text>
-</view>
-<view wx:elif="{{st === 'SUBMITTED'}}" class="i-st i-stok">
-<view class="i-stc"><image class="i-i24 i-lt" src="/assets/icons/v2-check-sage.svg" mode="aspectFit" /><image class="i-i24 i-dk" src="/assets/icons/v2-check-sage-dark.svg" mode="aspectFit" /></view>
-<text class="state-title">已提交成功</text>
-<text class="state-desc">已提交成功，档案已同步给宠托师。为保护隐私，提交后的联系与门禁信息不再展示。</text>
-</view>
+<v2-empty wx:elif="{{err}}" icon="alert" title="无法打开建档页" description="{{err}}" action-label="{{code ? '重新加载' : ''}}" spacing="page" data-a="retry" bind:action="onAct" />
+<v2-empty wx:elif="{{st === 'EXPIRED'}}" icon="clock" title="链接已过期" description="请联系宠托师重新发送" spacing="page" />
+<v2-empty wx:elif="{{st === 'SUBMITTED'}}" icon="check" title="档案已提交" description="已同步给宠托师，门禁信息已加密保护" spacing="page" />
 <view wx:elif="{{st === 'OPEN'}}" class="i-col i-g12">
 <view class="row i-hero">
 <view class="i-av">

@@ -35,12 +35,7 @@
 <view class="skeleton-card"><view class="skeleton-line skeleton-line-lg" /><view class="skeleton-line skeleton-line-md" /></view>
 </view>
 
-<view wx:elif="{{err && !loaded}}" class="s-st">
-<view class="s-stic"><image class="s-i24 s-lt" src="/assets/icons/v2-alert.svg" mode="aspectFit" /><image class="s-i24 s-dk" src="/assets/icons/v2-alert-dark.svg" mode="aspectFit" /></view>
-<text class="state-title">暂时无法加载日程</text>
-<text class="state-desc">{{err}}</text>
-<view class="state-actions"><button class="s-bi" hover-class="s-bh" data-a="retry" bindtap="onAct">重新加载</button></view>
-</view>
+<v2-empty wx:elif="{{err && !loaded}}" icon="alert" title="无法加载日程" description="{{err}}" action-label="重新加载" spacing="canvas" data-a="retry" bind:action="onAct" />
 
 <block wx:else>
 <view wx:if="{{tab === 'today'}}" class="s-col">
@@ -48,18 +43,11 @@
 <text class="s-ttl">{{hd.title}}</text>
 <view class="row s-g8">
 <view wx:if="{{hd.back}}" class="s-qp" hover-class="s-dim" data-a="today" bindtap="onAct"><text class="s-qpt">回今天</text></view>
-<text class="s-meta tabular">{{tl.totalCount > 0 ? ('已完成 ' + tl.doneCount + '/' + tl.totalCount + ' · ¥' + tl.totalYuanText) : '今日空闲'}}</text>
+<text class="s-meta tabular">{{tl.totalCount > 0 ? ('已完成 ' + tl.doneCount + '/' + tl.totalCount + ' · ¥' + tl.totalYuanText) : '暂无排单'}}</text>
 </view>
 </view>
 
-<view wx:if="{{tl.totalCount === 0}}" class="s-st">
-<text class="state-title">{{tl.isToday ? '今日暂无排单' : (hd.dateLbl + '暂无排单')}}</text>
-<text class="state-desc">安排新的上门照护，或先建立第一位家长档案，随时查看门禁与护理清单。</text>
-<view class="state-actions">
-<button class="s-ba" hover-class="s-bh" data-a="book" bindtap="onAct">预约 {{hd.dateLbl}}</button>
-<button wx:if="{{clients.length === 0}}" class="s-bo" hover-class="s-bh" data-a="newC" bindtap="onAct">新建第一位客户</button>
-</view>
-</view>
+<v2-empty wx:if="{{tl.totalCount === 0}}" icon="calendar" title="{{tl.isToday ? '今日暂无排单' : (hd.dateLbl + '暂无排单')}}" spacing="canvas" />
 
 <view wx:else class="s-col">
 <block wx:for="{{tli}}" wx:key="id">
@@ -129,7 +117,7 @@
 <text class="s-ttl">客户</text>
 <view class="row s-g8">
 <text class="s-meta tabular">{{clients.length}}户</text>
-<view class="s-qp" hover-class="s-dim" data-a="newC" bindtap="onAct"><text class="s-qpt">+ 新建</text></view>
+<view wx:if="{{clients.length > 0}}" class="s-qp" hover-class="s-dim" data-a="newC" bindtap="onAct"><text class="s-qpt">+ 新建</text></view>
 </view>
 </view>
 <view wx:if="{{clients.length > 0}}" class="row s-srch">
@@ -138,19 +126,8 @@
 <input class="grow s-sinp" value="{{cQ}}" placeholder="搜索家长、宠物或小区" placeholder-style="{{skyline.placeholderStyle}}" confirm-type="search" bindinput="onClientSearch" />
 <view wx:if="{{cQ}}" class="s-sclr" hover-class="s-dim" data-a="clr" bindtap="onAct" aria-label="清空搜索"><image class="s-i13 s-lt" src="/assets/icons/v2-close.svg" mode="aspectFit" /><image class="s-i13 s-dk" src="/assets/icons/v2-close-dark.svg" mode="aspectFit" /></view>
 </view>
-<view wx:if="{{clients.length === 0}}" class="s-st">
-<text class="state-title">还没有客户</text>
-<text class="state-desc">手动建立客户与宠物档案，或直接转发建档卡片请家长自助填写。</text>
-<view class="state-actions">
-<button class="s-ba" hover-class="s-bh" data-a="newC" bindtap="onAct">新建客户</button>
-<button class="s-bo" hover-class="s-bh" data-a="intake" bindtap="onAct">转发给客户填</button>
-</view>
-</view>
-<view wx:elif="{{cl.length === 0}}" class="s-st">
-<text class="state-title">未找到匹配客户</text>
-<text class="state-desc">试试更换家长称呼、宠物名或小区关键词。</text>
-<view class="state-actions"><button class="s-bo" hover-class="s-bh" data-a="clr" bindtap="onAct">清空搜索</button></view>
-</view>
+<v2-empty wx:if="{{clients.length === 0}}" icon="paw" title="暂无客户" secondary-label="转发建档卡片" spacing="canvas" data-a="intake" bind:secondary="onAct" />
+<v2-empty wx:elif="{{cl.length === 0}}" icon="search" title="无匹配结果" description="未找到「{{cQ}}」" secondary-label="清空搜索" spacing="canvas" data-a="clr" bind:secondary="onAct" />
 <view wx:else class="s-col">
 <view wx:for="{{cl}}" wx:key="id" class="row s-lr {{index === cl.length - 1 ? 's-last' : ''}} {{hlId === item.client.id ? 's-lhl' : ''}}" hover-class="s-dim" data-a="client" data-id="{{item.client.id}}" bindtap="onAct">
 <v2-avatar photo-url="{{item.client.photoUrl}}" species="{{item.primarySpecies}}" size="md" />
@@ -189,11 +166,11 @@
 <view class="s-fc2 {{bFilt === 'unpaid' ? 's-fc2on' : ''}}" hover-class="s-dim" data-a="bf" data-f="unpaid" bindtap="onAct" aria-role="tab" aria-selected="{{bFilt === 'unpaid'}}"><text class="s-fc2t {{bFilt === 'unpaid' ? 's-fc2ton' : ''}}">待收款 {{bill.unpaidCount}}</text></view>
 <view class="s-fc2 {{bFilt === 'paid' ? 's-fc2on' : ''}}" hover-class="s-dim" data-a="bf" data-f="paid" bindtap="onAct" aria-role="tab" aria-selected="{{bFilt === 'paid'}}"><text class="s-fc2t {{bFilt === 'paid' ? 's-fc2ton' : ''}}">已收款 {{bill.paidCount}}</text></view>
 </view>
-<view wx:if="{{bill.items.length === 0}}" class="s-st">
-<text class="state-title">{{bill.allCount === 0 ? '本月暂无上门账单' : '暂无该状态的账单'}}</text>
-<text class="state-desc">{{bill.allCount === 0 ? '完成排单后会自动按多日行程与单次上门归集账单。' : '切换筛选条件或月份查看其他收款记录。'}}</text>
-<view wx:if="{{bill.allCount === 0}}" class="state-actions"><button class="s-ba" hover-class="s-bh" data-a="book" bindtap="onAct">快速排单</button></view>
-</view>
+<block wx:if="{{bill.items.length === 0}}">
+<v2-empty wx:if="{{bill.allCount === 0}}" icon="card" title="本月暂无账单" spacing="compact" />
+<v2-empty wx:elif="{{bFilt === 'unpaid' && bill.paidCount > 0}}" icon="check" title="本月已全部结清" secondary-label="查看全部" spacing="compact" data-a="bf" data-f="all" bind:secondary="onAct" />
+<v2-empty wx:else icon="card" title="暂无已收款账单" secondary-label="查看全部" spacing="compact" data-a="bf" data-f="all" bind:secondary="onAct" />
+</block>
 <view wx:else class="s-col s-g10">
 <view wx:for="{{bill.items}}" wx:key="id" class="s-bc">
 <view class="s-bhd">

@@ -1,13 +1,16 @@
 <v2-sheet open="{{open}}" title="快速排单" detent="large" left-text="取消" has-footer="{{true}}" scroll-top="{{st}}" bind:lefttap="onClose" bind:close="onClose">
 <view class="s">
 <view class="card">
-<view class="hd"><text class="kk">客户与宠物</text><view class="lnk" hover-class="hv" data-a="qa" bindtap="onAct"><text class="acc">{{qa ? '收起新建' : '+ 快速新建'}}</text></view></view>
+<view class="hd"><text class="kk">客户与宠物</text><view wx:if="{{rc.length > 0 || qa || sq}}" class="lnk" hover-class="hv" data-a="qa" bindtap="onAct"><text class="acc">{{qa ? '收起新建' : '+ 快速新建'}}</text></view></view>
+<v2-empty wx:if="{{rc.length === 0 && !qa && !sq}}" icon="paw" title="暂无客户" action-label="快速建档" secondary-label="转发给客户填" spacing="inline" bind:action="onEmptyQa" bind:secondary="onEmptyShare" />
+<block wx:else>
 <scroll-view wx:if="{{rc.length > 0}}" class="rscr" type="list" scroll-x enable-flex enhanced show-scrollbar="{{false}}"><view class="r g8"><view wx:for="{{rc}}" wx:key="id" class="cp {{item.s ? 'cpo' : ''}}" hover-class="hv" data-a="c:{{item.id}}" bindtap="onAct"><v2-avatar photo-url="{{item.pu}}" species="{{item.sp}}" size="sm" /><view class="c"><text class="pn">{{item.o}}</text><text class="ps">{{item.p}}</text></view></view></view></scroll-view>
-<view class="sbar">
+<view wx:if="{{rc.length > 0 || sq}}" class="sbar">
 <image class="sic il" src="/assets/icons/v2-search-muted.svg" mode="aspectFit" /><image class="sic id" src="/assets/icons/v2-search-muted-dark.svg" mode="aspectFit" />
 <input class="sin" value="{{sq}}" placeholder="搜索家长、宠物或小区" placeholder-style="{{ph}}" data-f="q" bindinput="onInp" />
 <view wx:if="{{sq}}" class="clr" hover-class="hv" data-a="clrq" bindtap="onAct" aria-label="清空"><image class="cic il" src="/assets/icons/v2-close.svg" mode="aspectFit" /><image class="cic id" src="/assets/icons/v2-close-dark.svg" mode="aspectFit" /></view>
 </view>
+</block>
 <view wx:if="{{sq}}" class="dd">
 <view wx:for="{{dd}}" wx:key="id" class="ddr" hover-class="hv" data-a="c:{{item.id}}" bindtap="onAct"><text class="t1">{{item.o}} · {{item.p}}</text><text class="sub">{{item.c}}</text></view>
 <view class="ddr last" hover-class="hv" data-a="qaf" bindtap="onAct"><text class="acc">+ 快速新建「{{sq}}」</text></view>

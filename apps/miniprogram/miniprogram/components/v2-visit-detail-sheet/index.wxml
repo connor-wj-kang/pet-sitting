@@ -22,14 +22,14 @@
 </view>
 </view>
 <view class="card">
-<view class="hd"><text class="kk">护理清单</text><text class="mt">{{dc}}/{{visit.checklist.length}}</text></view>
+<view class="hd"><text class="kk">护理清单</text><text class="mt">{{visit.checklist.length > 0 ? (dc + '/' + visit.checklist.length) : '0 项'}}</text></view>
 <view wx:if="{{visit.checklist.length > 0}}" class="c"><view wx:for="{{visit.checklist}}" wx:key="text" class="chkr r {{index === visit.checklist.length - 1 ? 'last' : ''}}" hover-class="hv" data-a="chk" data-i="{{index}}" bindtap="onAct"><view class="pb {{item.done ? 'pbo' : ''}}"><image wx:if="{{item.done}}" class="chk il" src="/assets/icons/v2-check-white.svg" mode="aspectFit" /><image wx:if="{{item.done}}" class="chk id" src="/assets/icons/v2-check-dark.svg" mode="aspectFit" /></view><text class="ct col {{item.done ? 'ct-on' : ''}}">{{item.text}}</text></view></view>
-<text wx:else class="mt">暂无护理项</text>
+<text wx:else class="emp-note">未设置护理项</text>
 </view>
 <view class="card">
-<view class="hd"><text class="kk">打卡照片</text><view class="lnk" hover-class="hv" data-a="aph" bindtap="onAct"><text class="acc">{{up ? '上传中...' : '+ 拍照/选图'}}</text></view></view>
+<view class="hd"><text class="kk">打卡照片</text><view wx:if="{{visit.photoUrls.length > 0}}" class="lnk" hover-class="hv" data-a="aph" bindtap="onAct"><text class="acc">{{up ? '上传中...' : '+ 拍照/选图'}}</text></view></view>
 <view wx:if="{{visit.photoUrls.length > 0}}" class="wrap"><view wx:for="{{visit.photoUrls}}" wx:key="*this" class="pcell" data-a="prv" data-i="{{index}}" bindtap="onAct"><image class="pimg" src="{{item}}" mode="aspectFill" /><view class="pdel" data-a="rmp" data-i="{{index}}" catchtap="onAct" aria-label="删除照片"><view class="pdel-bg ctr"><image class="pdic" src="/assets/icons/close-white.svg" mode="aspectFit" /></view></view></view></view>
-<text wx:else class="mt">添加今日现场照片，一键生成微信喂养报告</text>
+<view wx:else class="pemp r" hover-class="hv" data-a="aph" bindtap="onAct" aria-role="button"><view class="pemp-ic ctr"><image class="pemp-svg il" src="/assets/icons/v2-camera.svg" mode="aspectFit" /><image class="pemp-svg id" src="/assets/icons/v2-camera-dark.svg" mode="aspectFit" /></view><view class="col c g2"><text class="t1">{{up ? '正在上传照片...' : '添加现场照片'}}</text><text class="sub">用于一键生成微信喂养报告</text></view><text wx:if="{{!up}}" class="acc">添加</text></view>
 </view>
 <view class="card">
 <text class="kk">门禁信息</text>
