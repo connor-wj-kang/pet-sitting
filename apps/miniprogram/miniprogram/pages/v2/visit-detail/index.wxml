@@ -1,0 +1,453 @@
+<view class="skyline-page v2-mp {{skyline.viewportClass}}">
+  <v2-modal-bar
+    ml="{{ml}}"
+    title="上门详情"
+    title-align="center"
+    left-close="{{true}}"
+    left-label="关闭"
+    right-type="{{visit ? 'pill' : 'none'}}"
+    right-tone="{{idn ? 'surface' : 'sage'}}"
+    right-text="{{idn ? '重开' : '完成'}}"
+    right-disabled="{{sv || up || loading || !visit}}"
+    right-loading="{{sv}}"
+    bind:lefttap="onClose"
+    bind:righttap="onDone"
+  />
+  <scroll-view
+    class="skyline-scroll"
+    type="list"
+    scroll-y
+    enhanced
+    show-scrollbar="{{false}}"
+    associative-container="pop-gesture"
+  >
+    <view class="v2-mp-body" style="{{ml.bodyStyle}}">
+      <view wx:if="{{loading}}" class="v2-flex-col">
+        <view class="v2-hero">
+          <view class="v2-skel-circle" />
+          <view class="v2-skel-bar vd-skel-title" />
+          <view class="v2-skel-bar vd-skel-sub" />
+        </view>
+        <view class="v2-skel-card">
+          <view class="v2-skel-bar v2-skel-bar-lg" />
+          <view class="v2-skel-bar v2-skel-bar-md" />
+          <view class="v2-skel-bar v2-skel-bar-sm" />
+        </view>
+        <view class="v2-skel-card v2-group-gap">
+          <view class="v2-skel-bar v2-skel-bar-lg" />
+          <view class="v2-skel-bar v2-skel-bar-md" />
+        </view>
+      </view>
+
+      <v2-empty
+        wx:elif="{{err || !visit}}"
+        spacing="page"
+        icon="{{err ? 'alert' : 'calendar'}}"
+        title="{{err ? '暂时无法加载上门详情' : '未找到该上门记录'}}"
+        description="{{err || '该上门安排可能已被删除，请返回日程列表查看最新记录。'}}"
+        action-label="{{err ? '重新加载' : '返回日程'}}"
+        bind:action="{{err ? 'onRetry' : 'onClose'}}"
+      />
+
+      <view wx:else class="v2-flex-col">
+        <view class="v2-hero">
+          <v2-avatar
+            photo-url="{{visit.photoUrl}}"
+            species="{{visit.species}}"
+            size="2xl"
+            muted="{{idn}}"
+          />
+          <view class="vd-hero-tt">
+            <text class="v2-hero-title" overflow="ellipsis" max-lines="{{1}}">{{visit.pet}}</text>
+            <view wx:if="{{idn}}" class="v2-pill v2-pill-sage">
+              <text>已完成</text>
+            </view>
+          </view>
+          <text class="v2-hero-sub" overflow="ellipsis" max-lines="{{1}}">{{visit.service}} · {{visit.owner}}</text>
+          <view
+            class="vd-nav-hit"
+            hover-class="v2-btn-hv"
+            data-a="nav"
+            bindtap="onAct"
+            aria-role="button"
+            aria-label="导航到小区"
+          >
+            <view class="vd-nav-btn">
+              <image class="v2-ic-14 v2-il" src="/assets/icons/v2-pin.svg" mode="aspectFit" />
+              <image class="v2-ic-14 v2-id" src="/assets/icons/v2-pin-dark.svg" mode="aspectFit" />
+              <text class="vd-nav-t">导航到小区</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="v2-sec-hd v2-sec-first">
+          <text class="v2-sec-t">上门信息</text>
+        </view>
+        <view class="v2-group">
+          <view class="v2-row">
+            <text class="v2-klb">时间</text>
+            <view class="v2-flex-row v2-g-2 v2-shrink-0">
+              <text class="v2-kval v2-tabular">{{dl}} {{visit.start}}</text>
+              <view
+                class="v2-link"
+                hover-class="v2-tap-hv"
+                data-a="se"
+                bindtap="onAct"
+                aria-role="button"
+              >
+                <text>{{se ? '收起' : '编辑'}}</text>
+              </view>
+            </view>
+          </view>
+          <view class="v2-sep" />
+          <view class="v2-row">
+            <text class="v2-klb">地址</text>
+            <text
+              class="v2-kval v2-grow {{visit.address || visit.area ? '' : 'v2-kval-muted'}}"
+              overflow="ellipsis"
+              max-lines="{{2}}"
+            >{{visit.address || visit.area || '未填写地址'}}</text>
+          </view>
+          <view class="v2-sep" />
+          <view class="v2-row">
+            <text class="v2-klb">费用</text>
+            <view class="v2-flex-row v2-g-2 v2-shrink-0">
+              <text class="vd-fee v2-tabular">{{rt}}</text>
+              <view
+                class="vd-pill-hit"
+                hover-class="v2-tap-hv"
+                data-a="pd"
+                bindtap="onAct"
+                aria-role="button"
+                aria-label="{{visit.paid ? '切换为待收款' : '标记为已收款'}}"
+              >
+                <view class="v2-pill {{visit.paid ? 'v2-pill-sage' : 'v2-pill-amber'}}">
+                  <text>{{visit.paid ? '已收款' : '待收款'}}</text>
+                </view>
+              </view>
+              <view
+                wx:if="{{!idn}}"
+                class="v2-link"
+                hover-class="v2-tap-hv"
+                data-a="re"
+                bindtap="onAct"
+                aria-role="button"
+              >
+                <text>{{re ? '收起' : '改价'}}</text>
+              </view>
+            </view>
+          </view>
+          <view wx:if="{{re && !idn}}" class="vd-rate-strip">
+            <view class="v2-flex-row v2-g-2 v2-grow">
+              <view class="v2-flex-row v2-g-1">
+                <text class="v2-yen">¥</text>
+                <input
+                  class="v2-step-inp"
+                  type="digit"
+                  value="{{rd}}"
+                  placeholder-style="{{ph}}"
+                  data-f="r"
+                  bindinput="onVal"
+                />
+              </view>
+              <view class="v2-stepper">
+                <view
+                  class="v2-st-btn"
+                  hover-class="v2-row-hv"
+                  data-a="st:-10"
+                  bindtap="onAct"
+                  aria-role="button"
+                  aria-label="减10元"
+                >
+                  <text>−</text>
+                </view>
+                <view class="v2-st-div" />
+                <view
+                  class="v2-st-btn"
+                  hover-class="v2-row-hv"
+                  data-a="st:10"
+                  bindtap="onAct"
+                  aria-role="button"
+                  aria-label="加10元"
+                >
+                  <text>+</text>
+                </view>
+              </view>
+            </view>
+            <view
+              class="vd-app-hit"
+              hover-class="v2-btn-hv"
+              data-a="svr"
+              bindtap="onAct"
+              aria-role="button"
+              aria-label="应用新单价"
+            >
+              <view class="vd-app-btn">
+                <text class="vd-app-t">应用</text>
+              </view>
+            </view>
+          </view>
+          <block wx:if="{{ts}}">
+            <view class="v2-sep" />
+            <view class="v2-row">
+              <text class="v2-klb">关联行程</text>
+              <text class="v2-kval v2-tabular">{{ts}}</text>
+            </view>
+          </block>
+          <block wx:if="{{visit.note && !se}}">
+            <view class="v2-sep" />
+            <view class="vd-note">
+              <image class="vd-note-ic v2-il" src="/assets/icons/v2-pill.svg" mode="aspectFit" />
+              <image class="vd-note-ic v2-id" src="/assets/icons/v2-pill-dark.svg" mode="aspectFit" />
+              <text class="vd-note-t v2-grow">{{visit.note}}</text>
+            </view>
+          </block>
+        </view>
+
+        <view class="v2-group v2-group-gap">
+          <view
+            class="v2-row"
+            hover-class="v2-row-hv"
+            data-a="se"
+            bindtap="onAct"
+            aria-role="button"
+          >
+            <text class="v2-rlb">调整时间与备注</text>
+            <view class="v2-flex-row v2-g-2 v2-shrink-0">
+              <text class="vd-disc-sub">{{se ? '收起' : '改期或补充备注'}}</text>
+              <image
+                class="v2-chev {{se ? 'v2-chev-open' : ''}} v2-il"
+                src="/assets/icons/v2-chevron-right.svg"
+                mode="aspectFit"
+              />
+              <image
+                class="v2-chev {{se ? 'v2-chev-open' : ''}} v2-id"
+                src="/assets/icons/v2-chevron-right-dark.svg"
+                mode="aspectFit"
+              />
+            </view>
+          </view>
+          <block wx:if="{{se}}">
+            <view class="v2-sep" />
+            <view class="v2-row">
+              <text class="v2-klb">上门日期</text>
+              <picker mode="date" value="{{ed}}" data-f="d" bindchange="onVal">
+                <view class="v2-pick-hit" hover-class="v2-tap-hv">
+                  <view class="v2-pick-pill">
+                    <text>{{ed}}</text>
+                  </view>
+                </view>
+              </picker>
+            </view>
+            <view class="v2-sep" />
+            <view class="v2-row">
+              <text class="v2-klb">上门时间</text>
+              <picker mode="time" value="{{es}}" data-f="t" bindchange="onVal">
+                <view class="v2-pick-hit" hover-class="v2-tap-hv">
+                  <view class="v2-pick-pill">
+                    <text>{{es}}</text>
+                  </view>
+                </view>
+              </picker>
+            </view>
+            <view class="v2-sep" />
+            <view class="v2-field">
+              <text class="v2-flb">上门备注</text>
+              <textarea
+                class="v2-ta"
+                value="{{en}}"
+                placeholder="如：早饭拌半片消炎药，注意反锁"
+                placeholder-style="{{ph}}"
+                maxlength="240"
+                data-f="n"
+                bindinput="onVal"
+              />
+            </view>
+            <view class="v2-sep" />
+            <view class="vd-save-wrap">
+              <view
+                class="v2-cta-inv {{sv ? 'vd-busy' : ''}}"
+                hover-class="{{sv ? '' : 'v2-btn-hv'}}"
+                data-a="svs"
+                bindtap="onAct"
+                aria-role="button"
+                aria-disabled="{{sv}}"
+              >
+                <text>{{sv ? '保存中...' : '保存时间与备注'}}</text>
+              </view>
+            </view>
+          </block>
+        </view>
+
+        <view class="v2-sec-hd">
+          <text class="v2-sec-t">护理清单</text>
+          <text class="v2-sec-meta">{{visit.checklist.length > 0 ? (dc + '/' + visit.checklist.length) : '0 项'}}</text>
+        </view>
+        <view class="v2-group">
+          <block wx:if="{{visit.checklist.length > 0}}">
+            <block wx:for="{{visit.checklist}}" wx:key="text">
+              <view
+                class="vd-chk-row"
+                hover-class="v2-row-hv"
+                data-a="chk"
+                data-i="{{index}}"
+                bindtap="onAct"
+                aria-role="checkbox"
+                aria-checked="{{item.done}}"
+              >
+                <view class="vd-chk-box {{item.done ? 'vd-chk-on' : ''}}">
+                  <image
+                    wx:if="{{item.done}}"
+                    class="vd-chk-ic v2-il"
+                    src="/assets/icons/v2-check-white.svg"
+                    mode="aspectFit"
+                  />
+                  <image
+                    wx:if="{{item.done}}"
+                    class="vd-chk-ic v2-id"
+                    src="/assets/icons/v2-check-dark.svg"
+                    mode="aspectFit"
+                  />
+                </view>
+                <text class="vd-chk-t v2-grow {{item.done ? 'vd-chk-done' : ''}}">{{item.text}}</text>
+              </view>
+              <view wx:if="{{index < visit.checklist.length - 1}}" class="v2-sep-ic" />
+            </block>
+          </block>
+          <view wx:else class="vd-empty-row">
+            <text class="vd-empty-t">未设置护理项</text>
+          </view>
+        </view>
+
+        <view class="v2-sec-hd">
+          <text class="v2-sec-t">打卡照片</text>
+          <view
+            wx:if="{{visit.photoUrls.length > 0}}"
+            class="v2-sec-a"
+            hover-class="v2-tap-hv"
+            data-a="aph"
+            bindtap="onAct"
+            aria-role="button"
+          >
+            <text>{{up ? '上传中...' : '+ 拍照/选图'}}</text>
+          </view>
+        </view>
+        <view class="v2-group">
+          <view wx:if="{{visit.photoUrls.length > 0}}" class="vd-photo-grid">
+            <view
+              wx:for="{{visit.photoUrls}}"
+              wx:key="*this"
+              class="vd-pcell"
+              data-a="prv"
+              data-i="{{index}}"
+              bindtap="onAct"
+              aria-role="button"
+              aria-label="预览打卡照片"
+            >
+              <image class="vd-pimg" src="{{item}}" mode="aspectFill" />
+              <view
+                class="vd-pdel"
+                data-a="rmp"
+                data-i="{{index}}"
+                catchtap="onAct"
+                aria-role="button"
+                aria-label="删除照片"
+              >
+                <view class="vd-pdel-bg">
+                  <image class="vd-pdic" src="/assets/icons/close-white.svg" mode="aspectFit" />
+                </view>
+              </view>
+            </view>
+          </view>
+          <view
+            wx:else
+            class="vd-pemp"
+            hover-class="v2-row-hv"
+            data-a="aph"
+            bindtap="onAct"
+            aria-role="button"
+          >
+            <view class="vd-pemp-ic">
+              <image class="vd-pemp-svg v2-il" src="/assets/icons/v2-camera.svg" mode="aspectFit" />
+              <image class="vd-pemp-svg v2-id" src="/assets/icons/v2-camera-dark.svg" mode="aspectFit" />
+            </view>
+            <view class="v2-flex-col v2-grow v2-g-1">
+              <text class="vd-pemp-t">{{up ? '正在上传照片...' : '添加现场照片'}}</text>
+              <text class="vd-pemp-sub">用于一键生成微信喂养报告</text>
+            </view>
+            <view wx:if="{{!up}}" class="v2-flex-row v2-g-1 v2-shrink-0">
+              <text class="vd-pemp-act">添加</text>
+              <image class="v2-chev v2-il" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" />
+              <image class="v2-chev v2-id" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" />
+            </view>
+          </view>
+        </view>
+
+        <view class="v2-sec-hd">
+          <text class="v2-sec-t">门禁与入户</text>
+        </view>
+        <view class="v2-group">
+          <view class="vd-acc-row">
+            <view class="v2-icon-well">
+              <image class="v2-ic-16 v2-il" src="/assets/icons/v2-lock.svg" mode="aspectFit" />
+              <image class="v2-ic-16 v2-id" src="/assets/icons/v2-lock-dark.svg" mode="aspectFit" />
+            </view>
+            <view class="v2-flex-col v2-grow v2-g-1">
+              <text class="vd-acc-hint" overflow="ellipsis" max-lines="{{1}}">{{ah}}</text>
+              <text class="v2-code">{{ar ? (ac || '未设置密码') : '•••••'}}</text>
+            </view>
+            <view
+              class="v2-well-btn-hit"
+              hover-class="{{al ? '' : 'v2-btn-hv'}}"
+              data-a="acc"
+              bindtap="onAct"
+              aria-role="button"
+              aria-label="{{ar ? '隐藏门禁密码' : '查看门禁密码'}}"
+            >
+              <view class="v2-well-btn">
+                <text>{{al ? '读取中' : (ar ? '隐藏' : '查看')}}</text>
+              </view>
+            </view>
+          </view>
+        </view>
+        <text class="v2-sec-foot">门禁密码加密存储，点击查看时临时解密。</text>
+
+        <view class="vd-bottom">
+          <view
+            class="{{idn ? 'v2-cta' : 'v2-cta-inv v2-cta-inv-lg'}}"
+            hover-class="v2-btn-hv"
+            data-a="rep"
+            bindtap="onAct"
+            aria-role="button"
+          >
+            <text>生成喂养报告并转发给家长</text>
+          </view>
+          <view class="v2-group v2-group-gap">
+            <view
+              class="v2-danger-row"
+              hover-class="v2-danger-hv"
+              data-a="del"
+              bindtap="onAct"
+              aria-role="button"
+            >
+              <text>删除此次上门</text>
+            </view>
+          </view>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+  <v2-action-sheet
+    open="{{cm !== ''}}"
+    message="{{cmsg}}"
+    confirm-text="{{ct}}"
+    danger="{{true}}"
+    bind:confirm="onConfirm"
+    bind:cancel="onConfirm"
+  />
+  <v2-toast
+    visible="{{tst.vis}}"
+    message="{{tst.msg}}"
+    bind:dismiss="onToastDismiss"
+  />
+</view>
