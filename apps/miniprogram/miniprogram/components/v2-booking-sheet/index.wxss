@@ -554,6 +554,7 @@ button.cta {
 button.cta {
   width: 100%;
   min-height: 50px;
+  margin: 0;
   padding: 0 16px;
   background: var(--ac);
   color: var(--ao);

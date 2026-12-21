@@ -1,4 +1,5 @@
 import type {
+  SitterVisit,
   WeekCarouselPane,
   WeekHeaderColumn,
   WeekSlotIndex,
@@ -280,6 +281,193 @@ describe("miniprogram pages/v2/schedule week swipe carousel", () => {
     expect(page.data.tab).toBe("clients");
     page.onTabChange({ detail: { tab: "today" } });
     expect(page.data.tab).toBe("today");
+
+    page.onUnload();
+  });
+
+  it("advances focus visit status and ignores re-entrant taps while busy", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2030-06-19T02:00:00.000Z"));
+    vi.resetModules();
+
+    const flushMicrotasks = async () => {
+      for (let i = 0; i < 8; i += 1) {
+        await Promise.resolve();
+      }
+    };
+
+    let resolveStatusPatch:
+      ((response: { data?: unknown; statusCode: number }) => void) | undefined;
+    let statusPatchCalls = 0;
+    const visit: SitterVisit = {
+      accessHint: "入户密码锁",
+      address: "幸福路 8 号",
+      area: "朝阳区",
+      batchId: null,
+      checklist: [{ done: false, text: "喂粮换水" }],
+      clientId: "c1",
+      date: "2030-06-19",
+      durationMinutes: 30,
+      hasAccessCode: true,
+      id: "v1",
+      invoiceShareCode: "inv_1",
+      latitude: 39.9,
+      longitude: 116.4,
+      note: "",
+      owner: "康康",
+      paid: false,
+      pet: "布布",
+      petIds: ["p1"],
+      photoPath: "",
+      photoPaths: [],
+      photoUrl: "",
+      photoUrls: [],
+      rateFen: 8000,
+      reportShareCode: "",
+      service: "上门遛狗",
+      species: "dog",
+      start: "08:30",
+      status: "upcoming",
+      tags: [],
+      tripId: null,
+      vet: "",
+    };
+
+    const registered: {
+      page: null | {
+        data: { busyV: string; visits: SitterVisit[] };
+        onLoad: () => void;
+        onUnload: () => void;
+        onVisitStatus: (event: {
+          currentTarget: { dataset: { id?: string; mode?: string } };
+        }) => Promise<void>;
+        setData: (
+          patch: Record<string, unknown>,
+          callback?: () => void,
+        ) => void;
+      };
+    } = { page: null };
+
+    Object.assign(globalThis, {
+      getApp: () => ({
+        clearSession: vi.fn(),
+        ensureAuth: vi.fn().mockResolvedValue("token-1"),
+        globalData: { apiBase: "https://site.homepet.cn" },
+      }),
+      Page: (config: {
+        data: { busyV: string; visits: SitterVisit[] };
+        onLoad: () => void;
+        onUnload: () => void;
+        onVisitStatus: (event: {
+          currentTarget: { dataset: { id?: string; mode?: string } };
+        }) => Promise<void>;
+      }) => {
+        const data = structuredClone(config.data);
+        registered.page = Object.assign({}, config, {
+          data,
+          setData(patch: Record<string, unknown>, callback?: () => void) {
+            Object.assign(data, patch);
+            callback?.();
+          },
+        });
+      },
+      wx: {
+        getAppBaseInfo: () => ({ theme: "light" }),
+        getMenuButtonBoundingClientRect: () => ({
+          bottom: 92,
+          height: 32,
+          left: 280,
+          right: 367,
+          top: 60,
+          width: 87,
+        }),
+        getSkylineInfoSync: () => ({ isSupported: true }),
+        getWindowInfo: () => ({
+          safeArea: { bottom: 812, height: 768, left: 0, right: 375, top: 44 },
+          screenHeight: 812,
+          screenWidth: 375,
+          statusBarHeight: 44,
+          windowHeight: 812,
+          windowWidth: 375,
+        }),
+        offMenuButtonBoundingClientRectWeightChange: vi.fn(),
+        offThemeChange: vi.fn(),
+        offWindowResize: vi.fn(),
+        onMenuButtonBoundingClientRectWeightChange: vi.fn(),
+        onThemeChange: vi.fn(),
+        onWindowResize: vi.fn(),
+        request: (options: {
+          method?: string;
+          success?: (response: { data?: unknown; statusCode: number }) => void;
+          url: string;
+        }) => {
+          if (options.url.endsWith("/v1/sitter/schedule/bootstrap")) {
+            options.success?.({
+              data: {
+                data: {
+                  clients: [],
+                  services: [],
+                  sitter: {
+                    avatar: "",
+                    id: "s1",
+                    name: "林小橘",
+                    verified: true,
+                  },
+                  trips: [],
+                  visits: [visit],
+                },
+              },
+              statusCode: 200,
+            });
+            return;
+          }
+
+          if (options.url.endsWith("/v1/sitter/schedule/visits/v1/update")) {
+            statusPatchCalls += 1;
+            resolveStatusPatch = options.success;
+          }
+        },
+        setNavigationBarColor: vi.fn(),
+        vibrateShort: vi.fn(),
+      },
+    });
+
+    await import("@miniprogram/pages/v2/schedule/index.js");
+
+    if (!registered.page) {
+      throw new Error("Schedule page did not register");
+    }
+
+    const page = registered.page;
+    page.onLoad();
+    await flushMicrotasks();
+
+    const firstTap = page.onVisitStatus({
+      currentTarget: { dataset: { id: "v1", mode: "advance" } },
+    });
+    await flushMicrotasks();
+
+    expect(page.data.busyV).toBe("v1");
+    expect(statusPatchCalls).toBe(1);
+
+    await page.onVisitStatus({
+      currentTarget: { dataset: { id: "v1", mode: "advance" } },
+    });
+    expect(statusPatchCalls).toBe(1);
+
+    resolveStatusPatch?.({
+      data: {
+        data: {
+          trip: null,
+          visit: { ...visit, status: "live" },
+        },
+      },
+      statusCode: 200,
+    });
+    await firstTap;
+
+    expect(page.data.busyV).toBe("");
+    expect(page.data.visits[0]?.status).toBe("live");
 
     page.onUnload();
   });

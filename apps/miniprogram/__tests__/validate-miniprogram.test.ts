@@ -736,4 +736,80 @@ describe("scripts/validate-miniprogram.ts", () => {
     );
     expect(() => runValidator(missingPageVarDir)).toThrow(/@pageMissing/);
   });
+
+  it("enforces button-qualified width and horizontal margin overrides under style v2", () => {
+    const bareClassWidthDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(bareClassWidthDir, "app.json"),
+      JSON.stringify(makeSkylineAppJson({ style: "v2" })),
+    );
+    fs.writeFileSync(
+      path.join(bareClassWidthDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><button class="s-bo s-auto">导航</button></scroll-view></view>',
+    );
+    fs.writeFileSync(
+      path.join(bareClassWidthDir, "pages", "home", "index.wxss"),
+      "button.s-bo { min-height: 44px; margin: 0; } .s-auto { width: auto; flex-shrink: 0; }",
+    );
+    expect(() => runValidator(bareClassWidthDir)).toThrow(
+      /button-qualified width rule/,
+    );
+
+    const missingMarginDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(missingMarginDir, "app.json"),
+      JSON.stringify(makeSkylineAppJson({ style: "v2" })),
+    );
+    fs.writeFileSync(
+      path.join(missingMarginDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><button class="cta">提交</button></scroll-view></view>',
+    );
+    fs.writeFileSync(
+      path.join(missingMarginDir, "pages", "home", "index.wxss"),
+      "button { margin: 0; } button.cta { width: 100%; }",
+    );
+    expect(() => runValidator(missingMarginDir)).toThrow(
+      /horizontal margin reset/,
+    );
+
+    const isolatedComponentDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(isolatedComponentDir, "app.json"),
+      JSON.stringify(makeSkylineAppJson({ style: "v2" })),
+    );
+    fs.writeFileSync(
+      path.join(isolatedComponentDir, "app.wxss"),
+      "button.cta { width: 100%; margin: 0; }",
+    );
+    fs.writeFileSync(
+      path.join(isolatedComponentDir, "components", "badge", "index.wxml"),
+      '<view><button class="cta">提交</button></view>',
+    );
+    expect(() => runValidator(isolatedComponentDir)).toThrow(
+      /button-qualified width rule/,
+    );
+
+    const validButtonsDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(validButtonsDir, "app.json"),
+      JSON.stringify(makeSkylineAppJson({ style: "v2" })),
+    );
+    fs.writeFileSync(
+      path.join(validButtonsDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><button class="cta">提交</button><button size="mini">小按钮</button></scroll-view></view>',
+    );
+    fs.writeFileSync(
+      path.join(validButtonsDir, "pages", "home", "index.wxss"),
+      "button.cta { width: 100%; margin: 0; }",
+    );
+    fs.writeFileSync(
+      path.join(validButtonsDir, "components", "badge", "index.wxml"),
+      '<view><button class="cta">组件按钮</button></view>',
+    );
+    fs.writeFileSync(
+      path.join(validButtonsDir, "components", "badge", "index.wxss"),
+      '@import "../../pages/home/index.wxss";',
+    );
+    expect(runValidator(validButtonsDir)).toContain("Mini program checks OK:");
+  });
 });
