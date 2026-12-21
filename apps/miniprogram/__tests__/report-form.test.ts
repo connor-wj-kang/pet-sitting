@@ -7,7 +7,7 @@ import {
   validateDoorPasswordSafe,
   validatePetName,
   validateReportForm,
-} from "@miniprogram/utils/report-form.js";
+} from "@miniprogram-legacy/utils/report-form.js";
 import { VISIT_CHECK_ITEM_PRESETS } from "@miniprogram/utils/sitter-posters.js";
 import { describe, expect, it } from "vitest";
 

@@ -748,6 +748,12 @@ const enableAlertBeforeUnload = (message: string): void => {
   }
 };
 
+const tapFeedback = (): void => {
+  if (typeof wx.vibrateShort === "function") {
+    void wx.vibrateShort({ type: "light" });
+  }
+};
+
 export {
   chooseCompressedImages,
   chooseShortVideo,
@@ -769,4 +775,5 @@ export {
   subscribeThemeChange,
   subscribeWindowResize,
   syncVerticalBarTheme,
+  tapFeedback,
 };

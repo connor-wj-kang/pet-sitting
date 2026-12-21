@@ -19,6 +19,7 @@ import {
   subscribeThemeChange,
   subscribeWindowResize,
   syncVerticalBarTheme,
+  tapFeedback,
 } from "@miniprogram/utils/wx-compat.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -996,5 +997,16 @@ describe("miniprogram utils/wx-compat.ts", () => {
       sourceType: ["album"],
     });
     expect(onUnsupported).toHaveBeenCalledTimes(1);
+  });
+
+  it("triggers light haptic feedback via wx.vibrateShort and no-ops when unavailable", () => {
+    const vibrateShort = vi.fn();
+    setWx({ vibrateShort });
+
+    tapFeedback();
+    expect(vibrateShort).toHaveBeenCalledWith({ type: "light" });
+
+    setWx({});
+    expect(() => tapFeedback()).not.toThrow();
   });
 });

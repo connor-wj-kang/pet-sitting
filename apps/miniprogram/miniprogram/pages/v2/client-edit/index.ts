@@ -5,7 +5,6 @@ import type {
 } from "../../../utils/v2/types.js";
 
 import { getErrorMessage } from "../../../utils/api.js";
-import { tapFeedback } from "../../../utils/format.js";
 import {
   createScheduleClient,
   deleteScheduleClient,
@@ -28,7 +27,10 @@ import {
   validateClientInput,
   yuanToFen,
 } from "../../../utils/v2/schedule-helpers.js";
-import { chooseCompressedImages } from "../../../utils/wx-compat.js";
+import {
+  chooseCompressedImages,
+  tapFeedback,
+} from "../../../utils/wx-compat.js";
 
 type CMode = "" | "delete" | "discard";
 type DPet = { b: string; id?: string; k: string; n: string; s: PetSpecies };

@@ -1,4 +1,4 @@
-import type { SelectablePost } from "@miniprogram/utils/community-selection";
+import type { SelectablePost } from "@miniprogram-legacy/utils/community-selection";
 
 import {
   applyPostSelectionOrder,
@@ -7,8 +7,8 @@ import {
   MAX_MILESTONE_MOMENTS,
   resolveSelectedMilestoneMoments,
   toggleMilestoneSelection,
-} from "@miniprogram/utils/community-selection";
-import { decoratePost } from "@miniprogram/utils/format";
+} from "@miniprogram-legacy/utils/community-selection";
+import { decoratePost } from "@miniprogram-legacy/utils/format";
 import { describe, expect, it } from "vitest";
 
 const makePost = (

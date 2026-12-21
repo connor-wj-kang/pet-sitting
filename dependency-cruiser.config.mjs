@@ -234,6 +234,30 @@ const config = {
     },
     {
       comment:
+        "Active MiniProgram runtime code under miniprogram/ must never import archived legacy-v1/ modules.",
+      from: {
+        path: "^miniprogram/",
+      },
+      name: "miniprogram-no-legacy-imports",
+      severity: "error",
+      to: {
+        path: "^legacy-v1/",
+      },
+    },
+    {
+      comment:
+        "Archived legacy-v1/utils/* is a leaf layer and must not import upward from app.ts, components/, or pages/.",
+      from: {
+        path: "^legacy-v1/utils/",
+      },
+      name: "miniprogram-legacy-utils-no-upward-imports",
+      severity: "error",
+      to: {
+        path: "^(?:legacy-v1|miniprogram)/(?:app\\.(?:ts|js)|components/|pages/)",
+      },
+    },
+    {
+      comment:
         "Production modules must not import test files, __tests__/*, test-utils/*, or tests/*.",
       from: {
         pathNot: [

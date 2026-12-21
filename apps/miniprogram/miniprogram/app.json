@@ -24,9 +24,7 @@
     "backgroundTextStyle": "@bgTxtStyle"
   },
   "usingComponents": {
-    "nav-bar": "/components/nav-bar/index",
-    "pet-backdrop": "/components/pet-backdrop/index",
-    "tab-bar": "/components/tab-bar/index"
+    "nav-bar": "/components/nav-bar/index"
   },
   "permission": {
     "scope.userLocation": {

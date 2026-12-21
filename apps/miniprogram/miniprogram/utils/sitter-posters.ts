@@ -1,8 +1,67 @@
-import type {
-  Canvas2DContextLike,
-  CanvasImageLike,
-  CanvasLike,
-} from "./moment-card.js";
+export type Canvas2DContextLike = {
+  arc: (
+    x: number,
+    y: number,
+    radius: number,
+    startAngle: number,
+    endAngle: number,
+  ) => void;
+  arcTo: (x1: number, y1: number, x2: number, y2: number, r: number) => void;
+  beginPath: () => void;
+  clip: () => void;
+  closePath: () => void;
+  drawImage: (
+    img: CanvasImageLike,
+    dx: number,
+    dy: number,
+    dw: number,
+    dh: number,
+  ) => void;
+  ellipse: (
+    x: number,
+    y: number,
+    rx: number,
+    ry: number,
+    rotation: number,
+    startAngle: number,
+    endAngle: number,
+  ) => void;
+  fill: () => void;
+  fillRect: (x: number, y: number, w: number, h: number) => void;
+  fillStyle: string;
+  fillText: (text: string, x: number, y: number) => void;
+  font: string;
+  globalAlpha: number;
+  lineTo: (x: number, y: number) => void;
+  lineWidth: number;
+  measureText: (text: string) => { width: number };
+  moveTo: (x: number, y: number) => void;
+  restore: () => void;
+  save: () => void;
+  setLineDash: (segments: number[]) => void;
+  shadowBlur: number;
+  shadowColor: string;
+  shadowOffsetY: number;
+  stroke: () => void;
+  strokeStyle: string;
+  textAlign: string;
+  textBaseline: string;
+};
+
+export type CanvasImageLike = {
+  height: number;
+  onerror: (() => void) | null;
+  onload: (() => void) | null;
+  src: string;
+  width: number;
+};
+
+export type CanvasLike = {
+  createImage: () => CanvasImageLike;
+  getContext: (kind: "2d") => Canvas2DContextLike;
+  height: number;
+  width: number;
+};
 
 export type SitterPersonaCode =
   "HOMEMAKER" | "NEIGHBOR" | "PRO_SITTER" | "STUDENT";

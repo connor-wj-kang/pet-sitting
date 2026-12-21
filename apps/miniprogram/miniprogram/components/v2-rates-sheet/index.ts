@@ -5,7 +5,6 @@ import type {
 } from "../../utils/v2/types.js";
 
 import { getErrorMessage } from "../../utils/api.js";
-import { tapFeedback } from "../../utils/format.js";
 import { saveServiceRates } from "../../utils/v2/api.js";
 import {
   formatYuan,
@@ -13,7 +12,11 @@ import {
   validateServiceRateInput,
   yuanToFen,
 } from "../../utils/v2/schedule-helpers.js";
-import { getSystemTheme, subscribeThemeChange } from "../../utils/wx-compat.js";
+import {
+  getSystemTheme,
+  subscribeThemeChange,
+  tapFeedback,
+} from "../../utils/wx-compat.js";
 
 type Draft = {
   c: boolean;

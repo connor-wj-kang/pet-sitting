@@ -1,7 +1,6 @@
 import type { SitterTrip, SitterVisit } from "../../utils/v2/types.js";
 
 import { getErrorMessage } from "../../utils/api.js";
-import { tapFeedback } from "../../utils/format.js";
 import {
   deleteScheduleVisit,
   fetchVisitAccess,
@@ -14,6 +13,7 @@ import {
   chooseCompressedImages,
   getSystemTheme,
   subscribeThemeChange,
+  tapFeedback,
 } from "../../utils/wx-compat.js";
 
 type Ds = { a?: string; f?: string; i?: number | string };

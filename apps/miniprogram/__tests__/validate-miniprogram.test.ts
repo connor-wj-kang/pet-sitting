@@ -132,9 +132,9 @@ describe("scripts/validate-miniprogram.ts", () => {
     const output = runValidator(REAL_MINIPROGRAM_DIR);
     expect(output).toContain("Mini program checks OK:");
     expect(output).toContain("6 pages");
-    expect(output).toContain("47 WXML files");
-    expect(output).toContain("48 WXSS files");
-    expect(output).toContain("65 TS files");
+    expect(output).toContain("20 WXML files");
+    expect(output).toContain("21 WXSS files");
+    expect(output).toContain("31 TS files");
   });
 
   it("rejects app.json permission desc exceeding 30 characters", () => {

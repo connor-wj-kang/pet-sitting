@@ -9,7 +9,6 @@ import type {
 } from "../../utils/v2/types.js";
 
 import { getErrorMessage } from "../../utils/api.js";
-import { tapFeedback } from "../../utils/format.js";
 import { createScheduleClient, createVisitBatch } from "../../utils/v2/api.js";
 import {
   addDays,
@@ -30,7 +29,11 @@ import {
   validateVisitBatchInput,
   yuanToFen,
 } from "../../utils/v2/schedule-helpers.js";
-import { getSystemTheme, subscribeThemeChange } from "../../utils/wx-compat.js";
+import {
+  getSystemTheme,
+  subscribeThemeChange,
+  tapFeedback,
+} from "../../utils/wx-compat.js";
 
 type CChip = {
   id: string;

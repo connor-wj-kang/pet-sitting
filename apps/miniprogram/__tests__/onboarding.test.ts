@@ -11,7 +11,7 @@ import {
   resolveRoleLandingUrl,
   SITTER_WORKBENCH_URL,
   WELCOME_PAGE_URL,
-} from "@miniprogram/utils/onboarding";
+} from "@miniprogram-legacy/utils/onboarding";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 type WelcomePageData = {
@@ -186,7 +186,7 @@ const setupWelcomePage = async ({
     },
   });
 
-  await import("@miniprogram/pages/welcome/index.js");
+  await import("@miniprogram-legacy/pages/welcome/index.js");
 
   if (!registered.page) {
     throw new Error("Welcome page was not registered");

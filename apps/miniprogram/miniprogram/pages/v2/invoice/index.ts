@@ -5,7 +5,6 @@ import type {
 import type { PublicInvoice, VisitStatus } from "../../../utils/v2/types.js";
 
 import { getErrorMessage } from "../../../utils/api.js";
-import { tapFeedback } from "../../../utils/format.js";
 import {
   bindSkylineShell,
   createSkylineShellDefaults,
@@ -16,6 +15,7 @@ import {
   formatYuan,
   getSitterMonogram,
 } from "../../../utils/v2/schedule-helpers.js";
+import { tapFeedback } from "../../../utils/wx-compat.js";
 
 type InvCustom = {
   loadInv: () => Promise<void>;

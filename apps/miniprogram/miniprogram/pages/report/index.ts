@@ -1,5 +1,5 @@
 import type { AppInstance } from "../../utils/api.js";
-import type { CanvasLike } from "../../utils/moment-card.js";
+import type { CanvasLike } from "../../utils/sitter-posters.js";
 import type {
   SkylineShellBinding,
   SkylineShellState,
@@ -12,7 +12,6 @@ import {
   mediaUrl,
   requestData,
 } from "../../utils/api.js";
-import { money, tapFeedback } from "../../utils/format.js";
 import {
   formatPersonaLabel,
   renderVisitReportPoster,
@@ -21,6 +20,7 @@ import {
   bindSkylineShell,
   createSkylineShellDefaults,
 } from "../../utils/skyline.js";
+import { tapFeedback } from "../../utils/wx-compat.js";
 
 type PublicReportDetail = {
   checkItems: string[];
@@ -90,6 +90,12 @@ type PublicSitterSummary = {
   studentVerified: boolean;
   verified: boolean;
   walkBasePriceFen: number;
+};
+
+const formatFenAmount = (fen?: null | number): string => {
+  const value = Number(fen || 0) / 100;
+
+  return Number.isInteger(value) ? String(value) : value.toFixed(2);
 };
 
 const isCanvasLike = (value: unknown): value is CanvasLike =>
@@ -253,7 +259,7 @@ Page<PublicReportPageData, PublicReportPageCustom>({
             : "猫咪照护";
       this.setData({
         error: "",
-        feedPriceText: money(payload.sitter.feedBasePriceFen),
+        feedPriceText: formatFenAmount(payload.sitter.feedBasePriceFen),
         loading: false,
         petKindLabel,
         protectionNotice: payload.protectionNotice,

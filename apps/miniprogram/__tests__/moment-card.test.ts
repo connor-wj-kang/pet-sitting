@@ -2,7 +2,7 @@ import type {
   Canvas2DContextLike,
   CanvasImageLike,
   CanvasLike,
-} from "@miniprogram/utils/moment-card.js";
+} from "@miniprogram-legacy/utils/moment-card.js";
 
 import {
   buildShareTitle,
@@ -13,7 +13,7 @@ import {
   renderMilestoneShare54,
   renderPosterCard,
   renderShareCard54,
-} from "@miniprogram/utils/moment-card.js";
+} from "@miniprogram-legacy/utils/moment-card.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const createMockCanvas = (failImageSrc = ""): CanvasLike => {

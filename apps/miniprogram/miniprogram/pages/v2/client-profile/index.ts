@@ -1,7 +1,6 @@
 import type { PetSpecies, SitterClient } from "../../../utils/v2/types.js";
 
 import { getErrorMessage } from "../../../utils/api.js";
-import { tapFeedback } from "../../../utils/format.js";
 import { fetchClientAccess } from "../../../utils/v2/api.js";
 import { formatCnDate } from "../../../utils/v2/calendar.js";
 import {
@@ -20,6 +19,7 @@ import {
   formatYuanLabel,
   sortVisitsChronologically,
 } from "../../../utils/v2/schedule-helpers.js";
+import { tapFeedback } from "../../../utils/wx-compat.js";
 
 type PData = ReturnType<typeof createModalPageData> & {
   ac: string;
