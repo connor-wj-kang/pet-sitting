@@ -40,7 +40,7 @@
     "convex": "^1.51.2",
     "convex-helpers": "^0.1.139",
     "fast-xml-parser": "^5.12.1",
-    "hono": "^4.13.24",
+    "hono": "^5.0.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
