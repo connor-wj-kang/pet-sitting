@@ -1,6 +1,11 @@
 {
   "pages": [
     "pages/v2/schedule/index",
+    "pages/v2/booking/index",
+    "pages/v2/visit-detail/index",
+    "pages/v2/search/index",
+    "pages/v2/rates/index",
+    "pages/v2/share/index",
     "pages/v2/client-profile/index",
     "pages/v2/client-edit/index",
     "pages/v2/intake/index",

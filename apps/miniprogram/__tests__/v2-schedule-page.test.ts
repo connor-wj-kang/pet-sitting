@@ -1,4 +1,7 @@
 import type {
+  SitterClient,
+  SitterServiceRate,
+  SitterTrip,
   SitterVisit,
   WeekCarouselPane,
   WeekHeaderColumn,
@@ -8,6 +11,8 @@ import type {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 type SchedulePageData = {
+  busyV: string;
+  clients: SitterClient[];
   dows: WeekHeaderColumn[];
   hd: {
     back: boolean;
@@ -16,11 +21,16 @@ type SchedulePageData = {
     mono: string;
     title: string;
   };
+  loaded: boolean;
   mAn: string;
   sel: string;
+  services: SitterServiceRate[];
   tab: "billing" | "clients" | "today";
   tAn: string;
   today: string;
+  trips: SitterTrip[];
+  tst: { act: string; msg: string; vis: boolean };
+  visits: SitterVisit[];
   wkIdx: WeekSlotIndex;
   wkP: WeekCarouselPane[];
   wkStart: string;
@@ -35,12 +45,21 @@ type SchedulePageInstance = {
         count?: number;
         d?: number;
         date?: string;
+        id?: string;
+        kind?: string;
       };
     };
   }) => void;
+  onDockAdd: () => void;
   onLoad: () => void;
+  onShareAppMessage: () => { path: string; title: string };
+  onShow: () => void;
   onTabChange: (event: { detail: { tab?: string } }) => void;
+  onToastAction: () => Promise<void>;
   onUnload: () => void;
+  onVisitStatus: (event: {
+    currentTarget: { dataset: { id?: string; mode?: string } };
+  }) => Promise<void>;
   onWkChg: (event: {
     detail: { current: number; currentItemId: string; source: "" | "touch" };
   }) => void;
@@ -51,22 +70,100 @@ type SchedulePageInstance = {
 };
 
 type WxRequestOptions = {
+  data?: unknown;
+  method?: string;
   success?: (response: { data?: unknown; statusCode: number }) => void;
+  url: string;
 };
 
-const setupSchedulePage = async () => {
+const sampleClient: SitterClient = {
+  accessHint: "密码锁",
+  compound: "桂花城",
+  defaultChecklist: ["喂粮换水"],
+  defaultRateFen: 6800,
+  hasAccessCode: true,
+  id: "c1",
+  lastService: "上门喂猫",
+  latitude: 30.28,
+  longitude: 120.12,
+  owner: "林薇",
+  pets: [{ breed: "英短", id: "p1", name: "年糕", species: "cat" }],
+  phone: "13800001111",
+  photoPath: "",
+  photoUrl: "",
+  unit: "3栋502",
+  vet: "瑞鹏宠物医院",
+};
+
+const sampleVisit: SitterVisit = {
+  accessHint: "密码锁",
+  address: "桂花城 3栋502",
+  area: "桂花城",
+  batchId: "b1",
+  checklist: [{ done: false, text: "喂粮换水" }],
+  clientId: "c1",
+  date: "2030-06-19",
+  durationMinutes: 30,
+  hasAccessCode: true,
+  id: "v1",
+  invoiceShareCode: "inv_v1",
+  latitude: 30.28,
+  longitude: 120.12,
+  note: "",
+  owner: "林薇",
+  paid: false,
+  pet: "年糕",
+  petIds: ["p1"],
+  photoPath: "",
+  photoPaths: [],
+  photoUrl: "",
+  photoUrls: [],
+  rateFen: 6800,
+  reportShareCode: "",
+  service: "上门喂猫",
+  species: "cat",
+  start: "09:00",
+  status: "upcoming",
+  tags: [],
+  tripId: null,
+  vet: "瑞鹏宠物医院",
+};
+
+const sampleService: SitterServiceRate = {
+  durationMinutes: 30,
+  id: "srv1",
+  isCustom: false,
+  name: "上门喂猫",
+  rateFen: 6800,
+  sortOrder: 0,
+};
+
+const setupSchedulePage = async (options?: {
+  bootstrap?: {
+    clients?: SitterClient[];
+    services?: SitterServiceRate[];
+    trips?: SitterTrip[];
+    visits?: SitterVisit[];
+  };
+  onRequest?: (opts: WxRequestOptions) => boolean;
+}) => {
   vi.resetModules();
 
+  const navigateTo = vi.fn();
   const vibrateShort = vi.fn();
-  const wxRequest = vi.fn<(options: WxRequestOptions) => void>((options) => {
-    options.success?.({
+  const wxRequest = vi.fn<(req: WxRequestOptions) => void>((req) => {
+    if (options?.onRequest?.(req)) {
+      return;
+    }
+
+    req.success?.({
       data: {
         data: {
-          clients: [],
-          services: [],
+          clients: options?.bootstrap?.clients ?? [],
+          services: options?.bootstrap?.services ?? [],
           sitter: { avatar: "", id: "s1", name: "林小橘", verified: true },
-          trips: [],
-          visits: [],
+          trips: options?.bootstrap?.trips ?? [],
+          visits: options?.bootstrap?.visits ?? [],
         },
       },
       statusCode: 200,
@@ -104,6 +201,7 @@ const setupSchedulePage = async () => {
         width: 87,
       }),
       getSkylineInfoSync: () => ({ isSupported: true }),
+      getStorageSync: () => "",
       getWindowInfo: () => ({
         safeArea: { bottom: 812, height: 768, left: 0, right: 375, top: 44 },
         screenHeight: 812,
@@ -112,6 +210,7 @@ const setupSchedulePage = async () => {
         windowHeight: 812,
         windowWidth: 375,
       }),
+      navigateTo,
       offMenuButtonBoundingClientRectWeightChange: vi.fn(),
       offThemeChange: vi.fn(),
       offWindowResize: vi.fn(),
@@ -124,17 +223,28 @@ const setupSchedulePage = async () => {
     },
   });
 
+  const store = await import("@miniprogram/utils/v2/modal-route.js");
+  store.resetScheduleStore();
   await import("@miniprogram/pages/v2/schedule/index.js");
 
   if (!registered.page) {
     throw new Error("Schedule page did not register");
   }
 
-  return { page: registered.page, setDataCalls, vibrateShort };
+  return {
+    navigateTo,
+    page: registered.page,
+    setDataCalls,
+    store,
+    vibrateShort,
+  };
 };
 
-describe("miniprogram pages/v2/schedule week swipe carousel", () => {
+describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal routing", () => {
   afterEach(() => {
+    Reflect.deleteProperty(globalThis, "Page");
+    Reflect.deleteProperty(globalThis, "getApp");
+    Reflect.deleteProperty(globalThis, "wx");
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -285,10 +395,140 @@ describe("miniprogram pages/v2/schedule week swipe carousel", () => {
     page.onUnload();
   });
 
+  it("navigates directly to all 7 Cupertino modal pages and syncs saved services, booking intents, and undo batch", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2030-06-19T02:00:00.000Z"));
+
+    const noShareVisit: SitterVisit = {
+      ...sampleVisit,
+      id: "v_no_code",
+      invoiceShareCode: "",
+    };
+    const { navigateTo, page, store } = await setupSchedulePage({
+      bootstrap: {
+        clients: [sampleClient],
+        services: [sampleService],
+        visits: [sampleVisit, noShareVisit],
+      },
+      onRequest: (req) => {
+        if (req.url.endsWith("/v1/sitter/schedule/batches/b_new/undo")) {
+          req.success?.({
+            data: {
+              data: {
+                removedTripId: null,
+                removedVisitIds: ["v_new_1"],
+              },
+            },
+            statusCode: 200,
+          });
+          return true;
+        }
+
+        return false;
+      },
+    });
+
+    page.onLoad();
+    for (let i = 0; i < 6; i += 1) {
+      await Promise.resolve();
+    }
+
+    expect(page.data.loaded).toBe(true);
+    expect(page.onShareAppMessage()).toEqual({
+      path: "/pages/v2/schedule/index",
+      title: "宠托师日程 · 专业上门喂宠排单助手",
+    });
+
+    const expectCupertino = (url: string) => {
+      expect(navigateTo).toHaveBeenLastCalledWith({
+        routeConfig: {
+          fullscreenDrag: true,
+          popGestureDirection: "vertical",
+        },
+        routeType: "wx://cupertino-modal",
+        url,
+      });
+    };
+
+    page.onAct({ currentTarget: { dataset: { a: "rates" } } });
+    expectCupertino("/pages/v2/rates/index");
+
+    page.onAct({ currentTarget: { dataset: { a: "search" } } });
+    expectCupertino("/pages/v2/search/index");
+
+    page.onDockAdd();
+    expectCupertino("/pages/v2/booking/index?date=2030-06-19");
+
+    page.onAct({
+      currentTarget: { dataset: { a: "day", count: 0, date: "2030-06-19" } },
+    });
+    expectCupertino("/pages/v2/booking/index?date=2030-06-19");
+
+    page.onAct({ currentTarget: { dataset: { a: "visit", id: "v1" } } });
+    expectCupertino("/pages/v2/visit-detail/index?id=v1");
+
+    page.onAct({ currentTarget: { dataset: { a: "intake" } } });
+    expectCupertino("/pages/v2/share/index?kind=intake");
+
+    page.onAct({ currentTarget: { dataset: { a: "report", id: "v1" } } });
+    expectCupertino("/pages/v2/share/index?kind=report&id=v1");
+
+    page.onAct({
+      currentTarget: { dataset: { a: "invoice", id: "v1", kind: "visit" } },
+    });
+    expectCupertino("/pages/v2/share/index?kind=invoice&id=v1&billKind=visit");
+
+    const callsBeforeBlocked = navigateTo.mock.calls.length;
+    page.onAct({
+      currentTarget: {
+        dataset: { a: "invoice", id: "v_no_code", kind: "visit" },
+      },
+    });
+    expect(navigateTo).toHaveBeenCalledTimes(callsBeforeBlocked);
+    expect(page.data.tst.msg).toBe("该账单暂不可转发");
+
+    const updatedServices: SitterServiceRate[] = [
+      { ...sampleService, rateFen: 8800 },
+    ];
+    store.applyServicesSaved(updatedServices);
+    page.onShow();
+    expect(page.data.services).toEqual(updatedServices);
+    expect(page.data.tst.msg).toBe("已更新标准价目表");
+
+    page.onAct({ currentTarget: { dataset: { a: "rates" } } });
+    expect(store.getScheduleSnapshot().services).toEqual(updatedServices);
+
+    const newVisit: SitterVisit = {
+      ...sampleVisit,
+      batchId: "b_new",
+      date: "2030-06-25",
+      id: "v_new_1",
+    };
+    store.applyBookingCreated({
+      batchId: "b_new",
+      dates: ["2030-06-25"],
+      visits: [newVisit],
+    });
+    page.onTabChange({ detail: { tab: "clients" } });
+    page.onShow();
+    expect(page.data.tab).toBe("today");
+    expect(page.data.sel).toBe("2030-06-25");
+    expect(page.data.tst).toEqual({
+      act: "撤销",
+      msg: "已添加至 6月25日",
+      vis: true,
+    });
+
+    await page.onToastAction();
+    expect(page.data.visits.some((v) => v.id === "v_new_1")).toBe(false);
+    expect(page.data.tst.msg).toBe("已撤销此次排单");
+
+    page.onUnload();
+  });
+
   it("advances focus visit status and ignores re-entrant taps while busy", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(Date.parse("2030-06-19T02:00:00.000Z"));
-    vi.resetModules();
 
     const flushMicrotasks = async () => {
       for (let i = 0; i < 8; i += 1) {
@@ -299,146 +539,22 @@ describe("miniprogram pages/v2/schedule week swipe carousel", () => {
     let resolveStatusPatch:
       ((response: { data?: unknown; statusCode: number }) => void) | undefined;
     let statusPatchCalls = 0;
-    const visit: SitterVisit = {
-      accessHint: "入户密码锁",
-      address: "幸福路 8 号",
-      area: "朝阳区",
-      batchId: null,
-      checklist: [{ done: false, text: "喂粮换水" }],
-      clientId: "c1",
-      date: "2030-06-19",
-      durationMinutes: 30,
-      hasAccessCode: true,
-      id: "v1",
-      invoiceShareCode: "inv_1",
-      latitude: 39.9,
-      longitude: 116.4,
-      note: "",
-      owner: "康康",
-      paid: false,
-      pet: "布布",
-      petIds: ["p1"],
-      photoPath: "",
-      photoPaths: [],
-      photoUrl: "",
-      photoUrls: [],
-      rateFen: 8000,
-      reportShareCode: "",
-      service: "上门遛狗",
-      species: "dog",
-      start: "08:30",
-      status: "upcoming",
-      tags: [],
-      tripId: null,
-      vet: "",
-    };
 
-    const registered: {
-      page: null | {
-        data: { busyV: string; visits: SitterVisit[] };
-        onLoad: () => void;
-        onUnload: () => void;
-        onVisitStatus: (event: {
-          currentTarget: { dataset: { id?: string; mode?: string } };
-        }) => Promise<void>;
-        setData: (
-          patch: Record<string, unknown>,
-          callback?: () => void,
-        ) => void;
-      };
-    } = { page: null };
-
-    Object.assign(globalThis, {
-      getApp: () => ({
-        clearSession: vi.fn(),
-        ensureAuth: vi.fn().mockResolvedValue("token-1"),
-        globalData: { apiBase: "https://site.homepet.cn" },
-      }),
-      Page: (config: {
-        data: { busyV: string; visits: SitterVisit[] };
-        onLoad: () => void;
-        onUnload: () => void;
-        onVisitStatus: (event: {
-          currentTarget: { dataset: { id?: string; mode?: string } };
-        }) => Promise<void>;
-      }) => {
-        const data = structuredClone(config.data);
-        registered.page = Object.assign({}, config, {
-          data,
-          setData(patch: Record<string, unknown>, callback?: () => void) {
-            Object.assign(data, patch);
-            callback?.();
-          },
-        });
+    const { page } = await setupSchedulePage({
+      bootstrap: {
+        visits: [sampleVisit],
       },
-      wx: {
-        getAppBaseInfo: () => ({ theme: "light" }),
-        getMenuButtonBoundingClientRect: () => ({
-          bottom: 92,
-          height: 32,
-          left: 280,
-          right: 367,
-          top: 60,
-          width: 87,
-        }),
-        getSkylineInfoSync: () => ({ isSupported: true }),
-        getWindowInfo: () => ({
-          safeArea: { bottom: 812, height: 768, left: 0, right: 375, top: 44 },
-          screenHeight: 812,
-          screenWidth: 375,
-          statusBarHeight: 44,
-          windowHeight: 812,
-          windowWidth: 375,
-        }),
-        offMenuButtonBoundingClientRectWeightChange: vi.fn(),
-        offThemeChange: vi.fn(),
-        offWindowResize: vi.fn(),
-        onMenuButtonBoundingClientRectWeightChange: vi.fn(),
-        onThemeChange: vi.fn(),
-        onWindowResize: vi.fn(),
-        request: (options: {
-          method?: string;
-          success?: (response: { data?: unknown; statusCode: number }) => void;
-          url: string;
-        }) => {
-          if (options.url.endsWith("/v1/sitter/schedule/bootstrap")) {
-            options.success?.({
-              data: {
-                data: {
-                  clients: [],
-                  services: [],
-                  sitter: {
-                    avatar: "",
-                    id: "s1",
-                    name: "林小橘",
-                    verified: true,
-                  },
-                  trips: [],
-                  visits: [visit],
-                },
-              },
-              statusCode: 200,
-            });
-            return;
-          }
+      onRequest: (req) => {
+        if (req.url.endsWith("/v1/sitter/schedule/visits/v1/update")) {
+          statusPatchCalls += 1;
+          resolveStatusPatch = req.success;
+          return true;
+        }
 
-          if (options.url.endsWith("/v1/sitter/schedule/visits/v1/update")) {
-            statusPatchCalls += 1;
-            resolveStatusPatch = options.success;
-          }
-        },
-        setNavigationBarColor: vi.fn(),
-        vibrateShort: vi.fn(),
+        return false;
       },
     });
 
-    await import("@miniprogram/pages/v2/schedule/index.js");
-
-    if (!registered.page) {
-      throw new Error("Schedule page did not register");
-    }
-
-    const page = registered.page;
     page.onLoad();
     await flushMicrotasks();
 
@@ -459,7 +575,7 @@ describe("miniprogram pages/v2/schedule week swipe carousel", () => {
       data: {
         data: {
           trip: null,
-          visit: { ...visit, status: "live" },
+          visit: { ...sampleVisit, status: "live" },
         },
       },
       statusCode: 200,

@@ -66,10 +66,6 @@
   padding: 4px 16px 12px;
 }
 
-.mb-ew {
-  padding-top: 16px;
-}
-
 .mb-r {
   justify-content: space-between;
   gap: 8px;

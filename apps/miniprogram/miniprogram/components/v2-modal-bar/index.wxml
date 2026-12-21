@@ -1,10 +1,10 @@
-<view class="mb-s {{!embedded && !ml.showGrabber ? 'mb-fl' : ''}}" style="{{embedded ? '' : ml.shellTopStyle}}">
-  <view wx:if="{{!embedded && ml.showGrabber}}" class="mb-gw" style="{{ml.grabberStyle}}">
+<view class="mb-s {{!ml.showGrabber ? 'mb-fl' : ''}}" style="{{ml.shellTopStyle}}">
+  <view wx:if="{{ml.showGrabber}}" class="mb-gw" style="{{ml.grabberStyle}}">
     <view class="mb-g" />
   </view>
-  <view class="mb-ro {{embedded && wide ? 'mb-ew' : ''}}" style="{{embedded ? '' : ml.headerRowStyle}}">
-    <view class="mb-r {{!embedded && ml.isWide ? 'mb-rw' : ''}}">
-      <view class="mb-sl {{titleAlign === 'left' ? 'mb-sd-a' : (leftText || rightType === 'pill' || rightType === 'text' || (!rightType && rightText) ? 'mb-sd-w' : 'mb-sd-c')}}">
+  <view class="mb-ro" style="{{ml.headerRowStyle}}">
+    <view class="mb-r {{ml.isWide ? 'mb-rw' : ''}}">
+      <view class="mb-sl {{titleAlign === 'left' ? 'mb-sd-a' : (leftText || rightType === 'pill' || rightType === 'text' ? 'mb-sd-w' : 'mb-sd-c')}}">
         <view wx:if="{{leftClose && !leftText}}" class="mb-hit" hover-class="mb-chv" bindtap="onL" aria-role="button" aria-label="{{leftLabel || '关闭'}}">
           <view class="mb-circ">
             <image class="mb-ci mb-il" src="/assets/icons/v2-close.svg" mode="aspectFit" />
@@ -20,7 +20,7 @@
         <text wx:if="{{title}}" class="{{titleAlign === 'left' ? 'mb-tt-l' : 'mb-tt'}}" overflow="ellipsis" max-lines="{{1}}">{{title}}</text>
       </view>
 
-      <view class="mb-sr {{titleAlign === 'left' ? 'mb-sd-a' : (leftText || rightType === 'pill' || rightType === 'text' || (!rightType && rightText) ? 'mb-sd-w' : 'mb-sd-c')}}">
+      <view class="mb-sr {{titleAlign === 'left' ? 'mb-sd-a' : (leftText || rightType === 'pill' || rightType === 'text' ? 'mb-sd-w' : 'mb-sd-c')}}">
         <view wx:if="{{rightType === 'check'}}" class="mb-hit mb-hit-r" hover-class="{{rightDisabled || rightLoading ? '' : 'mb-chv'}}" bindtap="onR" aria-role="button" aria-label="{{rightLabel || '保存'}}" aria-disabled="{{rightDisabled || rightLoading}}">
           <view class="mb-chk {{rightDisabled ? 'mb-chk-dis' : (rightTone === 'sage' ? 'mb-chk-sg' : 'mb-chk-ac')}} {{rightLoading ? 'mb-busy' : ''}}">
             <block wx:if="{{rightDisabled}}">
@@ -34,13 +34,13 @@
           </view>
         </view>
 
-        <view wx:elif="{{(rightType === 'pill' || (!rightType && rightPill)) && rightText}}" class="mb-ph" hover-class="{{rightDisabled || rightLoading ? '' : 'mb-chv'}}" bindtap="onR" aria-role="button" aria-disabled="{{rightDisabled || rightLoading}}">
+        <view wx:elif="{{rightType === 'pill' && rightText}}" class="mb-ph" hover-class="{{rightDisabled || rightLoading ? '' : 'mb-chv'}}" bindtap="onR" aria-role="button" aria-disabled="{{rightDisabled || rightLoading}}">
           <view class="mb-p {{rightDisabled ? 'mb-p-dis' : (rightTone === 'surface' ? 'mb-p-sf' : (rightTone === 'sage' ? 'mb-p-sg' : 'mb-p-ac'))}} {{rightLoading ? 'mb-busy' : ''}}">
             <text class="mb-pl {{rightDisabled ? 'mb-pl-dis' : (rightTone === 'surface' ? 'mb-pl-sf' : (rightTone === 'sage' ? 'mb-pl-sg' : 'mb-pl-ac'))}}">{{rightText}}</text>
           </view>
         </view>
 
-        <view wx:elif="{{(rightType === 'text' || (!rightType && !rightPill)) && rightText}}" class="mb-tb mb-tbr {{rightDisabled ? 'mb-td' : ''}}" hover-class="{{rightDisabled || rightLoading ? '' : 'mb-thv'}}" bindtap="onR" aria-role="button" aria-disabled="{{rightDisabled || rightLoading}}">
+        <view wx:elif="{{rightType === 'text' && rightText}}" class="mb-tb mb-tbr {{rightDisabled ? 'mb-td' : ''}}" hover-class="{{rightDisabled || rightLoading ? '' : 'mb-thv'}}" bindtap="onR" aria-role="button" aria-disabled="{{rightDisabled || rightLoading}}">
           <text class="mb-tl mb-ts">{{rightText}}</text>
         </view>
       </view>

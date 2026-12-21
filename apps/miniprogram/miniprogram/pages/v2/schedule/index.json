@@ -2,13 +2,8 @@
   "backgroundColor": "@bgColor",
   "usingComponents": {
     "v2-avatar": "/components/v2-avatar/index",
-    "v2-booking-sheet": "/components/v2-booking-sheet/index",
     "v2-dock": "/components/v2-dock/index",
     "v2-empty": "/components/v2-empty/index",
-    "v2-rates-sheet": "/components/v2-rates-sheet/index",
-    "v2-search-sheet": "/components/v2-search-sheet/index",
-    "v2-share-sheet": "/components/v2-share-sheet/index",
-    "v2-toast": "/components/v2-toast/index",
-    "v2-visit-detail-sheet": "/components/v2-visit-detail-sheet/index"
+    "v2-toast": "/components/v2-toast/index"
   }
 }
