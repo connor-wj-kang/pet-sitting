@@ -392,6 +392,12 @@ export type VisitWindowOption = {
   startMinutes: number;
 };
 
+export type WeekCarouselPane = {
+  days: WeekDayCell[];
+  slot: WeekSlotIndex;
+  weekStart: string;
+};
+
 export type WeekDayCell = {
   date: string;
   dayNumber: number;
@@ -407,6 +413,22 @@ export type WeekdayOption = {
   fullLabel: string;
   shortLabel: string;
 };
+
+export type WeekHeaderColumn = {
+  date: string;
+  dow: number;
+  isToday: boolean;
+  label: string;
+};
+
+export type WeekJumpPlan = {
+  direction: -1 | 0 | 1;
+  needsRefresh: boolean;
+  nextSlot: WeekSlotIndex;
+  panes: WeekCarouselPane[];
+};
+
+export type WeekSlotIndex = 0 | 1 | 2;
 
 export type WindowConflict = {
   count: number;

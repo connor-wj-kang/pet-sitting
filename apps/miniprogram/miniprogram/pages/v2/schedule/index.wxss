@@ -31,7 +31,8 @@
   box-sizing: border-box;
 }
 .s-bar,
-.s-wk,
+.s-dows,
+.s-sr,
 .s-body,
 .s-hd,
 .s-fc,
@@ -58,7 +59,8 @@
 .s-ckh,
 .s-ck,
 .s-sclr,
-.s-fc2 {
+.s-fc2,
+.s-dc {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -90,6 +92,16 @@
   width: 44px;
   height: 44px;
   flex-shrink: 0;
+}
+.s-ib,
+.s-day {
+  transition:
+    transform 0.14s var(--ease-out),
+    opacity 0.14s var(--ease-out);
+}
+.s-ih {
+  opacity: 0.56;
+  transform: scale(0.9);
 }
 .s-bib {
   height: 100%;
@@ -137,20 +149,47 @@
   width: 18px;
   height: 18px;
 }
-.s-wk {
+.s-wk,
+.s-dows,
+.s-sw,
+.s-si,
+.s-sr {
   width: 100%;
+}
+.s-wk {
   margin-top: 4px;
+}
+.s-dows {
+  padding-top: 2px;
+  padding-bottom: 1px;
+}
+.s-dc {
+  flex: 1;
+  min-width: 0;
+  height: 16px;
+}
+.s-sw {
+  height: 50px;
+}
+.s-si,
+.s-sr {
+  height: 100%;
 }
 .s-day {
   flex: 1;
   min-width: 0;
-  min-height: 58px;
-  padding: 4px 0 2px;
+  height: 100%;
+  padding: 3px 0 1px;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   box-sizing: border-box;
+}
+.s-dh {
+  opacity: 0.72;
+  transform: scale(0.93);
 }
 .s-dow {
   font-size: 11px;
@@ -158,14 +197,84 @@
   font-weight: 500;
   color: var(--ink-tertiary);
 }
+@keyframes sPop {
+  0% {
+    transform: scale(0.84);
+  }
+  65% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes sL0 {
+  from {
+    opacity: 0.42;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes sL1 {
+  from {
+    opacity: 0.42;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes sR0 {
+  from {
+    opacity: 0.42;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes sR1 {
+  from {
+    opacity: 0.42;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+.s-l0 {
+  animation: sL0 0.22s var(--ease-out);
+}
+.s-l1 {
+  animation: sL1 0.22s var(--ease-out);
+}
+.s-r0 {
+  animation: sR0 0.22s var(--ease-out);
+}
+.s-r1 {
+  animation: sR1 0.22s var(--ease-out);
+}
 .s-ring {
   width: 34px;
   height: 34px;
   border: 1.5px solid transparent;
   border-radius: 50%;
+  transition:
+    background-color 0.2s var(--ease-out),
+    border-color 0.2s var(--ease-out);
 }
 .s-rt {
   border-color: var(--brand-warm);
+}
+.s-rs,
+.s-rts {
+  animation: sPop 0.22s var(--ease-out);
 }
 .s-rs {
   background: var(--ink-primary);

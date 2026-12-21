@@ -3,7 +3,9 @@ import type { SitterVisit } from "@miniprogram/utils/v2/types.js";
 import {
   addDays,
   buildTwoWeekGrid,
+  buildWeekCarouselPanes,
   buildWeekDays,
+  buildWeekHeaderColumns,
   detectWindowConflict,
   expandRecurringDates,
   formatCnDate,
@@ -15,7 +17,10 @@ import {
   getNowMinutes,
   getTodayIso,
   getWindowForTime,
+  normalizeWeekSlotIndex,
   parseIsoDate,
+  planWeekCarouselJump,
+  resolveCircularWeekDelta,
   shiftMonth,
   startOfWeek,
   timeToMinutes,
@@ -245,5 +250,176 @@ describe("miniprogram utils/v2/calendar", () => {
         "滨江金茂府",
       )?.message,
     ).toBe("6月17日 早时段已有 3 单");
+  });
+
+  it("normalizes 3-slot circular week indices and resolves swipe deltas", () => {
+    expect(normalizeWeekSlotIndex(0)).toBe(0);
+    expect(normalizeWeekSlotIndex(1)).toBe(1);
+    expect(normalizeWeekSlotIndex(2)).toBe(2);
+    expect(normalizeWeekSlotIndex(3)).toBe(0);
+    expect(normalizeWeekSlotIndex(4)).toBe(1);
+    expect(normalizeWeekSlotIndex(-1)).toBe(2);
+    expect(normalizeWeekSlotIndex(-2)).toBe(1);
+    expect(normalizeWeekSlotIndex(Number.NaN)).toBe(0);
+    expect(normalizeWeekSlotIndex(Number.POSITIVE_INFINITY)).toBe(0);
+
+    expect(resolveCircularWeekDelta(0, 0)).toBe(0);
+    expect(resolveCircularWeekDelta(0, 1)).toBe(1);
+    expect(resolveCircularWeekDelta(1, 2)).toBe(1);
+    expect(resolveCircularWeekDelta(2, 0)).toBe(1);
+    expect(resolveCircularWeekDelta(0, 2)).toBe(-1);
+    expect(resolveCircularWeekDelta(2, 1)).toBe(-1);
+    expect(resolveCircularWeekDelta(1, 0)).toBe(-1);
+  });
+
+  it("builds stationary weekday headers and 3-pane circular week carousels", () => {
+    const thisWeekHeaders = buildWeekHeaderColumns("2030-06-17", "2030-06-19");
+    expect(thisWeekHeaders).toHaveLength(7);
+    expect(thisWeekHeaders.map((item) => item.label)).toEqual([
+      "一",
+      "二",
+      "三",
+      "四",
+      "五",
+      "六",
+      "日",
+    ]);
+    expect(thisWeekHeaders[2]).toEqual({
+      date: "2030-06-19",
+      dow: 3,
+      isToday: true,
+      label: "三",
+    });
+    expect(thisWeekHeaders.filter((item) => item.isToday)).toHaveLength(1);
+
+    const nextWeekHeaders = buildWeekHeaderColumns("2030-06-24", "2030-06-19");
+    expect(nextWeekHeaders.every((item) => !item.isToday)).toBe(true);
+
+    const visits = [
+      makeVisit({ date: "2030-06-12", id: "v_prev" }),
+      makeVisit({ date: "2030-06-19", id: "v_curr" }),
+      makeVisit({ date: "2030-06-26", id: "v_next", tags: ["meds"] }),
+    ];
+
+    const panes = buildWeekCarouselPanes(
+      "2030-06-17",
+      1,
+      "2030-06-19",
+      "2030-06-19",
+      visits,
+    );
+    expect(panes.map((pane) => [pane.slot, pane.weekStart])).toEqual([
+      [0, "2030-06-10"],
+      [1, "2030-06-17"],
+      [2, "2030-06-24"],
+    ]);
+    expect(panes[0]?.days.some((day) => day.isSelected)).toBe(false);
+    expect(panes[0]?.days[2]?.visitCount).toBe(1);
+    expect(panes[1]?.days[2]?.isSelected).toBe(true);
+    expect(panes[2]?.days.some((day) => day.isSelected)).toBe(false);
+    expect(panes[2]?.days[2]?.dots).toEqual([{ tone: "meds" }]);
+
+    const wrappedPanes = buildWeekCarouselPanes(
+      "2030-06-17",
+      2,
+      "2030-06-19",
+      "2030-06-19",
+      visits,
+    );
+    expect(wrappedPanes.map((pane) => [pane.slot, pane.weekStart])).toEqual([
+      [0, "2030-06-24"],
+      [1, "2030-06-10"],
+      [2, "2030-06-17"],
+    ]);
+  });
+
+  it("plans same-week, adjacent-week, and multi-week directional carousel jumps", () => {
+    const visits = [makeVisit({ date: "2030-06-19", id: "v1" })];
+
+    const sameWeek = planWeekCarouselJump(
+      "2030-06-17",
+      1,
+      "2030-06-17",
+      "2030-06-20",
+      "2030-06-19",
+      visits,
+    );
+    expect(sameWeek.direction).toBe(0);
+    expect(sameWeek.nextSlot).toBe(1);
+    expect(sameWeek.needsRefresh).toBe(false);
+    expect(sameWeek.panes[1]?.days[3]?.isSelected).toBe(true);
+
+    const adjacentForward = planWeekCarouselJump(
+      "2030-06-17",
+      2,
+      "2030-06-24",
+      "2030-06-26",
+      "2030-06-19",
+      visits,
+    );
+    expect(adjacentForward.direction).toBe(1);
+    expect(adjacentForward.nextSlot).toBe(0);
+    expect(adjacentForward.needsRefresh).toBe(false);
+    expect(adjacentForward.panes.map((pane) => pane.weekStart)).toEqual([
+      "2030-06-24",
+      "2030-07-01",
+      "2030-06-17",
+    ]);
+
+    const adjacentBackward = planWeekCarouselJump(
+      "2030-06-17",
+      0,
+      "2030-06-10",
+      "2030-06-12",
+      "2030-06-19",
+      visits,
+    );
+    expect(adjacentBackward.direction).toBe(-1);
+    expect(adjacentBackward.nextSlot).toBe(2);
+    expect(adjacentBackward.needsRefresh).toBe(false);
+    expect(adjacentBackward.panes.map((pane) => pane.weekStart)).toEqual([
+      "2030-06-17",
+      "2030-06-03",
+      "2030-06-10",
+    ]);
+
+    const multiBackward = planWeekCarouselJump(
+      "2030-07-22",
+      2,
+      "2030-06-17",
+      "2030-06-19",
+      "2030-06-19",
+      visits,
+    );
+    expect(multiBackward.direction).toBe(-1);
+    expect(multiBackward.nextSlot).toBe(1);
+    expect(multiBackward.needsRefresh).toBe(true);
+    expect(multiBackward.panes.map((pane) => pane.weekStart)).toEqual([
+      "2030-06-10",
+      "2030-06-17",
+      "2030-07-22",
+    ]);
+    expect(multiBackward.panes[2]?.days.some((day) => day.isSelected)).toBe(
+      false,
+    );
+    expect(multiBackward.panes[1]?.days[2]?.isSelected).toBe(true);
+
+    const multiForward = planWeekCarouselJump(
+      "2030-05-06",
+      0,
+      "2030-06-17",
+      "2030-06-19",
+      "2030-06-19",
+      visits,
+    );
+    expect(multiForward.direction).toBe(1);
+    expect(multiForward.nextSlot).toBe(1);
+    expect(multiForward.needsRefresh).toBe(true);
+    expect(multiForward.panes.map((pane) => pane.weekStart)).toEqual([
+      "2030-05-06",
+      "2030-06-17",
+      "2030-06-24",
+    ]);
+    expect(multiForward.panes[1]?.days[2]?.isSelected).toBe(true);
   });
 });
