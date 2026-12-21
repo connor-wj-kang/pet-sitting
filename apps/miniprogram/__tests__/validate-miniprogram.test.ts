@@ -133,7 +133,7 @@ describe("scripts/validate-miniprogram.ts", () => {
     expect(output).toContain("Mini program checks OK:");
     expect(output).toContain("6 pages");
     expect(output).toContain("20 WXML files");
-    expect(output).toContain("21 WXSS files");
+    expect(output).toContain("22 WXSS files");
     expect(output).toContain("31 TS files");
   });
 

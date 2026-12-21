@@ -1021,23 +1021,25 @@ Page({
             type: "restore-client",
           });
         }
-      } else if (!it.isEdit) {
-        if (rt.hlT !== null) {
-          clearTimeout(rt.hlT);
-        }
+      } else if (it.type === "client-saved") {
+        if (!it.isEdit) {
+          if (rt.hlT !== null) {
+            clearTimeout(rt.hlT);
+          }
 
-        this.setData({ hlId: it.client.id });
-        rt.hlT = setTimeout(() => {
-          rt.hlT = null;
-          this.setData({ hlId: "" });
-        }, 2000);
-        toast(this, `已新建客户 ${it.client.owner}`, {
-          clientId: it.client.id,
-          label: "立即排单",
-          type: "book-client",
-        });
-      } else if (it.updatedVisitIds.length > 0) {
-        void loadBoot(this, true);
+          this.setData({ hlId: it.client.id });
+          rt.hlT = setTimeout(() => {
+            rt.hlT = null;
+            this.setData({ hlId: "" });
+          }, 2000);
+          toast(this, `已新建客户 ${it.client.owner}`, {
+            clientId: it.client.id,
+            label: "立即排单",
+            type: "book-client",
+          });
+        } else if (it.updatedVisitIds.length > 0) {
+          void loadBoot(this, true);
+        }
       }
     }
 

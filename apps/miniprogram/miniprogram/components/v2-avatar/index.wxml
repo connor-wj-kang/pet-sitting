@@ -1,4 +1,4 @@
-<view class="a {{size}} {{photoUrl && !loadFailed ? 'pb' : (species === 'dog' ? 'dog' : 'cat')}} {{muted ? 'mu' : ''}}">
+<view class="a s-{{size}} {{photoUrl && !loadFailed ? 'pb' : (species === 'dog' ? 'dog' : 'cat')}} {{muted ? 'mu' : ''}}">
 <image wx:if="{{photoUrl && !loadFailed}}" class="im" src="{{photoUrl}}" mode="aspectFill" binderror="onImageError" />
 <block wx:else>
 <image wx:if="{{species === 'dog'}}" class="ic i-{{size}} il" src="/assets/icons/v2-dog.svg" mode="aspectFit" />

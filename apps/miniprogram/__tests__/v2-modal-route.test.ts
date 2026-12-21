@@ -1,22 +1,34 @@
 import type {
   SitterClient,
+  SitterServiceRate,
   SitterTrip,
   SitterVisit,
 } from "@miniprogram/utils/v2/types.js";
 
 import {
+  applyBookingCreated,
+  applyClientCreated,
   applyClientDeleted,
   applyClientSaved,
+  applyServicesSaved,
+  applyVisitDeleted,
+  applyVisitReportShared,
+  applyVisitUpdated,
   bindModalShell,
   buildModalNavigateOption,
   computeModalHeaderLayout,
+  consumePendingModalToast,
   consumePendingProfileToast,
   consumeScheduleIntents,
   createModalPageData,
   ensureScheduleLoaded,
+  getBillingItemById,
   getClientById,
   getModalHeaderLayout,
   getScheduleSnapshot,
+  getTripById,
+  getTripForVisit,
+  getVisitById,
   navigateBackModal,
   navigateToModalPage,
   queueScheduleIntent,
@@ -46,7 +58,11 @@ const mkClient = (id: string, owner: string): SitterClient => ({
   vet: "瑞鹏宠物医院",
 });
 
-const mkVisit = (id: string, clientId: string): SitterVisit => ({
+const mkVisit = (
+  id: string,
+  clientId: string,
+  overrides: Partial<SitterVisit> = {},
+): SitterVisit => ({
   accessHint: "密码锁",
   address: "桂花城 3栋502",
   area: "桂花城",
@@ -78,9 +94,14 @@ const mkVisit = (id: string, clientId: string): SitterVisit => ({
   tags: [],
   tripId: null,
   vet: "瑞鹏宠物医院",
+  ...overrides,
 });
 
-const mkTrip = (id: string, clientId: string): SitterTrip => ({
+const mkTrip = (
+  id: string,
+  clientId: string,
+  overrides: Partial<SitterTrip> = {},
+): SitterTrip => ({
   batchId: null,
   clientId,
   id,
@@ -91,6 +112,21 @@ const mkTrip = (id: string, clientId: string): SitterTrip => ({
   service: "上门喂猫",
   totalFen: 13600,
   visitIds: ["v1", "v2"],
+  ...overrides,
+});
+
+const mkService = (
+  id: string,
+  name: string,
+  rateFen: number,
+  isCustom = false,
+): SitterServiceRate => ({
+  durationMinutes: 30,
+  id,
+  isCustom,
+  name,
+  rateFen,
+  sortOrder: 0,
 });
 
 describe("miniprogram utils/v2/modal-route", () => {
@@ -180,7 +216,7 @@ describe("miniprogram utils/v2/modal-route", () => {
     expect(reLaunch).toHaveBeenCalledTimes(2);
   });
 
-  it("computes capsule-safe grabber clearance in Skyline and top safe inset in WebView fallback", () => {
+  it("computes capsule-safe grabber clearance, scrollBodyStyle, and footerStyle in Skyline and WebView fallback", () => {
     const iosSkyline = computeModalHeaderLayout(
       {
         capsuleHeight: 32,
@@ -199,10 +235,13 @@ describe("miniprogram utils/v2/modal-route", () => {
     );
     expect(iosSkyline).toEqual({
       bodyStyle: "padding-left:16px;padding-right:16px;padding-bottom:58px;",
+      footerStyle: "padding-left:16px;padding-right:16px;padding-bottom:50px;",
       grabberHeight: 35,
       grabberStyle: "height:35px;",
       headerRowStyle: "padding-left:16px;padding-right:16px;",
       isWide: false,
+      scrollBodyStyle:
+        "padding-left:16px;padding-right:16px;padding-bottom:20px;",
       shellTopStyle: "",
       showGrabber: true,
     });
@@ -229,6 +268,12 @@ describe("miniprogram utils/v2/modal-route", () => {
     expect(androidSkyline.bodyStyle).toBe(
       "padding-left:16px;padding-right:16px;padding-bottom:40px;",
     );
+    expect(androidSkyline.scrollBodyStyle).toBe(
+      "padding-left:16px;padding-right:16px;padding-bottom:20px;",
+    );
+    expect(androidSkyline.footerStyle).toBe(
+      "padding-left:16px;padding-right:16px;padding-bottom:32px;",
+    );
 
     const tallCapsuleClamped = computeModalHeaderLayout(
       {
@@ -251,6 +296,12 @@ describe("miniprogram utils/v2/modal-route", () => {
     expect(tallCapsuleClamped.headerRowStyle).toBe(
       "padding-left:28px;padding-right:28px;",
     );
+    expect(tallCapsuleClamped.scrollBodyStyle).toBe(
+      "padding-left:28px;padding-right:28px;padding-bottom:20px;",
+    );
+    expect(tallCapsuleClamped.footerStyle).toBe(
+      "padding-left:28px;padding-right:28px;padding-bottom:18px;",
+    );
 
     const webviewFallback = computeModalHeaderLayout(
       {
@@ -270,10 +321,13 @@ describe("miniprogram utils/v2/modal-route", () => {
     );
     expect(webviewFallback).toEqual({
       bodyStyle: "padding-left:16px;padding-right:16px;padding-bottom:36px;",
+      footerStyle: "padding-left:16px;padding-right:16px;padding-bottom:28px;",
       grabberHeight: 0,
       grabberStyle: "",
       headerRowStyle: "padding-left:16px;padding-right:16px;",
       isWide: false,
+      scrollBodyStyle:
+        "padding-left:16px;padding-right:16px;padding-bottom:20px;",
       shellTopStyle: "padding-top:78px;",
       showGrabber: false,
     });
@@ -474,7 +528,7 @@ describe("miniprogram utils/v2/modal-route", () => {
     });
     expect(getClientById("c1")?.owner).toBe("林薇（改）");
     expect(consumePendingProfileToast()).toBe("已保存 林薇（改）");
-    expect(consumePendingProfileToast()).toBe("");
+    expect(consumePendingModalToast()).toBe("");
     expect(consumeScheduleIntents()).toEqual([
       {
         client: c1Updated,
@@ -549,5 +603,221 @@ describe("miniprogram utils/v2/modal-route", () => {
     const booted = await ensureScheduleLoaded();
     expect(booted.loaded).toBe(true);
     expect(booted.clients).toHaveLength(1);
+  });
+
+  it("queries visits, trips, linked trips, and billing items from the store snapshot", () => {
+    const vStandalone = mkVisit("v_solo", "c1", {
+      date: "2030-06-18",
+      invoiceShareCode: "inv_solo",
+      rateFen: 8800,
+    });
+    const vTrip1 = mkVisit("v_t1", "c1", {
+      date: "2030-06-20",
+      tripId: "t_main",
+    });
+    const vTrip2 = mkVisit("v_t2", "c1", {
+      date: "2030-06-21",
+      tripId: "t_main",
+    });
+    const vOrphanTrip = mkVisit("v_orphan", "c1", {
+      date: "2030-06-22",
+      tripId: "t_missing",
+    });
+    const tripMain = mkTrip("t_main", "c1", {
+      invoiceShareCode: "inv_trip_main",
+      visitIds: ["v_t1", "v_t2"],
+    });
+
+    expect(getVisitById("")).toBeNull();
+    expect(getVisitById("v_solo")).toBeNull();
+    expect(getTripById("")).toBeNull();
+    expect(getTripById("t_main")).toBeNull();
+    expect(getTripForVisit(null)).toBeNull();
+    expect(getBillingItemById("")).toBeNull();
+    expect(getBillingItemById("v_solo")).toBeNull();
+
+    syncScheduleSnapshot({
+      loaded: true,
+      trips: [tripMain],
+      visits: [vStandalone, vTrip1, vTrip2, vOrphanTrip],
+    });
+
+    expect(getVisitById("v_solo")?.id).toBe("v_solo");
+    expect(getVisitById("missing")).toBeNull();
+
+    expect(getTripById("t_main")?.invoiceShareCode).toBe("inv_trip_main");
+    expect(getTripById("missing")).toBeNull();
+
+    expect(getTripForVisit(vTrip1)?.id).toBe("t_main");
+    expect(getTripForVisit(vStandalone)).toBeNull();
+    expect(getTripForVisit(vOrphanTrip)).toBeNull();
+
+    const tripBill = getBillingItemById("t_main");
+    expect(tripBill?.kind).toBe("trip");
+    expect(tripBill?.invoiceShareCode).toBe("inv_trip_main");
+    expect(tripBill?.totalCount).toBe(2);
+
+    expect(getBillingItemById("t_main", "trip")?.id).toBe("t_main");
+    expect(getBillingItemById("t_main", "visit")).toBeNull();
+
+    const visitBill = getBillingItemById("v_solo", "visit");
+    expect(visitBill?.kind).toBe("visit");
+    expect(visitBill?.totalFen).toBe(8800);
+    expect(getBillingItemById("v_solo", "trip")).toBeNull();
+    expect(getBillingItemById("v_t1")).toBeNull();
+  });
+
+  it("applies quick-add client, booking batch, visit updates, report sharing, visit deletion, and service rates", () => {
+    const c1 = mkClient("c1", "林薇");
+    const c2 = mkClient("c2", "周先生");
+    syncScheduleSnapshot({
+      clients: [c1],
+      loaded: true,
+      services: [mkService("s1", "上门喂猫", 6800)],
+      trips: [],
+      visits: [],
+    });
+
+    applyClientCreated(c2);
+    expect(getScheduleSnapshot().clients.map((c) => c.id)).toEqual([
+      "c2",
+      "c1",
+    ]);
+    expect(consumeScheduleIntents()).toEqual([]);
+
+    applyClientCreated({ ...c2, owner: "周先生（更新）" });
+    expect(getClientById("c2")?.owner).toBe("周先生（更新）");
+    expect(getScheduleSnapshot().clients).toHaveLength(2);
+
+    const v1 = mkVisit("v1", "c1", {
+      batchId: "b1",
+      date: "2030-06-20",
+      service: "深度陪玩",
+      tripId: "t1",
+    });
+    const v2 = mkVisit("v2", "c1", {
+      batchId: "b1",
+      date: "2030-06-21",
+      service: "深度陪玩",
+      tripId: "t1",
+    });
+    const t1 = mkTrip("t1", "c1", {
+      batchId: "b1",
+      service: "深度陪玩",
+      visitIds: ["v1", "v2"],
+    });
+
+    applyBookingCreated({
+      batchId: "b1",
+      dates: ["2030-06-20", "2030-06-21"],
+      trip: t1,
+      visits: [v1, v2],
+    });
+    expect(getScheduleSnapshot().visits.map((v) => v.id)).toEqual(["v1", "v2"]);
+    expect(getScheduleSnapshot().trips.map((t) => t.id)).toEqual(["t1"]);
+    expect(getClientById("c1")?.lastService).toBe("深度陪玩");
+    expect(getClientById("c2")?.lastService).toBe("上门喂猫");
+    expect(consumeScheduleIntents()).toEqual([
+      {
+        batchId: "b1",
+        count: 2,
+        targetDate: "2030-06-20",
+        type: "booking-created",
+      },
+    ]);
+
+    const vSolo = mkVisit("v_solo", "c2", {
+      date: "2030-06-25",
+      service: "上门遛狗",
+    });
+    applyBookingCreated({ visits: [vSolo] });
+    expect(getClientById("c2")?.lastService).toBe("上门遛狗");
+    expect(consumeScheduleIntents()).toEqual([
+      {
+        batchId: "",
+        count: 1,
+        targetDate: "2030-06-25",
+        type: "booking-created",
+      },
+    ]);
+
+    applyBookingCreated({ visits: [] });
+    expect(consumeScheduleIntents()).toEqual([
+      {
+        batchId: "",
+        count: 0,
+        targetDate: "",
+        type: "booking-created",
+      },
+    ]);
+
+    const v1Done: SitterVisit = { ...v1, status: "done" };
+    const t1Updated: SitterTrip = { ...t1, paid: true };
+    applyVisitUpdated({ trip: t1Updated, visit: v1Done });
+    expect(getVisitById("v1")?.status).toBe("done");
+    expect(getTripById("t1")?.paid).toBe(true);
+    expect(consumeScheduleIntents()).toEqual([]);
+
+    const vNew = mkVisit("v_new", "c2", { date: "2030-06-26" });
+    applyVisitUpdated({ visit: vNew });
+    expect(getVisitById("v_new")?.id).toBe("v_new");
+
+    const verBefore = getScheduleSnapshot().version;
+    expect(applyVisitReportShared("", "rep_x").version).toBe(verBefore);
+    expect(applyVisitReportShared("missing_v", "rep_x").version).toBe(
+      verBefore,
+    );
+
+    const afterShare = applyVisitReportShared("v1", "rep_v1_code");
+    expect(afterShare.version).toBe(verBefore + 1);
+    expect(getVisitById("v1")?.reportShareCode).toBe("rep_v1_code");
+    expect(getVisitById("v2")?.reportShareCode).toBe("");
+
+    const t1AfterPartial: SitterTrip = {
+      ...t1Updated,
+      totalFen: 6800,
+      visitIds: ["v2"],
+    };
+    applyVisitDeleted({
+      deletedVisitId: "v1",
+      nested: true,
+      toastMessage: "已删除首日上门",
+      trip: t1AfterPartial,
+    });
+    expect(getVisitById("v1")).toBeNull();
+    expect(getTripById("t1")?.totalFen).toBe(6800);
+    expect(consumePendingModalToast()).toBe("已删除首日上门");
+    expect(consumePendingModalToast()).toBe("");
+    expect(consumeScheduleIntents()).toEqual([]);
+
+    applyVisitDeleted({ deletedVisitId: "v2" });
+    expect(getVisitById("v2")).toBeNull();
+    expect(getTripById("t1")).toBeNull();
+    expect(consumePendingModalToast()).toBe("");
+    expect(consumeScheduleIntents()).toEqual([
+      { message: "已删除此次上门", type: "toast" },
+    ]);
+
+    const tKeep = mkTrip("t_keep", "c2", { visitIds: ["v_new"] });
+    syncScheduleSnapshot({ trips: [tKeep] });
+    applyVisitDeleted({
+      deletedVisitId: "v_solo",
+      toastMessage: "已移除单次安排",
+    });
+    expect(getVisitById("v_solo")).toBeNull();
+    expect(getTripById("t_keep")?.id).toBe("t_keep");
+    expect(consumeScheduleIntents()).toEqual([
+      { message: "已移除单次安排", type: "toast" },
+    ]);
+
+    const nextServices = [
+      mkService("s1", "上门喂猫", 7800),
+      mkService("s2", "喂药特护", 9800, true),
+    ];
+    applyServicesSaved(nextServices);
+    expect(getScheduleSnapshot().services).toEqual(nextServices);
+    expect(consumeScheduleIntents()).toEqual([
+      { message: "已更新标准价目表", type: "toast" },
+    ]);
   });
 });
