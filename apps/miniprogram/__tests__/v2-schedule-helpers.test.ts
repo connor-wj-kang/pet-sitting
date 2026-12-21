@@ -10,6 +10,7 @@ import {
   buildDayTimeline,
   buildMonthlyBilling,
   computeDayStats,
+  computeScheduleNavLayout,
   countUnpaidBillingItems,
   filterVisitsByQuery,
   formatYuan,
@@ -576,5 +577,105 @@ describe("miniprogram utils/v2/schedule-helpers", () => {
         rateFen: 0,
       }).valid,
     ).toBe(false);
+  });
+
+  it("aligns the schedule top bar vertical center with the WeChat capsule across devices", () => {
+    const iphone = computeScheduleNavLayout(
+      {
+        capsuleHeight: 32,
+        capsuleRightInset: 109,
+        capsuleTop: 60,
+        navBottomPadding: 8,
+      },
+      {
+        safeAreaBottom: 34,
+        safeAreaLeft: 0,
+        safeAreaRight: 0,
+      },
+    );
+    expect(iphone).toEqual({
+      bar: "height:44px;padding-left:16px;padding-right:109px;",
+      barHeight: 44,
+      bp: 2,
+      sp: "height:138px;",
+      tp: 54,
+      wk: "padding-left:10px;padding-right:10px;",
+    });
+    expect(iphone.tp + iphone.barHeight / 2).toBe(60 + 32 / 2);
+
+    const landscape = computeScheduleNavLayout(
+      {
+        capsuleHeight: 32,
+        capsuleRightInset: 104,
+        capsuleTop: 12,
+        navBottomPadding: 12,
+      },
+      {
+        safeAreaBottom: 20,
+        safeAreaLeft: 24,
+        safeAreaRight: 96,
+      },
+    );
+    expect(landscape).toEqual({
+      bar: "height:44px;padding-left:40px;padding-right:112px;",
+      barHeight: 44,
+      bp: 6,
+      sp: "height:124px;",
+      tp: 6,
+      wk: "padding-left:104px;padding-right:104px;",
+    });
+    expect(landscape.tp + landscape.barHeight / 2).toBe(12 + 32 / 2);
+
+    const compactTop = computeScheduleNavLayout(
+      {
+        capsuleHeight: 32,
+        capsuleRightInset: 104,
+        capsuleTop: 4,
+        navBottomPadding: 8,
+      },
+      {
+        safeAreaBottom: 0,
+        safeAreaLeft: 0,
+        safeAreaRight: 0,
+      },
+    );
+    expect(compactTop.tp).toBe(0);
+    expect(compactTop.barHeight).toBe(40);
+    expect(compactTop.tp + compactTop.barHeight / 2).toBe(4 + 32 / 2);
+
+    const oddCapsule = computeScheduleNavLayout(
+      {
+        capsuleHeight: 33,
+        capsuleRightInset: 104,
+        capsuleTop: 51,
+        navBottomPadding: 8,
+      },
+      {
+        safeAreaBottom: 0,
+        safeAreaLeft: 0,
+        safeAreaRight: 0,
+      },
+    );
+    expect(oddCapsule.tp).toBe(46);
+    expect(oddCapsule.barHeight).toBe(43);
+    expect(oddCapsule.tp + oddCapsule.barHeight / 2).toBe(51 + 33 / 2);
+
+    const tallCapsule = computeScheduleNavLayout(
+      {
+        capsuleHeight: 46,
+        capsuleRightInset: 104,
+        capsuleTop: 48,
+        navBottomPadding: 8,
+      },
+      {
+        safeAreaBottom: 0,
+        safeAreaLeft: 0,
+        safeAreaRight: 0,
+      },
+    );
+    expect(tallCapsule.tp).toBe(48);
+    expect(tallCapsule.barHeight).toBe(46);
+    expect(tallCapsule.bp).toBe(8);
+    expect(tallCapsule.tp + tallCapsule.barHeight / 2).toBe(48 + 46 / 2);
   });
 });

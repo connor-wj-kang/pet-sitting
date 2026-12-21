@@ -47,6 +47,9 @@
   gap: 8px;
   width: 100%;
 }
+.s-bnav {
+  height: 100%;
+}
 .s-shit,
 .s-sav,
 .s-ib,
@@ -65,21 +68,21 @@
   box-sizing: border-box;
 }
 .s-shit {
-  min-width: 44px;
-  min-height: 44px;
+  width: 44px;
+  height: 100%;
   margin-left: -6px;
   flex-shrink: 0;
 }
 .s-sav {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   background: var(--bg-well);
   overflow: hidden;
 }
 .s-simg {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
 }
 .s-smono {
   font-size: 13px;
@@ -90,15 +93,20 @@
   height: 44px;
   flex-shrink: 0;
 }
+.s-bib {
+  height: 100%;
+}
 .s-mb {
   display: flex;
   flex-direction: row;
   align-items: center;
-  min-height: 44px;
+  height: 100%;
   padding: 0 4px;
+  box-sizing: border-box;
 }
 .s-mt {
   font-size: 16px;
+  line-height: 22px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -137,7 +145,7 @@
 }
 .s-wk {
   width: 100%;
-  margin-top: 6px;
+  margin-top: 4px;
 }
 .s-day {
   flex: 1;
@@ -529,16 +537,22 @@
 .s-fc2 {
   min-height: 44px;
   padding: 0 14px;
+  border: 1px solid var(--border-subtle);
   border-radius: 999px;
   background: var(--bg-well);
 }
 .s-fc2on {
-  background: var(--ink-primary);
+  border-color: var(--border-warm-strong);
+  background: var(--brand-warm-soft);
 }
 .s-fc2t {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink-secondary);
+}
+.s-fc2ton {
+  color: var(--brand-warm-dark);
+  font-weight: 700;
 }
 .s-bc {
   display: flex;

@@ -64,17 +64,18 @@
                 </view>
 
                 <view class="v2-sheet-side v2-sheet-side-right">
-                    <button
+                    <view
                         wx:if="{{rightText && rightPill}}"
-                        class="v2-sheet-done-pill-hit {{rightDisabled ? 'btn-disabled' : ''}}"
+                        class="v2-sheet-done-pill-hit"
                         hover-class="{{rightDisabled ? '' : 'v2-sheet-pill-hover'}}"
-                        disabled="{{rightDisabled}}"
                         bindtap="onRightTap"
+                        aria-role="button"
+                        aria-disabled="{{rightDisabled}}"
                     >
                         <view class="v2-sheet-done-pill {{rightDisabled ? 'v2-sheet-done-pill-disabled' : ''}}">
                             <text class="v2-sheet-done-pill-label {{rightDisabled ? 'v2-sheet-done-pill-label-disabled' : ''}}">{{rightText}}</text>
                         </view>
-                    </button>
+                    </view>
                     <view
                         wx:elif="{{rightText}}"
                         class="v2-sheet-text-btn v2-sheet-text-btn-right {{rightDisabled ? 'v2-sheet-text-disabled' : ''}}"

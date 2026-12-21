@@ -32,20 +32,6 @@
   }
 }
 
-button {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  line-height: normal;
-  box-sizing: border-box;
-}
-
-button::after {
-  border: 0;
-}
-
 .v2-sheet-mask {
   position: fixed;
   top: 0;
@@ -242,7 +228,7 @@ button::after {
   opacity: 0.4;
 }
 
-button.v2-sheet-done-pill-hit {
+.v2-sheet-done-pill-hit {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -250,12 +236,7 @@ button.v2-sheet-done-pill-hit {
   min-width: 56px;
   min-height: 44px;
   padding: 4px 0;
-  background: transparent;
   box-sizing: border-box;
-}
-
-button.v2-sheet-done-pill-hit.btn-disabled {
-  opacity: 1;
 }
 
 .v2-sheet-done-pill {

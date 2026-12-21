@@ -560,7 +560,7 @@ button.cta {
   font-size: 16px;
   box-shadow: 0 6px 18px rgba(212, 105, 57, 0.28);
 }
-button.cta-d {
+button.cta.cta-d.btn-disabled {
   background: var(--fl);
   color: var(--t3);
   box-shadow: none;

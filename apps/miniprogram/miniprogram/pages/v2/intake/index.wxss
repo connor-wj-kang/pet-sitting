@@ -254,6 +254,11 @@ button.i-pb {
   font-weight: 600;
   box-sizing: border-box;
 }
+button.i-pb.btn-disabled {
+  background: var(--brand-warm-dark);
+  color: var(--ink-on-accent);
+  opacity: 0.45;
+}
 .i-bh {
   opacity: 0.86;
   transform: scale(0.98);
@@ -300,7 +305,8 @@ button.i-pb {
   .i-dk {
     display: block;
   }
-  button.i-pb {
+  button.i-pb,
+  button.i-pb.btn-disabled {
     background: #e68250;
     color: #210e06;
   }

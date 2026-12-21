@@ -7,10 +7,10 @@
 <text wx:else class="s-smono">{{hd.mono}}</text>
 </view>
 </view>
-<view wx:if="{{tab === 'today'}}" class="row">
-<view class="s-ib" hover-class="s-dim" data-a="wk" data-d="{{-7}}" bindtap="onAct" aria-label="上一周"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-left.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-left-dark.svg" mode="aspectFit" /></view>
+<view wx:if="{{tab === 'today'}}" class="row s-bnav">
+<view class="s-ib s-bib" hover-class="s-dim" data-a="wk" data-d="{{-7}}" bindtap="onAct" aria-label="上一周"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-left.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-left-dark.svg" mode="aspectFit" /></view>
 <view class="s-mb" hover-class="s-dim" data-a="today" bindtap="onAct"><text class="s-mt">{{hd.mon}}</text></view>
-<view class="s-ib" hover-class="s-dim" data-a="wk" data-d="{{7}}" bindtap="onAct" aria-label="下一周"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" /></view>
+<view class="s-ib s-bib" hover-class="s-dim" data-a="wk" data-d="{{7}}" bindtap="onAct" aria-label="下一周"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" /></view>
 </view>
 </view>
 <view wx:if="{{tab === 'today'}}" class="row s-wk" style="{{nav.wk}}" aria-role="tablist">
@@ -184,10 +184,10 @@
 <view class="grow s-col s-g2"><text class="tiny muted">待收款</text><text class="s-bcv s-acc tabular">¥{{bill.unpaidYuanText}}</text></view>
 </view>
 </view>
-<view class="row s-fstrip">
-<view class="s-fc2 {{bFilt === 'all' ? 's-fc2on' : ''}}" hover-class="s-dim" data-a="bf" data-f="all" bindtap="onAct"><text class="s-fc2t {{bFilt === 'all' ? 's-on' : ''}}">全部 {{bill.allCount}}</text></view>
-<view class="s-fc2 {{bFilt === 'unpaid' ? 's-fc2on' : ''}}" hover-class="s-dim" data-a="bf" data-f="unpaid" bindtap="onAct"><text class="s-fc2t {{bFilt === 'unpaid' ? 's-on' : ''}}">待收款 {{bill.unpaidCount}}</text></view>
-<view class="s-fc2 {{bFilt === 'paid' ? 's-fc2on' : ''}}" hover-class="s-dim" data-a="bf" data-f="paid" bindtap="onAct"><text class="s-fc2t {{bFilt === 'paid' ? 's-on' : ''}}">已收款 {{bill.paidCount}}</text></view>
+<view class="row s-fstrip" aria-role="tablist">
+<view class="s-fc2 {{bFilt === 'all' ? 's-fc2on' : ''}}" hover-class="s-dim" data-a="bf" data-f="all" bindtap="onAct" aria-role="tab" aria-selected="{{bFilt === 'all'}}"><text class="s-fc2t {{bFilt === 'all' ? 's-fc2ton' : ''}}">全部 {{bill.allCount}}</text></view>
+<view class="s-fc2 {{bFilt === 'unpaid' ? 's-fc2on' : ''}}" hover-class="s-dim" data-a="bf" data-f="unpaid" bindtap="onAct" aria-role="tab" aria-selected="{{bFilt === 'unpaid'}}"><text class="s-fc2t {{bFilt === 'unpaid' ? 's-fc2ton' : ''}}">待收款 {{bill.unpaidCount}}</text></view>
+<view class="s-fc2 {{bFilt === 'paid' ? 's-fc2on' : ''}}" hover-class="s-dim" data-a="bf" data-f="paid" bindtap="onAct" aria-role="tab" aria-selected="{{bFilt === 'paid'}}"><text class="s-fc2t {{bFilt === 'paid' ? 's-fc2ton' : ''}}">已收款 {{bill.paidCount}}</text></view>
 </view>
 <view wx:if="{{bill.items.length === 0}}" class="s-st">
 <text class="state-title">{{bill.allCount === 0 ? '本月暂无上门账单' : '暂无该状态的账单'}}</text>
