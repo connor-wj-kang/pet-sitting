@@ -363,6 +363,41 @@ describe("scripts/upload-miniprogram.ts and scripts/preview-miniprogram.ts", () 
     expect(badScene.stderr).toContain("MINIPROGRAM_SCENE");
   });
 
+  it("defaults preview QR landing page to pages/v2/schedule/index when MINIPROGRAM_PAGE_PATH is omitted or blank", () => {
+    const projectDir = makeMinimalProject();
+    const outDir = makeTempDir("mp-preview-default-page-");
+    const recordFile = path.join(outDir, "record.json");
+    const qrPath = path.join(outDir, "qr", "preview.jpg");
+    const summaryPath = path.join(outDir, "summary.md");
+    const ciDir = makeFakeReleaseCiDir({ recordFile });
+
+    const result = spawnSync(process.execPath, [PREVIEW_SCRIPT], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GITHUB_STEP_SUMMARY: summaryPath,
+        MINIPROGRAM_CI_DIR: ciDir,
+        MINIPROGRAM_PAGE_PATH: "   ",
+        MINIPROGRAM_PROJECT_PATH: projectDir,
+        MINIPROGRAM_QR_OUT: qrPath,
+        WECHAT_MINIPROGRAM_PRIVATE_KEY: "dummy-key",
+      },
+    });
+
+    expect(result.status).toBe(0);
+
+    const records = JSON.parse(fs.readFileSync(recordFile, "utf8")) as Array<
+      Record<string, unknown>
+    >;
+    const previewRecord = records.find((r) => r.action === "preview");
+    expect(previewRecord).toMatchObject({
+      pagePath: "pages/v2/schedule/index",
+    });
+
+    const summary = fs.readFileSync(summaryPath, "utf8");
+    expect(summary).toContain("| Landing Page | `pages/v2/schedule/index` |");
+  });
+
   it("configures ci.proxy before upload and preview when MINIPROGRAM_PROXY is set and rejects invalid proxy URLs", () => {
     const projectDir = makeMinimalProject();
     const outDir = makeTempDir("mp-proxy-out-");

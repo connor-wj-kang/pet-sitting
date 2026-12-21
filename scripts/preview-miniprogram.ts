@@ -14,6 +14,8 @@ import {
 } from "./miniprogram-ci-loader.ts";
 import { validateMiniprogram } from "./validate-miniprogram.ts";
 
+const DEFAULT_PREVIEW_PAGE_PATH = "pages/v2/schedule/index";
+
 const isRecord = (value: unknown): value is Record<string, unknown> => {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 };
@@ -47,6 +49,13 @@ const parseSubPackageInfo = (raw: unknown): MiniprogramSubPackageInfoItem[] => {
   }
 
   return items;
+};
+
+const resolvePagePath = (): string => {
+  const raw = process.env.MINIPROGRAM_PAGE_PATH?.trim();
+  const normalized = raw ? raw.replace(/^\/+/, "") : "";
+
+  return normalized || DEFAULT_PREVIEW_PAGE_PATH;
 };
 
 const resolveQrcodeFormat = (): "base64" | "image" | "terminal" => {
@@ -106,7 +115,7 @@ const formatPreviewSummary = ({
 }: {
   appid: string;
   desc: string;
-  pagePath?: string;
+  pagePath: string;
   qrcodeFormat: string;
   qrcodeOutputDest: string;
   robot: number;
@@ -125,11 +134,8 @@ const formatPreviewSummary = ({
     `| Preview Robot | \`${String(robot)}\` |`,
     `| QR Output | \`${path.basename(qrcodeOutputDest)}\` (\`${qrcodeFormat}\`) |`,
     `| miniprogram-ci | \`${MINIPROGRAM_CI_VERSION}\` |`,
+    `| Landing Page | \`${pagePath}\` |`,
   ];
-
-  if (pagePath) {
-    lines.push(`| Landing Page | \`${pagePath}\` |`);
-  }
 
   if (searchQuery) {
     lines.push(`| Search Query | \`${searchQuery}\` |`);
@@ -184,8 +190,7 @@ const main = async (): Promise<void> => {
     process.env.MINIPROGRAM_QR_OUT?.trim() ||
       path.join(os.tmpdir(), "miniprogram-preview-qr.jpg"),
   );
-  const rawPagePath = process.env.MINIPROGRAM_PAGE_PATH?.trim();
-  const pagePath = rawPagePath ? rawPagePath.replace(/^\/+/, "") : undefined;
+  const pagePath = resolvePagePath();
   const searchQuery = process.env.MINIPROGRAM_SEARCH_QUERY?.trim() || undefined;
   const scene = resolveScene();
   const proxyUrl = resolveMiniprogramProxy();
@@ -239,7 +244,7 @@ const main = async (): Promise<void> => {
         onProgressUpdate: (info) => {
           process.stdout.write(`${JSON.stringify(info)}\n`);
         },
-        ...(pagePath ? { pagePath } : {}),
+        pagePath,
         project,
         qrcodeFormat,
         qrcodeOutputDest,
