@@ -92,6 +92,7 @@ type SharePage = BasePage<{
   ctaLabel: string;
   description: string;
   err: string;
+  errFatal: boolean;
   headline: string;
   kicker: string;
   loading: boolean;
@@ -101,11 +102,11 @@ type SharePage = BasePage<{
   title: string;
 }> & {
   onClose: () => void;
+  onErrAction: () => void;
   onLoad: (opts: Record<string, string | undefined>) => void;
   onPhoto: (e: { currentTarget: { dataset: { url?: string } } }) => void;
   onPreview: () => void;
   onReady: () => void;
-  onRetry: () => void;
   onShareAppMessage: () => { imageUrl?: string; path: string; title: string };
   onShow: () => void;
   onUnload: () => void;
@@ -779,26 +780,29 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
 
       expect(page.data.loading).toBe(false);
       expect(page.data.err).toBe("生成超时");
+      expect(page.data.errFatal).toBe(false);
       expect(page.onShareAppMessage()).toEqual({
         path: "/pages/v2/schedule/index",
         title: "宠托师日程 · 专业上门喂宠排单助手",
       });
 
-      page.onRetry();
+      page.onErrAction();
       await flushMicrotasks();
 
       expect(harness.ensureAuth).toHaveBeenCalled();
       expect(page.data.err).toBe("");
+      expect(page.data.errFatal).toBe(false);
       expect(page.data.title).toBe("转发建档卡片");
       expect(page.data.ctaLabel).toBe("转发建档卡片给家长");
       expect(page.data.previewPath).toBe(
         "/pages/v2/intake/index?code=intake_abc",
       );
-      expect(page.onShareAppMessage()).toEqual({
-        imageUrl: "",
+      const intakeShare = page.onShareAppMessage();
+      expect(intakeShare).toEqual({
         path: "/pages/v2/intake/index?code=intake_abc",
         title: "林暖 邀请你填写宠物档案",
       });
+      expect("imageUrl" in intakeShare).toBe(false);
 
       page.onPreview();
       expect(harness.navigateTo).toHaveBeenCalledWith({
@@ -912,11 +916,12 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
         { accent: true, label: "合计金额", value: "¥176" },
         { label: "当前状态", value: "待微信转账" },
       ]);
-      expect(tripPage.onShareAppMessage()).toEqual({
-        imageUrl: "",
+      const tripShare = tripPage.onShareAppMessage();
+      expect(tripShare).toEqual({
         path: "/pages/v2/invoice/index?code=inv_trip_1",
         title: "陈明 · 豆包 的上门服务账单 ¥176",
       });
+      expect("imageUrl" in tripShare).toBe(false);
 
       tripPage.onPreview();
       expect(harness.navigateTo).toHaveBeenCalledWith({
@@ -936,15 +941,107 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
       const invalidPage = await harness.loadSharePage();
       invalidPage.onLoad({});
       expect(invalidPage.data.err).toBe("缺少分享参数，请返回重试");
+      expect(invalidPage.data.errFatal).toBe(true);
       expect(invalidPage.onShareAppMessage().path).toBe(
         "/pages/v2/schedule/index",
       );
+      harness.navigateBack.mockClear();
+      invalidPage.onErrAction();
+      expect(harness.navigateBack).toHaveBeenCalledWith({ delta: 1 });
       invalidPage.onUnload();
+
+      const missingIdInvoicePage = await harness.loadSharePage();
+      missingIdInvoicePage.onLoad({ kind: "invoice" });
+      expect(missingIdInvoicePage.data.err).toBe("未指定账单记录，请返回重试");
+      expect(missingIdInvoicePage.data.errFatal).toBe(true);
+      missingIdInvoicePage.onUnload();
+
+      const missingIdReportPage = await harness.loadSharePage();
+      missingIdReportPage.onLoad({ kind: "report" });
+      expect(missingIdReportPage.data.err).toBe("未指定上门记录，请返回重试");
+      expect(missingIdReportPage.data.errFatal).toBe(true);
+      missingIdReportPage.onUnload();
 
       const missingInvoicePage = await harness.loadSharePage();
       missingInvoicePage.onLoad({ id: "missing_bill", kind: "invoice" });
+      await flushMicrotasks();
       expect(missingInvoicePage.data.err).toBe("该账单暂不可转发");
+      expect(missingInvoicePage.data.errFatal).toBe(false);
       missingInvoicePage.onUnload();
+    });
+
+    it("refetches stale loaded invoice snapshots missing invoiceShareCode and recovers on retry", async () => {
+      let bootstrapCall = 0;
+      const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
+        if (opts.url.endsWith("/v1/sitter/schedule/bootstrap")) {
+          bootstrapCall += 1;
+
+          if (bootstrapCall === 1) {
+            opts.success?.({
+              data: {
+                data: {
+                  clients: [sampleClient],
+                  services: sampleServices,
+                  sitter: {
+                    avatar: "",
+                    id: "st1",
+                    name: "林暖",
+                    verified: true,
+                  },
+                  trips: [],
+                  visits: [{ ...sampleVisit1, invoiceShareCode: "" }],
+                },
+              },
+              statusCode: 200,
+            });
+            return;
+          }
+
+          opts.success?.({
+            data: {
+              data: {
+                clients: [sampleClient],
+                services: sampleServices,
+                sitter: { avatar: "", id: "st1", name: "林暖", verified: true },
+                trips: [],
+                visits: [sampleVisit1],
+              },
+            },
+            statusCode: 200,
+          });
+        }
+      });
+
+      const harness = await installHarness({ wxRequest });
+      harness.store.syncScheduleSnapshot({
+        clients: [sampleClient],
+        loaded: true,
+        loadedAt: Date.now(),
+        services: sampleServices,
+        sitter: { avatar: "", id: "st1", name: "林暖", verified: true },
+        trips: [],
+        visits: [{ ...sampleVisit1, invoiceShareCode: "" }],
+      });
+
+      const page = await harness.loadSharePage();
+      page.onLoad({ billKind: "visit", id: "v1", kind: "invoice" });
+      await flushMicrotasks();
+
+      expect(bootstrapCall).toBe(1);
+      expect(page.data.err).toBe("该账单暂不可转发");
+      expect(page.data.errFatal).toBe(false);
+
+      page.onErrAction();
+      await flushMicrotasks();
+
+      expect(bootstrapCall).toBe(2);
+      expect(page.data.err).toBe("");
+      expect(page.data.errFatal).toBe(false);
+      expect(page.onShareAppMessage()).toEqual({
+        path: "/pages/v2/invoice/index?code=inv_v1",
+        title: "林薇 · 年糕 的上门服务账单 ¥68",
+      });
+      page.onUnload();
     });
 
     it("ignores stale async share responses after unload and handles missing cold-start report visits", async () => {

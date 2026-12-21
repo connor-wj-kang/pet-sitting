@@ -484,6 +484,151 @@ describe("miniprogram utils/v2/modal-route", () => {
     expect(disableAlertBeforeUnload).toHaveBeenCalledTimes(2);
   });
 
+  it("guards bindModalShell.runBoot against post-unbind calls, mid-flight unbind, and concurrent retry superseding", async () => {
+    type PendingReq = {
+      fail?: (err: { errMsg: string }) => void;
+      success?: (res: { data: unknown; statusCode: number }) => void;
+    };
+    const pending: PendingReq[] = [];
+    const ensureAuth = vi.fn().mockResolvedValue("token-boot");
+
+    const okRes = {
+      data: {
+        data: {
+          clients: [mkClient("c1", "林薇")],
+          services: [],
+          sitter: { avatar: "", id: "s1", name: "小橘", verified: true },
+          trips: [],
+          visits: [],
+        },
+      },
+      statusCode: 200,
+    };
+
+    Object.assign(globalThis, {
+      getApp: () => ({
+        clearSession: vi.fn(),
+        ensureAuth,
+        globalData: { apiBase: "https://site.homepet.cn" },
+      }),
+      wx: {
+        disableAlertBeforeUnload: vi.fn(),
+        enableAlertBeforeUnload: vi.fn(),
+        getAppBaseInfo: () => ({ theme: "light" }),
+        getMenuButtonBoundingClientRect: () => ({
+          bottom: 84,
+          height: 32,
+          left: 294,
+          right: 381,
+          top: 52,
+          width: 87,
+        }),
+        getSkylineInfoSync: () => ({
+          isSupported: true,
+          reason: "",
+          version: "1.4.15",
+        }),
+        getStorageSync: () => "",
+        getWindowInfo: () => ({
+          safeArea: { bottom: 818, left: 0, right: 393, top: 47 },
+          screenHeight: 852,
+          screenWidth: 393,
+          statusBarHeight: 47,
+          windowHeight: 852,
+          windowWidth: 393,
+        }),
+        offMenuButtonBoundingClientRectWeightChange: vi.fn(),
+        offThemeChange: vi.fn(),
+        offWindowResize: vi.fn(),
+        onMenuButtonBoundingClientRectWeightChange: vi.fn(),
+        onThemeChange: vi.fn(),
+        onWindowResize: vi.fn(),
+        request: (opts: PendingReq) => {
+          pending.push(opts);
+        },
+        setNavigationBarColor: vi.fn(),
+      },
+    });
+
+    const mkTarget = () => {
+      const data = createModalPageData();
+      const setData = vi.fn((patch: Partial<typeof data>) => {
+        Object.assign(data, patch);
+      });
+
+      return { data, renderer: "skyline", setData };
+    };
+
+    const flush = async () => {
+      for (let i = 0; i < 6; i += 1) {
+        await Promise.resolve();
+      }
+    };
+
+    const t1 = mkTarget();
+    const s1 = bindModalShell(t1);
+    const onOk1 = vi.fn();
+    const onOk2 = vi.fn();
+    const p1 = s1.runBoot("失败1", onOk1);
+    const p2 = s1.runBoot("失败2", onOk2);
+    await flush();
+    expect(pending).toHaveLength(2);
+
+    pending[0]?.success?.(okRes);
+    await p1;
+    expect(onOk1).not.toHaveBeenCalled();
+    expect(t1.data.loading).toBe(true);
+
+    pending[1]?.success?.(okRes);
+    await p2;
+    expect(onOk2).toHaveBeenCalledTimes(1);
+    expect(t1.data.loading).toBe(false);
+
+    const onOk3 = vi.fn();
+    const onOk4 = vi.fn();
+    const p3 = s1.runBoot("失败3", onOk3);
+    const p4 = s1.runBoot("失败4", onOk4);
+    await flush();
+    expect(pending).toHaveLength(4);
+
+    pending[2]?.fail?.({ errMsg: "stale err" });
+    await p3;
+    expect(t1.data.err).toBe("");
+    expect(t1.data.loading).toBe(true);
+
+    pending[3]?.success?.(okRes);
+    await p4;
+    expect(onOk4).toHaveBeenCalledTimes(1);
+
+    const onOk5 = vi.fn();
+    const p5 = s1.runBoot("失败5", onOk5);
+    await flush();
+    expect(pending).toHaveLength(5);
+    t1.setData.mockClear();
+    s1.unbind();
+    pending[4]?.success?.(okRes);
+    await p5;
+    expect(onOk5).not.toHaveBeenCalled();
+    expect(t1.setData).not.toHaveBeenCalled();
+
+    const authCountBefore = ensureAuth.mock.calls.length;
+    await s1.runBoot("卸载后调用", onOk5);
+    expect(ensureAuth).toHaveBeenCalledTimes(authCountBefore);
+    expect(t1.setData).not.toHaveBeenCalled();
+
+    const t2 = mkTarget();
+    const s2 = bindModalShell(t2);
+    const onOk6 = vi.fn();
+    const p6 = s2.runBoot("失败6", onOk6);
+    await flush();
+    expect(pending).toHaveLength(6);
+    t2.setData.mockClear();
+    s2.unbind();
+    pending[5]?.fail?.({ errMsg: "late error after unbind" });
+    await p6;
+    expect(t2.setData).not.toHaveBeenCalled();
+  });
+
   it("synchronizes snapshots, notifies subscribers, and tracks client save/delete intents", async () => {
     const c1 = mkClient("c1", "林薇");
     const c2 = mkClient("c2", "陈先生");

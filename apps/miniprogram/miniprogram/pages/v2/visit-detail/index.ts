@@ -521,24 +521,28 @@ Page({
       this.setData({ re: false, se: false });
       navigateBackModal(1);
     } else if (mode === "delete" && v && !d.sv && !d.up) {
+      const nested = getRt(this).nested;
       tapFeedback();
       this.setData({ sv: true });
 
       try {
         const res = await deleteScheduleVisit(v.id);
-        setDirtyAlert(this, false);
 
         if (rts.has(this)) {
+          setDirtyAlert(this, false);
           this.setData({ re: false, se: false, sv: false });
         }
 
         applyVisitDeleted({
           deletedVisitId: res.deletedVisitId || v.id,
-          nested: getRt(this).nested,
+          nested,
           toastMessage: `已删除 ${v.pet} 的上门安排`,
           trip: res.trip,
         });
-        navigateBackModal(1);
+
+        if (rts.has(this)) {
+          navigateBackModal(1);
+        }
       } catch (err) {
         if (rts.has(this)) {
           this.setData({ sv: false });

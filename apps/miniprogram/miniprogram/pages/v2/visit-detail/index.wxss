@@ -74,6 +74,7 @@
   align-items: center;
   justify-content: center;
   min-height: 44px;
+  margin: -6px 0;
   padding: 0 2px;
   box-sizing: border-box;
 }

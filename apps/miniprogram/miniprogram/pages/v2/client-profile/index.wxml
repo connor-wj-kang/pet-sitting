@@ -125,10 +125,11 @@
             </view>
             <view
               class="v2-well-btn-hit"
-              hover-class="v2-btn-hv"
+              hover-class="{{al ? '' : 'v2-btn-hv'}}"
               data-a="acc"
               bindtap="onAct"
               aria-role="button"
+              aria-label="{{ar ? '隐藏门禁密码' : '查看门禁密码'}}"
             >
               <view class="v2-well-btn">
                 <text>{{al ? '读取中' : (ar ? '隐藏' : '查看')}}</text>

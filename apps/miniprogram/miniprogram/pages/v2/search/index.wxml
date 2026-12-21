@@ -47,7 +47,7 @@
         </view>
         <view class="v2-group">
           <block wx:for="{{rows}}" wx:key="id">
-            <view class="sr-row" hover-class="v2-row-hv" data-id="{{item.id}}" bindtap="onTap">
+            <view class="sr-row" hover-class="v2-row-hv" data-id="{{item.id}}" bindtap="onTap" aria-role="button">
               <v2-avatar photo-url="{{item.pu}}" species="{{item.sp}}" size="md" muted="{{item.dn}}" />
               <view class="v2-flex-col v2-grow sr-main">
                 <text class="sr-pet {{item.dn ? 'sr-done' : ''}}" overflow="ellipsis" max-lines="{{1}}">{{item.pt}}</text>

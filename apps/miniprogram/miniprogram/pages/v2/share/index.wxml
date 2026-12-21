@@ -21,7 +21,7 @@
           </view>
         </view>
       </block>
-      <v2-empty wx:elif="{{err}}" spacing="page" icon="alert" title="无法生成分享卡片" description="{{err}}" action-label="重新生成" bind:action="onRetry" />
+      <v2-empty wx:elif="{{err}}" spacing="page" icon="alert" title="无法生成分享卡片" description="{{err}}" action-label="{{errFatal ? '返回' : '重新生成'}}" bind:action="onErrAction" />
       <block wx:else>
         <view class="v2-sec-hd v2-sec-first">
           <text class="v2-sec-t">转发卡片预览</text>
@@ -35,7 +35,7 @@
             <text wx:if="{{description}}" class="sh-desc">{{description}}</text>
           </view>
           <view wx:if="{{pics.length > 0}}" class="v2-flex-row v2-g-2 sh-pics">
-            <image wx:for="{{pics}}" wx:key="*this" class="sh-pic" src="{{item}}" mode="aspectFill" data-url="{{item}}" bindtap="onPhoto" />
+            <image wx:for="{{pics}}" wx:key="*this" class="sh-pic" src="{{item}}" mode="aspectFill" data-url="{{item}}" bindtap="onPhoto" aria-role="button" aria-label="预览照片" />
           </view>
           <block wx:if="{{rows.length > 0}}">
             <view class="v2-sep" />
@@ -67,7 +67,7 @@
   </scroll-view>
   <view wx:if="{{!loading && !err}}" class="v2-mp-footer" style="{{ml.footerStyle}}">
     <view class="v2-mp-footer-in">
-      <button class="v2-cta v2-share-cta" hover-class="v2-btn-hv" open-type="share">{{ctaLabel || '转发到微信'}}</button>
+      <button class="v2-cta" hover-class="v2-btn-hv" open-type="share">{{ctaLabel || '转发到微信'}}</button>
     </view>
   </view>
 </view>

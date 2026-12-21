@@ -408,7 +408,9 @@ const boot = (p: BInst) => {
 };
 
 const openIntakeShare = () => {
-  navigateToModalPage("/pages/v2/share/index?kind=intake", { nested: true });
+  navigateToModalPage("/pages/v2/share/index?kind=intake&nested=1", {
+    nested: true,
+  });
 };
 
 const saveQa = async (p: BInst) => {
@@ -454,11 +456,16 @@ const saveQa = async (p: BInst) => {
       unit: parts.slice(1).join(" "),
     });
     applyClientCreated(created);
-    pickClient(p, created, QA_RST);
-    toast(p, `已建档并选中 ${created.owner}`);
+
+    if (rts.has(p)) {
+      pickClient(p, created, QA_RST);
+      toast(p, `已建档并选中 ${created.owner}`);
+    }
   } catch (err) {
-    p.setData({ qas: false });
-    toast(p, getErrorMessage(err, "快速建档失败，请重试"));
+    if (rts.has(p)) {
+      p.setData({ qas: false });
+      toast(p, getErrorMessage(err, "快速建档失败，请重试"));
+    }
   }
 };
 
@@ -693,6 +700,7 @@ Page({
       return;
     }
 
+    const nested = getRt(this).nested;
     tapFeedback();
     applyPatch(this, { sub: true }, false);
 
@@ -702,18 +710,27 @@ Page({
         note: d.nt.trim(),
         paid: d.pd,
       });
-      dirty(this, false);
-      this.setData({ dir: false, sub: false });
+
+      if (rts.has(this)) {
+        dirty(this, false);
+        this.setData({ dir: false, sub: false });
+      }
+
       applyBookingCreated({
         batchId: res.batchId,
         dates,
         trip: res.trip,
         visits: res.visits,
       });
-      navigateBackModal(getRt(this).nested ? 2 : 1);
+
+      if (rts.has(this)) {
+        navigateBackModal(nested ? 2 : 1);
+      }
     } catch (err) {
-      applyPatch(this, { sub: false }, false);
-      toast(this, getErrorMessage(err, "保存排单失败，请重试"));
+      if (rts.has(this)) {
+        applyPatch(this, { sub: false }, false);
+        toast(this, getErrorMessage(err, "保存排单失败，请重试"));
+      }
     }
   },
 

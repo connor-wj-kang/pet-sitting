@@ -83,9 +83,9 @@
             <view class="v2-sep" />
             <view class="v2-row">
               <text class="v2-rlb">基础价格</text>
-              <view class="v2-flex-row v2-g-1 v2-grow">
+              <view class="v2-flex-row v2-g-1 v2-grow rt-rate-wrap">
                 <text class="v2-yen">¥</text>
-                <input class="v2-inp-r" type="digit" value="{{nr}}" placeholder="98" placeholder-style="{{ph}}" data-f="r" bindinput="onInp" />
+                <input class="v2-inp-r rt-rate-inp" type="digit" value="{{nr}}" placeholder="98" placeholder-style="{{ph}}" data-f="r" bindinput="onInp" />
               </view>
             </view>
             <view class="v2-sep" />

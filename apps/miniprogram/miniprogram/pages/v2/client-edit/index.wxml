@@ -183,7 +183,7 @@
         </view>
 
         <view class="v2-sec-hd">
-          <text class="v2-sec-t">毛孩子信息</text>
+          <text class="v2-sec-t">宠物信息</text>
           <text class="v2-sec-meta">{{pts.length}}只</text>
         </view>
         <view
@@ -193,7 +193,7 @@
         >
           <block wx:if="{{pts.length > 1}}">
             <view class="ce-pet-hd v2-flex-between">
-              <text class="ce-pet-idx">毛孩子 {{index + 1}}</text>
+              <text class="ce-pet-idx">宠物 {{index + 1}}</text>
               <view
                 class="v2-link v2-link-danger ce-pet-rm"
                 hover-class="v2-tap-hv"
@@ -228,6 +228,7 @@
             <view class="v2-seg ce-seg">
               <view
                 class="v2-seg-b {{item.s === 'cat' ? 'v2-seg-on' : ''}}"
+                hover-class="{{item.s === 'cat' ? '' : 'v2-tap-hv'}}"
                 data-a="sp:cat"
                 data-i="{{index}}"
                 bindtap="onAct"
@@ -237,6 +238,7 @@
               </view>
               <view
                 class="v2-seg-b {{item.s === 'dog' ? 'v2-seg-on' : ''}}"
+                hover-class="{{item.s === 'dog' ? '' : 'v2-tap-hv'}}"
                 data-a="sp:dog"
                 data-i="{{index}}"
                 bindtap="onAct"

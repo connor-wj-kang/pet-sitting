@@ -89,7 +89,7 @@
             <view class="v2-flex-row v2-g-2 v2-shrink-0">
               <text class="v2-kval v2-tabular">{{dl}} {{visit.start}}</text>
               <view
-                class="v2-link"
+                class="v2-link v2-link-sm"
                 hover-class="v2-tap-hv"
                 data-a="se"
                 bindtap="onAct"
@@ -127,7 +127,7 @@
               </view>
               <view
                 wx:if="{{!idn}}"
-                class="v2-link"
+                class="v2-link v2-link-sm"
                 hover-class="v2-tap-hv"
                 data-a="re"
                 bindtap="onAct"
@@ -153,7 +153,7 @@
               <view class="v2-stepper">
                 <view
                   class="v2-st-btn"
-                  hover-class="v2-row-hv"
+                  hover-class="v2-tap-hv"
                   data-a="st:-10"
                   bindtap="onAct"
                   aria-role="button"
@@ -164,7 +164,7 @@
                 <view class="v2-st-div" />
                 <view
                   class="v2-st-btn"
-                  hover-class="v2-row-hv"
+                  hover-class="v2-tap-hv"
                   data-a="st:10"
                   bindtap="onAct"
                   aria-role="button"
@@ -347,6 +347,7 @@
               <image class="vd-pimg" src="{{item}}" mode="aspectFill" />
               <view
                 class="vd-pdel"
+                hover-class="v2-tap-hv"
                 data-a="rmp"
                 data-i="{{index}}"
                 catchtap="onAct"

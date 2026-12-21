@@ -154,10 +154,6 @@ button::after {
   text-align: right;
 }
 
-.v2-tc {
-  text-align: center;
-}
-
 .v2-il {
   display: block;
 }
@@ -262,13 +258,6 @@ button::after {
   flex-shrink: 0;
 }
 
-.v2-sep-chk {
-  height: 1px;
-  margin-left: 50px;
-  background: var(--v2-sep);
-  flex-shrink: 0;
-}
-
 .v2-sep-ic {
   height: 1px;
   margin-left: 56px;
@@ -312,12 +301,6 @@ button::after {
   line-height: 18px;
   font-weight: 600;
   color: var(--v2-ink-2);
-}
-
-.v2-fhelp {
-  font-size: 13px;
-  line-height: 19px;
-  color: var(--v2-ink-3);
 }
 
 .v2-inp {
@@ -395,10 +378,6 @@ button::after {
   color: var(--v2-ink-3);
 }
 
-.v2-kval-acc {
-  color: var(--v2-accent-text);
-}
-
 .v2-inp-r {
   flex: 1;
   min-width: 72px;
@@ -417,7 +396,7 @@ button::after {
 }
 
 .v2-step-inp {
-  width: 56px;
+  width: 52px;
   height: 44px;
   min-height: 44px;
   padding: 0;
@@ -426,7 +405,7 @@ button::after {
   font-size: 18px;
   font-weight: 700;
   line-height: 44px;
-  text-align: right;
+  text-align: left;
   color: var(--v2-ink-1);
   font-variant-numeric: tabular-nums;
   box-sizing: border-box;
@@ -507,10 +486,6 @@ button::after {
   margin: -12px -4px;
 }
 
-.v2-link-sage {
-  color: var(--v2-sage-text);
-}
-
 .v2-link-danger {
   color: var(--v2-danger);
 }
@@ -544,11 +519,6 @@ button::after {
 .v2-pill-amber {
   background: var(--v2-amber-soft);
   color: var(--v2-amber);
-}
-
-.v2-pill-well {
-  background: var(--v2-well);
-  color: var(--v2-ink-2);
 }
 
 .v2-icon-well {
@@ -638,13 +608,6 @@ button::after {
   border: 1px solid var(--v2-search-bd);
   box-shadow: var(--v2-shadow-card);
   box-sizing: border-box;
-}
-
-.v2-search-well {
-  height: 40px;
-  border: 0;
-  background: var(--v2-well);
-  box-shadow: none;
 }
 
 .v2-sinp {
@@ -771,7 +734,6 @@ button::after {
   height: 36px;
   border-radius: 999px;
   background: var(--v2-well);
-  overflow: hidden;
   flex-shrink: 0;
   box-sizing: border-box;
 }

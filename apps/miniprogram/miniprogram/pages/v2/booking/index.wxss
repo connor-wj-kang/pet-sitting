@@ -459,6 +459,25 @@
   color: var(--v2-amber);
 }
 
+.bk-more-r {
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.bk-more-s {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--v2-ink-3);
+  flex-shrink: 1;
+  min-width: 0;
+  text-align: right;
+}
+
+.bk-price {
+  gap: 2px;
+}
+
 .bk-rate-pills {
   display: flex;
   flex-direction: row;

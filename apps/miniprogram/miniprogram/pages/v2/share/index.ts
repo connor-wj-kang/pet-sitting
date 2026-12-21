@@ -33,6 +33,7 @@ type ShareData = ReturnType<typeof createModalPageData> & {
   checklistLines: string[];
   ctaLabel: string;
   description: string;
+  errFatal: boolean;
   headline: string;
   kicker: string;
   pics: string[];
@@ -61,6 +62,7 @@ const emptyCard = (): {
   checklistLines: string[];
   ctaLabel: string;
   description: string;
+  errFatal: boolean;
   headline: string;
   kicker: string;
   pics: string[];
@@ -70,6 +72,7 @@ const emptyCard = (): {
   checklistLines: [],
   ctaLabel: "转发到微信",
   description: "",
+  errFatal: false,
   headline: "",
   kicker: "",
   pics: [],
@@ -165,6 +168,7 @@ const loadShare = async (p: ShareInst): Promise<void> => {
     p.setData({
       ...emptyCard(),
       err: "缺少分享参数，请返回重试",
+      errFatal: true,
       loading: false,
       title: "转发到微信",
     });
@@ -176,14 +180,19 @@ const loadShare = async (p: ShareInst): Promise<void> => {
       p.setData({
         ...emptyCard(),
         err: "未指定账单记录，请返回重试",
+        errFatal: true,
         loading: false,
         title: "转发账单",
       });
       return;
     }
 
-    if (getScheduleSnapshot().loaded) {
-      applyInvoiceCard(p, rt, getBillingItemById(rt.id, rt.billKind));
+    const cached = getScheduleSnapshot().loaded
+      ? getBillingItemById(rt.id, rt.billKind)
+      : null;
+
+    if (cached?.invoiceShareCode) {
+      applyInvoiceCard(p, rt, cached);
       return;
     }
 
@@ -275,6 +284,7 @@ const loadShare = async (p: ShareInst): Promise<void> => {
     p.setData({
       ...emptyCard(),
       err: "未指定上门记录，请返回重试",
+      errFatal: true,
       loading: false,
       title: "转发喂养报告",
     });
@@ -368,6 +378,16 @@ Page({
     navigateBackModal(1);
   },
 
+  onErrAction() {
+    tapFeedback();
+
+    if (this.data.errFatal) {
+      navigateBackModal(1);
+    } else {
+      void loadShare(this);
+    }
+  },
+
   onLoad(opts) {
     const rt = getRt(this);
     rt.kind = parseKind(opts.kind);
@@ -399,16 +419,15 @@ Page({
     getRt(this).sh?.sync();
   },
 
-  onRetry() {
-    tapFeedback();
-    void loadShare(this);
-  },
-
   onShareAppMessage() {
     const pay = getRt(this).shPay;
 
     if (!this.data.loading && !this.data.err && pay) {
-      return pay;
+      return {
+        ...(pay.imageUrl ? { imageUrl: pay.imageUrl } : {}),
+        path: pay.path,
+        title: pay.title,
+      };
     }
 
     return FALLBACK_SHARE;

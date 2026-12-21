@@ -759,7 +759,7 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
         popGestureDirection: "vertical",
       },
       routeType: "wx://cupertino-modal-inside",
-      url: "/pages/v2/share/index?kind=intake",
+      url: "/pages/v2/share/index?kind=intake&nested=1",
     });
 
     page.onEmptyQa();
@@ -773,7 +773,7 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
         popGestureDirection: "vertical",
       },
       routeType: "wx://cupertino-modal-inside",
-      url: "/pages/v2/share/index?kind=intake",
+      url: "/pages/v2/share/index?kind=intake&nested=1",
     });
 
     page.onUnload();

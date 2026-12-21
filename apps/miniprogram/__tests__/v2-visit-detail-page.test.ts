@@ -778,4 +778,43 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
 
     page.onUnload();
   });
+
+  it("preserves nested toast routing and skips navigateBack when unloaded mid-delete", async () => {
+    const pendingDelete: { current: null | WxRequestOptions } = {
+      current: null,
+    };
+    const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
+      if (opts.url.endsWith("/v1/sitter/schedule/visits/v1/delete")) {
+        pendingDelete.current = opts;
+      }
+    });
+
+    const harness = await installPageHarness({ pageStackLength: 3, wxRequest });
+    harness.store.syncScheduleSnapshot({
+      loaded: true,
+      loadedAt: Date.now(),
+      trips: [sampleTrip],
+      visits: [sampleVisit],
+    });
+
+    const page = await harness.loadVisitDetailPage();
+    page.onLoad({ id: "v1", nested: "1" });
+    page.onAct({ currentTarget: { dataset: { a: "del" } } });
+    const confirmPromise = page.onConfirm({ type: "confirm" });
+    await flushMicrotasks();
+
+    page.onUnload();
+    pendingDelete.current?.success?.({
+      data: { data: { deletedVisitId: "v1", trip: null } },
+      statusCode: 200,
+    });
+    await confirmPromise;
+
+    expect(harness.store.getVisitById("v1")).toBeNull();
+    expect(harness.store.consumePendingModalToast()).toBe(
+      "已删除 年糕 的上门安排",
+    );
+    expect(harness.store.consumeScheduleIntents()).toEqual([]);
+    expect(harness.navigateBack).not.toHaveBeenCalled();
+  });
 });

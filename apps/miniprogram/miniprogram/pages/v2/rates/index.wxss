@@ -72,6 +72,15 @@
   gap: 2px;
 }
 
+.rt-rate-wrap {
+  justify-content: flex-end;
+}
+
+.rt-rate-inp {
+  flex: none;
+  width: 72px;
+}
+
 .rt-add-foot {
   padding: 12px 16px;
   box-sizing: border-box;
