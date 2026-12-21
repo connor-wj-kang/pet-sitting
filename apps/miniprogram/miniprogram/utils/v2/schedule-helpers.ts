@@ -565,12 +565,74 @@ const validateServiceRateInput = (input: {
   return { error: "", valid: true };
 };
 
+type ScheduleNavBarInput = {
+  capsuleHeight: number;
+  capsuleRightInset: number;
+  capsuleTop: number;
+  navBottomPadding: number;
+};
+
+type ScheduleNavLayout = {
+  bar: string;
+  barHeight: number;
+  bp: number;
+  sp: string;
+  tp: number;
+  wk: string;
+};
+
+type ScheduleViewportInput = {
+  safeAreaBottom: number;
+  safeAreaLeft: number;
+  safeAreaRight: number;
+};
+
+const MIN_NAV_TOUCH_HEIGHT = 44;
+
+const computeScheduleNavLayout = (
+  nav: ScheduleNavBarInput,
+  viewport: ScheduleViewportInput,
+): ScheduleNavLayout => {
+  const capsuleHeight = Math.max(1, Math.round(nav.capsuleHeight));
+  const capsuleTop = Math.max(0, Math.round(nav.capsuleTop));
+  const desiredBarHeight = Math.max(capsuleHeight, MIN_NAV_TOUCH_HEIGHT);
+  const maxHalfExtra = Math.max(
+    0,
+    Math.min(Math.floor((desiredBarHeight - capsuleHeight) / 2), capsuleTop),
+  );
+  const barHeight = capsuleHeight + maxHalfExtra * 2;
+  const tp = capsuleTop - maxHalfExtra;
+  const bp = Math.max(2, Math.round(nav.navBottomPadding) - maxHalfExtra);
+  const leftInset = Math.max(16, viewport.safeAreaLeft + 16);
+  const rightInset = Math.max(
+    nav.capsuleRightInset,
+    viewport.safeAreaRight + 16,
+  );
+  const weekSideInset = Math.max(
+    10,
+    viewport.safeAreaLeft + 8,
+    viewport.safeAreaRight + 8,
+  );
+
+  return {
+    bar: `height:${String(barHeight)}px;padding-left:${String(leftInset)}px;padding-right:${String(rightInset)}px;`,
+    barHeight,
+    bp,
+    sp: `height:${String(104 + viewport.safeAreaBottom)}px;`,
+    tp,
+    wk: `padding-left:${String(weekSideInset)}px;padding-right:${String(weekSideInset)}px;`,
+  };
+};
+
+export type { ScheduleNavLayout };
+
 export {
   buildAllBillingItems,
   buildClientList,
   buildDayTimeline,
   buildMonthlyBilling,
   computeDayStats,
+  computeScheduleNavLayout,
   countUnpaidBillingItems,
   filterVisitsByQuery,
   formatYuan,

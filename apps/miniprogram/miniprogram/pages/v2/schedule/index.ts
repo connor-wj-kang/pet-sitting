@@ -3,6 +3,7 @@ import type {
   SkylineShellBinding,
   SkylineShellState,
 } from "../../../utils/skyline.js";
+import type { ScheduleNavLayout } from "../../../utils/v2/schedule-helpers.js";
 import type {
   BillingFilter,
   ClientListItem,
@@ -48,6 +49,7 @@ import {
   buildClientList,
   buildDayTimeline,
   buildMonthlyBilling,
+  computeScheduleNavLayout,
   getSitterMonogram,
 } from "../../../utils/v2/schedule-helpers.js";
 import {
@@ -184,7 +186,7 @@ type ScheduleData = {
   hlId: string;
   loaded: boolean;
   loading: boolean;
-  nav: { bar: string; bp: number; sp: string; tp: number; wk: string };
+  nav: ScheduleNavLayout;
   ref: boolean;
   scTop: number;
   sel: string;
@@ -355,13 +357,19 @@ Page<ScheduleData, ScheduleCustom>({
     hlId: "",
     loaded: false,
     loading: true,
-    nav: {
-      bar: "min-height:32px;padding-left:14px;padding-right:104px;",
-      bp: 8,
-      sp: "height:112px;",
-      tp: 26,
-      wk: "padding-left:10px;padding-right:10px;",
-    },
+    nav: computeScheduleNavLayout(
+      {
+        capsuleHeight: 32,
+        capsuleRightInset: 104,
+        capsuleTop: 26,
+        navBottomPadding: 8,
+      },
+      {
+        safeAreaBottom: 0,
+        safeAreaLeft: 0,
+        safeAreaRight: 0,
+      },
+    ),
     ref: false,
     scTop: 0,
     sel: T0,
@@ -668,6 +676,10 @@ Page<ScheduleData, ScheduleCustom>({
     } finally {
       this.setData({ ref: false });
     }
+  },
+
+  onReady() {
+    this.syncNav();
   },
 
   onScroll(e) {
@@ -1142,17 +1154,8 @@ Page<ScheduleData, ScheduleCustom>({
       w !== undefined && h !== undefined
         ? getViewportMetrics({ windowHeight: h, windowWidth: w })
         : getViewportMetrics();
-    const l = Math.max(14, vp.safeAreaLeft + 14);
-    const r = Math.max(m.capsuleRightInset, vp.safeAreaRight + 14);
-    const ws = Math.max(10, vp.safeAreaLeft + 8, vp.safeAreaRight + 8);
     this.setData({
-      nav: {
-        bar: `min-height:${String(m.capsuleHeight)}px;padding-left:${String(l)}px;padding-right:${String(r)}px;`,
-        bp: m.navBottomPadding,
-        sp: `height:${String(104 + vp.safeAreaBottom)}px;`,
-        tp: m.capsuleTop,
-        wk: `padding-left:${String(ws)}px;padding-right:${String(ws)}px;`,
-      },
+      nav: computeScheduleNavLayout(m, vp),
     });
   },
 
