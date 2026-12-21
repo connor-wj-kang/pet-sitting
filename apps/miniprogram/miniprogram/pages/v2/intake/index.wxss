@@ -240,6 +240,7 @@ button.i-pb {
   justify-content: center;
   width: 100%;
   min-height: 48px;
+  margin: 0;
   padding: 0 18px;
   border-radius: 999px;
   background: var(--brand-warm-dark);

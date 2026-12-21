@@ -89,9 +89,9 @@
 <text class="grow s-fntt">{{item.visit.note}}</text>
 </view>
 <view class="row s-g8">
-<button class="s-bi grow {{busyV === item.visit.id ? 'btn-disabled' : ''}}" hover-class="s-bh" disabled="{{busyV === item.visit.id}}" data-id="{{item.visit.id}}" data-mode="advance" bindtap="onVisitStatus">{{item.isLive ? '完成打卡' : '开始上门'}}</button>
-<button class="s-bo s-auto" hover-class="s-bh" data-a="nav" data-id="{{item.visit.id}}" bindtap="onAct">导航</button>
-<view class="s-ico" hover-class="s-bh" data-a="report" data-id="{{item.visit.id}}" bindtap="onAct" aria-label="转发喂养报告"><image class="s-i18 s-lt" src="/assets/icons/v2-share.svg" mode="aspectFit" /><image class="s-i18 s-dk" src="/assets/icons/v2-share-dark.svg" mode="aspectFit" /></view>
+<view class="s-btn s-bi grow {{busyV === item.visit.id ? 'btn-disabled' : ''}}" hover-class="{{busyV === item.visit.id ? '' : 's-bh'}}" data-id="{{item.visit.id}}" data-mode="advance" bindtap="onVisitStatus" aria-role="button" aria-disabled="{{busyV === item.visit.id}}"><text class="s-bt s-bti">{{item.isLive ? '完成打卡' : '开始上门'}}</text></view>
+<view class="s-btn s-bo s-auto" hover-class="s-bh" data-a="nav" data-id="{{item.visit.id}}" bindtap="onAct" aria-role="button"><text class="s-bt s-bto">导航</text></view>
+<view class="s-ico" hover-class="s-bh" data-a="report" data-id="{{item.visit.id}}" bindtap="onAct" aria-role="button" aria-label="转发喂养报告"><image class="s-i18 s-lt" src="/assets/icons/v2-share.svg" mode="aspectFit" /><image class="s-i18 s-dk" src="/assets/icons/v2-share-dark.svg" mode="aspectFit" /></view>
 </view>
 </view>
 </view>
@@ -192,8 +192,8 @@
 <text class="s-bamt tabular">¥{{item.totalYuanText}}</text>
 </view>
 <view class="row s-g8">
-<button class="s-bo grow {{busyB === item.id ? 'btn-disabled' : ''}}" hover-class="s-bh" disabled="{{busyB === item.id}}" data-id="{{item.id}}" data-kind="{{item.kind}}" bindtap="onTogglePaid">{{item.paid ? '标为待收款' : '标记已收款'}}</button>
-<button class="s-bi s-auto" hover-class="s-bh" data-a="invoice" data-id="{{item.id}}" bindtap="onAct">发账单</button>
+<view class="s-btn s-bo grow {{busyB === item.id ? 'btn-disabled' : ''}}" hover-class="{{busyB === item.id ? '' : 's-bh'}}" data-id="{{item.id}}" data-kind="{{item.kind}}" bindtap="onTogglePaid" aria-role="button" aria-disabled="{{busyB === item.id}}"><text class="s-bt s-bto">{{item.paid ? '标为待收款' : '标记已收款'}}</text></view>
+<view class="s-btn s-bi s-auto" hover-class="s-bh" data-a="invoice" data-id="{{item.id}}" bindtap="onAct" aria-role="button"><text class="s-bt s-bti">发账单</text></view>
 </view>
 </view>
 </view>

@@ -991,6 +991,193 @@ const validateInputHeightsInWxml = (
   }
 };
 
+const collectWxssFileRules = (
+  resolvedRoot: string,
+  wxssPath: string,
+  visited: Set<string> = new Set(),
+): ParsedWxssRule[] => {
+  if (!fs.existsSync(wxssPath) || visited.has(wxssPath)) {
+    return [];
+  }
+
+  visited.add(wxssPath);
+  const source = readUtf8File(wxssPath);
+  const withoutComments = source.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules: ParsedWxssRule[] = [];
+
+  for (const match of withoutComments.matchAll(
+    /@import\s+["']([^"']+)["']\s*;/g,
+  )) {
+    const rawImport = match[1];
+
+    if (!rawImport) {
+      continue;
+    }
+
+    const importTarget = rawImport.startsWith("/")
+      ? path.resolve(resolvedRoot, rawImport.replace(/^\/+/, ""))
+      : path.resolve(path.dirname(wxssPath), rawImport);
+    assertInsideRoot(
+      resolvedRoot,
+      importTarget,
+      `${wxssPath}: @import "${rawImport}"`,
+    );
+    rules.push(...collectWxssFileRules(resolvedRoot, importTarget, visited));
+  }
+
+  for (const rule of parseWxss(source).rules) {
+    if (!rule.inMedia) {
+      rules.push(rule);
+    }
+  }
+
+  return rules;
+};
+
+const selectorMatchesV2ButtonOverride = (
+  selector: string,
+  staticClasses: ReadonlySet<string>,
+): boolean => {
+  const segments = selector.trim().split(/[\s>]+/);
+  const subject = segments.at(-1) ?? "";
+
+  if (!subject || subject.includes(":")) {
+    return false;
+  }
+
+  const hasButtonTag = /^button(?=[.#]|$)/.test(subject);
+  const subjectClasses: string[] = [];
+
+  for (const match of subject.matchAll(/\.([a-zA-Z_-][\w-]*)/g)) {
+    const className = match[1];
+
+    if (className) {
+      subjectClasses.push(className);
+    }
+  }
+
+  if (
+    subjectClasses.length === 0 ||
+    !subjectClasses.every((className) => staticClasses.has(className))
+  ) {
+    return false;
+  }
+
+  return hasButtonTag || subjectClasses.length >= 2;
+};
+
+const shouldIncludeAppWxss = (
+  resolvedRoot: string,
+  filePath: string,
+): boolean => {
+  const rel = path.relative(resolvedRoot, filePath).split(path.sep).join("/");
+
+  if (!rel.startsWith("components/")) {
+    return true;
+  }
+
+  const siblingJsonPath = filePath.replace(/\.wxml$/, ".json");
+
+  if (!fs.existsSync(siblingJsonPath)) {
+    return false;
+  }
+
+  const config = readJsonFile(siblingJsonPath);
+
+  return (
+    config.styleIsolation === "apply-shared" ||
+    config.styleIsolation === "shared"
+  );
+};
+
+const validateV2ButtonsInWxml = (
+  resolvedRoot: string,
+  filePath: string,
+  appWxssRules: ReadonlyArray<ParsedWxssRule>,
+): void => {
+  const withoutComments = readUtf8File(filePath).replace(
+    /<!--[\s\S]*?-->/g,
+    "",
+  );
+  const matches = [...withoutComments.matchAll(/<button\b([^<>]*?)\/?\s*>/g)];
+
+  if (matches.length === 0) {
+    return;
+  }
+
+  const siblingWxssPath = filePath.replace(/\.wxml$/, ".wxss");
+  const candidateRules = [
+    ...(shouldIncludeAppWxss(resolvedRoot, filePath) ? appWxssRules : []),
+    ...collectWxssFileRules(resolvedRoot, siblingWxssPath),
+  ];
+
+  for (const match of matches) {
+    const attrs = match[1] ?? "";
+
+    if (/\bsize\s*=\s*["']mini["']/.test(attrs)) {
+      continue;
+    }
+
+    const classMatch = /\bclass\s*=\s*["']([^"']*)["']/.exec(attrs);
+    const rawClassAttr = classMatch?.[1] ?? "";
+    const staticClasses = new Set(
+      rawClassAttr
+        .replace(/{{[\s\S]*?}}/g, " ")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean),
+    );
+    const effective = new Map<string, string>();
+
+    for (const rule of candidateRules) {
+      const matched = rule.selector
+        .split(",")
+        .some((rawSelector) =>
+          selectorMatchesV2ButtonOverride(rawSelector, staticClasses),
+        );
+
+      if (!matched) {
+        continue;
+      }
+
+      for (const [property, value] of parseDeclarations(rule.body)) {
+        effective.set(property, value);
+      }
+    }
+
+    const styleMatch = /\bstyle\s*=\s*["']([^"']*)["']/.exec(attrs);
+    const rawStyleAttr = styleMatch?.[1] ?? "";
+
+    if (rawStyleAttr) {
+      for (const [property, value] of parseDeclarations(
+        rawStyleAttr.replace(/{{[\s\S]*?}}/g, ""),
+      )) {
+        effective.set(property, value);
+      }
+    }
+
+    const label = rawClassAttr
+      ? `<button class="${rawClassAttr}">`
+      : "<button>";
+
+    if (!effective.has("width")) {
+      throw new Error(
+        `${filePath}: ${label} lacks a button-qualified width rule (e.g. button.<class>) to override WeChat style "v2" default button:not([size='mini']) { width: 184px }`,
+      );
+    }
+
+    const hasHorizontalMargin =
+      effective.has("margin") ||
+      (effective.has("margin-left") && effective.has("margin-right"));
+
+    if (!hasHorizontalMargin) {
+      throw new Error(
+        `${filePath}: ${label} lacks a button-qualified horizontal margin reset (e.g. margin: 0 on button.<class>) to override WeChat style "v2" default button:not([size='mini']) auto margins`,
+      );
+    }
+  }
+};
+
 const validateWxssSelector = (filePath: string, selector: string): void => {
   if (selector.includes("*")) {
     throw new Error(
@@ -1570,13 +1757,18 @@ export const validateMiniprogram = (
 
     return rel.startsWith("assets/") && file.toLowerCase().endsWith(".svg");
   });
-  const appWxssRules = extractWxssRules(
-    readUtf8File(path.join(resolvedRoot, "app.wxss")),
-  );
+  const appWxssPath = path.join(resolvedRoot, "app.wxss");
+  const appWxssRules = extractWxssRules(readUtf8File(appWxssPath));
+  const appWxssParsedRules = collectWxssFileRules(resolvedRoot, appWxssPath);
+  const isStyleV2 = app.style === "v2";
 
   for (const file of wxmlFiles) {
     validateWxmlFile(resolvedRoot, file, skylinePageWxmlPaths.has(file));
     validateInputHeightsInWxml(file, appWxssRules);
+
+    if (isStyleV2) {
+      validateV2ButtonsInWxml(resolvedRoot, file, appWxssParsedRules);
+    }
   }
 
   for (const file of wxssFiles) {

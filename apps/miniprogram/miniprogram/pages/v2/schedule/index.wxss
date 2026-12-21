@@ -495,7 +495,7 @@
   line-height: 19px;
 }
 .s-auto {
-  width: auto;
+  min-width: 64px;
   flex-shrink: 0;
 }
 .s-ico {
@@ -505,6 +505,9 @@
   border-radius: 50%;
   background: var(--bg-surface-elevated);
   flex-shrink: 0;
+  transition:
+    transform 0.12s var(--ease-out),
+    opacity 0.12s var(--ease-out);
 }
 .s-rw {
   gap: 6px;
@@ -699,32 +702,36 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
-button.s-bi,
-button.s-ba,
-button.s-bo {
+.s-btn {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
+  height: 44px;
   padding: 0 16px;
   border-radius: 999px;
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
   box-sizing: border-box;
+  transition:
+    transform 0.12s var(--ease-out),
+    opacity 0.12s var(--ease-out);
 }
-button.s-bi {
+.s-bi {
   background: var(--ink-primary);
-  color: var(--ink-on-inverse);
 }
-button.s-ba {
-  background: var(--brand-warm-dark);
-  color: var(--ink-on-accent);
-}
-button.s-bo {
+.s-bo {
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface-elevated);
+}
+.s-bt {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.s-bti {
+  color: var(--ink-on-inverse);
+}
+.s-bto {
   color: var(--ink-primary);
 }
 .s-bh {
@@ -756,8 +763,7 @@ button.s-bo {
   .s-dk {
     display: block;
   }
-  .s-rts,
-  button.s-ba {
+  .s-rts {
     background: #e68250;
     border-color: #e68250;
     color: #210e06;
