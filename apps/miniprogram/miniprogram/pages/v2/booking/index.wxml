@@ -1,0 +1,762 @@
+<view class="skyline-page v2-mp {{skyline.viewportClass}}">
+  <v2-modal-bar
+    ml="{{ml}}"
+    title="快速排单"
+    title-align="center"
+    left-close="{{true}}"
+    left-label="取消"
+    right-type="none"
+    bind:lefttap="onClose"
+  />
+  <scroll-view
+    class="skyline-scroll"
+    type="list"
+    scroll-y
+    enhanced
+    show-scrollbar="{{false}}"
+    associative-container="pop-gesture"
+  >
+    <view
+      class="v2-mp-body"
+      style="{{!loading && !err ? ml.scrollBodyStyle : ml.bodyStyle}}"
+    >
+      <block wx:if="{{loading}}">
+        <view class="v2-skel-card">
+          <view class="v2-skel-bar v2-skel-bar-lg" />
+          <view class="v2-skel-bar v2-skel-bar-md" />
+          <view class="v2-skel-bar v2-skel-bar-sm" />
+        </view>
+        <view class="v2-skel-card v2-group-gap">
+          <view class="v2-skel-bar v2-skel-bar-lg" />
+          <view class="v2-skel-bar v2-skel-bar-md" />
+        </view>
+      </block>
+
+      <v2-empty
+        wx:elif="{{err}}"
+        spacing="page"
+        icon="alert"
+        title="暂时无法加载排单数据"
+        description="{{err}}"
+        action-label="重新加载"
+        bind:action="onRetry"
+      />
+
+      <block wx:else>
+        <view class="v2-sec-hd v2-sec-first">
+          <text class="v2-sec-t">客户与宠物</text>
+          <view
+            wx:if="{{rc.length > 0 || qa || sq}}"
+            class="v2-sec-a"
+            hover-class="v2-tap-hv"
+            data-a="qa"
+            bindtap="onAct"
+            aria-role="button"
+          >
+            <text>{{qa ? '收起新建' : '+ 快速新建'}}</text>
+          </view>
+        </view>
+
+        <view wx:if="{{rc.length === 0 && !qa && !sq}}" class="v2-group">
+          <v2-empty
+            spacing="inline"
+            icon="paw"
+            title="暂无客户"
+            action-label="快速建档"
+            secondary-label="转发给客户填"
+            bind:action="onEmptyQa"
+            bind:secondary="onEmptyShare"
+          />
+        </view>
+
+        <view wx:elif="{{rc.length > 0 || sq || hc}}" class="v2-group">
+          <view wx:if="{{rc.length > 0}}" class="bk-rscr-wrap">
+            <scroll-view
+              class="bk-rscr"
+              type="list"
+              scroll-x
+              enable-flex
+              enhanced
+              show-scrollbar="{{false}}"
+            >
+              <view class="bk-rscr-in">
+                <view
+                  wx:for="{{rc}}"
+                  wx:key="id"
+                  class="bk-cp {{item.s ? 'bk-cp-on' : ''}}"
+                  hover-class="v2-btn-hv"
+                  data-a="c:{{item.id}}"
+                  bindtap="onAct"
+                  aria-role="button"
+                >
+                  <v2-avatar
+                    photo-url="{{item.pu}}"
+                    species="{{item.sp}}"
+                    size="sm"
+                  />
+                  <view class="bk-cp-tx">
+                    <text class="bk-cp-o" overflow="ellipsis" max-lines="{{1}}"
+                      >{{item.o}}</text
+                    >
+                    <text class="bk-cp-p" overflow="ellipsis" max-lines="{{1}}"
+                      >{{item.p}}</text
+                    >
+                  </view>
+                </view>
+              </view>
+            </scroll-view>
+          </view>
+
+          <view wx:if="{{rc.length > 0 || sq}}" class="bk-swrap">
+            <view class="v2-search bk-search">
+              <image
+                class="v2-ic-16 v2-il"
+                src="/assets/icons/v2-search-muted.svg"
+                mode="aspectFit"
+              />
+              <image
+                class="v2-ic-16 v2-id"
+                src="/assets/icons/v2-search-muted-dark.svg"
+                mode="aspectFit"
+              />
+              <input
+                class="v2-sinp"
+                confirm-type="search"
+                value="{{sq}}"
+                placeholder="搜索家长、宠物或小区"
+                placeholder-style="{{ph}}"
+                data-f="q"
+                bindinput="onInp"
+              />
+              <view
+                wx:if="{{sq}}"
+                class="v2-sclr-hit"
+                hover-class="v2-tap-hv"
+                data-a="clrq"
+                bindtap="onAct"
+                aria-role="button"
+                aria-label="清空搜索"
+              >
+                <view class="v2-sclr bk-sclr">
+                  <image
+                    class="v2-sclr-ic v2-il"
+                    src="/assets/icons/v2-close.svg"
+                    mode="aspectFit"
+                  />
+                  <image
+                    class="v2-sclr-ic v2-id"
+                    src="/assets/icons/v2-close-dark.svg"
+                    mode="aspectFit"
+                  />
+                </view>
+              </view>
+            </view>
+          </view>
+
+          <block wx:if="{{sq}}">
+            <block wx:for="{{dd}}" wx:key="id">
+              <view class="v2-sep" />
+              <view
+                class="v2-row"
+                hover-class="v2-row-hv"
+                data-a="c:{{item.id}}"
+                bindtap="onAct"
+                aria-role="button"
+              >
+                <text
+                  class="bk-dd-t v2-grow"
+                  overflow="ellipsis"
+                  max-lines="{{1}}"
+                  >{{item.o}} · {{item.p}}</text
+                >
+                <text
+                  class="bk-dd-c v2-shrink-0"
+                  overflow="ellipsis"
+                  max-lines="{{1}}"
+                  >{{item.c}}</text
+                >
+              </view>
+            </block>
+            <view class="v2-sep" />
+            <view
+              class="v2-row"
+              hover-class="v2-row-hv"
+              data-a="qaf"
+              bindtap="onAct"
+              aria-role="button"
+            >
+              <text class="bk-dd-add" overflow="ellipsis" max-lines="{{1}}"
+                >+ 快速新建「{{sq}}」</text
+              >
+            </view>
+          </block>
+
+          <block wx:if="{{hc}}">
+            <view class="v2-sep" />
+            <view class="bk-pets">
+              <view class="v2-flex-wrap v2-g-2">
+                <view
+                  wx:for="{{pc}}"
+                  wx:key="id"
+                  class="bk-pch {{item.c ? 'bk-pch-on' : ''}}"
+                  hover-class="v2-btn-hv"
+                  data-a="pet:{{item.id}}"
+                  bindtap="onAct"
+                  aria-role="button"
+                >
+                  <view class="bk-pb {{item.c ? 'bk-pb-on' : ''}}">
+                    <image
+                      wx:if="{{item.c}}"
+                      class="bk-chk v2-il"
+                      src="/assets/icons/v2-check-white.svg"
+                      mode="aspectFit"
+                    />
+                    <image
+                      wx:if="{{item.c}}"
+                      class="bk-chk v2-id"
+                      src="/assets/icons/v2-check-dark.svg"
+                      mode="aspectFit"
+                    />
+                  </view>
+                  <text class="bk-pch-n">{{item.n}}</text>
+                  <text class="bk-pch-sp">{{item.sp}}</text>
+                </view>
+              </view>
+              <view class="v2-flex-row v2-g-2">
+                <image
+                  class="v2-ic-14 v2-il v2-shrink-0"
+                  src="/assets/icons/v2-check-sage.svg"
+                  mode="aspectFit"
+                />
+                <image
+                  class="v2-ic-14 v2-id v2-shrink-0"
+                  src="/assets/icons/v2-check-sage-dark.svg"
+                  mode="aspectFit"
+                />
+                <text class="bk-hs v2-grow">已自动填充：{{hs}}</text>
+              </view>
+            </view>
+          </block>
+        </view>
+
+        <view
+          wx:if="{{qa}}"
+          class="v2-group {{rc.length > 0 || sq || hc ? 'v2-group-gap' : ''}}"
+        >
+          <view class="v2-row">
+            <text class="bk-qa-title">快速建档</text>
+            <view
+              class="v2-link v2-link-sm"
+              hover-class="v2-tap-hv"
+              data-a="qash"
+              bindtap="onAct"
+              aria-role="button"
+            >
+              <text>转发给客户填</text>
+            </view>
+          </view>
+          <view class="v2-sep" />
+          <view class="v2-field">
+            <text class="v2-flb">家长称呼</text>
+            <input
+              class="v2-inp"
+              value="{{qao}}"
+              placeholder="如：王女士"
+              placeholder-style="{{ph}}"
+              data-f="o"
+              bindinput="onInp"
+            />
+          </view>
+          <view class="v2-sep" />
+          <view class="v2-field">
+            <text class="v2-flb">微信 / 手机</text>
+            <input
+              class="v2-inp"
+              value="{{qap}}"
+              placeholder="手机号或微信号"
+              placeholder-style="{{ph}}"
+              data-f="p"
+              bindinput="onInp"
+            />
+          </view>
+          <view class="v2-sep" />
+          <view class="v2-field">
+            <text class="v2-flb">小区 / 门牌</text>
+            <input
+              class="v2-inp"
+              value="{{qaa}}"
+              placeholder="如：绿城桂花城 3栋502"
+              placeholder-style="{{ph}}"
+              data-f="a"
+              bindinput="onInp"
+            />
+          </view>
+          <view class="v2-sep" />
+          <view class="v2-field">
+            <text class="v2-flb">宠物名字</text>
+            <input
+              class="v2-inp"
+              value="{{qapt}}"
+              placeholder="如：汤圆"
+              placeholder-style="{{ph}}"
+              data-f="pt"
+              bindinput="onInp"
+            />
+          </view>
+          <view class="v2-sep" />
+          <view class="v2-row">
+            <text class="v2-rlb">宠物类型</text>
+            <view class="v2-seg bk-seg-sm">
+              <view
+                class="v2-seg-b {{qasp === 'cat' ? 'v2-seg-on' : ''}}"
+                data-a="qasp:cat"
+                bindtap="onAct"
+                aria-role="button"
+              >
+                <text>猫咪</text>
+              </view>
+              <view
+                class="v2-seg-b {{qasp === 'dog' ? 'v2-seg-on' : ''}}"
+                data-a="qasp:dog"
+                bindtap="onAct"
+                aria-role="button"
+              >
+                <text>狗狗</text>
+              </view>
+            </view>
+          </view>
+          <view class="v2-sep" />
+          <view class="bk-qa-foot">
+            <view
+              class="v2-cta-inv {{qas ? 'bk-busy' : ''}}"
+              hover-class="{{qas ? '' : 'v2-btn-hv'}}"
+              data-a="qasv"
+              bindtap="onAct"
+              aria-role="button"
+            >
+              <text>{{qas ? '保存中...' : '保存并选中客户'}}</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="v2-sec-hd">
+          <text class="v2-sec-t">服务项目</text>
+          <text class="v2-sec-meta">{{sh}}</text>
+        </view>
+        <view class="v2-group v2-group-pad">
+          <view class="v2-flex-wrap v2-g-2">
+            <view
+              wx:for="{{sc}}"
+              wx:key="n"
+              class="bk-sch {{item.s ? 'bk-sch-on' : ''}}"
+              hover-class="v2-btn-hv"
+              data-a="svc"
+              data-v="{{item.n}}"
+              bindtap="onAct"
+              aria-role="button"
+            >
+              <text class="bk-sch-n">{{item.s ? '✓ ' : ''}}{{item.n}}</text>
+              <text class="bk-sch-r v2-tabular">{{item.r}}</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="v2-sec-hd">
+          <text class="v2-sec-t">日期与频次</text>
+          <text class="bk-cnt v2-tabular">{{cnt}}</text>
+        </view>
+        <view class="v2-group v2-group-pad">
+          <view class="v2-seg">
+            <view
+              class="v2-seg-b {{fr === 'once' ? 'v2-seg-on' : ''}}"
+              data-a="fr:once"
+              bindtap="onAct"
+              aria-role="button"
+            >
+              <text>单次</text>
+            </view>
+            <view
+              class="v2-seg-b {{fr === 'multi' ? 'v2-seg-on' : ''}}"
+              data-a="fr:multi"
+              bindtap="onAct"
+              aria-role="button"
+            >
+              <text>多日行程</text>
+            </view>
+            <view
+              class="v2-seg-b {{fr === 'recurring' ? 'v2-seg-on' : ''}}"
+              data-a="fr:recurring"
+              bindtap="onAct"
+              aria-role="button"
+            >
+              <text>周期重复</text>
+            </view>
+          </view>
+
+          <view wx:if="{{fr !== 'recurring'}}" class="v2-flex-col v2-g-2">
+            <view class="v2-flex-between v2-g-2">
+              <text class="bk-cr v2-tabular">{{cr}}</text>
+              <view class="v2-flex-row v2-g-1">
+                <view
+                  class="bk-cnav-hit"
+                  hover-class="v2-circ-hv"
+                  data-a="sh:-14"
+                  bindtap="onAct"
+                  aria-role="button"
+                  aria-label="前两周"
+                >
+                  <view class="bk-cnav">
+                    <image
+                      class="v2-ic-14 v2-il"
+                      src="/assets/icons/v2-chevron-left.svg"
+                      mode="aspectFit"
+                    />
+                    <image
+                      class="v2-ic-14 v2-id"
+                      src="/assets/icons/v2-chevron-left-dark.svg"
+                      mode="aspectFit"
+                    />
+                  </view>
+                </view>
+                <view
+                  class="bk-cnav-hit"
+                  hover-class="v2-circ-hv"
+                  data-a="sh:14"
+                  bindtap="onAct"
+                  aria-role="button"
+                  aria-label="后两周"
+                >
+                  <view class="bk-cnav">
+                    <image
+                      class="v2-ic-14 v2-il"
+                      src="/assets/icons/v2-chevron-right.svg"
+                      mode="aspectFit"
+                    />
+                    <image
+                      class="v2-ic-14 v2-id"
+                      src="/assets/icons/v2-chevron-right-dark.svg"
+                      mode="aspectFit"
+                    />
+                  </view>
+                </view>
+              </view>
+            </view>
+
+            <view class="bk-cg">
+              <view wx:for="{{dh}}" wx:key="*this" class="bk-cc">
+                <text class="bk-dw">{{item}}</text>
+              </view>
+              <view wx:for="{{cc}}" wx:key="date" class="bk-cc">
+                <view
+                  class="bk-cd-hit"
+                  hover-class="v2-circ-hv"
+                  data-a="day:{{item.date}}"
+                  bindtap="onAct"
+                  aria-role="button"
+                >
+                  <view
+                    class="bk-cd {{item.isToday ? 'bk-cd-today' : ''}} {{item.isSelected ? 'bk-cd-on' : ''}}"
+                  >
+                    <text class="bk-cn v2-tabular">{{item.dayNumber}}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
+
+          <view wx:else class="v2-flex-col v2-g-3">
+            <view class="bk-cg">
+              <view wx:for="{{rdv}}" wx:key="d" class="bk-cc">
+                <view
+                  class="bk-cd-hit"
+                  hover-class="v2-circ-hv"
+                  data-a="dow:{{item.d}}"
+                  bindtap="onAct"
+                  aria-role="button"
+                >
+                  <view class="bk-cd bk-cd-well {{item.s ? 'bk-cd-on' : ''}}">
+                    <text class="bk-cdw">{{item.l}}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+            <view class="v2-flex-between v2-g-2">
+              <text class="v2-klb">持续周期</text>
+              <view class="v2-seg bk-seg-sm">
+                <view
+                  class="v2-seg-b {{rw === 2 ? 'v2-seg-on' : ''}}"
+                  data-a="wks:2"
+                  bindtap="onAct"
+                  aria-role="button"
+                >
+                  <text>2周</text>
+                </view>
+                <view
+                  class="v2-seg-b {{rw === 4 ? 'v2-seg-on' : ''}}"
+                  data-a="wks:4"
+                  bindtap="onAct"
+                  aria-role="button"
+                >
+                  <text>4周</text>
+                </view>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <view class="v2-sec-hd">
+          <text class="v2-sec-t">上门时段</text>
+          <picker
+            mode="time"
+            value="{{et || '09:00'}}"
+            data-f="e"
+            bindchange="onInp"
+          >
+            <view class="v2-pick-hit bk-hd-pick">
+              <view class="v2-pick-pill bk-time-pill" hover-class="v2-tap-hv">
+                <text>{{et ? '具体时间 ' + et : '指定具体时间'}}</text>
+              </view>
+            </view>
+          </picker>
+        </view>
+        <view class="v2-group v2-group-pad">
+          <view class="v2-flex-wrap v2-g-2">
+            <view
+              wx:for="{{wc}}"
+              wx:key="id"
+              class="bk-win {{item.s ? 'bk-win-on' : ''}}"
+              hover-class="v2-btn-hv"
+              data-a="win:{{item.id}}"
+              bindtap="onAct"
+              aria-role="button"
+            >
+              <view class="v2-flex-col">
+                <text class="bk-win-l">{{item.l}}</text>
+                <text class="bk-win-h v2-tabular">{{item.h}}</text>
+              </view>
+              <view class="bk-wm {{item.s ? 'bk-wm-on' : ''}}">
+                <image
+                  wx:if="{{item.s}}"
+                  class="bk-chk v2-il"
+                  src="/assets/icons/v2-check-white.svg"
+                  mode="aspectFit"
+                />
+                <image
+                  wx:if="{{item.s}}"
+                  class="bk-chk v2-id"
+                  src="/assets/icons/v2-check-dark.svg"
+                  mode="aspectFit"
+                />
+              </view>
+            </view>
+          </view>
+
+          <view wx:if="{{cfl}}" class="bk-cfl">
+            <image
+              class="v2-ic-16 v2-il v2-shrink-0 bk-cfl-ic"
+              src="/assets/icons/v2-alert.svg"
+              mode="aspectFit"
+            />
+            <image
+              class="v2-ic-16 v2-id v2-shrink-0 bk-cfl-ic"
+              src="/assets/icons/v2-alert-dark.svg"
+              mode="aspectFit"
+            />
+            <text class="bk-cft v2-grow">{{cfl}}</text>
+          </view>
+        </view>
+
+        <view class="v2-sec-hd">
+          <text class="v2-sec-t">更多细节</text>
+        </view>
+        <view class="v2-group">
+          <view
+            class="v2-row"
+            hover-class="v2-row-hv"
+            data-a="mo"
+            bindtap="onAct"
+            aria-role="button"
+          >
+            <text class="v2-rlb">价格、收款与备注</text>
+            <view class="v2-flex-row v2-g-2">
+              <text class="v2-sec-meta">{{ms}}</text>
+              <image
+                class="v2-chev {{mo ? 'v2-chev-open' : ''}} v2-il"
+                src="/assets/icons/v2-chevron-right.svg"
+                mode="aspectFit"
+              />
+              <image
+                class="v2-chev {{mo ? 'v2-chev-open' : ''}} v2-id"
+                src="/assets/icons/v2-chevron-right-dark.svg"
+                mode="aspectFit"
+              />
+            </view>
+          </view>
+
+          <block wx:if="{{mo}}">
+            <view class="v2-sep" />
+            <view class="v2-row">
+              <text class="v2-rlb">单次价格</text>
+              <view class="v2-flex-row v2-g-2">
+                <text class="v2-yen">¥</text>
+                <input
+                  class="v2-step-inp"
+                  type="digit"
+                  value="{{ry}}"
+                  placeholder-style="{{ph}}"
+                  data-f="r"
+                  bindinput="onInp"
+                />
+                <view class="v2-stepper">
+                  <view
+                    class="v2-st-btn"
+                    hover-class="v2-tap-hv"
+                    data-a="st:-10"
+                    bindtap="onAct"
+                    aria-role="button"
+                    aria-label="减少10元"
+                  >
+                    <text>−</text>
+                  </view>
+                  <view class="v2-st-div" />
+                  <view
+                    class="v2-st-btn"
+                    hover-class="v2-tap-hv"
+                    data-a="st:10"
+                    bindtap="onAct"
+                    aria-role="button"
+                    aria-label="增加10元"
+                  >
+                    <text>+</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+            <view class="bk-rate-pills">
+              <view
+                class="bk-adj-hit"
+                hover-class="v2-tap-hv"
+                data-a="hol"
+                bindtap="onAct"
+                aria-role="button"
+              >
+                <view class="bk-ap bk-ap-acc">
+                  <text>+20% 节假日</text>
+                </view>
+              </view>
+              <view
+                wx:if="{{ro}}"
+                class="bk-adj-hit"
+                hover-class="v2-tap-hv"
+                data-a="rst"
+                bindtap="onAct"
+                aria-role="button"
+              >
+                <view class="bk-ap">
+                  <text>恢复默认</text>
+                </view>
+              </view>
+            </view>
+
+            <view class="v2-sep" />
+            <view class="v2-row">
+              <text class="v2-rlb">收款状态</text>
+              <view class="v2-seg bk-seg-md">
+                <view
+                  class="v2-seg-b {{!pd ? 'v2-seg-on' : ''}}"
+                  data-a="pd:0"
+                  bindtap="onAct"
+                  aria-role="button"
+                >
+                  <text>待收款</text>
+                </view>
+                <view
+                  class="v2-seg-b {{pd ? 'v2-seg-on' : ''}}"
+                  data-a="pd:1"
+                  bindtap="onAct"
+                  aria-role="button"
+                >
+                  <text>已收款</text>
+                </view>
+              </view>
+            </view>
+
+            <view class="v2-sep" />
+            <view class="v2-row">
+              <text class="v2-rlb">具体时间</text>
+              <view class="v2-flex-row v2-g-2">
+                <view
+                  wx:if="{{et}}"
+                  class="v2-link v2-link-sm"
+                  hover-class="v2-tap-hv"
+                  data-a="clrx"
+                  bindtap="onAct"
+                  aria-role="button"
+                >
+                  <text>改回时段</text>
+                </view>
+                <picker
+                  mode="time"
+                  value="{{et || '09:00'}}"
+                  data-f="e"
+                  bindchange="onInp"
+                >
+                  <view class="v2-pick-hit">
+                    <view class="v2-pick-pill" hover-class="v2-tap-hv">
+                      <text>{{et || '按时段'}}</text>
+                    </view>
+                  </view>
+                </picker>
+              </view>
+            </view>
+
+            <view class="v2-sep" />
+            <view class="v2-field">
+              <text class="v2-flb">临时备注</text>
+              <textarea
+                class="v2-ta"
+                value="{{nt}}"
+                placeholder="如：早饭拌半片消炎药"
+                placeholder-style="{{ph}}"
+                maxlength="240"
+                data-f="n"
+                bindinput="onInp"
+              />
+            </view>
+          </block>
+        </view>
+      </block>
+    </view>
+  </scroll-view>
+
+  <view
+    wx:if="{{!loading && !err}}"
+    class="v2-mp-footer"
+    style="{{ml.footerStyle}}"
+  >
+    <view class="v2-mp-footer-in">
+      <button
+        class="v2-cta {{cd ? 'btn-disabled' : ''}}"
+        hover-class="{{cd ? '' : 'v2-btn-hv'}}"
+        disabled="{{cd}}"
+        bindtap="onSubmit"
+      >
+        {{cl}}
+      </button>
+    </view>
+  </view>
+
+  <v2-action-sheet
+    open="{{dis}}"
+    message="放弃当前未保存的排单草稿？"
+    confirm-text="放弃草稿"
+    danger="{{true}}"
+    bind:confirm="onDiscard"
+    bind:cancel="onDiscard"
+  />
+  <v2-toast
+    visible="{{tst.vis}}"
+    message="{{tst.msg}}"
+    bind:dismiss="onToastDismiss"
+  />
+</view>
