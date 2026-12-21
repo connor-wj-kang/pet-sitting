@@ -1,13 +1,41 @@
 @import "../v2-booking-sheet/index.wxss";
-.st {
-  align-items: center;
-  justify-content: center;
-  min-height: 150px;
-  gap: 12px;
+@keyframes v2SkPulse {
+  0% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0.45;
+  }
 }
-.ai {
-  width: 24px;
-  height: 24px;
+.skc {
+  gap: 12px;
+  padding: 16px;
+}
+.skl {
+  height: 12px;
+  border-radius: 999px;
+  background: var(--wl);
+  animation: v2SkPulse 1.4s ease-in-out infinite;
+}
+.skl-l {
+  width: 72%;
+  height: 18px;
+}
+.skl-m {
+  width: 90%;
+}
+.skl-s {
+  width: 42%;
+}
+.skl-xs {
+  width: 26%;
+}
+.skd {
+  height: 1px;
+  background: var(--bd);
 }
 .hl {
   font-size: 17px;

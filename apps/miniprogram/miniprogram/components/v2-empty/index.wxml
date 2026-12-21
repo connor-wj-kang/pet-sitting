@@ -1,0 +1,17 @@
+<view class="e e-{{spacing}}">
+<view wx:if="{{icon}}" class="e-ic e-ic-{{spacing}} {{icon === 'check' ? 'e-chk' : (icon === 'alert' ? 'e-al' : (icon === 'clock' ? '' : 'e-mu'))}}" aria-hidden="true">
+<block wx:if="{{icon === 'calendar'}}"><image class="e-svg e-lt" src="/assets/icons/v2-calendar.svg" mode="aspectFit" /><image class="e-svg e-dk" src="/assets/icons/v2-calendar-dark.svg" mode="aspectFit" /></block>
+<block wx:elif="{{icon === 'paw'}}"><image class="e-svg e-lt" src="/assets/icons/v2-paw.svg" mode="aspectFit" /><image class="e-svg e-dk" src="/assets/icons/v2-paw-dark.svg" mode="aspectFit" /></block>
+<block wx:elif="{{icon === 'search'}}"><image class="e-svg e-lt" src="/assets/icons/v2-search-muted.svg" mode="aspectFit" /><image class="e-svg e-dk" src="/assets/icons/v2-search-muted-dark.svg" mode="aspectFit" /></block>
+<block wx:elif="{{icon === 'card'}}"><image class="e-svg e-lt" src="/assets/icons/v2-card.svg" mode="aspectFit" /><image class="e-svg e-dk" src="/assets/icons/v2-card-dark.svg" mode="aspectFit" /></block>
+<block wx:elif="{{icon === 'check'}}"><image class="e-svg e-lt" src="/assets/icons/v2-check-sage.svg" mode="aspectFit" /><image class="e-svg e-dk" src="/assets/icons/v2-check-sage-dark.svg" mode="aspectFit" /></block>
+<block wx:elif="{{icon === 'clock'}}"><image class="e-svg e-lt" src="/assets/icons/v2-empty-clock.svg" mode="aspectFit" /><image class="e-svg e-dk" src="/assets/icons/v2-empty-clock-dark.svg" mode="aspectFit" /></block>
+<block wx:elif="{{icon === 'alert'}}"><image class="e-svg e-lt" src="/assets/icons/v2-alert.svg" mode="aspectFit" /><image class="e-svg e-dk" src="/assets/icons/v2-alert-dark.svg" mode="aspectFit" /></block>
+</view>
+<text wx:if="{{title}}" class="e-t e-t-{{spacing}}">{{title}}</text>
+<text wx:if="{{description}}" class="e-d e-d-{{spacing}}">{{description}}</text>
+<view wx:if="{{actionLabel || secondaryLabel}}" class="e-acts e-acts-{{spacing}}">
+<view wx:if="{{actionLabel}}" class="e-btn" hover-class="e-pr" bindtap="onActionTap" aria-role="button"><text class="e-bt">{{actionLabel}}</text></view>
+<view wx:if="{{secondaryLabel}}" class="e-sec" hover-class="e-dm" bindtap="onSecondaryTap" aria-role="button"><text class="e-st">{{secondaryLabel}}</text></view>
+</view>
+</view>

@@ -29,8 +29,7 @@
 .i-hero,
 .i-card,
 .i-pet,
-.i-err,
-.i-st {
+.i-err {
   border: 1px solid var(--border-subtle);
   box-sizing: border-box;
 }
@@ -43,7 +42,6 @@
 .i-av,
 .i-sb,
 .i-vis,
-.i-stc,
 .i-pbtn,
 .i-pclr {
   display: flex;
@@ -123,10 +121,6 @@
 .i-i14 {
   width: 14px;
   height: 14px;
-}
-.i-i24 {
-  width: 24px;
-  height: 24px;
 }
 .i-lkt {
   font-size: 13px;
@@ -265,26 +259,6 @@ button.i-pb.btn-disabled {
 }
 .i-dim {
   opacity: 0.65;
-}
-.i-st {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 36px 20px;
-  border-radius: 22px;
-  background: var(--bg-well);
-  text-align: center;
-}
-.i-stok {
-  background: var(--brand-sage-soft);
-  border-color: var(--border-sage);
-}
-.i-stc {
-  width: 52px;
-  height: 52px;
-  margin-bottom: 12px;
-  border-radius: 50%;
-  background: var(--bg-surface-elevated);
 }
 .i-dk {
   display: none;

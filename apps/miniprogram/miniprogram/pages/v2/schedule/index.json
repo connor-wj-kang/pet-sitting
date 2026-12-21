@@ -6,6 +6,7 @@
     "v2-client-edit-sheet": "/components/v2-client-edit-sheet/index",
     "v2-client-profile-sheet": "/components/v2-client-profile-sheet/index",
     "v2-dock": "/components/v2-dock/index",
+    "v2-empty": "/components/v2-empty/index",
     "v2-rates-sheet": "/components/v2-rates-sheet/index",
     "v2-search-sheet": "/components/v2-search-sheet/index",
     "v2-share-sheet": "/components/v2-share-sheet/index",

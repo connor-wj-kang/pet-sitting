@@ -29,34 +29,28 @@
 .v-g12 {
   gap: 12px;
 }
-.v-card,
-.v-st {
+.v-card {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border-subtle);
-  border-radius: 22px;
-  box-sizing: border-box;
-}
-.v-card {
   gap: 14px;
   padding: 18px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 22px;
   background: var(--bg-surface-elevated);
+  box-sizing: border-box;
 }
-.v-av,
-.v-stc {
+.v-av {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  box-sizing: border-box;
-}
-.v-av {
   width: 40px;
   height: 40px;
+  border-radius: 50%;
   background: var(--brand-warm-soft);
   overflow: hidden;
   flex-shrink: 0;
+  box-sizing: border-box;
 }
 .v-avimg {
   width: 40px;
@@ -179,25 +173,6 @@ button.v-btn {
   opacity: 0.86;
   transform: scale(0.98);
 }
-.v-st {
-  align-items: center;
-  padding: 36px 20px;
-  background: var(--bg-well);
-  text-align: center;
-}
-.v-stc {
-  width: 52px;
-  height: 52px;
-  margin-bottom: 12px;
-  background: var(--bg-surface-elevated);
-}
-.v-i24 {
-  width: 24px;
-  height: 24px;
-}
-.v-dk {
-  display: none;
-}
 @media (prefers-color-scheme: dark) {
   .vp {
     --bg-canvas: #171311;
@@ -208,11 +183,5 @@ button.v-btn {
     --ink-tertiary: #b6a79b;
     --brand-warm-dark: #f09567;
     --brand-sage: #6bb28d;
-  }
-  .v-lt {
-    display: none;
-  }
-  .v-dk {
-    display: block;
   }
 }
