@@ -10,7 +10,6 @@ Component({
     },
   },
   properties: {
-    embedded: { type: Boolean, value: false },
     leftClose: { type: Boolean, value: true },
     leftLabel: { type: String, value: "关闭" },
     leftText: { type: String, value: "" },
@@ -27,12 +26,10 @@ Component({
     rightDisabled: { type: Boolean, value: false },
     rightLabel: { type: String, value: "保存" },
     rightLoading: { type: Boolean, value: false },
-    rightPill: { type: Boolean, value: false },
     rightText: { type: String, value: "" },
     rightTone: { type: String, value: "accent" },
-    rightType: { type: String, value: "" },
+    rightType: { type: String, value: "none" },
     title: { type: String, value: "" },
     titleAlign: { type: String, value: "center" },
-    wide: { type: Boolean, value: false },
   },
 });

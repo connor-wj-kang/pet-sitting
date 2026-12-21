@@ -1,9 +1,0 @@
-{
-  "component": true,
-  "styleIsolation": "isolated",
-  "usingComponents": {
-    "v2-action-sheet": "/components/v2-action-sheet/index",
-    "v2-avatar": "/components/v2-avatar/index",
-    "v2-sheet": "/components/v2-sheet/index"
-  }
-}

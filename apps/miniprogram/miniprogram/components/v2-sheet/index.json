@@ -1,7 +1,0 @@
-{
-  "component": true,
-  "styleIsolation": "isolated",
-  "usingComponents": {
-    "v2-modal-bar": "/components/v2-modal-bar/index"
-  }
-}

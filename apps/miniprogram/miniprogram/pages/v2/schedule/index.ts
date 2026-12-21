@@ -27,8 +27,6 @@ import {
   createSkylineShellDefaults,
 } from "../../../utils/skyline.js";
 import {
-  createIntakeInvite,
-  createVisitReport,
   fetchScheduleBootstrap,
   restoreScheduleClient,
   undoVisitBatch,
@@ -82,15 +80,11 @@ type Rt = {
   loading: boolean;
   scAt: number;
   scTop: number;
-  shPay: null | { imageUrl: string; path: string; title: string };
-  shReq: number;
-  shRetry: (() => void) | null;
   sky: null | SkylineShellBinding;
   storeVer: number;
   tAct: null | ToastAct;
   tT: null | ReturnType<typeof setTimeout>;
   unsub: Array<() => void>;
-  vid: string;
   wkIdx: WkSlot;
   wkRef: boolean;
   wkT: null | ReturnType<typeof setTimeout>;
@@ -100,16 +94,12 @@ type ScheduleData = {
   avErr: boolean;
   bFilt: BillingFilter;
   bill: MonthlyBillingSummary;
-  bkCid: string;
-  bkDate: string;
   bMon: string;
   busyB: string;
   busyV: string;
   cl: CRow[];
   clients: SitterClient[];
   cQ: string;
-  curT: null | SitterTrip;
-  curV: null | SitterVisit;
   dockMin: boolean;
   dows: WkH[];
   err: string;
@@ -129,8 +119,6 @@ type ScheduleData = {
   scTop: number;
   sel: string;
   services: SitterServiceRate[];
-  sh: ShareView;
-  sht: SheetId;
   sitter: null | SitterSummary;
   skyline: SkylineShellState;
   tab: ScheduleTab;
@@ -150,22 +138,6 @@ type SchedulePage = {
   data: ScheduleData;
   setData: (p: Partial<ScheduleData>, cb?: () => void) => void;
 };
-
-type ShareView = {
-  checklistLines: string[];
-  ctaLabel: string;
-  description: string;
-  error: string;
-  headline: string;
-  kicker: string;
-  loading: boolean;
-  photoUrls: string[];
-  previewPath: string;
-  rows: Array<{ accent?: boolean; label: string; value: string }>;
-  title: string;
-};
-
-type SheetId = "" | "booking" | "rates" | "search" | "share" | "visitDetail";
 
 type Tap<D extends Record<string, unknown>> = WechatMiniprogram.TouchEvent<
   Record<string, never>,
@@ -194,7 +166,7 @@ type ViewPatch = Partial<
     | "visits"
     | "wkStart"
   >
-> & { now?: number; skipStore?: boolean; vid?: string; wkT?: boolean };
+> & { now?: number; skipStore?: boolean; wkT?: boolean };
 
 const T0 = getTodayIso();
 const W0 = startOfWeek(T0);
@@ -226,15 +198,11 @@ const getRt = (inst: object): Rt => {
     loading: false,
     scAt: 0,
     scTop: 0,
-    shPay: null,
-    shReq: 0,
-    shRetry: null,
     sky: null,
     storeVer: 0,
     tAct: null,
     tT: null,
     unsub: [],
-    vid: "",
     wkIdx: WK0,
     wkRef: false,
     wkT: null,
@@ -243,24 +211,6 @@ const getRt = (inst: object): Rt => {
 
   return next;
 };
-
-const mkSh = (
-  title = "转发到微信",
-  patch: Partial<ShareView> = {},
-): ShareView => ({
-  checklistLines: [],
-  ctaLabel: "转发到微信",
-  description: "",
-  error: "",
-  headline: "",
-  kicker: "",
-  loading: false,
-  photoUrls: [],
-  previewPath: "",
-  rows: [],
-  title,
-  ...patch,
-});
 
 const upsert = <T extends { id: string }>(
   list: readonly T[],
@@ -278,14 +228,6 @@ const upsert = <T extends { id: string }>(
       ? [item, ...list]
       : [...list, item]
     : list.map((x, idx) => (idx === i ? item : x));
-};
-
-const closeSh = (p: SchedulePage) => {
-  const rt = getRt(p);
-  rt.shReq += 1;
-  rt.shPay = null;
-  rt.shRetry = null;
-  p.setData({ sht: "" });
 };
 
 const clearTst = (p: SchedulePage) => {
@@ -350,21 +292,92 @@ const loadBoot = async (p: SchedulePage, silent = false) => {
   }
 };
 
-const pushStore = (p: SchedulePage, services?: SitterServiceRate[]) => {
+const pushStore = (p: SchedulePage) => {
   const rt = getRt(p);
   rt.storeVer = syncScheduleSnapshot({
     clients: p.data.clients,
     loaded: p.data.loaded,
     loadedAt: rt.loadedAt,
-    services: services ?? p.data.services,
+    services: p.data.services,
     sitter: p.data.sitter,
     trips: p.data.trips,
     visits: p.data.visits,
   }).version;
 };
 
-const openBk = (p: SchedulePage, date: string, clientId = "") => {
-  p.setData({ bkCid: clientId, bkDate: date || p.data.sel, sht: "booking" });
+const openModal = (p: SchedulePage, url: string) => {
+  pushStore(p);
+  navigateToModalPage(url);
+};
+
+const openBookingModal = (p: SchedulePage, date: string, clientId = "") => {
+  const qs: string[] = [];
+  const d = date || p.data.sel;
+
+  if (d) {
+    qs.push(`date=${encodeURIComponent(d)}`);
+  }
+
+  if (clientId) {
+    qs.push(`clientId=${encodeURIComponent(clientId)}`);
+  }
+
+  openModal(
+    p,
+    qs.length > 0
+      ? `/pages/v2/booking/index?${qs.join("&")}`
+      : "/pages/v2/booking/index",
+  );
+};
+
+const openClientModal = (p: SchedulePage, id?: string) => {
+  openModal(
+    p,
+    id
+      ? `/pages/v2/client-profile/index?id=${encodeURIComponent(id)}`
+      : "/pages/v2/client-edit/index",
+  );
+};
+
+const openShareModal = (
+  p: SchedulePage,
+  kind: "intake" | "invoice" | "report",
+  id = "",
+  billKind = "",
+) => {
+  if (kind === "intake") {
+    openModal(p, "/pages/v2/share/index?kind=intake");
+    return;
+  }
+
+  if (!id) {
+    return;
+  }
+
+  if (kind === "report") {
+    openModal(
+      p,
+      `/pages/v2/share/index?kind=report&id=${encodeURIComponent(id)}`,
+    );
+    return;
+  }
+
+  const it = p.data.bill.items.find(
+    (x) => x.id === id && (!billKind || x.kind === billKind),
+  );
+
+  if (it && !it.invoiceShareCode) {
+    toast(p, "该账单暂不可转发");
+    return;
+  }
+
+  const bk =
+    it?.kind ?? (billKind === "trip" || billKind === "visit" ? billKind : "");
+  const suffix = bk ? `&billKind=${encodeURIComponent(bk)}` : "";
+  openModal(
+    p,
+    `/pages/v2/share/index?kind=invoice&id=${encodeURIComponent(id)}${suffix}`,
+  );
 };
 
 const syncNav = (p: SchedulePage, w?: number, h?: number) => {
@@ -418,11 +431,6 @@ const toast = (p: SchedulePage, msg: string, act: null | ToastAct = null) => {
 
 const syncV = (p: SchedulePage, pt: ViewPatch = {}) => {
   const rt = getRt(p);
-
-  if (pt.vid !== undefined) {
-    rt.vid = pt.vid;
-  }
-
   const d = p.data;
   const bFilt = pt.bFilt ?? d.bFilt;
   const bMon = pt.bMon ?? d.bMon;
@@ -479,7 +487,6 @@ const syncV = (p: SchedulePage, pt: ViewPatch = {}) => {
     today,
     pt.now ?? getNowMinutes(),
   );
-  const curV = rt.vid ? (visits.find((v) => v.id === rt.vid) ?? null) : null;
   const body = {
     bFilt,
     bill: buildMonthlyBilling(visits, trips, bMon, bFilt),
@@ -490,10 +497,6 @@ const syncV = (p: SchedulePage, pt: ViewPatch = {}) => {
     })),
     clients,
     cQ,
-    curT: curV?.tripId
-      ? (trips.find((t) => t.id === curV.tripId) ?? null)
-      : null,
-    curV,
     dows: mkDows(wkStart, today),
     hd: {
       back: sel !== today || wkStart !== startOfWeek(today),
@@ -532,162 +535,16 @@ const syncV = (p: SchedulePage, pt: ViewPatch = {}) => {
   }
 };
 
-const openSh = (
-  p: SchedulePage,
-  kind: "intake" | "invoice" | "report",
-  id = "",
-) => {
-  const rt = getRt(p);
-  const req = rt.shReq + 1;
-  rt.shReq = req;
-  rt.shPay = null;
-
-  if (kind === "invoice") {
-    const it = p.data.bill.items.find((x) => x.id === id);
-
-    if (!it?.invoiceShareCode) {
-      toast(p, "该账单暂不可转发");
-      return;
-    }
-
-    const path = `/pages/v2/invoice/index?code=${encodeURIComponent(it.invoiceShareCode)}`;
-    rt.shRetry = null;
-    rt.shPay = {
-      imageUrl: "",
-      path,
-      title: `${it.owner} · ${it.pet} 的上门服务账单 ¥${it.totalYuanText}`,
-    };
-    p.setData({
-      sh: mkSh(it.kind === "trip" ? "转发行程账单" : "转发上门账单", {
-        ctaLabel: `转发账单卡片给 ${it.owner}`,
-        headline: `${it.owner} · ${it.pet}（${it.dateSpan}）`,
-        kicker: "账单明细 · 微信小程序",
-        previewPath: path,
-        rows: [
-          {
-            label: "服务项目",
-            value: `${it.service} × ${String(it.totalCount)}次`,
-          },
-          { accent: true, label: "合计金额", value: `¥${it.totalYuanText}` },
-          { label: "当前状态", value: it.paid ? "已收款" : "待微信转账" },
-        ],
-      }),
-      sht: "share",
-    });
-    return;
-  }
-
-  const title = kind === "intake" ? "转发建档卡片" : "转发喂养报告";
-  const setSh = (sv: Partial<ShareView>) => p.setData({ sh: mkSh(title, sv) });
-  rt.shRetry = () => openSh(p, kind, id);
-  p.setData({ sh: mkSh(title, { loading: true }), sht: "share" });
-
-  if (kind === "intake") {
-    void createIntakeInvite()
-      .then((inv) => {
-        if (rt.shReq !== req || p.data.sht !== "share") {
-          return;
-        }
-
-        const path = `/pages/v2/intake/index?code=${encodeURIComponent(inv.code)}`;
-        rt.shPay = {
-          imageUrl: "",
-          path,
-          title: `${inv.sitterName || p.data.sitter?.name || "宠托师"} 邀请你填写宠物档案`,
-        };
-        setSh({
-          ctaLabel: "转发建档卡片给家长",
-          description:
-            "转发给微信聊天中的家长，约 30 秒完成填写，提交后自动同步至客户档案（7 天内有效，仅限提交一次）。",
-          headline: "请填写毛孩子与门禁信息",
-          kicker: "宠托师日程 · 微信小程序卡片",
-          previewPath: path,
-        });
-      })
-      .catch((err: unknown) => {
-        if (rt.shReq === req && p.data.sht === "share") {
-          setSh({ error: getErrorMessage(err, "生成建档链接失败，请重试") });
-        }
-      });
-    return;
-  }
-
-  const v = p.data.visits.find((x) => x.id === id);
-
-  if (!v) {
-    closeSh(p);
-    return;
-  }
-
-  void createVisitReport(id)
-    .then((rep) => {
-      if (rt.shReq !== req || p.data.sht !== "share") {
-        return;
-      }
-
-      const path = `/pages/report/index?code=${encodeURIComponent(rep.shareCode)}`;
-      syncV(p, {
-        visits: p.data.visits.map((x) =>
-          x.id === id ? { ...x, reportShareCode: rep.shareCode } : x,
-        ),
-      });
-      const pics =
-        v.photoUrls.length > 0
-          ? v.photoUrls.slice(0, 3)
-          : v.photoUrl
-            ? [v.photoUrl]
-            : [];
-      const done = v.checklist.filter((c) => c.done).length;
-      rt.shPay = {
-        imageUrl: pics[0] ?? "",
-        path,
-        title: `${v.pet} 的上门喂养报告 · ${formatCnDate(v.date)}`,
-      };
-      setSh({
-        checklistLines: v.checklist.map(
-          (c) => `${c.done ? "✓" : "○"} ${c.text}`,
-        ),
-        ctaLabel: `发送给 ${v.owner} 的微信聊天`,
-        description: v.note || "",
-        headline:
-          v.checklist.length > 0
-            ? `${v.pet} 状态良好（已完成 ${String(done)}/${String(v.checklist.length)} 项）`
-            : `${v.pet} 今日上门照护反馈`,
-        kicker: `今日上门反馈 · ${formatCnDate(v.date)} ${v.start}`,
-        photoUrls: pics,
-        previewPath: path,
-      });
-    })
-    .catch((err: unknown) => {
-      if (rt.shReq === req && p.data.sht === "share") {
-        setSh({ error: getErrorMessage(err, "生成喂养报告失败，请重试") });
-      }
-    });
-};
-
-const openClientModal = (p: SchedulePage, id?: string) => {
-  pushStore(p);
-  navigateToModalPage(
-    id
-      ? `/pages/v2/client-profile/index?id=${encodeURIComponent(id)}`
-      : "/pages/v2/client-edit/index",
-  );
-};
-
 const initData: ScheduleData = {
   avErr: false,
   bFilt: "all",
   bill: buildMonthlyBilling([], [], M0, "all"),
-  bkCid: "",
-  bkDate: T0,
   bMon: M0,
   busyB: "",
   busyV: "",
   cl: [],
   clients: [],
   cQ: "",
-  curT: null,
-  curV: null,
   dockMin: false,
   dows: mkDows(W0, T0),
   err: "",
@@ -719,8 +576,6 @@ const initData: ScheduleData = {
   scTop: 0,
   sel: T0,
   services: [],
-  sh: mkSh(),
-  sht: "",
   sitter: null,
   skyline: createSkylineShellDefaults(),
   tab: "today",
@@ -747,6 +602,7 @@ Page({
       date?: string;
       f?: string;
       id?: string;
+      kind?: string;
     }>,
   ) {
     const ds = e.currentTarget.dataset;
@@ -773,7 +629,7 @@ Page({
       syncV(this, { bMon: shiftMonth(this.data.bMon, Number(ds.d)) });
     } else if (a === "day" && ds.date) {
       if (ds.date === this.data.sel && Number(ds.count ?? 0) === 0) {
-        openBk(this, ds.date);
+        openBookingModal(this, ds.date);
       } else {
         syncV(this, { now: getNowMinutes(), sel: ds.date });
       }
@@ -787,21 +643,23 @@ Page({
       syncV(this, { cQ: "" });
     } else if (a === "retry") {
       void loadBoot(this);
-    } else if (a === "shRetry") {
-      getRt(this).shRetry?.();
     } else if (a === "book") {
-      openBk(this, this.data.sel);
+      openBookingModal(this, this.data.sel);
     } else if (a === "newC") {
       openClientModal(this);
-    } else if (a === "rates" || a === "search") {
-      this.setData({ sht: a });
+    } else if (a === "rates") {
+      openModal(this, "/pages/v2/rates/index");
+    } else if (a === "search") {
+      openModal(this, "/pages/v2/search/index");
     } else if (a === "visit" && ds.id) {
-      syncV(this, { vid: ds.id });
-      this.setData({ sht: "visitDetail" });
+      openModal(
+        this,
+        `/pages/v2/visit-detail/index?id=${encodeURIComponent(ds.id)}`,
+      );
     } else if (a === "client" && ds.id) {
       openClientModal(this, ds.id);
     } else if (a === "intake" || a === "invoice" || a === "report") {
-      openSh(this, a, ds.id ?? "");
+      openShareModal(this, a, ds.id ?? "", ds.kind ?? "");
     } else if (a === "nav" && ds.id) {
       const v = this.data.visits.find((x) => x.id === ds.id);
 
@@ -837,54 +695,15 @@ Page({
     }
   },
 
-  onBooked(
-    e: Evt<{
-      batchId?: string;
-      dates?: string[];
-      trip?: null | SitterTrip;
-      visits?: SitterVisit[];
-    }>,
-  ) {
-    const list = e.detail.visits ?? [];
-    const batchId = e.detail.batchId ?? "";
-    const visits = list.reduce((acc, v) => upsert(acc, v), this.data.visits);
-    const d0 = e.detail.dates?.[0] ?? list[0]?.date ?? this.data.sel;
-    const v0 = list[0];
-    this.setData({ dockMin: false, sht: "", tab: "today" });
-    syncV(this, {
-      bMon: getMonthKey(d0) || this.data.bMon,
-      clients: v0
-        ? this.data.clients.map((c) =>
-            c.id === v0.clientId ? { ...c, lastService: v0.service } : c,
-          )
-        : this.data.clients,
-      sel: d0,
-      trips: upsert(this.data.trips, e.detail.trip, true),
-      visits,
-      wkStart: startOfWeek(d0),
-    });
-    toast(
-      this,
-      list.length > 1
-        ? `已添加 ${String(list.length)} 次上门至 ${formatCnDate(d0)}`
-        : `已添加至 ${formatCnDate(d0)}`,
-      batchId ? { batchId, label: "撤销", type: "undo-batch" } : null,
-    );
-  },
-
   onClientSearch(e: WechatMiniprogram.Input) {
     syncV(this, { cQ: e.detail.value, skipStore: true });
-  },
-
-  onCloseSheet() {
-    closeSh(this);
   },
 
   onDockAdd() {
     if (this.data.tab === "clients") {
       openClientModal(this);
     } else {
-      openBk(this, this.data.sel);
+      openBookingModal(this, this.data.sel);
     }
   },
 
@@ -945,16 +764,6 @@ Page({
   },
 
   onShareAppMessage() {
-    const p = getRt(this).shPay;
-
-    if (this.data.sht === "share" && p) {
-      return {
-        ...(p.imageUrl ? { imageUrl: p.imageUrl } : {}),
-        path: p.path,
-        title: p.title,
-      };
-    }
-
     return {
       path: "/pages/v2/schedule/index",
       title: "宠托师日程 · 专业上门喂宠排单助手",
@@ -970,18 +779,10 @@ Page({
 
     if (snap.loaded && snap.version !== rt.storeVer) {
       rt.storeVer = snap.version;
-
-      if (!this.data.loaded) {
-        this.setData({
-          err: "",
-          loaded: true,
-          loading: false,
-          services: snap.services,
-        });
-      }
-
-      const validVid =
-        rt.vid && snap.visits.some((v) => v.id === rt.vid) ? rt.vid : "";
+      this.setData({
+        ...(this.data.loaded ? {} : { err: "", loaded: true, loading: false }),
+        services: snap.services,
+      });
       syncV(this, {
         clients: snap.clients,
         now: getNowMinutes(),
@@ -989,7 +790,6 @@ Page({
         skipStore: true,
         today: getTodayIso(),
         trips: snap.trips,
-        vid: validVid,
         visits: snap.visits,
       });
     } else if (this.data.loaded) {
@@ -1001,13 +801,24 @@ Page({
     }
 
     for (const it of consumeScheduleIntents()) {
-      if (it.type === "book-client") {
-        openBk(this, this.data.sel, it.clientId);
-      } else if (it.type === "open-visit") {
-        syncV(this, { skipStore: true, vid: it.visitId });
-        this.setData({ sht: "visitDetail" });
-      } else if (it.type === "share-intake") {
-        openSh(this, "intake");
+      if (it.type === "booking-created") {
+        const d0 = it.targetDate || this.data.sel;
+        this.setData({ dockMin: false, tab: "today" });
+        syncV(this, {
+          bMon: getMonthKey(d0) || this.data.bMon,
+          sel: d0,
+          skipStore: true,
+          wkStart: startOfWeek(d0),
+        });
+        toast(
+          this,
+          it.count > 1
+            ? `已添加 ${String(it.count)} 次上门至 ${formatCnDate(d0)}`
+            : `已添加至 ${formatCnDate(d0)}`,
+          it.batchId
+            ? { batchId: it.batchId, label: "撤销", type: "undo-batch" }
+            : null,
+        );
       } else if (it.type === "client-deleted") {
         if (it.hasSurvivingTrip) {
           void loadBoot(this, true);
@@ -1040,6 +851,8 @@ Page({
         } else if (it.updatedVisitIds.length > 0) {
           void loadBoot(this, true);
         }
+      } else {
+        toast(this, it.message);
       }
     }
 
@@ -1051,39 +864,6 @@ Page({
   onSitterErr() {
     if (!this.data.avErr) {
       this.setData({ avErr: true });
-    }
-  },
-
-  onSub(
-    e: Evt<{
-      client?: SitterClient;
-      message?: string;
-      path?: string;
-      services?: SitterServiceRate[];
-      visitId?: string;
-    }>,
-  ) {
-    const d = e.detail;
-
-    if (e.type === "toast" && d.message) {
-      toast(this, d.message);
-    } else if (e.type === "clientcreated" && d.client) {
-      syncV(this, { clients: upsert(this.data.clients, d.client, true) });
-    } else if (e.type === "openvisit" && d.visitId) {
-      syncV(this, { skipStore: true, vid: d.visitId });
-      this.setData({ sht: "visitDetail" });
-    } else if (e.type === "sharereport" && d.visitId) {
-      openSh(this, "report", d.visitId);
-    } else if (e.type === "shareintake") {
-      openSh(this, "intake");
-    } else if (e.type === "openpreview" && d.path) {
-      tapFeedback();
-      closeSh(this);
-      void wx.navigateTo({ url: d.path });
-    } else if (e.type === "servicessaved" && Array.isArray(d.services)) {
-      this.setData({ services: d.services, sht: "" });
-      pushStore(this, d.services);
-      toast(this, "已更新标准价目表");
     }
   },
 
@@ -1111,7 +891,7 @@ Page({
     tapFeedback();
 
     if (act.type === "book-client") {
-      openBk(this, this.data.sel, act.clientId);
+      openBookingModal(this, this.data.sel, act.clientId);
       return;
     }
 
@@ -1193,7 +973,6 @@ Page({
       return;
     }
 
-    rt.shReq += 1;
     rt.sky?.();
 
     for (const fn of rt.unsub) {
@@ -1210,28 +989,6 @@ Page({
 
     clrWkT(rt);
     rts.delete(this);
-  },
-
-  onVisitDeleted(
-    e: Evt<{
-      deletedVisitId?: string;
-      toastMessage?: string;
-      trip?: null | SitterTrip;
-    }>,
-  ) {
-    const id = e.detail.deletedVisitId ?? "";
-    const rm = this.data.visits.find((v) => v.id === id);
-    this.setData({ sht: "" });
-    syncV(this, {
-      trips: e.detail.trip
-        ? upsert(this.data.trips, e.detail.trip, true)
-        : rm?.tripId
-          ? this.data.trips.filter((t) => t.id !== rm.tripId)
-          : this.data.trips,
-      vid: getRt(this).vid === id ? "" : undefined,
-      visits: this.data.visits.filter((v) => v.id !== id),
-    });
-    toast(this, e.detail.toastMessage ?? "已删除此次上门");
   },
 
   async onVisitStatus(e: Tap<{ id?: string; mode?: string }>) {
@@ -1274,26 +1031,6 @@ Page({
     }
   },
 
-  onVisitUpdated(
-    e: Evt<{
-      toastMessage?: string;
-      trip?: null | SitterTrip;
-      visit?: SitterVisit;
-    }>,
-  ) {
-    if (!e.detail.visit) {
-      return;
-    }
-
-    syncV(this, {
-      trips: upsert(this.data.trips, e.detail.trip, true),
-      visits: upsert(this.data.visits, e.detail.visit),
-    });
-
-    if (e.detail.toastMessage) {
-      toast(this, e.detail.toastMessage);
-    }
-  },
   onWkChg(e: WechatMiniprogram.SwiperChange) {
     if (e.detail.source !== "touch") {
       return;

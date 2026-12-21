@@ -18,7 +18,6 @@ import {
   buildModalNavigateOption,
   computeModalHeaderLayout,
   consumePendingModalToast,
-  consumePendingProfileToast,
   consumeScheduleIntents,
   createModalPageData,
   ensureScheduleLoaded,
@@ -514,7 +513,7 @@ describe("miniprogram utils/v2/modal-route", () => {
       "c2",
       "c1",
     ]);
-    expect(consumePendingProfileToast()).toBe("");
+    expect(consumePendingModalToast()).toBe("");
     expect(consumeScheduleIntents()).toEqual([
       { client: c2, isEdit: false, type: "client-saved", updatedVisitIds: [] },
     ]);
@@ -527,7 +526,7 @@ describe("miniprogram utils/v2/modal-route", () => {
       updatedVisitIds: ["v1"],
     });
     expect(getClientById("c1")?.owner).toBe("林薇（改）");
-    expect(consumePendingProfileToast()).toBe("已保存 林薇（改）");
+    expect(consumePendingModalToast()).toBe("已保存 林薇（改）");
     expect(consumePendingModalToast()).toBe("");
     expect(consumeScheduleIntents()).toEqual([
       {
@@ -564,10 +563,22 @@ describe("miniprogram utils/v2/modal-route", () => {
       },
     ]);
 
-    queueScheduleIntent({ clientId: "c2", type: "book-client" });
-    queueScheduleIntent({ type: "open-visit", visitId: "v2" });
-    queueScheduleIntent({ type: "share-intake" });
-    expect(consumeScheduleIntents()).toHaveLength(3);
+    queueScheduleIntent({
+      batchId: "b_q",
+      count: 2,
+      targetDate: "2030-06-22",
+      type: "booking-created",
+    });
+    queueScheduleIntent({ message: "操作成功", type: "toast" });
+    expect(consumeScheduleIntents()).toEqual([
+      {
+        batchId: "b_q",
+        count: 2,
+        targetDate: "2030-06-22",
+        type: "booking-created",
+      },
+      { message: "操作成功", type: "toast" },
+    ]);
     expect(consumeScheduleIntents()).toEqual([]);
 
     unsubscribe();

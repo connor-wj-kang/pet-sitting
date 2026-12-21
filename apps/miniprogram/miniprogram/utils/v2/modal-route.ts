@@ -56,16 +56,13 @@ export type V2ScheduleIntent =
       type: "client-saved";
       updatedVisitIds: string[];
     }
-  | { clientId: string; type: "book-client" }
   | {
       deletedClientId: string;
       hasSurvivingTrip: boolean;
       owner: string;
       type: "client-deleted";
     }
-  | { message: string; type: "toast" }
-  | { type: "open-visit"; visitId: string }
-  | { type: "share-intake" };
+  | { message: string; type: "toast" };
 
 export type V2ScheduleSnapshot = {
   clients: SitterClient[];
@@ -398,9 +395,6 @@ export const consumePendingModalToast = (): string => {
 
   return out;
 };
-
-export const consumePendingProfileToast = (): string =>
-  consumePendingModalToast();
 
 export const applyClientSaved = (p: {
   client: SitterClient;
