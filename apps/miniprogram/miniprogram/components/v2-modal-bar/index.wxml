@@ -1,0 +1,16 @@
+<view class="s {{!embedded && !ml.showGrabber ? 'fl' : ''}}" style="{{embedded ? '' : ml.shellTopStyle}}">
+<view wx:if="{{!embedded && ml.showGrabber}}" class="gw" style="{{ml.grabberStyle}}"><view class="g" /></view>
+<view class="ro {{embedded && wide ? 'ew' : ''}}" style="{{embedded ? '' : ml.headerRowStyle}}">
+<view class="r {{!embedded && ml.isWide ? 'rw' : ''}}">
+<view class="sd sl">
+<view wx:if="{{leftClose}}" class="ch" hover-class="hv" bindtap="onL" aria-role="button" aria-label="关闭"><view class="cc"><image class="ci il" src="/assets/icons/v2-close.svg" mode="aspectFit" /><image class="ci id" src="/assets/icons/v2-close-dark.svg" mode="aspectFit" /></view></view>
+<view wx:elif="{{leftText}}" class="tb" hover-class="hv" bindtap="onL" aria-role="button"><text class="tl">{{leftText}}</text></view>
+</view>
+<view class="tw"><text class="tt" overflow="ellipsis" max-lines="{{1}}">{{title}}</text></view>
+<view class="sd sr">
+<view wx:if="{{rightText && rightPill}}" class="ph" hover-class="{{rightDisabled ? '' : 'pv'}}" bindtap="onR" aria-role="button" aria-disabled="{{rightDisabled}}"><view class="p {{rightDisabled ? 'pd' : ''}}"><text class="pl {{rightDisabled ? 'pld' : ''}}">{{rightText}}</text></view></view>
+<view wx:elif="{{rightText}}" class="tb tbr {{rightDisabled ? 'td' : ''}}" hover-class="{{rightDisabled ? '' : 'hv'}}" bindtap="onR" aria-role="button"><text class="tl ts">{{rightText}}</text></view>
+</view>
+</view>
+</view>
+</view>

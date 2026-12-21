@@ -4,62 +4,21 @@ import {
   subscribeWindowResize,
 } from "../../utils/wx-compat.js";
 
-type ToastRuntimeState = {
-  unsubscribeMenuButton: (() => void) | null;
-  unsubscribeResize: (() => void) | null;
-};
-
-const runtimeStates = new WeakMap<object, ToastRuntimeState>();
-
-const getRuntimeState = (instance: object): ToastRuntimeState => {
-  const existing = runtimeStates.get(instance);
-
-  if (existing) {
-    return existing;
-  }
-
-  const created: ToastRuntimeState = {
-    unsubscribeMenuButton: null,
-    unsubscribeResize: null,
-  };
-  runtimeStates.set(instance, created);
-
-  return created;
-};
-
-const computeTopPx = (overrideWindowWidth?: number): number => {
-  const metrics = getNavBarMetrics(20, overrideWindowWidth);
-
-  return metrics.totalHeight + 8;
-};
+const offs = new WeakMap<object, Array<() => void>>();
 
 Component({
-  data: {
-    topStyle: "top: 72px;",
-  },
+  data: { topStyle: "top:72px;" },
   lifetimes: {
     attached() {
-      const state = getRuntimeState(this);
-      this.syncTopInset();
-      state.unsubscribeResize = subscribeWindowResize((metrics) => {
-        this.syncTopInset(metrics.windowWidth);
-      });
-      state.unsubscribeMenuButton = subscribeMenuButtonChange(() => {
-        this.syncTopInset();
-      });
+      this.sync();
+      offs.set(this, [
+        subscribeWindowResize((m) => this.sync(m.windowWidth)),
+        subscribeMenuButtonChange(() => this.sync()),
+      ]);
     },
     detached() {
-      const state = runtimeStates.get(this);
-
-      if (!state) {
-        return;
-      }
-
-      state.unsubscribeResize?.();
-      state.unsubscribeResize = null;
-      state.unsubscribeMenuButton?.();
-      state.unsubscribeMenuButton = null;
-      runtimeStates.delete(this);
+      offs.get(this)?.forEach((fn) => fn());
+      offs.delete(this);
     },
   },
   methods: {
@@ -69,20 +28,20 @@ Component({
     onDismissTap() {
       this.triggerEvent("dismiss");
     },
-    syncTopInset(overrideWindowWidth?: number) {
-      const nextStyle = `top: ${String(computeTopPx(overrideWindowWidth))}px;`;
+    sync(w?: number) {
+      const topStyle = `top:${String(getNavBarMetrics(20, w).totalHeight + 8)}px;`;
 
-      if (nextStyle !== this.data.topStyle) {
-        this.setData({ topStyle: nextStyle });
+      if (topStyle !== this.data.topStyle) {
+        this.setData({ topStyle });
       }
     },
   },
   pageLifetimes: {
-    resize(size) {
-      this.syncTopInset(size.size.windowWidth);
+    resize(s) {
+      this.sync(s.size.windowWidth);
     },
     show() {
-      this.syncTopInset();
+      this.sync();
     },
   },
   properties: {

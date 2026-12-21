@@ -1,5 +1,10 @@
-<v2-sheet open="{{open}}" title="{{ie ? '编辑客户' : '新建客户'}}" detent="large" left-text="取消" right-text="{{sv ? '保存中' : '完成'}}" right-pill="{{true}}" right-disabled="{{!ok || sv || up}}" bind:lefttap="onClose" bind:close="onClose" bind:righttap="onSave">
-<view class="s">
+<view class="skyline-page v2-mp {{skyline.viewportClass}}">
+<v2-modal-bar ml="{{ml}}" title="{{ie ? '编辑客户' : '新建客户'}}" left-text="取消" right-text="{{sv ? '保存中' : '完成'}}" right-pill="{{true}}" right-disabled="{{!ok || sv || up || loading || notFound}}" bind:lefttap="onClose" bind:righttap="onSave" />
+<scroll-view class="skyline-scroll" type="list" scroll-y enhanced show-scrollbar="{{false}}" associative-container="pop-gesture">
+<view class="v2-mp-body" style="{{ml.bodyStyle}}">
+<view wx:if="{{loading}}" class="skeleton-card"><view class="skeleton-line skeleton-line-lg" /><view class="skeleton-line skeleton-line-md" /></view>
+<v2-empty wx:elif="{{err || notFound}}" spacing="page" icon="{{err ? 'alert' : 'paw'}}" title="{{err ? '暂时无法加载客户资料' : '未找到该客户资料'}}" description="{{err || '该客户可能已被删除，请返回查看最新客户列表。'}}" action-label="{{err ? '重新加载' : '返回'}}" bind:action="{{err ? 'onRetry' : 'onClose'}}" />
+<view wx:else class="s">
 <view wx:if="{{!ie}}" class="intk r" hover-class="hv" data-a="sh" bindtap="onAct"><image class="aic il" src="/assets/icons/v2-share-accent.svg" mode="aspectFit" /><image class="aic id" src="/assets/icons/v2-share-accent-dark.svg" mode="aspectFit" /><text class="t1">转发给客户填</text><text class="sub tr col">家长填完自动同步档案</text></view>
 <view class="card"><view class="r g12"><v2-avatar photo-url="{{pu}}" species="{{sp}}" size="lg" /><view class="col c g2"><text class="t1">宠物头像（选填）</text><text class="sub">列表与日程时间轴展示</text></view><view class="r g6"><view class="out" hover-class="hv" data-a="ph" bindtap="onAct"><text class="t1">{{up ? '上传中' : (pu ? '更换' : '上传')}}</text></view><view wx:if="{{pu}}" class="lnk" hover-class="hv" data-a="rmph" bindtap="onAct"><text class="dng">移除</text></view></view></view></view>
 <view class="card">
@@ -30,5 +35,8 @@
 </view>
 <view wx:if="{{ie}}" class="del" hover-class="hv" data-a="del" bindtap="onAct"><text class="dt">删除此客户</text></view>
 </view>
-</v2-sheet>
+</view>
+</scroll-view>
 <v2-action-sheet open="{{cm !== ''}}" message="{{cmsg}}" confirm-text="{{ct}}" danger="{{true}}" bind:confirm="onC" bind:cancel="onC" />
+<v2-toast visible="{{tst.vis}}" message="{{tst.msg}}" bind:dismiss="onToastDismiss" />
+</view>

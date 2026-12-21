@@ -6,85 +6,42 @@ import {
   subscribeWindowResize,
 } from "../../utils/wx-compat.js";
 
-type ActionSheetLayoutState = {
-  isWide: boolean;
-  scrimPaddingStyle: string;
-};
-
-type ActionSheetRuntimeState = {
-  unsubscribeResize: (() => void) | null;
-};
-
-const runtimeStates = new WeakMap<object, ActionSheetRuntimeState>();
-
-const getRuntimeState = (instance: object): ActionSheetRuntimeState => {
-  const existing = runtimeStates.get(instance);
-
-  if (existing) {
-    return existing;
-  }
-
-  const created: ActionSheetRuntimeState = {
-    unsubscribeResize: null,
-  };
-  runtimeStates.set(instance, created);
-
-  return created;
-};
-
-const computeActionSheetLayout = (
-  metrics: ViewportMetrics,
-): ActionSheetLayoutState => {
-  const isWide = buildViewportClass(metrics).split(" ").includes("vp-md");
-  const left = Math.max(12, metrics.safeAreaLeft);
-  const right = Math.max(12, metrics.safeAreaRight);
-  const bottom = Math.max(20, metrics.safeAreaBottom + 12);
-
-  return {
-    isWide,
-    scrimPaddingStyle: `padding-left: ${String(left)}px; padding-right: ${String(right)}px; padding-bottom: ${String(bottom)}px;`,
-  };
-};
+const off = new WeakMap<object, () => void>();
+const lay = (m: ViewportMetrics) => ({
+  isWide: buildViewportClass(m).split(" ").includes("vp-md"),
+  scrimPaddingStyle: `padding-left:${String(Math.max(12, m.safeAreaLeft))}px;padding-right:${String(Math.max(12, m.safeAreaRight))}px;padding-bottom:${String(Math.max(20, m.safeAreaBottom + 12))}px;`,
+});
 
 Component({
   data: {
     isWide: false,
     scrimPaddingStyle:
-      "padding-left: 12px; padding-right: 12px; padding-bottom: 24px;",
+      "padding-left:12px;padding-right:12px;padding-bottom:24px;",
   },
   lifetimes: {
     attached() {
-      const state = getRuntimeState(this);
-      this.syncLayout();
-      state.unsubscribeResize = subscribeWindowResize((metrics) => {
-        this.applyLayout(computeActionSheetLayout(metrics));
-      });
+      this.sync();
+      off.set(
+        this,
+        subscribeWindowResize((m) => this.apply(lay(m))),
+      );
     },
     detached() {
-      const state = runtimeStates.get(this);
-
-      if (!state) {
-        return;
-      }
-
-      state.unsubscribeResize?.();
-      state.unsubscribeResize = null;
-      runtimeStates.delete(this);
+      off.get(this)?.();
+      off.delete(this);
     },
   },
   methods: {
-    applyLayout(next: ActionSheetLayoutState) {
+    apply(nx: ReturnType<typeof lay>) {
       if (
-        this.data.isWide === next.isWide &&
-        this.data.scrimPaddingStyle === next.scrimPaddingStyle
+        this.data.isWide !== nx.isWide ||
+        this.data.scrimPaddingStyle !== nx.scrimPaddingStyle
       ) {
-        return;
+        this.setData(nx);
       }
-
-      this.setData(next);
     },
     noop() {
-      // WHY: Prevents taps inside action sheet cards from bubbling to the backdrop cancel handler.
+      // WHY: Prevents taps inside action sheet cards from bubbling to the backdrop.
     },
     onCancelTap() {
       this.triggerEvent("cancel");
@@ -92,23 +49,22 @@ Component({
     onConfirmTap() {
       this.triggerEvent("confirm");
     },
-    syncLayout(overrideWindowWidth?: number, overrideWindowHeight?: number) {
-      const metrics =
-        overrideWindowWidth !== undefined && overrideWindowHeight !== undefined
-          ? getViewportMetrics({
-              windowHeight: overrideWindowHeight,
-              windowWidth: overrideWindowWidth,
-            })
-          : getViewportMetrics();
-      this.applyLayout(computeActionSheetLayout(metrics));
+    sync(w?: number, h?: number) {
+      this.apply(
+        lay(
+          w !== undefined && h !== undefined
+            ? getViewportMetrics({ windowHeight: h, windowWidth: w })
+            : getViewportMetrics(),
+        ),
+      );
     },
   },
   pageLifetimes: {
-    resize(size) {
-      this.syncLayout(size.size.windowWidth, size.size.windowHeight);
+    resize(s) {
+      this.sync(s.size.windowWidth, s.size.windowHeight);
     },
     show() {
-      this.syncLayout();
+      this.sync();
     },
   },
   properties: {

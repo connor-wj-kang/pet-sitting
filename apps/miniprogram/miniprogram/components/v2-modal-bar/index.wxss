@@ -1,0 +1,188 @@
+.s {
+  position: relative;
+  z-index: 20;
+  flex-shrink: 0;
+  background: #faf6f0;
+}
+.fl {
+  border-bottom: 1px solid rgba(92, 80, 72, 0.1);
+}
+.s,
+.gw,
+.ro,
+.r {
+  width: 100%;
+  box-sizing: border-box;
+}
+.gw,
+.r,
+.sd,
+.tw,
+.ch,
+.cc,
+.tb,
+.ph,
+.p {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  box-sizing: border-box;
+}
+.gw {
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 10px;
+}
+.g {
+  width: 36px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(92, 80, 72, 0.2);
+}
+.ro {
+  padding: 4px 16px 10px;
+}
+.ew {
+  padding-top: 16px;
+}
+.r {
+  justify-content: space-between;
+  gap: 6px;
+}
+.rw {
+  max-width: 600px;
+  margin: 0 auto;
+}
+.sd {
+  width: 84px;
+  flex-shrink: 0;
+}
+.sl,
+.ch,
+.tb {
+  justify-content: flex-start;
+}
+.sr,
+.tbr,
+.ph {
+  justify-content: flex-end;
+}
+.tw,
+.cc,
+.p {
+  justify-content: center;
+}
+.tw {
+  flex: 1;
+  min-width: 0;
+}
+.tt {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: -0.3px;
+  color: #2e2622;
+  text-align: center;
+}
+.ch {
+  width: 44px;
+  height: 44px;
+}
+.cc {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(92, 80, 72, 0.08);
+}
+.ci {
+  width: 14px;
+  height: 14px;
+}
+.id {
+  display: none;
+}
+.tb {
+  min-width: 44px;
+  min-height: 44px;
+}
+.tl {
+  font-size: 15px;
+  font-weight: 500;
+  color: #a84f27;
+}
+.ts {
+  font-weight: 600;
+}
+.td {
+  opacity: 0.4;
+}
+.ph {
+  min-width: 56px;
+  min-height: 44px;
+  padding: 4px 0;
+}
+.p {
+  min-width: 56px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: #a84f27;
+}
+.pd {
+  background: rgba(92, 80, 72, 0.15);
+}
+.pl {
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 600;
+  color: #fffdf9;
+  white-space: nowrap;
+}
+.pld {
+  color: #786b62;
+}
+.hv {
+  opacity: 0.65;
+}
+.pv {
+  opacity: 0.88;
+  transform: scale(0.97);
+}
+@media (prefers-color-scheme: dark) {
+  .s {
+    background: #1c1714;
+  }
+  .fl {
+    border-color: rgba(245, 239, 230, 0.1);
+  }
+  .g {
+    background: rgba(245, 239, 230, 0.22);
+  }
+  .tt {
+    color: #f5efe6;
+  }
+  .cc {
+    background: rgba(245, 239, 230, 0.1);
+  }
+  .il {
+    display: none;
+  }
+  .id {
+    display: block;
+  }
+  .tl {
+    color: #f09567;
+  }
+  .p {
+    background: #e68250;
+  }
+  .pd {
+    background: rgba(245, 239, 230, 0.16);
+  }
+  .pl {
+    color: #210e06;
+  }
+  .pld {
+    color: #b6a79b;
+  }
+}

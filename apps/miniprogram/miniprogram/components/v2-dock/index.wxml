@@ -1,184 +1,48 @@
-<view
-  class="v2-dock-shell {{minimized ? 'v2-dock-minimized' : ''}}"
-  style="{{dockPaddingStyle}}"
->
-  <view class="v2-dock-scrim" />
-  <view
-    class="v2-dock-row {{isWide ? 'v2-dock-row-wide' : ''}} {{minimized ? 'v2-dock-row-mini' : ''}}"
-  >
-    <view class="v2-tab-capsule" aria-role="tablist" aria-label="主导航">
-      <view class="v2-tab-track">
-        <view
-          class="v2-tab-indicator {{activeTab === 'clients' ? 'v2-tab-indicator-clients' : (activeTab === 'billing' ? 'v2-tab-indicator-billing' : 'v2-tab-indicator-today')}}"
-        />
-
-        <view
-          class="v2-tab-btn"
-          hover-class="v2-dock-tap-hover"
-          hover-start-time="{{10}}"
-          hover-stay-time="{{70}}"
-          data-tab="today"
-          bindtap="onTabTap"
-          aria-role="tab"
-          aria-selected="{{activeTab === 'today'}}"
-          aria-label="今日"
-        >
-          <view
-            class="v2-tab-icon-slot {{activeTab === 'today' ? 'v2-tab-icon-slot-active' : ''}}"
-          >
-            <image
-              class="v2-tab-icon v2-icon-light {{activeTab === 'today' ? 'v2-icon-hidden' : 'v2-icon-visible'}}"
-              src="/assets/icons/v2-calendar.svg"
-              mode="aspectFit"
-            />
-            <image
-              class="v2-tab-icon v2-icon-light {{activeTab === 'today' ? 'v2-icon-visible' : 'v2-icon-hidden'}}"
-              src="/assets/icons/v2-calendar-active.svg"
-              mode="aspectFit"
-            />
-            <image
-              class="v2-tab-icon v2-icon-dark {{activeTab === 'today' ? 'v2-icon-hidden' : 'v2-icon-visible'}}"
-              src="/assets/icons/v2-calendar-dark.svg"
-              mode="aspectFit"
-            />
-            <image
-              class="v2-tab-icon v2-icon-dark {{activeTab === 'today' ? 'v2-icon-visible' : 'v2-icon-hidden'}}"
-              src="/assets/icons/v2-calendar-active-dark.svg"
-              mode="aspectFit"
-            />
-          </view>
-          <text
-            class="v2-tab-label {{activeTab === 'today' ? 'v2-tab-label-active' : ''}}"
-          >今日</text>
-        </view>
-
-        <view
-          class="v2-tab-btn"
-          hover-class="v2-dock-tap-hover"
-          hover-start-time="{{10}}"
-          hover-stay-time="{{70}}"
-          data-tab="clients"
-          bindtap="onTabTap"
-          aria-role="tab"
-          aria-selected="{{activeTab === 'clients'}}"
-          aria-label="客户"
-        >
-          <view
-            class="v2-tab-icon-slot {{activeTab === 'clients' ? 'v2-tab-icon-slot-active' : ''}}"
-          >
-            <image
-              class="v2-tab-icon v2-icon-light {{activeTab === 'clients' ? 'v2-icon-hidden' : 'v2-icon-visible'}}"
-              src="/assets/icons/v2-paw.svg"
-              mode="aspectFit"
-            />
-            <image
-              class="v2-tab-icon v2-icon-light {{activeTab === 'clients' ? 'v2-icon-visible' : 'v2-icon-hidden'}}"
-              src="/assets/icons/v2-paw-active.svg"
-              mode="aspectFit"
-            />
-            <image
-              class="v2-tab-icon v2-icon-dark {{activeTab === 'clients' ? 'v2-icon-hidden' : 'v2-icon-visible'}}"
-              src="/assets/icons/v2-paw-dark.svg"
-              mode="aspectFit"
-            />
-            <image
-              class="v2-tab-icon v2-icon-dark {{activeTab === 'clients' ? 'v2-icon-visible' : 'v2-icon-hidden'}}"
-              src="/assets/icons/v2-paw-active-dark.svg"
-              mode="aspectFit"
-            />
-          </view>
-          <text
-            class="v2-tab-label {{activeTab === 'clients' ? 'v2-tab-label-active' : ''}}"
-          >客户</text>
-        </view>
-
-        <view
-          class="v2-tab-btn"
-          hover-class="v2-dock-tap-hover"
-          hover-start-time="{{10}}"
-          hover-stay-time="{{70}}"
-          data-tab="billing"
-          bindtap="onTabTap"
-          aria-role="tab"
-          aria-selected="{{activeTab === 'billing'}}"
-          aria-label="账单"
-        >
-          <view
-            class="v2-tab-icon-slot {{activeTab === 'billing' ? 'v2-tab-icon-slot-active' : ''}}"
-          >
-            <image
-              class="v2-tab-icon v2-icon-light {{activeTab === 'billing' ? 'v2-icon-hidden' : 'v2-icon-visible'}}"
-              src="/assets/icons/v2-card.svg"
-              mode="aspectFit"
-            />
-            <image
-              class="v2-tab-icon v2-icon-light {{activeTab === 'billing' ? 'v2-icon-visible' : 'v2-icon-hidden'}}"
-              src="/assets/icons/v2-card-active.svg"
-              mode="aspectFit"
-            />
-            <image
-              class="v2-tab-icon v2-icon-dark {{activeTab === 'billing' ? 'v2-icon-hidden' : 'v2-icon-visible'}}"
-              src="/assets/icons/v2-card-dark.svg"
-              mode="aspectFit"
-            />
-            <image
-              class="v2-tab-icon v2-icon-dark {{activeTab === 'billing' ? 'v2-icon-visible' : 'v2-icon-hidden'}}"
-              src="/assets/icons/v2-card-active-dark.svg"
-              mode="aspectFit"
-            />
-          </view>
-          <text
-            class="v2-tab-label {{activeTab === 'billing' ? 'v2-tab-label-active' : ''}}"
-          >账单</text>
-          <view wx:if="{{badgeText}}" class="v2-tab-badge">
-            <text class="v2-tab-badge-text">{{badgeText}}</text>
-          </view>
-        </view>
-      </view>
-    </view>
-
-    <view class="v2-dock-actions">
-      <view
-        class="v2-dock-circle v2-dock-circle-glass"
-        hover-class="v2-dock-circle-hover"
-        hover-start-time="{{10}}"
-        hover-stay-time="{{70}}"
-        bindtap="onSearchTap"
-        aria-role="button"
-        aria-label="搜索日程"
-      >
-        <image
-          class="v2-action-icon v2-icon-light"
-          src="/assets/icons/v2-search.svg"
-          mode="aspectFit"
-        />
-        <image
-          class="v2-action-icon v2-icon-dark"
-          src="/assets/icons/v2-search-dark.svg"
-          mode="aspectFit"
-        />
-      </view>
-
-      <view
-        class="v2-dock-circle v2-dock-circle-primary"
-        hover-class="v2-dock-circle-hover"
-        hover-start-time="{{10}}"
-        hover-stay-time="{{70}}"
-        bindtap="onAddTap"
-        aria-role="button"
-        aria-label="{{activeTab === 'clients' ? '新建客户' : '快速排单'}}"
-      >
-        <image
-          class="v2-plus-icon v2-icon-light"
-          src="/assets/icons/v2-plus.svg"
-          mode="aspectFit"
-        />
-        <image
-          class="v2-plus-icon v2-icon-dark"
-          src="/assets/icons/v2-plus-dark.svg"
-          mode="aspectFit"
-        />
-      </view>
-    </view>
-  </view>
+<view class="v2-dock-shell {{minimized ? 'v2-dock-minimized' : ''}}" style="{{dockPaddingStyle}}">
+<view class="v2-dock-scrim" />
+<view class="v2-dock-row {{isWide ? 'v2-dock-row-wide' : ''}} {{minimized ? 'v2-dock-row-mini' : ''}}">
+<view class="v2-tab-capsule" aria-role="tablist" aria-label="主导航">
+<view class="v2-tab-track">
+<view class="v2-tab-indicator {{activeTab === 'clients' ? 'v2-tab-indicator-clients' : (activeTab === 'billing' ? 'v2-tab-indicator-billing' : 'v2-tab-indicator-today')}}" />
+<view class="v2-tab-btn" hover-class="v2-dock-tap-hover" hover-start-time="{{10}}" hover-stay-time="{{70}}" data-tab="today" bindtap="onTabTap" aria-role="tab" aria-selected="{{activeTab === 'today'}}" aria-label="今日">
+<view class="v2-tab-icon-slot {{activeTab === 'today' ? 'v2-tab-icon-slot-active' : ''}}">
+<image class="v2-tab-icon v2-icon-light {{activeTab === 'today' ? 'v2-icon-hidden' : 'v2-icon-visible'}}" src="/assets/icons/v2-calendar.svg" mode="aspectFit" />
+<image class="v2-tab-icon v2-icon-light {{activeTab === 'today' ? 'v2-icon-visible' : 'v2-icon-hidden'}}" src="/assets/icons/v2-calendar-active.svg" mode="aspectFit" />
+<image class="v2-tab-icon v2-icon-dark {{activeTab === 'today' ? 'v2-icon-hidden' : 'v2-icon-visible'}}" src="/assets/icons/v2-calendar-dark.svg" mode="aspectFit" />
+<image class="v2-tab-icon v2-icon-dark {{activeTab === 'today' ? 'v2-icon-visible' : 'v2-icon-hidden'}}" src="/assets/icons/v2-calendar-active-dark.svg" mode="aspectFit" />
+</view>
+<text class="v2-tab-label {{activeTab === 'today' ? 'v2-tab-label-active' : ''}}">今日</text>
+</view>
+<view class="v2-tab-btn" hover-class="v2-dock-tap-hover" hover-start-time="{{10}}" hover-stay-time="{{70}}" data-tab="clients" bindtap="onTabTap" aria-role="tab" aria-selected="{{activeTab === 'clients'}}" aria-label="客户">
+<view class="v2-tab-icon-slot {{activeTab === 'clients' ? 'v2-tab-icon-slot-active' : ''}}">
+<image class="v2-tab-icon v2-icon-light {{activeTab === 'clients' ? 'v2-icon-hidden' : 'v2-icon-visible'}}" src="/assets/icons/v2-paw.svg" mode="aspectFit" />
+<image class="v2-tab-icon v2-icon-light {{activeTab === 'clients' ? 'v2-icon-visible' : 'v2-icon-hidden'}}" src="/assets/icons/v2-paw-active.svg" mode="aspectFit" />
+<image class="v2-tab-icon v2-icon-dark {{activeTab === 'clients' ? 'v2-icon-hidden' : 'v2-icon-visible'}}" src="/assets/icons/v2-paw-dark.svg" mode="aspectFit" />
+<image class="v2-tab-icon v2-icon-dark {{activeTab === 'clients' ? 'v2-icon-visible' : 'v2-icon-hidden'}}" src="/assets/icons/v2-paw-active-dark.svg" mode="aspectFit" />
+</view>
+<text class="v2-tab-label {{activeTab === 'clients' ? 'v2-tab-label-active' : ''}}">客户</text>
+</view>
+<view class="v2-tab-btn" hover-class="v2-dock-tap-hover" hover-start-time="{{10}}" hover-stay-time="{{70}}" data-tab="billing" bindtap="onTabTap" aria-role="tab" aria-selected="{{activeTab === 'billing'}}" aria-label="账单">
+<view class="v2-tab-icon-slot {{activeTab === 'billing' ? 'v2-tab-icon-slot-active' : ''}}">
+<image class="v2-tab-icon v2-icon-light {{activeTab === 'billing' ? 'v2-icon-hidden' : 'v2-icon-visible'}}" src="/assets/icons/v2-card.svg" mode="aspectFit" />
+<image class="v2-tab-icon v2-icon-light {{activeTab === 'billing' ? 'v2-icon-visible' : 'v2-icon-hidden'}}" src="/assets/icons/v2-card-active.svg" mode="aspectFit" />
+<image class="v2-tab-icon v2-icon-dark {{activeTab === 'billing' ? 'v2-icon-hidden' : 'v2-icon-visible'}}" src="/assets/icons/v2-card-dark.svg" mode="aspectFit" />
+<image class="v2-tab-icon v2-icon-dark {{activeTab === 'billing' ? 'v2-icon-visible' : 'v2-icon-hidden'}}" src="/assets/icons/v2-card-active-dark.svg" mode="aspectFit" />
+</view>
+<text class="v2-tab-label {{activeTab === 'billing' ? 'v2-tab-label-active' : ''}}">账单</text>
+<view wx:if="{{badgeText}}" class="v2-tab-badge"><text class="v2-tab-badge-text">{{badgeText}}</text></view>
+</view>
+</view>
+</view>
+<view class="v2-dock-actions">
+<view class="v2-dock-circle v2-dock-circle-glass" hover-class="v2-dock-circle-hover" hover-start-time="{{10}}" hover-stay-time="{{70}}" bindtap="onSearchTap" aria-role="button" aria-label="搜索日程">
+<image class="v2-action-icon v2-icon-light" src="/assets/icons/v2-search.svg" mode="aspectFit" />
+<image class="v2-action-icon v2-icon-dark" src="/assets/icons/v2-search-dark.svg" mode="aspectFit" />
+</view>
+<view class="v2-dock-circle v2-dock-circle-primary" hover-class="v2-dock-circle-hover" hover-start-time="{{10}}" hover-stay-time="{{70}}" bindtap="onAddTap" aria-role="button" aria-label="{{activeTab === 'clients' ? '新建客户' : '快速排单'}}">
+<image class="v2-plus-icon v2-icon-light" src="/assets/icons/v2-plus.svg" mode="aspectFit" />
+<image class="v2-plus-icon v2-icon-dark" src="/assets/icons/v2-plus-dark.svg" mode="aspectFit" />
+</view>
+</view>
+</view>
 </view>

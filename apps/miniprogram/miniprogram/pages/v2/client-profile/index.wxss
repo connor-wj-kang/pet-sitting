@@ -1,4 +1,4 @@
-@import "../v2-booking-sheet/index.wxss";
+@import "../../../components/v2-booking-sheet/index.wxss";
 .pri {
   flex: 1;
   min-height: 46px;

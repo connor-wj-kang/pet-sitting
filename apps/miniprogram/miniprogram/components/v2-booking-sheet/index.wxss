@@ -576,7 +576,20 @@ button.cta.cta-d.btn-disabled {
 .id {
   display: none;
 }
+.v2-mp {
+  background: #faf6f0;
+}
+.v2-mp-body {
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto;
+  padding-top: 2px;
+  box-sizing: border-box;
+}
 @media (prefers-color-scheme: dark) {
+  .v2-mp {
+    background: #1c1714;
+  }
   .s {
     --bg: #1c1714;
     --sf: #2a231f;
