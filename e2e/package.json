@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@pet-sitting/backend": "*",
-    "convex": "^1.51.2"
+    "convex": "^1.52.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
