@@ -1,0 +1,32 @@
+@import "../v2-booking-sheet/index.wxss";
+.st {
+  align-items: center;
+  justify-content: center;
+  min-height: 150px;
+  gap: 12px;
+}
+.ai {
+  width: 24px;
+  height: 24px;
+}
+.hl {
+  font-size: 17px;
+  line-height: 23px;
+  font-weight: 700;
+  color: var(--t1);
+}
+.ph {
+  width: calc((100% - 16px) / 3);
+  height: 78px;
+  border-radius: 12px;
+  background: var(--wl);
+}
+.big {
+  font-size: 17px;
+  color: var(--ac);
+}
+.ln {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--t2);
+}

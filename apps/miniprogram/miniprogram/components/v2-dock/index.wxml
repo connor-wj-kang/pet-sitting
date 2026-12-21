@@ -1,0 +1,164 @@
+<view
+    class="v2-dock-shell {{minimized ? 'v2-dock-minimized' : ''}}"
+    style="{{dockPaddingStyle}}"
+>
+    <view class="v2-dock-scrim" />
+    <view class="v2-dock-row {{isWide ? 'v2-dock-row-wide' : ''}}">
+        <view
+            class="v2-tab-capsule {{minimized ? 'v2-tab-capsule-mini' : ''}}"
+            aria-role="tablist"
+            aria-label="主导航"
+        >
+            <view
+                class="v2-tab-btn {{activeTab === 'today' ? 'v2-tab-btn-active' : ''}}"
+                hover-class="v2-dock-tap-hover"
+                data-tab="today"
+                bindtap="onTabTap"
+                aria-role="tab"
+                aria-selected="{{activeTab === 'today'}}"
+                aria-label="今日"
+            >
+                <image
+                    wx:if="{{activeTab === 'today'}}"
+                    class="v2-tab-icon v2-icon-light"
+                    src="/assets/icons/v2-calendar-active.svg"
+                    mode="aspectFit"
+                />
+                <image
+                    wx:else
+                    class="v2-tab-icon v2-icon-light"
+                    src="/assets/icons/v2-calendar.svg"
+                    mode="aspectFit"
+                />
+                <image
+                    wx:if="{{activeTab === 'today'}}"
+                    class="v2-tab-icon v2-icon-dark"
+                    src="/assets/icons/v2-calendar-active-dark.svg"
+                    mode="aspectFit"
+                />
+                <image
+                    wx:else
+                    class="v2-tab-icon v2-icon-dark"
+                    src="/assets/icons/v2-calendar-dark.svg"
+                    mode="aspectFit"
+                />
+                <text class="v2-tab-label {{activeTab === 'today' ? 'v2-tab-label-active' : ''}}">今日</text>
+            </view>
+
+            <view
+                class="v2-tab-btn {{activeTab === 'clients' ? 'v2-tab-btn-active' : ''}}"
+                hover-class="v2-dock-tap-hover"
+                data-tab="clients"
+                bindtap="onTabTap"
+                aria-role="tab"
+                aria-selected="{{activeTab === 'clients'}}"
+                aria-label="客户"
+            >
+                <image
+                    wx:if="{{activeTab === 'clients'}}"
+                    class="v2-tab-icon v2-icon-light"
+                    src="/assets/icons/v2-paw-active.svg"
+                    mode="aspectFit"
+                />
+                <image
+                    wx:else
+                    class="v2-tab-icon v2-icon-light"
+                    src="/assets/icons/v2-paw.svg"
+                    mode="aspectFit"
+                />
+                <image
+                    wx:if="{{activeTab === 'clients'}}"
+                    class="v2-tab-icon v2-icon-dark"
+                    src="/assets/icons/v2-paw-active-dark.svg"
+                    mode="aspectFit"
+                />
+                <image
+                    wx:else
+                    class="v2-tab-icon v2-icon-dark"
+                    src="/assets/icons/v2-paw-dark.svg"
+                    mode="aspectFit"
+                />
+                <text class="v2-tab-label {{activeTab === 'clients' ? 'v2-tab-label-active' : ''}}">客户</text>
+            </view>
+
+            <view
+                class="v2-tab-btn {{activeTab === 'billing' ? 'v2-tab-btn-active' : ''}}"
+                hover-class="v2-dock-tap-hover"
+                data-tab="billing"
+                bindtap="onTabTap"
+                aria-role="tab"
+                aria-selected="{{activeTab === 'billing'}}"
+                aria-label="账单"
+            >
+                <image
+                    wx:if="{{activeTab === 'billing'}}"
+                    class="v2-tab-icon v2-icon-light"
+                    src="/assets/icons/v2-card-active.svg"
+                    mode="aspectFit"
+                />
+                <image
+                    wx:else
+                    class="v2-tab-icon v2-icon-light"
+                    src="/assets/icons/v2-card.svg"
+                    mode="aspectFit"
+                />
+                <image
+                    wx:if="{{activeTab === 'billing'}}"
+                    class="v2-tab-icon v2-icon-dark"
+                    src="/assets/icons/v2-card-active-dark.svg"
+                    mode="aspectFit"
+                />
+                <image
+                    wx:else
+                    class="v2-tab-icon v2-icon-dark"
+                    src="/assets/icons/v2-card-dark.svg"
+                    mode="aspectFit"
+                />
+                <text class="v2-tab-label {{activeTab === 'billing' ? 'v2-tab-label-active' : ''}}">账单</text>
+                <view wx:if="{{badgeText}}" class="v2-tab-badge">
+                    <text class="v2-tab-badge-text">{{badgeText}}</text>
+                </view>
+            </view>
+        </view>
+
+        <view class="v2-dock-actions {{minimized ? 'v2-dock-actions-mini' : ''}}">
+            <view
+                class="v2-dock-circle v2-dock-circle-glass"
+                hover-class="v2-dock-circle-hover"
+                bindtap="onSearchTap"
+                aria-role="button"
+                aria-label="搜索日程"
+            >
+                <image
+                    class="v2-action-icon v2-icon-light"
+                    src="/assets/icons/v2-search.svg"
+                    mode="aspectFit"
+                />
+                <image
+                    class="v2-action-icon v2-icon-dark"
+                    src="/assets/icons/v2-search-dark.svg"
+                    mode="aspectFit"
+                />
+            </view>
+
+            <view
+                class="v2-dock-circle v2-dock-circle-primary"
+                hover-class="v2-dock-circle-hover"
+                bindtap="onAddTap"
+                aria-role="button"
+                aria-label="{{activeTab === 'clients' ? '新建客户' : '快速排单'}}"
+            >
+                <image
+                    class="v2-plus-icon v2-icon-light"
+                    src="/assets/icons/v2-plus.svg"
+                    mode="aspectFit"
+                />
+                <image
+                    class="v2-plus-icon v2-icon-dark"
+                    src="/assets/icons/v2-plus-dark.svg"
+                    mode="aspectFit"
+                />
+            </view>
+        </view>
+    </view>
+</view>

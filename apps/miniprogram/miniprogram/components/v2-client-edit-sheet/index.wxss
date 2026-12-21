@@ -1,0 +1,35 @@
+@import "../v2-booking-sheet/index.wxss";
+.intk {
+  gap: 8px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--bd);
+  border-radius: 16px;
+  background: var(--sf);
+}
+.in {
+  height: 44px;
+  padding: 0 12px;
+  box-sizing: border-box;
+}
+.petbox {
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--bd);
+  border-radius: 14px;
+  background: var(--bg);
+}
+.add-t {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sg);
+}
+.vis {
+  min-width: 60px;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--sf);
+  flex-shrink: 0;
+}

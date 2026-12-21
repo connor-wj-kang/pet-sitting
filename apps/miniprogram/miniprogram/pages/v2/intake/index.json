@@ -1,0 +1,6 @@
+{
+  "backgroundColor": "@bgColor",
+  "usingComponents": {
+    "v2-avatar": "/components/v2-avatar/index"
+  }
+}

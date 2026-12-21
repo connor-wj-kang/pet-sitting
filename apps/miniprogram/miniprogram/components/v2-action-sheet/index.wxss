@@ -1,0 +1,147 @@
+@keyframes v2AsMaskIn {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes v2AsSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.v2-as-scrim {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 120;
+  background: rgba(46, 38, 34, 0.44);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding-top: 12px;
+  box-sizing: border-box;
+  animation: v2AsMaskIn 0.18s ease;
+}
+
+.v2-as-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  animation: v2AsSlideUp 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.v2-as-stack-wide {
+  max-width: 420px;
+}
+
+.v2-as-group {
+  border-radius: 18px;
+  background: #fffdf9;
+  border: 1px solid rgba(92, 80, 72, 0.1);
+  overflow: hidden;
+  box-shadow: 0 12px 32px rgba(46, 38, 34, 0.22);
+  box-sizing: border-box;
+}
+
+.v2-as-msg {
+  padding: 14px 16px;
+  border-style: solid;
+  border-color: rgba(92, 80, 72, 0.1);
+  border-width: 0 0 1px 0;
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.v2-as-msg-text {
+  font-size: 13px;
+  line-height: 19px;
+  color: #5c5048;
+  text-align: center;
+}
+
+.v2-as-btn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 54px;
+  padding: 0 16px;
+  box-sizing: border-box;
+}
+
+.v2-as-btn-hover {
+  background: #f3ece2;
+}
+
+.v2-as-btn-label {
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.v2-as-btn-danger {
+  color: #b8423b;
+}
+
+.v2-as-btn-primary {
+  color: #2e2622;
+}
+
+.v2-as-btn-cancel {
+  color: #a84f27;
+}
+
+@media (prefers-color-scheme: dark) {
+  .v2-as-scrim {
+    background: rgba(10, 7, 5, 0.68);
+  }
+
+  .v2-as-group {
+    background: #2a231f;
+    border-color: rgba(245, 239, 230, 0.1);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+  }
+
+  .v2-as-msg {
+    border-color: rgba(245, 239, 230, 0.1);
+  }
+
+  .v2-as-msg-text {
+    color: #c7b9ae;
+  }
+
+  .v2-as-btn-hover {
+    background: #221c19;
+  }
+
+  .v2-as-btn-danger {
+    color: #ff736b;
+  }
+
+  .v2-as-btn-primary {
+    color: #f5efe6;
+  }
+
+  .v2-as-btn-cancel {
+    color: #f09567;
+  }
+}

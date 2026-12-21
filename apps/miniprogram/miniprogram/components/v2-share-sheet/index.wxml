@@ -1,0 +1,16 @@
+<v2-sheet open="{{open}}" title="{{title || '转发到微信'}}" detent="auto" resizable="{{false}}" left-text="取消" has-footer="{{!loading && !error}}" bind:lefttap="onClose" bind:close="onClose">
+<view class="s">
+<view wx:if="{{loading}}" class="card st"><text class="sub">正在准备转发卡片...</text></view>
+<view wx:elif="{{error}}" class="card st"><image class="ai il" src="/assets/icons/v2-alert.svg" mode="aspectFit" /><image class="ai id" src="/assets/icons/v2-alert-dark.svg" mode="aspectFit" /><text class="sub tc">{{error}}</text><view class="out" hover-class="hv" bindtap="onRetry"><text class="t1">重新生成</text></view></view>
+<block wx:else>
+<view class="card">
+<text wx:if="{{kicker}}" class="kk">{{kicker}}</text><text wx:if="{{headline}}" class="hl">{{headline}}</text><text wx:if="{{description}}" class="sub">{{description}}</text>
+<view wx:if="{{pics.length > 0}}" class="r g8"><image wx:for="{{pics}}" wx:key="*this" class="ph" src="{{item}}" mode="aspectFill" data-url="{{item}}" bindtap="onPhoto" /></view>
+<view wx:if="{{rows.length > 0}}" class="c"><view wx:for="{{rows}}" wx:key="label" class="kv {{index === rows.length - 1 ? 'last' : ''}}"><text class="sub">{{item.label}}</text><text class="t1 tr {{item.accent ? 'big' : ''}}">{{item.value}}</text></view></view>
+<view wx:if="{{checklistLines.length > 0}}" class="c g2"><text wx:for="{{checklistLines}}" wx:key="*this" class="ln">{{item}}</text></view>
+</view>
+<view wx:if="{{previewPath}}" class="lnk ctr g6" hover-class="hv" bindtap="onPreview"><text class="acc">预览页面</text><image class="ch il" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" /><image class="ch id" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" /></view>
+</block>
+</view>
+<view slot="footer" class="s"><button class="cta v2-share-cta" hover-class="bhv" open-type="share">{{ctaLabel || '转发到微信'}}</button></view>
+</v2-sheet>

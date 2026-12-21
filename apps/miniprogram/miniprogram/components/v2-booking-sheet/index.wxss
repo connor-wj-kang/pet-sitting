@@ -1,0 +1,606 @@
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  line-height: normal;
+  box-sizing: border-box;
+}
+button::after {
+  border: 0;
+}
+.s {
+  --bg: #faf6f0;
+  --sf: #fffdf9;
+  --wl: #f3ece2;
+  --fl: rgba(92, 80, 72, 0.08);
+  --bd: rgba(92, 80, 72, 0.12);
+  --t1: #2e2622;
+  --t2: #5c5048;
+  --t3: #786b62;
+  --ac: #a84f27;
+  --as: #fdf0e8;
+  --ao: #fffdf9;
+  --sg: #437d62;
+  --ss: rgba(67, 125, 98, 0.12);
+  --am: #945914;
+  --ams: rgba(148, 89, 20, 0.1);
+  --dg: #b8423b;
+  --ib: #2e2622;
+  --io: #fffdf9;
+  width: 100%;
+  gap: 12px;
+}
+.r,
+.ctr,
+.hd,
+.disc,
+.kv,
+.lnk,
+.cp,
+.sbar,
+.ddr,
+.wrap,
+.pch,
+.sch,
+.seg,
+.cg,
+.win,
+.cfl,
+.pk,
+.accb,
+.clr,
+.cnav,
+.ink,
+.pb,
+.sb,
+.cd,
+.wm,
+.adj,
+.stb,
+.del,
+.rev,
+.out,
+.cta {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  box-sizing: border-box;
+}
+.ctr,
+.clr,
+.cnav,
+.ink,
+.pb,
+.sb,
+.cd,
+.wm,
+.adj,
+.stb,
+.del,
+.rev,
+.out,
+.cta {
+  justify-content: center;
+}
+.c,
+.s,
+.card,
+.dd,
+.qa,
+.fld,
+.db {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+.stb,
+.rev,
+.out,
+.ch,
+.sic,
+.sgic,
+.cp,
+.clr,
+.cnav,
+.pb,
+.wm,
+.aic {
+  flex-shrink: 0;
+}
+.ink,
+.out,
+.rev,
+.cp,
+.pch,
+.sch,
+.ap,
+button.cta {
+  border-radius: 999px;
+}
+.kk,
+.lb,
+.acc,
+.dng,
+.sgt,
+.pn,
+.t1,
+.cn,
+.cdw,
+.sts,
+.sti,
+.it,
+.dt,
+.code,
+.dw,
+.cft,
+button.cta {
+  font-weight: 600;
+}
+.in,
+.sti,
+.pk,
+.ta,
+.out,
+.cp,
+.sbar,
+.dd,
+.pch,
+.sch,
+.win,
+.ap {
+  border: 1px solid var(--bd);
+  background: var(--bg);
+}
+.col {
+  flex: 1;
+  min-width: 0;
+}
+.g2 {
+  gap: 2px;
+}
+.g6 {
+  gap: 6px;
+}
+.g8 {
+  gap: 8px;
+}
+.g12 {
+  gap: 12px;
+}
+.tr {
+  text-align: right;
+}
+.tc {
+  text-align: center;
+}
+.card {
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--sf);
+}
+.hd,
+.disc,
+.kv,
+.ddr,
+.win,
+.accb {
+  justify-content: space-between;
+  gap: 8px;
+}
+.disc,
+.lnk,
+.adj {
+  min-height: 44px;
+}
+.kv,
+.ddr {
+  min-height: 42px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--bd);
+}
+.ddr {
+  min-height: 46px;
+  padding: 8px 12px;
+}
+.last {
+  border-bottom-width: 0;
+  padding-bottom: 0;
+}
+.h1 {
+  font-size: 20px;
+  line-height: 25px;
+  font-weight: 700;
+  color: var(--t1);
+}
+.kk,
+.sub {
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--t2);
+}
+.t1 {
+  font-size: 14px;
+  color: var(--t1);
+}
+.mt {
+  font-size: 12px;
+  color: var(--t3);
+}
+.acc {
+  font-size: 13px;
+  color: var(--ac);
+}
+.dng {
+  font-size: 13px;
+  color: var(--dg);
+}
+.fld {
+  gap: 5px;
+}
+.lb {
+  font-size: 13px;
+  color: var(--t2);
+}
+.in,
+.sti,
+.pk,
+.ta {
+  border-radius: 12px;
+  color: var(--t1);
+  box-sizing: border-box;
+}
+.in,
+.pk {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  font-size: 15px;
+}
+.in-e {
+  background: var(--sf);
+}
+.ta {
+  width: 100%;
+  min-height: 70px;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.seg {
+  gap: 2px;
+  height: 44px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--fl);
+}
+.segn {
+  width: 148px;
+}
+.sb {
+  flex: 1;
+  height: 100%;
+  border-radius: 9px;
+}
+.son {
+  background: var(--sf);
+  box-shadow: 0 1px 3px rgba(46, 38, 34, 0.14);
+}
+.sgt {
+  font-size: 13px;
+  color: var(--t2);
+}
+.son .sgt {
+  color: var(--t1);
+}
+.stb {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--bd);
+  border-radius: 11px;
+  background: var(--sf);
+}
+.sts {
+  font-size: 18px;
+  color: var(--t1);
+}
+.sti {
+  height: 44px;
+  padding: 0 8px;
+  font-size: 15px;
+  text-align: center;
+}
+.ink {
+  width: 100%;
+  min-height: 46px;
+  background: var(--ib);
+}
+.it {
+  font-size: 14px;
+  color: var(--io);
+}
+.out {
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 14px;
+}
+.del {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid var(--dg);
+  border-radius: 16px;
+  background: var(--sf);
+}
+.dt {
+  font-size: 15px;
+  color: var(--dg);
+}
+.accb {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--fl);
+}
+.code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 15px;
+  letter-spacing: 1px;
+  color: var(--t1);
+}
+.rev {
+  min-width: 60px;
+  min-height: 44px;
+  padding: 0 14px;
+  background: var(--wl);
+}
+.ch,
+.sic,
+.sgic {
+  width: 14px;
+  height: 14px;
+}
+.ch {
+  transition: transform 0.18s ease;
+}
+.cho {
+  transform: rotate(90deg);
+}
+.db {
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--bd);
+}
+.rscr {
+  width: 100%;
+  height: 50px;
+}
+.cp {
+  gap: 8px;
+  height: 46px;
+  padding: 4px 12px 4px 5px;
+}
+.cpo,
+.wo {
+  border-color: var(--ac);
+  background: var(--as);
+}
+.pn {
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--t1);
+}
+.ps {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--t2);
+}
+.sbar {
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 4px 0 12px;
+  border-radius: 14px;
+}
+.sin {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 4px;
+  font-size: 15px;
+  color: var(--t1);
+  background: transparent;
+  box-sizing: border-box;
+}
+.clr,
+.cnav {
+  width: 44px;
+  height: 44px;
+}
+.cnav {
+  border-radius: 50%;
+  background: var(--fl);
+}
+.cic,
+.chk {
+  width: 12px;
+  height: 12px;
+}
+.dd {
+  border-radius: 14px;
+  overflow: hidden;
+}
+.qa {
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--ac);
+  border-radius: 16px;
+  background: var(--bg);
+}
+.wrap,
+.cg {
+  flex-wrap: wrap;
+}
+.wrap {
+  gap: 8px;
+}
+.pch,
+.sch {
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 12px;
+}
+.po {
+  border-color: var(--sg);
+  background: var(--ss);
+}
+.pb {
+  width: 19px;
+  height: 19px;
+  border: 2px solid var(--t3);
+  border-radius: 6px;
+}
+.pbo {
+  border-color: var(--sg);
+  background: var(--sg);
+}
+.sgic {
+  margin-top: 2px;
+}
+.so {
+  border-color: var(--ib);
+  background: var(--ib);
+}
+.so .t1 {
+  color: var(--io);
+}
+.so .sub {
+  color: var(--wl);
+}
+.cc {
+  width: 14.2857%;
+  padding: 2px;
+  box-sizing: border-box;
+}
+.dw {
+  display: block;
+  text-align: center;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--t3);
+}
+.cd {
+  width: 100%;
+  height: 44px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--bg);
+}
+.cdt {
+  border-color: var(--ac);
+}
+.cdo,
+.wmo {
+  border-color: var(--ac);
+  background: var(--ac);
+}
+.cn {
+  font-size: 15px;
+  color: var(--t1);
+}
+.cdw {
+  font-size: 12px;
+  color: var(--t1);
+}
+.cdo .cn,
+.cdo .cdw {
+  color: var(--ao);
+}
+.win {
+  width: calc((100% - 8px) / 2);
+  min-height: 56px;
+  padding: 8px 11px;
+  border-radius: 16px;
+}
+.wm {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--t3);
+  border-radius: 50%;
+}
+.cfl {
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--am);
+  border-radius: 14px;
+  background: var(--ams);
+}
+.aic {
+  width: 16px;
+  height: 16px;
+}
+.cft {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--am);
+}
+.ap {
+  padding: 6px 11px;
+}
+.aa {
+  border-color: transparent;
+  background: var(--as);
+}
+button.cta {
+  width: 100%;
+  min-height: 50px;
+  padding: 0 16px;
+  background: var(--ac);
+  color: var(--ao);
+  font-size: 16px;
+  box-shadow: 0 6px 18px rgba(212, 105, 57, 0.28);
+}
+button.cta-d {
+  background: var(--fl);
+  color: var(--t3);
+  box-shadow: none;
+  opacity: 1;
+}
+.bhv {
+  opacity: 0.86;
+  transform: scale(0.98);
+}
+.hv {
+  opacity: 0.65;
+}
+.id {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  .s {
+    --bg: #1c1714;
+    --sf: #2a231f;
+    --wl: #221c19;
+    --fl: rgba(245, 239, 230, 0.11);
+    --bd: rgba(245, 239, 230, 0.14);
+    --t1: #f5efe6;
+    --t2: #c7b9ae;
+    --t3: #b6a79b;
+    --ac: #e68250;
+    --as: rgba(230, 130, 80, 0.18);
+    --ao: #210e06;
+    --sg: #6bb28d;
+    --ss: rgba(107, 178, 141, 0.15);
+    --am: #e6b36a;
+    --ams: rgba(230, 179, 106, 0.14);
+    --dg: #ff736b;
+    --ib: #f5efe6;
+    --io: #171311;
+  }
+  .il {
+    display: none;
+  }
+  .id {
+    display: block;
+  }
+}

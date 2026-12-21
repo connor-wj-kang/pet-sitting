@@ -303,6 +303,73 @@ describe("scripts/check-miniprogram-compile.ts", () => {
     expect(result.stderr).toContain("utils/orphan.ts");
   });
 
+  it("allows undeclared dormant legacy pages on disk while failing when an active module fails to compile", () => {
+    const projectDir = makeMinimalProject();
+    fs.mkdirSync(path.join(projectDir, "pages", "legacy"), { recursive: true });
+    fs.writeFileSync(
+      path.join(projectDir, "utils", "legacy-only.ts"),
+      "export const legacyFlag = true;\n",
+    );
+    fs.writeFileSync(
+      path.join(projectDir, "pages", "legacy", "index.ts"),
+      'import { legacyFlag } from "../../utils/legacy-only.js";\nPage({ data: { legacyFlag } });\n',
+    );
+    fs.writeFileSync(
+      path.join(projectDir, "pages", "legacy", "index.json"),
+      "{}",
+    );
+    fs.writeFileSync(
+      path.join(projectDir, "pages", "legacy", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y>{{legacyFlag}}</scroll-view></view>',
+    );
+    fs.writeFileSync(
+      path.join(projectDir, "pages", "legacy", "index.wxss"),
+      "",
+    );
+
+    const dormantOkCiDir = makeFakeMiniprogramCiDir({});
+    const dormantResult = spawnSync(
+      process.execPath,
+      [COMPILE_CHECK_SCRIPT, projectDir],
+      {
+        encoding: "utf8",
+        env: { ...process.env, MINIPROGRAM_CI_DIR: dormantOkCiDir },
+      },
+    );
+    expect(dormantResult.status).toBe(0);
+    expect(dormantResult.stdout).toContain("MiniProgram offline compile OK:");
+
+    const missingActiveCiDir = makeFakeMiniprogramCiDir({
+      compiledOverrides: {
+        "app.js": "App({});",
+        "app.json": JSON.stringify({
+          lazyCodeLoading: "requiredComponents",
+          pages: ["pages/home/index"],
+        }),
+        "app.wxss": "",
+        "pages/home/index.js": "Page({});",
+        "pages/home/index.json": "{}",
+        "pages/home/index.wxml": "<view>{{ok}}</view>",
+        "pages/home/index.wxss": "",
+        "project.config.json": JSON.stringify({ appid: "wx1234567890" }),
+        "sitemap.json": JSON.stringify({ rules: [] }),
+      },
+    });
+    const missingActiveResult = spawnSync(
+      process.execPath,
+      [COMPILE_CHECK_SCRIPT, projectDir],
+      {
+        encoding: "utf8",
+        env: { ...process.env, MINIPROGRAM_CI_DIR: missingActiveCiDir },
+      },
+    );
+    expect(missingActiveResult.status).toBe(1);
+    expect(missingActiveResult.stderr).toContain(
+      "Unreachable TypeScript modules",
+    );
+    expect(missingActiveResult.stderr).toContain("utils/helper.ts");
+  });
+
   it("fails on hard WeChat Code Quality errors, empty analysis graphs, or compiler errors", () => {
     const projectDir = makeMinimalProject();
 

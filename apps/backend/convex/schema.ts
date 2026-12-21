@@ -34,6 +34,13 @@ import {
 import { paymentsTable, refundsTable } from "./payments/schema";
 import { petPlacesTable } from "./petPlaces/schema";
 import { siteSelectionSnapshotsTable } from "./siteSelection/schema";
+import {
+  sitterClientIntakeInvitesTable,
+  sitterClientsTable,
+  sitterServiceRatesTable,
+  sitterTripsTable,
+  sitterVisitsTable,
+} from "./sitterSchedule/schema";
 import { standaloneVisitReportsTable } from "./sitterTools/schema";
 import { uploadsTable } from "./uploads/schema";
 import {
@@ -75,6 +82,11 @@ export default defineSchema({
   reviews: reviewsTable,
   settlementRecords: settlementRecordsTable,
   siteSelectionSnapshots: siteSelectionSnapshotsTable,
+  sitterClientIntakeInvites: sitterClientIntakeInvitesTable,
+  sitterClients: sitterClientsTable,
+  sitterServiceRates: sitterServiceRatesTable,
+  sitterTrips: sitterTripsTable,
+  sitterVisits: sitterVisitsTable,
   standaloneVisitReports: standaloneVisitReportsTable,
   studentSlots: studentSlotsTable,
   studentVerifications: studentVerificationsTable,

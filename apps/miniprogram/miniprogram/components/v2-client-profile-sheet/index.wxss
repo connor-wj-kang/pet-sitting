@@ -1,0 +1,28 @@
+@import "../v2-booking-sheet/index.wxss";
+.pri {
+  flex: 1;
+  min-height: 46px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--ac);
+  box-shadow: 0 6px 16px rgba(212, 105, 57, 0.26);
+}
+.pri-t {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ao);
+}
+.chp {
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 13px;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  background: var(--bg);
+}
+.vr {
+  gap: 8px;
+  min-height: 46px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--bd);
+}

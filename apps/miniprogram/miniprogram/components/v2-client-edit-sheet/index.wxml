@@ -1,0 +1,34 @@
+<v2-sheet open="{{open}}" title="{{ie ? '编辑客户' : '新建客户'}}" detent="large" left-text="取消" right-text="{{sv ? '保存中' : '完成'}}" right-pill="{{true}}" right-disabled="{{!ok || sv || up}}" bind:lefttap="onClose" bind:close="onClose" bind:righttap="onSave">
+<view class="s">
+<view wx:if="{{!ie}}" class="intk r" hover-class="hv" data-a="sh" bindtap="onAct"><image class="aic il" src="/assets/icons/v2-share-accent.svg" mode="aspectFit" /><image class="aic id" src="/assets/icons/v2-share-accent-dark.svg" mode="aspectFit" /><text class="t1">转发给客户填</text><text class="sub tr col">家长填完自动同步档案</text></view>
+<view class="card"><view class="r g12"><v2-avatar photo-url="{{pu}}" species="{{sp}}" size="lg" /><view class="col c g2"><text class="t1">宠物头像（选填）</text><text class="sub">列表与日程时间轴展示</text></view><view class="r g6"><view class="out" hover-class="hv" data-a="ph" bindtap="onAct"><text class="t1">{{up ? '上传中' : (pu ? '更换' : '上传')}}</text></view><view wx:if="{{pu}}" class="lnk" hover-class="hv" data-a="rmph" bindtap="onAct"><text class="dng">移除</text></view></view></view></view>
+<view class="card">
+<text class="kk">家长与地址</text>
+<view class="r g8"><view class="fld col"><text class="lb">家长称呼</text><input class="in" value="{{ow}}" placeholder="如：林薇" placeholder-style="{{ph}}" data-f="ow" bindinput="onInp" /></view><view class="fld col"><text class="lb">微信 / 手机</text><input class="in" value="{{tel}}" placeholder="手机号或微信号" placeholder-style="{{ph}}" data-f="tel" bindinput="onInp" /></view></view>
+<view class="fld"><view class="hd"><text class="lb">小区名称</text><view class="lnk" hover-class="hv" data-a="loc" bindtap="onAct"><text class="acc">{{lat !== null ? '已定位 · 重新选择' : '地图选小区'}}</text></view></view><input class="in" value="{{cmp}}" placeholder="如：绿城桂花城" placeholder-style="{{ph}}" data-f="cmp" bindinput="onInp" /></view>
+<view class="fld"><text class="lb">楼栋门牌</text><input class="in" value="{{un}}" placeholder="如：3栋502室" placeholder-style="{{ph}}" data-f="un" bindinput="onInp" /></view>
+</view>
+<view class="card">
+<view class="hd"><text class="kk">宠物信息</text><text class="sub">{{pts.length}}只</text></view>
+<view class="c g8">
+<view wx:for="{{pts}}" wx:key="k" class="petbox c">
+<view class="hd"><text class="kk">宠物 {{index + 1}}</text><view wx:if="{{pts.length > 1}}" class="lnk" hover-class="hv" data-a="rmp" data-i="{{index}}" bindtap="onAct"><text class="dng">移除</text></view></view>
+<view class="r g8"><view class="fld col"><text class="lb">名字</text><input class="in in-e" value="{{item.n}}" placeholder="如：年糕" placeholder-style="{{ph}}" data-i="{{index}}" data-f="pn" bindinput="onInp" /></view><view class="fld col"><text class="lb">类型</text><view class="seg"><view class="sb {{item.s === 'cat' ? 'son' : ''}}" data-a="sp:cat" data-i="{{index}}" bindtap="onAct"><text class="sgt">猫咪</text></view><view class="sb {{item.s === 'dog' ? 'son' : ''}}" data-a="sp:dog" data-i="{{index}}" bindtap="onAct"><text class="sgt">狗狗</text></view></view></view></view>
+<view class="fld"><text class="lb">品种（选填）</text><input class="in in-e" value="{{item.b}}" placeholder="如：英短 / 柴犬" placeholder-style="{{ph}}" data-i="{{index}}" data-f="pb" bindinput="onInp" /></view>
+</view>
+</view>
+<view class="lnk" hover-class="hv" data-a="addp" bindtap="onAct"><text class="add-t">+ 添加宠物</text></view>
+</view>
+<view class="card">
+<view class="disc" hover-class="hv" data-a="tog" bindtap="onAct"><text class="t1">门禁密码与护理默认</text><view class="r g6"><text class="sub">{{ao ? '收起' : '选填'}}</text><image class="ch {{ao ? 'cho' : ''}} il" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" /><image class="ch {{ao ? 'cho' : ''}} id" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" /></view></view>
+<view wx:if="{{ao}}" class="db">
+<view class="fld"><text class="lb">入户方式</text><input class="in" value="{{ah}}" placeholder="如：入户密码锁" placeholder-style="{{ph}}" data-f="ah" bindinput="onInp" /></view>
+<view class="fld"><text class="lb">门禁 / 密码（加密保存）</text><view class="r g8"><input class="in col" password="{{!sc}}" value="{{ac}}" placeholder="{{cph}}" placeholder-style="{{ph}}" data-f="ac" bindinput="onInp" /><view class="vis ctr" hover-class="hv" data-a="vis" bindtap="onAct"><text class="t1">{{sc ? '隐藏' : '显示'}}</text></view></view></view>
+<view class="r g8"><view class="fld col"><text class="lb">默认单价 (¥)</text><input class="in" type="digit" value="{{ry}}" placeholder="68" placeholder-style="{{ph}}" data-f="ry" bindinput="onInp" /></view><view class="fld col"><text class="lb">常用医院</text><input class="in" value="{{vet}}" placeholder="如：瑞鹏宠物医院" placeholder-style="{{ph}}" data-f="vet" bindinput="onInp" /></view></view>
+<view class="fld"><text class="lb">默认护理清单（每行一项）</text><textarea class="ta" value="{{cl}}" placeholder="喂粮换水&#10;铲猫砂&#10;关门窗拍视频" placeholder-style="{{ph}}" maxlength="400" data-f="cl" bindinput="onInp" /></view>
+</view>
+</view>
+<view wx:if="{{ie}}" class="del" hover-class="hv" data-a="del" bindtap="onAct"><text class="dt">删除此客户</text></view>
+</view>
+</v2-sheet>
+<v2-action-sheet open="{{cm !== ''}}" message="{{cmsg}}" confirm-text="{{ct}}" danger="{{true}}" bind:confirm="onC" bind:cancel="onC" />

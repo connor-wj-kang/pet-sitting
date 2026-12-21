@@ -1,0 +1,248 @@
+:host {
+  display: block;
+  width: 100%;
+  pointer-events: none;
+}
+
+.v2-dock-shell {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 32;
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  padding-top: 16px;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.v2-dock-scrim {
+  position: absolute;
+  top: -16px;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(
+    0deg,
+    rgba(250, 246, 240, 0.94) 0%,
+    rgba(250, 246, 240, 0.56) 52%,
+    rgba(250, 246, 240, 0) 100%
+  );
+  pointer-events: none;
+}
+
+.v2-dock-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.v2-dock-row-wide {
+  max-width: 520px;
+}
+
+.v2-tab-capsule {
+  flex: 1;
+  height: 60px;
+  padding: 5px;
+  border: 1px solid rgba(92, 80, 72, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 253, 249, 0.94);
+  box-shadow: 0 10px 28px rgba(78, 56, 40, 0.12);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  pointer-events: auto;
+  box-sizing: border-box;
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.v2-tab-capsule-mini {
+  height: 52px;
+  padding: 4px 5px;
+  transform: translateY(4px) scale(0.96);
+}
+
+.v2-tab-btn {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  min-height: 44px;
+  border-radius: 999px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  box-sizing: border-box;
+  transition: background-color 0.16s ease;
+}
+
+.v2-tab-btn-active {
+  background: rgba(46, 38, 34, 0.075);
+}
+
+.v2-dock-tap-hover {
+  opacity: 0.72;
+}
+
+.v2-tab-icon {
+  width: 21px;
+  height: 21px;
+  flex-shrink: 0;
+}
+
+.v2-tab-label {
+  font-size: 11px;
+  line-height: 13px;
+  font-weight: 600;
+  color: #5c5048;
+}
+
+.v2-tab-label-active {
+  color: #2e2622;
+}
+
+.v2-tab-badge {
+  position: absolute;
+  top: 4px;
+  right: 12px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 2px solid #fffdf9;
+  border-radius: 999px;
+  background: #b8423b;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.v2-tab-badge-text {
+  font-size: 10px;
+  line-height: 12px;
+  font-weight: 700;
+  color: #fffdf9;
+}
+
+.v2-dock-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  pointer-events: auto;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.v2-dock-actions-mini {
+  transform: translateY(4px) scale(0.95);
+}
+
+.v2-dock-circle {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  transition: transform 0.12s ease;
+}
+
+.v2-dock-circle-glass {
+  border: 1px solid rgba(92, 80, 72, 0.12);
+  background: rgba(255, 253, 249, 0.94);
+  box-shadow: 0 10px 28px rgba(78, 56, 40, 0.12);
+}
+
+.v2-dock-circle-primary {
+  background: #d46939;
+  box-shadow: 0 8px 22px rgba(212, 105, 57, 0.32);
+}
+
+.v2-dock-circle-hover {
+  transform: scale(0.92);
+  opacity: 0.9;
+}
+
+.v2-action-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.v2-plus-icon {
+  width: 22px;
+  height: 22px;
+}
+
+.v2-icon-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .v2-dock-scrim {
+    background: linear-gradient(
+      0deg,
+      rgba(23, 19, 17, 0.94) 0%,
+      rgba(23, 19, 17, 0.56) 52%,
+      rgba(23, 19, 17, 0) 100%
+    );
+  }
+
+  .v2-tab-capsule {
+    border-color: rgba(245, 239, 230, 0.16);
+    background: rgba(42, 35, 31, 0.94);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  }
+
+  .v2-tab-btn-active {
+    background: rgba(245, 239, 230, 0.14);
+  }
+
+  .v2-tab-label {
+    color: #c7b9ae;
+  }
+
+  .v2-tab-label-active {
+    color: #f5efe6;
+  }
+
+  .v2-tab-badge {
+    border-color: #2a231f;
+  }
+
+  .v2-dock-circle-glass {
+    border-color: rgba(245, 239, 230, 0.16);
+    background: rgba(42, 35, 31, 0.94);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  }
+
+  .v2-dock-circle-primary {
+    background: #e68250;
+    box-shadow: 0 8px 22px rgba(230, 130, 80, 0.34);
+  }
+
+  .v2-icon-light {
+    display: none;
+  }
+
+  .v2-icon-dark {
+    display: block;
+  }
+}
