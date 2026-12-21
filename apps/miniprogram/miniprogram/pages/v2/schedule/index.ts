@@ -16,7 +16,9 @@ import type {
   SitterTrip,
   SitterVisit,
   TimelineItem,
-  WeekDayCell,
+  WeekHeaderColumn as WkH,
+  WeekCarouselPane as WkP,
+  WeekSlotIndex as WkSlot,
 } from "../../../utils/v2/types.js";
 
 import { getErrorMessage } from "../../../utils/api.js";
@@ -35,14 +37,18 @@ import {
 } from "../../../utils/v2/api.js";
 import {
   addDays,
-  buildWeekDays,
   formatCnDate,
   formatMonthLabel,
   getMonthKey,
   getNowMinutes,
   getTodayIso,
+  buildWeekHeaderColumns as mkDows,
+  buildWeekCarouselPanes as mkWkP,
+  normalizeWeekSlotIndex as normSlot,
+  planWeekCarouselJump as planJump,
   shiftMonth,
   startOfWeek,
+  resolveCircularWeekDelta as wkDelta,
 } from "../../../utils/v2/calendar.js";
 import {
   consumeScheduleIntents,
@@ -70,6 +76,7 @@ import {
 type CRow = ClientListItem & { id: string };
 type Evt<D extends Record<string, unknown>> = WechatMiniprogram.CustomEvent<D>;
 type Rt = {
+  flip: boolean;
   hlT: null | ReturnType<typeof setTimeout>;
   loadedAt: number;
   loading: boolean;
@@ -84,6 +91,9 @@ type Rt = {
   tT: null | ReturnType<typeof setTimeout>;
   unsub: Array<() => void>;
   vid: string;
+  wkIdx: WkSlot;
+  wkRef: boolean;
+  wkT: null | ReturnType<typeof setTimeout>;
 };
 
 type ScheduleData = {
@@ -101,6 +111,7 @@ type ScheduleData = {
   curT: null | SitterTrip;
   curV: null | SitterVisit;
   dockMin: boolean;
+  dows: WkH[];
   err: string;
   hd: {
     back: boolean;
@@ -112,6 +123,7 @@ type ScheduleData = {
   hlId: string;
   loaded: boolean;
   loading: boolean;
+  mAn: string;
   nav: ScheduleNavLayout;
   ref: boolean;
   scTop: number;
@@ -122,19 +134,21 @@ type ScheduleData = {
   sitter: null | SitterSummary;
   skyline: SkylineShellState;
   tab: ScheduleTab;
+  tAn: string;
   tl: DayTimelineSummary;
   tli: TRow[];
   today: string;
   trips: SitterTrip[];
   tst: { act: string; msg: string; vis: boolean };
   visits: SitterVisit[];
-  wk: WeekDayCell[];
+  wkIdx: WkSlot;
+  wkP: WkP[];
   wkStart: string;
 };
 
 type SchedulePage = {
   data: ScheduleData;
-  setData: (p: Partial<ScheduleData>) => void;
+  setData: (p: Partial<ScheduleData>, cb?: () => void) => void;
 };
 
 type ShareView = {
@@ -180,12 +194,23 @@ type ViewPatch = Partial<
     | "visits"
     | "wkStart"
   >
-> & { now?: number; skipStore?: boolean; vid?: string };
+> & { now?: number; skipStore?: boolean; vid?: string; wkT?: boolean };
 
 const T0 = getTodayIso();
 const W0 = startOfWeek(T0);
 const M0 = getMonthKey(T0);
+const WK0: WkSlot = 1;
 const rts = new WeakMap<object, Rt>();
+
+const clrWkT = (rt: Rt): void => {
+  if (rt.wkT !== null) {
+    clearTimeout(rt.wkT);
+    rt.wkT = null;
+  }
+};
+
+const flipCls = (fwd: boolean, flip: boolean): string =>
+  `s-${fwd ? "l" : "r"}${flip ? "1" : "0"}`;
 
 const getRt = (inst: object): Rt => {
   const hit = rts.get(inst);
@@ -195,6 +220,7 @@ const getRt = (inst: object): Rt => {
   }
 
   const next: Rt = {
+    flip: false,
     hlT: null,
     loadedAt: 0,
     loading: false,
@@ -209,6 +235,9 @@ const getRt = (inst: object): Rt => {
     tT: null,
     unsub: [],
     vid: "",
+    wkIdx: WK0,
+    wkRef: false,
+    wkT: null,
   };
   rts.set(inst, next);
 
@@ -349,6 +378,25 @@ const syncNav = (p: SchedulePage, w?: number, h?: number) => {
   });
 };
 
+const syncWk = (p: SchedulePage) => {
+  const rt = getRt(p);
+  const d = p.data;
+  clrWkT(rt);
+
+  if (d.wkIdx === rt.wkIdx && !rt.wkRef) {
+    return;
+  }
+
+  const ref = rt.wkRef;
+  rt.wkRef = false;
+  p.setData({
+    wkIdx: rt.wkIdx,
+    ...(ref
+      ? { wkP: mkWkP(d.wkStart, rt.wkIdx, d.sel, d.today, d.visits) }
+      : {}),
+  });
+};
+
 const toast = (p: SchedulePage, msg: string, act: null | ToastAct = null) => {
   const rt = getRt(p);
 
@@ -386,6 +434,44 @@ const syncV = (p: SchedulePage, pt: ViewPatch = {}) => {
   const trips = pt.trips ?? d.trips;
   const visits = pt.visits ?? d.visits;
   const wkStart = pt.wkStart ?? d.wkStart;
+  const mon = formatMonthLabel(sel);
+  const selChg = sel !== d.sel;
+  const monChg = mon !== d.hd.mon;
+
+  if (selChg || monChg) {
+    rt.flip = !rt.flip;
+  }
+
+  const tAn = selChg ? flipCls(sel > d.sel, rt.flip) : d.tAn;
+  const mAn = monChg ? flipCls(sel >= d.sel, rt.flip) : d.mAn;
+  let wkP: WkP[];
+  let idxP: Record<string, never> | { wkIdx: WkSlot } = {};
+  let nxtI: null | WkSlot = null;
+
+  if (pt.wkT === true) {
+    wkP = mkWkP(wkStart, rt.wkIdx, sel, today, visits);
+  } else {
+    const prev = rt.wkIdx;
+    const plan = planJump(d.wkStart, prev, wkStart, sel, today, visits);
+    rt.wkIdx = plan.nextSlot;
+    wkP = plan.panes;
+    clrWkT(rt);
+    rt.wkRef = plan.needsRefresh;
+
+    if (rt.wkRef) {
+      rt.wkT = setTimeout(() => syncWk(p), 360);
+    }
+
+    if (wkStart !== d.wkStart) {
+      if (plan.nextSlot === d.wkIdx && prev !== plan.nextSlot) {
+        idxP = { wkIdx: prev };
+        nxtI = plan.nextSlot;
+      } else {
+        idxP = { wkIdx: plan.nextSlot };
+      }
+    }
+  }
+
   const tl = buildDayTimeline(
     visits,
     trips,
@@ -394,8 +480,7 @@ const syncV = (p: SchedulePage, pt: ViewPatch = {}) => {
     pt.now ?? getNowMinutes(),
   );
   const curV = rt.vid ? (visits.find((v) => v.id === rt.vid) ?? null) : null;
-
-  p.setData({
+  const body = {
     bFilt,
     bill: buildMonthlyBilling(visits, trips, bMon, bFilt),
     bMon,
@@ -409,23 +494,38 @@ const syncV = (p: SchedulePage, pt: ViewPatch = {}) => {
       ? (trips.find((t) => t.id === curV.tripId) ?? null)
       : null,
     curV,
+    dows: mkDows(wkStart, today),
     hd: {
       back: sel !== today || wkStart !== startOfWeek(today),
       dateLbl: formatCnDate(sel),
-      mon: formatMonthLabel(sel),
+      mon,
       mono: getSitterMonogram(sitter?.name),
       title: sel === today ? "今天" : formatCnDate(sel),
     },
+    mAn,
     sel,
     sitter,
+    tAn,
     tl,
     tli: tl.items.map((x) => ({ ...x, id: x.visit.id })),
     today,
     trips,
     visits,
-    wk: buildWeekDays(wkStart, sel, today, visits),
+    ...idxP,
+    wkP,
     wkStart,
-  });
+  };
+
+  p.setData(
+    body,
+    nxtI === null
+      ? undefined
+      : () => {
+          if (getRt(p).wkIdx === nxtI) {
+            p.setData({ wkIdx: nxtI });
+          }
+        },
+  );
 
   if (!pt.skipStore && p.data.loaded) {
     pushStore(p);
@@ -589,6 +689,7 @@ const initData: ScheduleData = {
   curT: null,
   curV: null,
   dockMin: false,
+  dows: mkDows(W0, T0),
   err: "",
   hd: {
     back: false,
@@ -600,6 +701,7 @@ const initData: ScheduleData = {
   hlId: "",
   loaded: false,
   loading: true,
+  mAn: "",
   nav: computeScheduleNavLayout(
     {
       capsuleHeight: 32,
@@ -622,13 +724,15 @@ const initData: ScheduleData = {
   sitter: null,
   skyline: createSkylineShellDefaults(),
   tab: "today",
+  tAn: "",
   tl: buildDayTimeline([], [], T0, T0, 600),
   tli: [],
   today: T0,
   trips: [],
   tst: { act: "", msg: "", vis: false },
   visits: [],
-  wk: buildWeekDays(W0, T0, T0, []),
+  wkIdx: WK0,
+  wkP: mkWkP(W0, WK0, T0, T0, []),
   wkStart: W0,
 };
 
@@ -989,6 +1093,7 @@ Page({
       t !== this.data.tab
     ) {
       getRt(this).scTop = 0;
+      syncWk(this);
       this.setData({ dockMin: false, scTop: 0, tab: t });
     }
   },
@@ -1101,6 +1206,7 @@ Page({
       clearTimeout(rt.hlT);
     }
 
+    clrWkT(rt);
     rts.delete(this);
   },
 
@@ -1184,6 +1290,37 @@ Page({
 
     if (e.detail.toastMessage) {
       toast(this, e.detail.toastMessage);
+    }
+  },
+  onWkChg(e: WechatMiniprogram.SwiperChange) {
+    if (e.detail.source !== "touch") {
+      return;
+    }
+
+    const rt = getRt(this);
+    const next = normSlot(e.detail.current);
+    const dw = wkDelta(rt.wkIdx, next);
+
+    if (dw === 0) {
+      return;
+    }
+
+    clrWkT(rt);
+    rt.wkRef = false;
+    rt.wkIdx = next;
+    tapFeedback();
+    syncV(this, {
+      now: getNowMinutes(),
+      sel: addDays(this.data.sel, dw * 7),
+      skipStore: true,
+      wkStart: addDays(this.data.wkStart, dw * 7),
+      wkT: true,
+    });
+  },
+
+  onWkFin(e: WechatMiniprogram.SwiperAnimationFinish) {
+    if (normSlot(e.detail.current) === getRt(this).wkIdx) {
+      syncWk(this);
     }
   },
 });

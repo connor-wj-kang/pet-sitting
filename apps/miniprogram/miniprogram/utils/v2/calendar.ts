@@ -3,8 +3,12 @@ import type {
   SitterVisit,
   TwoWeekGridCell,
   VisitWindowOption,
+  WeekCarouselPane,
   WeekDayCell,
   WeekdayOption,
+  WeekHeaderColumn,
+  WeekJumpPlan,
+  WeekSlotIndex,
   WindowConflict,
 } from "./types.js";
 
@@ -273,6 +277,88 @@ const buildWeekDays = (
   return cells;
 };
 
+const SLOTS: readonly WeekSlotIndex[] = [0, 1, 2];
+
+const normalizeWeekSlotIndex = (index: number): WeekSlotIndex => {
+  const n = Number.isFinite(index) ? ((Math.trunc(index) % 3) + 3) % 3 : 0;
+
+  return n === 1 ? 1 : n === 2 ? 2 : 0;
+};
+
+const resolveCircularWeekDelta = (
+  from: WeekSlotIndex,
+  to: WeekSlotIndex,
+): -1 | 0 | 1 => {
+  const step = (to - from + 3) % 3;
+
+  return step === 1 ? 1 : step === 2 ? -1 : 0;
+};
+
+const buildWeekHeaderColumns = (
+  wkStart: string,
+  today: string,
+): WeekHeaderColumn[] =>
+  WEEKDAYS.map((w, i) => {
+    const date = addDays(wkStart, i);
+
+    return { date, dow: w.dow, isToday: date === today, label: w.shortLabel };
+  });
+
+const buildWeekCarouselPanes = (
+  wkStart: string,
+  active: WeekSlotIndex,
+  sel: string,
+  today: string,
+  visits: readonly SitterVisit[],
+): WeekCarouselPane[] =>
+  SLOTS.map((slot) => {
+    const d = resolveCircularWeekDelta(active, slot);
+    const weekStart = d === 0 ? wkStart : addDays(wkStart, d * 7);
+
+    return {
+      days: buildWeekDays(weekStart, sel, today, visits),
+      slot,
+      weekStart,
+    };
+  });
+
+const planWeekCarouselJump = (
+  curWk: string,
+  curSlot: WeekSlotIndex,
+  targetWk: string,
+  sel: string,
+  today: string,
+  visits: readonly SitterVisit[],
+): WeekJumpPlan => {
+  const dir: -1 | 0 | 1 = targetWk === curWk ? 0 : targetWk > curWk ? 1 : -1;
+  const nextSlot = normalizeWeekSlotIndex(curSlot + dir);
+  const needsRefresh = dir !== 0 && targetWk !== addDays(curWk, dir * 7);
+  const offWk = needsRefresh ? addDays(targetWk, dir * 7) : "";
+
+  return {
+    direction: dir,
+    needsRefresh,
+    nextSlot,
+    panes: needsRefresh
+      ? SLOTS.map((slot) => {
+          const weekStart =
+            slot === curSlot ? curWk : slot === nextSlot ? targetWk : offWk;
+
+          return {
+            days: buildWeekDays(
+              weekStart,
+              slot === nextSlot ? sel : "",
+              today,
+              visits,
+            ),
+            slot,
+            weekStart,
+          };
+        })
+      : buildWeekCarouselPanes(targetWk, nextSlot, sel, today, visits),
+  };
+};
+
 const buildTwoWeekGrid = (
   startIso: string,
   selectedDates: readonly string[],
@@ -366,7 +452,9 @@ const detectWindowConflict = (
 export {
   addDays,
   buildTwoWeekGrid,
+  buildWeekCarouselPanes,
   buildWeekDays,
+  buildWeekHeaderColumns,
   detectWindowConflict,
   expandRecurringDates,
   formatCnDate,
@@ -378,7 +466,10 @@ export {
   getNowMinutes,
   getTodayIso,
   getWindowForMinutesSafe as getWindowForTime,
+  normalizeWeekSlotIndex,
   parseIsoDate,
+  planWeekCarouselJump,
+  resolveCircularWeekDelta,
   shiftMonth,
   startOfWeek,
   timeToMinutes,

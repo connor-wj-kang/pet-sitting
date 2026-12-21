@@ -1,5 +1,5 @@
 <view class="skyline-page sp {{skyline.viewportClass}}">
-<view class="s-top" style="padding-top:{{nav.tp}}px;padding-bottom:{{tab === 'today' ? 8 : nav.bp}}px;">
+<view class="s-top" style="padding-top:{{nav.tp}}px;padding-bottom:{{tab === 'today' ? 6 : nav.bp}}px;">
 <view class="row s-bar" style="{{nav.bar}}">
 <view class="s-shit" hover-class="s-dim" data-a="rates" bindtap="onAct" aria-label="服务与价格">
 <view class="s-sav">
@@ -8,23 +8,31 @@
 </view>
 </view>
 <view wx:if="{{tab === 'today'}}" class="row s-bnav">
-<view class="s-ib s-bib" hover-class="s-dim" data-a="wk" data-d="{{-7}}" bindtap="onAct" aria-label="上一周"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-left.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-left-dark.svg" mode="aspectFit" /></view>
-<view class="s-mb" hover-class="s-dim" data-a="today" bindtap="onAct"><text class="s-mt">{{hd.mon}}</text></view>
-<view class="s-ib s-bib" hover-class="s-dim" data-a="wk" data-d="{{7}}" bindtap="onAct" aria-label="下一周"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" /></view>
+<view class="s-ib s-bib" hover-class="s-ih" hover-start-time="0" hover-stay-time="60" data-a="wk" data-d="{{-7}}" bindtap="onAct" aria-label="上一周"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-left.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-left-dark.svg" mode="aspectFit" /></view>
+<view class="s-mb" hover-class="s-dim" hover-start-time="0" hover-stay-time="60" data-a="today" bindtap="onAct"><view class="row {{mAn}}"><text class="s-mt">{{hd.mon}}</text></view></view>
+<view class="s-ib s-bib" hover-class="s-ih" hover-start-time="0" hover-stay-time="60" data-a="wk" data-d="{{7}}" bindtap="onAct" aria-label="下一周"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" /></view>
 </view>
 </view>
-<view wx:if="{{tab === 'today'}}" class="row s-wk" style="{{nav.wk}}" aria-role="tablist">
-<view wx:for="{{wk}}" wx:key="date" class="s-day" hover-class="s-dim" data-a="day" data-date="{{item.date}}" data-count="{{item.visitCount}}" bindtap="onAct" aria-role="tab" aria-selected="{{item.isSelected}}">
-<text class="s-dow {{item.isToday ? 's-acc' : ''}}">{{item.dowLabel}}</text>
-<view class="s-ring {{item.isToday && !item.isSelected ? 's-rt' : ''}} {{item.isSelected && !item.isToday ? 's-rs' : ''}} {{item.isSelected && item.isToday ? 's-rts' : ''}}">
-<text class="s-num {{item.isToday && !item.isSelected ? 's-acc' : ''}} {{item.isSelected && !item.isToday ? 's-on' : ''}} {{item.isSelected && item.isToday ? 's-aon' : ''}}">{{item.dayNumber}}</text>
+<view wx:if="{{tab === 'today'}}" class="s-wk">
+<view class="row s-dows" style="{{nav.wk}}" aria-hidden="true">
+<view wx:for="{{dows}}" wx:key="dow" class="s-dc"><text class="s-dow {{item.isToday ? 's-acc' : ''}}">{{item.label}}</text></view>
+</view>
+<swiper class="s-sw" current="{{wkIdx}}" circular duration="280" easing-function="easeOutCubic" cache-extent="1" bindchange="onWkChg" bindanimationfinish="onWkFin">
+<swiper-item wx:for="{{wkP}}" wx:key="slot" class="s-si">
+<view class="row s-sr" style="{{nav.wk}}" aria-role="tablist">
+<view wx:for="{{item.days}}" wx:for-item="d" wx:key="dowLabel" class="s-day" hover-class="s-dh" hover-start-time="0" hover-stay-time="60" data-a="day" data-date="{{d.date}}" data-count="{{d.visitCount}}" bindtap="onAct" aria-role="tab" aria-selected="{{d.isSelected}}" aria-label="{{d.date}} 周{{d.dowLabel}}{{d.isToday ? ' 今天' : ''}}{{d.visitCount > 0 ? (' ' + d.visitCount + '单') : ''}}">
+<view class="s-ring {{d.isSelected ? (d.isToday ? 's-rts' : 's-rs') : (d.isToday ? 's-rt' : '')}}">
+<text class="s-num tabular {{d.isSelected ? (d.isToday ? 's-aon' : 's-on') : (d.isToday ? 's-acc' : '')}}">{{d.dayNumber}}</text>
 </view>
 <view class="row s-dots">
-<view wx:if="{{item.dots.length > 0}}" class="s-dot s-d-{{item.dots[0].tone}}" />
-<view wx:if="{{item.dots.length > 1}}" class="s-dot s-d-{{item.dots[1].tone}}" />
-<view wx:if="{{item.dots.length > 2}}" class="s-dot s-d-{{item.dots[2].tone}}" />
+<view wx:if="{{d.dots.length > 0}}" class="s-dot s-d-{{d.dots[0].tone}}" />
+<view wx:if="{{d.dots.length > 1}}" class="s-dot s-d-{{d.dots[1].tone}}" />
+<view wx:if="{{d.dots.length > 2}}" class="s-dot s-d-{{d.dots[2].tone}}" />
 </view>
 </view>
+</view>
+</swiper-item>
+</swiper>
 </view>
 </view>
 
@@ -38,7 +46,7 @@
 <v2-empty wx:elif="{{err && !loaded}}" icon="alert" title="无法加载日程" description="{{err}}" action-label="重新加载" spacing="canvas" data-a="retry" bind:action="onAct" />
 
 <block wx:else>
-<view wx:if="{{tab === 'today'}}" class="s-col">
+<view wx:if="{{tab === 'today'}}" class="s-col {{tAn}}">
 <view class="between s-hd">
 <text class="s-ttl">{{hd.title}}</text>
 <view class="row s-g8">
