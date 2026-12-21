@@ -15,16 +15,20 @@
   text-align: center;
 }
 .e-canvas {
-  padding: 96px 28px 80px;
+  min-height: calc(100vh - 320px);
+  padding: 24px 28px 40px;
 }
 .e-page {
-  padding: 136px 28px 64px;
+  min-height: calc(100vh - 156px);
+  padding: 24px 28px 56px;
 }
 .e-sheet {
-  padding: 76px 24px 48px;
+  min-height: calc(88vh - 208px);
+  padding: 20px 24px 56px;
 }
 .e-compact {
-  padding: 40px 24px 36px;
+  min-height: calc(56vh - 150px);
+  padding: 24px 24px 36px;
 }
 .e-inline {
   padding: 20px 12px 12px;
