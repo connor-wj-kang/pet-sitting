@@ -2,11 +2,12 @@
   "backgroundColor": "@bgColor",
   "backgroundColorBottom": "@bgColor",
   "backgroundColorTop": "@bgColor",
+  "disableScroll": true,
+  "navigationStyle": "custom",
   "usingComponents": {
-    "v2-action-sheet": "../../../components/v2-action-sheet/index",
-    "v2-avatar": "../../../components/v2-avatar/index",
-    "v2-empty": "../../../components/v2-empty/index",
-    "v2-modal-bar": "../../../components/v2-modal-bar/index",
-    "v2-toast": "../../../components/v2-toast/index"
+    "v2-action-sheet": "/components/v2-action-sheet/index",
+    "v2-empty": "/components/v2-empty/index",
+    "v2-modal-bar": "/components/v2-modal-bar/index",
+    "v2-toast": "/components/v2-toast/index"
   }
 }

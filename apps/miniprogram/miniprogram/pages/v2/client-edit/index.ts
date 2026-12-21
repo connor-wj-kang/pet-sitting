@@ -19,7 +19,7 @@ import {
   getClientById,
   getScheduleSnapshot,
   navigateBackModal,
-  queueScheduleIntent,
+  navigateToModalPage,
   safeDecodeParam,
 } from "../../../utils/v2/modal-route.js";
 import {
@@ -99,6 +99,7 @@ const mkEdit = (c: null | SitterClient = null) => {
     ac: "",
     ah: c?.accessHint ?? "",
     ao: Boolean(c),
+    avErr: false,
     cl: c ? c.defaultChecklist.join("\n") : "",
     cmp: c?.compound ?? "",
     cph: c?.hasAccessCode
@@ -116,7 +117,6 @@ const mkEdit = (c: null | SitterClient = null) => {
     pu: c?.photoUrl ?? "",
     ry: c ? formatYuan(c.defaultRateFen || 6800) : "68",
     sc: false,
-    sp: pts[0]?.s ?? "cat",
     sv: false,
     tel: c?.phone ?? "",
     un: c?.unit ?? "",
@@ -130,7 +130,6 @@ const setPts = (p: EInst, pts: DPet[]) => {
     dir: true,
     ok: okS(p.data.ow, pts),
     pts,
-    sp: pts[0]?.s ?? "cat",
   });
 };
 const initForm = (p: EInst) => {
@@ -160,9 +159,9 @@ Page({
     tapFeedback();
 
     if (a === "sh") {
-      dirty(this, false);
-      queueScheduleIntent({ type: "share-intake" });
-      navigateBackModal(1);
+      navigateToModalPage("/pages/v2/share/index?kind=intake&nested=1", {
+        nested: true,
+      });
     } else if (a === "ph" && !d.up) {
       chooseCompressedImages({
         count: 1,
@@ -177,7 +176,13 @@ Page({
             try {
               const r = await uploadSchedulePhoto(fp);
               dirty(this, true);
-              this.setData({ dir: true, pp: r.path, pu: r.url, up: false });
+              this.setData({
+                avErr: false,
+                dir: true,
+                pp: r.path,
+                pu: r.url,
+                up: false,
+              });
             } catch (err) {
               this.setData({ up: false });
               toast(this, getErrorMessage(err, "头像上传失败，请重试"));
@@ -189,7 +194,7 @@ Page({
       });
     } else if (a === "rmph") {
       dirty(this, true);
-      this.setData({ dir: true, pp: "", pu: "" });
+      this.setData({ avErr: false, dir: true, pp: "", pu: "" });
     } else if (a === "loc") {
       wx.chooseLocation({
         fail: (err) => {
@@ -245,6 +250,12 @@ Page({
             : `确定删除客户「${ow}」？未完成安排将一并移除，已完成历史保留。`,
         ct: "删除客户",
       });
+    }
+  },
+
+  onAvErr() {
+    if (!this.data.avErr) {
+      this.setData({ avErr: true });
     }
   },
 

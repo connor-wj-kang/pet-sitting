@@ -1,20 +1,195 @@
 <view class="skyline-page v2-mp {{skyline.viewportClass}}">
-<v2-modal-bar ml="{{ml}}" title="{{client ? (client.owner || '客户档案') : '客户档案'}}" left-close="{{true}}" right-text="{{client ? '编辑' : ''}}" bind:lefttap="onClose" bind:righttap="onEdit" />
-<scroll-view class="skyline-scroll" type="list" scroll-y enhanced show-scrollbar="{{false}}" associative-container="pop-gesture">
-<view class="v2-mp-body" style="{{ml.bodyStyle}}">
-<view wx:if="{{loading}}" class="skeleton-card"><view class="skeleton-line skeleton-line-lg" /><view class="skeleton-line skeleton-line-md" /></view>
-<v2-empty wx:elif="{{err || !client}}" spacing="page" icon="{{err ? 'alert' : 'paw'}}" title="{{err ? '暂时无法加载客户档案' : '未找到该客户档案'}}" description="{{err || '该客户可能已被删除，请返回日程列表查看最新记录。'}}" action-label="{{err ? '重新加载' : '返回日程'}}" bind:action="{{err ? 'onRetry' : 'onClose'}}" />
-<view wx:else class="s">
-<view class="card">
-<view class="r g12"><v2-avatar photo-url="{{client.photoUrl}}" species="{{sp}}" size="xl" /><view class="col c g2"><text class="h1" overflow="ellipsis" max-lines="{{1}}">{{client.owner}}</text><text class="sub" overflow="ellipsis" max-lines="{{2}}">{{ad}}</text><view wx:if="{{client.phone}}" class="lnk" hover-class="hv" data-a="ph" bindtap="onAct"><text class="mt">{{client.phone}}</text></view></view></view>
-<view class="r g8"><view class="pri ctr" hover-class="bhv" data-a="bk" bindtap="onAct"><text class="pri-t">一键排单</text></view><view class="out" hover-class="hv" data-a="nav" bindtap="onAct"><image class="sic il" src="/assets/icons/v2-pin.svg" mode="aspectFit" /><image class="sic id" src="/assets/icons/v2-pin-dark.svg" mode="aspectFit" /><text class="t1">导航</text></view></view>
-</view>
-<view class="card"><text class="kk">宠物（{{ps.length}}只）</text><view class="wrap"><view wx:for="{{ps}}" wx:key="id" class="chp r"><text class="t1">{{item.n}}</text><text class="kk">{{item.s}}</text></view></view></view>
-<view class="card"><text class="kk">门禁信息</text><view class="accb"><view class="col c g2"><text class="kk">{{ah}}</text><text class="code">{{ar ? (ac || '未设置密码') : '•••••'}}</text></view><view class="rev" hover-class="hv" data-a="acc" bindtap="onAct"><text class="t1">{{al ? '读取中' : (ar ? '隐藏' : '查看')}}</text></view></view></view>
-<view class="card"><text class="kk">默认护理与医院</text><view class="kv"><text class="sub">常用服务</text><text class="t1 tr">{{client.lastService || '标准上门'}} · {{rt}}</text></view><view class="kv last"><text class="sub">宠物医院</text><text class="t1 tr">{{client.vet || '未填写'}}</text></view><view wx:if="{{client.defaultChecklist.length > 0}}" class="db"><text wx:for="{{client.defaultChecklist}}" wx:key="*this" class="sub">· {{item}}</text></view></view>
-<view wx:if="{{up.length > 0}}" class="card"><text class="kk">待上门（{{ut}}次）</text><view class="c"><view wx:for="{{up}}" wx:key="id" class="vr r {{index === up.length - 1 ? 'last' : ''}}" hover-class="hv" data-a="v" data-id="{{item.id}}" bindtap="onAct"><text class="t1 col" overflow="ellipsis" max-lines="{{1}}">{{item.s}} · {{item.p}}</text><text class="acc">{{item.d}} {{item.t}}</text><image class="ch il" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" /><image class="ch id" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" /></view></view></view>
-</view>
-</view>
-</scroll-view>
-<v2-toast visible="{{tst.vis}}" message="{{tst.msg}}" bind:dismiss="onToastDismiss" />
+  <v2-modal-bar
+    ml="{{ml}}"
+    title="客户档案"
+    title-align="center"
+    left-close="{{true}}"
+    right-type="{{client ? 'pill' : 'none'}}"
+    right-tone="surface"
+    right-text="编辑"
+    bind:lefttap="onClose"
+    bind:righttap="onEdit"
+  />
+  <scroll-view
+    class="skyline-scroll"
+    type="list"
+    scroll-y
+    enhanced
+    show-scrollbar="{{false}}"
+    associative-container="pop-gesture"
+  >
+    <view class="v2-mp-body" style="{{ml.bodyStyle}}">
+      <block wx:if="{{loading}}">
+        <view class="v2-hero">
+          <view class="v2-skel-circle" />
+          <view class="v2-skel-bar v2-skel-bar-lg" />
+          <view class="v2-skel-bar v2-skel-bar-sm" />
+        </view>
+        <view class="v2-skel-card">
+          <view class="v2-skel-bar v2-skel-bar-md" />
+          <view class="v2-skel-bar v2-skel-bar-sm" />
+        </view>
+        <view class="v2-skel-card v2-group-gap">
+          <view class="v2-skel-bar v2-skel-bar-lg" />
+          <view class="v2-skel-bar v2-skel-bar-md" />
+        </view>
+      </block>
+
+      <v2-empty
+        wx:elif="{{err || !client}}"
+        spacing="page"
+        icon="{{err ? 'alert' : 'paw'}}"
+        title="{{err ? '暂时无法加载客户档案' : '未找到该客户档案'}}"
+        description="{{err || '该客户可能已被删除，请返回日程列表查看最新记录。'}}"
+        action-label="{{err ? '重新加载' : '返回日程'}}"
+        bind:action="{{err ? 'onRetry' : 'onClose'}}"
+      />
+
+      <block wx:else>
+        <view class="v2-hero">
+          <v2-avatar photo-url="{{client.photoUrl}}" species="{{sp}}" size="2xl" />
+          <text class="v2-hero-title cp-hero-title" overflow="ellipsis" max-lines="{{1}}">{{client.owner}}</text>
+          <text class="v2-hero-sub cp-hero-sub" overflow="ellipsis" max-lines="{{2}}">{{ad}}</text>
+          <view
+            wx:if="{{client.phone}}"
+            class="cp-phone-hit"
+            hover-class="v2-tap-hv"
+            data-a="ph"
+            bindtap="onAct"
+            aria-role="button"
+            aria-label="复制联系方式"
+          >
+            <view class="cp-phone-pill">
+              <text class="cp-phone-t v2-tabular">{{client.phone}}</text>
+            </view>
+          </view>
+          <view class="cp-hero-acts">
+            <view
+              class="cp-pri"
+              hover-class="v2-btn-hv"
+              data-a="bk"
+              bindtap="onAct"
+              aria-role="button"
+            >
+              <text class="cp-pri-t">一键排单</text>
+            </view>
+            <view
+              class="v2-surface-btn v2-shrink-0"
+              hover-class="v2-btn-hv"
+              data-a="nav"
+              bindtap="onAct"
+              aria-role="button"
+            >
+              <image class="v2-ic-14 v2-il" src="/assets/icons/v2-pin.svg" mode="aspectFit" />
+              <image class="v2-ic-14 v2-id" src="/assets/icons/v2-pin-dark.svg" mode="aspectFit" />
+              <text>导航</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="v2-sec-hd v2-sec-first">
+          <text class="v2-sec-t">宠物</text>
+          <text class="v2-sec-meta">{{ps.length}}只</text>
+        </view>
+        <view class="v2-group">
+          <block wx:if="{{ps.length > 0}}">
+            <block wx:for="{{ps}}" wx:key="id">
+              <view class="cp-pet-row v2-flex-row v2-g-3">
+                <view class="v2-icon-well {{item.sp === 'dog' ? 'v2-icon-well-sage' : 'v2-icon-well-accent'}}">
+                  <image wx:if="{{item.sp === 'dog'}}" class="v2-ic-18 v2-il" src="/assets/icons/v2-dog.svg" mode="aspectFit" />
+                  <image wx:else class="v2-ic-18 v2-il" src="/assets/icons/v2-cat.svg" mode="aspectFit" />
+                  <image wx:if="{{item.sp === 'dog'}}" class="v2-ic-18 v2-id" src="/assets/icons/v2-dog-dark.svg" mode="aspectFit" />
+                  <image wx:else class="v2-ic-18 v2-id" src="/assets/icons/v2-cat-dark.svg" mode="aspectFit" />
+                </view>
+                <text class="cp-pet-name v2-grow" overflow="ellipsis" max-lines="{{1}}">{{item.n}}</text>
+                <text class="cp-pet-meta v2-shrink-0">{{item.s}}</text>
+              </view>
+              <view wx:if="{{index < ps.length - 1}}" class="v2-sep-pet" />
+            </block>
+          </block>
+          <text wx:else class="cp-empty-row">暂未添加宠物信息</text>
+        </view>
+
+        <view class="v2-sec-hd">
+          <text class="v2-sec-t">门禁与入户</text>
+        </view>
+        <view class="v2-group">
+          <view class="v2-row v2-row-lg v2-g-3">
+            <view class="v2-icon-well">
+              <image class="v2-ic-16 v2-il" src="/assets/icons/v2-lock.svg" mode="aspectFit" />
+              <image class="v2-ic-16 v2-id" src="/assets/icons/v2-lock-dark.svg" mode="aspectFit" />
+            </view>
+            <view class="v2-flex-col v2-grow v2-g-1">
+              <text class="cp-acc-hint" overflow="ellipsis" max-lines="{{1}}">{{ah}}</text>
+              <text class="v2-code">{{ar ? (ac || '未设置密码') : '•••••'}}</text>
+            </view>
+            <view
+              class="v2-well-btn-hit"
+              hover-class="v2-btn-hv"
+              data-a="acc"
+              bindtap="onAct"
+              aria-role="button"
+            >
+              <view class="v2-well-btn">
+                <text>{{al ? '读取中' : (ar ? '隐藏' : '查看')}}</text>
+              </view>
+            </view>
+          </view>
+        </view>
+        <text class="v2-sec-foot">门禁密码加密存储，点击查看时临时解密。</text>
+
+        <view class="v2-sec-hd">
+          <text class="v2-sec-t">默认护理与医院</text>
+        </view>
+        <view class="v2-group">
+          <view class="v2-row">
+            <text class="v2-klb">常用服务</text>
+            <text class="v2-kval v2-tabular v2-grow" overflow="ellipsis" max-lines="{{1}}">{{client.lastService || '标准上门'}} · {{rt}}</text>
+          </view>
+          <view class="v2-sep" />
+          <view class="v2-row">
+            <text class="v2-klb">宠物医院</text>
+            <text class="v2-kval v2-grow {{client.vet ? '' : 'v2-kval-muted'}}" overflow="ellipsis" max-lines="{{2}}">{{client.vet || '未填写'}}</text>
+          </view>
+          <block wx:if="{{client.defaultChecklist.length > 0}}">
+            <view class="v2-sep" />
+            <view class="cp-cl v2-flex-col">
+              <view wx:for="{{client.defaultChecklist}}" wx:key="*this" class="cp-cl-it v2-flex-row">
+                <view class="cp-cl-dot" />
+                <text class="cp-cl-t v2-grow">{{item}}</text>
+              </view>
+            </view>
+          </block>
+        </view>
+
+        <block wx:if="{{up.length > 0}}">
+          <view class="v2-sec-hd">
+            <text class="v2-sec-t">待上门</text>
+            <text class="v2-sec-meta">共 {{ut}} 次</text>
+          </view>
+          <view class="v2-group">
+            <block wx:for="{{up}}" wx:key="id">
+              <view
+                class="cp-vr v2-flex-between v2-g-3"
+                hover-class="v2-row-hv"
+                data-a="v"
+                data-id="{{item.id}}"
+                bindtap="onAct"
+                aria-role="button"
+              >
+                <text class="cp-vr-t v2-grow" overflow="ellipsis" max-lines="{{1}}">{{item.s}} · {{item.p}}</text>
+                <view class="v2-flex-row v2-g-2 v2-shrink-0">
+                  <text class="cp-vr-d v2-tabular">{{item.d}} {{item.t}}</text>
+                  <image class="v2-chev v2-il" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" />
+                  <image class="v2-chev v2-id" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" />
+                </view>
+              </view>
+              <view wx:if="{{index < up.length - 1}}" class="v2-sep" />
+            </block>
+          </view>
+        </block>
+      </block>
+    </view>
+  </scroll-view>
+  <v2-toast visible="{{tst.vis}}" message="{{tst.msg}}" bind:dismiss="onToastDismiss" />
 </view>

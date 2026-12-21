@@ -5,13 +5,12 @@ import { fetchClientAccess } from "../../../utils/v2/api.js";
 import { formatCnDate } from "../../../utils/v2/calendar.js";
 import {
   bindModalShell,
-  consumePendingProfileToast,
+  consumePendingModalToast,
   createModalPageData,
   getClientById,
   getScheduleSnapshot,
   navigateBackModal,
   navigateToModalPage,
-  queueScheduleIntent,
   safeDecodeParam,
   subscribeScheduleStore,
 } from "../../../utils/v2/modal-route.js";
@@ -28,7 +27,7 @@ type PData = ReturnType<typeof createModalPageData> & {
   al: boolean;
   ar: boolean;
   client: null | SitterClient;
-  ps: Array<{ id: string; n: string; s: string }>;
+  ps: Array<{ id: string; n: string; s: string; sp: PetSpecies }>;
   rt: string;
   sp: PetSpecies;
   up: Array<{ d: string; id: string; p: string; s: string; t: string }>;
@@ -98,6 +97,7 @@ const syncC = (p: PInst, rst: boolean) => {
       id: pt.id || `p_${String(i)}`,
       n: pt.name,
       s: pt.breed || (pt.species === "cat" ? "猫咪" : "狗狗"),
+      sp: pt.species,
     })),
     rt: formatYuanLabel(c.defaultRateFen),
     sp: c.pets[0]?.species ?? "cat",
@@ -175,8 +175,10 @@ Page({
     tapFeedback();
 
     if (a === "bk") {
-      queueScheduleIntent({ clientId: c.id, type: "book-client" });
-      navigateBackModal(1);
+      navigateToModalPage(
+        `/pages/v2/booking/index?clientId=${encodeURIComponent(c.id)}&nested=1`,
+        { nested: true },
+      );
     } else if (a === "ph") {
       cpTxt(this, c.phone.trim(), "已复制联系方式", "复制联系方式失败");
     } else if (a === "nav") {
@@ -203,8 +205,10 @@ Page({
     } else if (a === "acc") {
       void togAcc(this, c.id);
     } else if (a === "v" && id) {
-      queueScheduleIntent({ type: "open-visit", visitId: id });
-      navigateBackModal(1);
+      navigateToModalPage(
+        `/pages/v2/visit-detail/index?id=${encodeURIComponent(id)}&nested=1`,
+        { nested: true },
+      );
     }
   },
 
@@ -220,9 +224,7 @@ Page({
       tapFeedback();
       navigateToModalPage(
         `/pages/v2/client-edit/index?id=${encodeURIComponent(c.id)}&nested=1`,
-        {
-          nested: true,
-        },
+        { nested: true },
       );
     }
   },
@@ -263,7 +265,7 @@ Page({
       syncC(this, false);
     }
 
-    const m = consumePendingProfileToast();
+    const m = consumePendingModalToast();
 
     if (m) {
       rt.sh?.showToast(m);
