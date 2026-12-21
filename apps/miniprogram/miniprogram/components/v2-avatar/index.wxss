@@ -2,8 +2,7 @@
   display: block;
   flex-shrink: 0;
 }
-
-.v2-avatar {
+.a {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -14,98 +13,77 @@
   flex-shrink: 0;
   box-sizing: border-box;
 }
-
-.v2-avatar-sm {
+.sm {
   width: 36px;
   height: 36px;
 }
-
-.v2-avatar-md {
+.md {
   width: 40px;
   height: 40px;
 }
-
-.v2-avatar-lg {
+.lg {
   width: 50px;
   height: 50px;
 }
-
-.v2-avatar-xl {
+.xl {
   width: 58px;
   height: 58px;
 }
-
-.v2-avatar-photo-bg {
+.pb {
   background: #f3ece2;
 }
-
-.v2-avatar-cat {
+.cat {
   background: #fdf0e8;
 }
-
-.v2-avatar-dog {
+.dog {
   background: #edf5f0;
 }
-
-.v2-avatar-muted {
+.mu {
   opacity: 0.62;
 }
-
-.v2-avatar-img {
+.im {
   width: 100%;
   height: 100%;
 }
-
-.v2-avatar-icon {
+.ic {
   flex-shrink: 0;
 }
-
-.v2-avatar-icon-sm {
+.i-sm {
   width: 20px;
   height: 20px;
 }
-
-.v2-avatar-icon-md {
+.i-md {
   width: 22px;
   height: 22px;
 }
-
-.v2-avatar-icon-lg {
+.i-lg {
   width: 28px;
   height: 28px;
 }
-
-.v2-avatar-icon-xl {
+.i-xl {
   width: 32px;
   height: 32px;
 }
-
-.v2-icon-dark {
+.id {
   display: none;
 }
-
 @media (prefers-color-scheme: dark) {
-  .v2-avatar {
+  .a {
     border-color: rgba(245, 239, 230, 0.14);
   }
-
-  .v2-avatar-photo-bg {
+  .pb {
     background: #221c19;
   }
-
-  .v2-avatar-cat {
+  .cat {
     background: #33221a;
   }
-
-  .v2-avatar-dog {
+  .dog {
     background: #1c2c24;
   }
-
-  .v2-icon-light {
+  .il {
     display: none;
   }
-
-  .v2-icon-dark {
+  .id {
     display: block;
   }
 }

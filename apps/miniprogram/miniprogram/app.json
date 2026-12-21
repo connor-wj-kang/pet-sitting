@@ -1,6 +1,8 @@
 {
   "pages": [
     "pages/v2/schedule/index",
+    "pages/v2/client-profile/index",
+    "pages/v2/client-edit/index",
     "pages/v2/intake/index",
     "pages/v2/invoice/index",
     "pages/report/index"

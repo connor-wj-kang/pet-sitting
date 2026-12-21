@@ -6,129 +6,73 @@ import {
   subscribeWindowResize,
 } from "../../utils/wx-compat.js";
 
-type SheetDetent = "auto" | "large" | "medium";
+type Det = "auto" | "large" | "medium";
 
-type SheetLayoutState = {
-  bodyBottomStyle: string;
-  footerPaddingStyle: string;
-  isWide: boolean;
-  maskPaddingStyle: string;
-  viewportClass: string;
-};
-
-type SheetRuntimeState = {
-  unsubscribeResize: (() => void) | null;
-};
-
-const getDefaultDetent = (): SheetDetent => "large";
-
-const runtimeStates = new WeakMap<object, SheetRuntimeState>();
-
-const getRuntimeState = (instance: object): SheetRuntimeState => {
-  const existing = runtimeStates.get(instance);
-
-  if (existing) {
-    return existing;
-  }
-
-  const created: SheetRuntimeState = {
-    unsubscribeResize: null,
-  };
-  runtimeStates.set(instance, created);
-
-  return created;
-};
-
-const normalizeDetent = (value: string): SheetDetent => {
-  if (value === "medium" || value === "auto") {
-    return value;
-  }
-
-  return "large";
-};
-
-const computeSheetLayout = (metrics: ViewportMetrics): SheetLayoutState => {
-  const viewportClass = buildViewportClass(metrics);
-  const tokens = viewportClass.split(" ");
-  const isWide = tokens.includes("vp-md");
-  const isCompactWide = tokens.includes("vp-compact-h");
-  const left = Math.max(isWide ? 24 : 16, metrics.safeAreaLeft);
-  const right = Math.max(isWide ? 24 : 16, metrics.safeAreaRight);
-  const bottomPad = (isWide ? 18 : 16) + metrics.safeAreaBottom;
-
-  let maskPaddingStyle = "";
-
-  if (isWide) {
-    const vertical = isCompactWide ? 14 : 24;
-    maskPaddingStyle = `padding: ${String(vertical)}px ${String(right)}px ${String(vertical)}px ${String(left)}px;`;
-  }
+const off = new WeakMap<object, () => void>();
+const d0 = (): Det => "large";
+const norm = (v: string): Det => (v === "medium" || v === "auto" ? v : "large");
+const lay = (m: ViewportMetrics) => {
+  const vc = buildViewportClass(m);
+  const ks = vc.split(" ");
+  const wd = ks.includes("vp-md");
+  const l = Math.max(wd ? 24 : 16, m.safeAreaLeft);
+  const r = Math.max(wd ? 24 : 16, m.safeAreaRight);
+  const b = (wd ? 18 : 16) + m.safeAreaBottom;
+  const v = ks.includes("vp-compact-h") ? 14 : 24;
 
   return {
-    bodyBottomStyle: `padding-bottom: ${String(bottomPad + 8)}px;`,
-    footerPaddingStyle: `padding-left: ${String(left)}px; padding-right: ${String(right)}px; padding-bottom: ${String(bottomPad)}px;`,
-    isWide,
-    maskPaddingStyle,
-    viewportClass,
+    bb: `padding-bottom:${String(b + 8)}px;`,
+    fp: `padding-left:${String(l)}px;padding-right:${String(r)}px;padding-bottom:${String(b)}px;`,
+    mp: wd
+      ? `padding:${String(v)}px ${String(r)}px ${String(v)}px ${String(l)}px;`
+      : "",
+    vc,
+    wd,
   };
 };
 
 Component({
   data: {
-    bodyBottomStyle: "padding-bottom: 24px;",
-    currentDetent: getDefaultDetent(),
-    footerPaddingStyle:
-      "padding-left: 16px; padding-right: 16px; padding-bottom: 16px;",
-    isWide: false,
-    maskPaddingStyle: "",
-    viewportClass: "",
+    bb: "padding-bottom:24px;",
+    cd: d0(),
+    fp: "padding-left:16px;padding-right:16px;padding-bottom:16px;",
+    mp: "",
+    vc: "",
+    wd: false,
   },
   lifetimes: {
     attached() {
-      const state = getRuntimeState(this);
-      this.setData({
-        currentDetent: normalizeDetent(this.data.detent),
-      });
-      this.syncLayout();
-      state.unsubscribeResize = subscribeWindowResize((metrics) => {
-        this.applyLayout(computeSheetLayout(metrics));
-      });
+      this.setData({ cd: norm(this.data.detent) });
+      this.sync();
+      off.set(
+        this,
+        subscribeWindowResize((m) => this.apply(lay(m))),
+      );
     },
     detached() {
-      const state = runtimeStates.get(this);
-
-      if (!state) {
-        return;
-      }
-
-      state.unsubscribeResize?.();
-      state.unsubscribeResize = null;
-      runtimeStates.delete(this);
+      off.get(this)?.();
+      off.delete(this);
     },
   },
   methods: {
-    applyLayout(next: SheetLayoutState) {
-      if (
-        this.data.bodyBottomStyle === next.bodyBottomStyle &&
-        this.data.footerPaddingStyle === next.footerPaddingStyle &&
-        this.data.isWide === next.isWide &&
-        this.data.maskPaddingStyle === next.maskPaddingStyle &&
-        this.data.viewportClass === next.viewportClass
-      ) {
-        return;
-      }
+    apply(nx: ReturnType<typeof lay>) {
+      const d = this.data;
 
-      this.setData(next);
+      if (
+        d.bb !== nx.bb ||
+        d.fp !== nx.fp ||
+        d.wd !== nx.wd ||
+        d.mp !== nx.mp ||
+        d.vc !== nx.vc
+      ) {
+        this.setData(nx);
+      }
     },
     noop() {
-      // WHY: Stops backdrop tap propagation when interacting inside the sheet panel.
+      // WHY: Stops backdrop tap propagation inside the sheet panel.
     },
     onLeftTap() {
-      if (this.data.leftClose) {
-        this.triggerEvent("close");
-        return;
-      }
-
-      this.triggerEvent("lefttap");
+      this.triggerEvent(this.data.leftClose ? "close" : "lefttap");
     },
     onMaskTap() {
       if (this.data.maskClosable) {
@@ -136,49 +80,43 @@ Component({
       }
     },
     onRightTap() {
-      if (this.data.rightDisabled) {
-        return;
+      if (!this.data.rightDisabled) {
+        this.triggerEvent("righttap");
       }
-
-      this.triggerEvent("righttap");
     },
     onToggleDetent() {
-      if (!this.data.resizable || this.data.currentDetent === "auto") {
+      if (!this.data.resizable || this.data.cd === "auto") {
         return;
       }
 
-      const nextDetent: SheetDetent =
-        this.data.currentDetent === "large" ? "medium" : "large";
-      this.setData({ currentDetent: nextDetent });
-      this.triggerEvent("detentchange", { detent: nextDetent });
+      const cd: Det = this.data.cd === "large" ? "medium" : "large";
+      this.setData({ cd });
+      this.triggerEvent("detentchange", { detent: cd });
     },
-    syncLayout(overrideWindowWidth?: number, overrideWindowHeight?: number) {
-      const metrics =
-        overrideWindowWidth !== undefined && overrideWindowHeight !== undefined
-          ? getViewportMetrics({
-              windowHeight: overrideWindowHeight,
-              windowWidth: overrideWindowWidth,
-            })
-          : getViewportMetrics();
-      this.applyLayout(computeSheetLayout(metrics));
+    sync(w?: number, h?: number) {
+      this.apply(
+        lay(
+          w !== undefined && h !== undefined
+            ? getViewportMetrics({ windowHeight: h, windowWidth: w })
+            : getViewportMetrics(),
+        ),
+      );
     },
   },
   observers: {
-    "open, detent"(isOpen: boolean, nextDetent: string) {
-      if (isOpen) {
-        this.setData({ currentDetent: normalizeDetent(nextDetent) });
+    "open, detent"(open: boolean, detent: string) {
+      if (open) {
+        this.setData({ cd: norm(detent) });
       }
     },
   },
-  options: {
-    multipleSlots: true,
-  },
+  options: { multipleSlots: true },
   pageLifetimes: {
-    resize(size) {
-      this.syncLayout(size.size.windowWidth, size.size.windowHeight);
+    resize(s) {
+      this.sync(s.size.windowWidth, s.size.windowHeight);
     },
     show() {
-      this.syncLayout();
+      this.sync();
     },
   },
   properties: {

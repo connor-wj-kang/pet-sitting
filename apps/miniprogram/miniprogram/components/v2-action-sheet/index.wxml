@@ -1,39 +1,13 @@
 <root-portal wx:if="{{open}}">
-    <view
-        class="v2-as-scrim"
-        style="{{scrimPaddingStyle}}"
-        bindtap="onCancelTap"
-        aria-role="dialog"
-        aria-modal="true"
-    >
-        <view
-            class="v2-as-stack {{isWide ? 'v2-as-stack-wide' : ''}}"
-            catchtap="noop"
-        >
-            <view class="v2-as-group">
-                <view wx:if="{{message}}" class="v2-as-msg">
-                    <text class="v2-as-msg-text">{{message}}</text>
-                </view>
-                <view
-                    class="v2-as-btn"
-                    hover-class="v2-as-btn-hover"
-                    bindtap="onConfirmTap"
-                    aria-role="button"
-                >
-                    <text class="v2-as-btn-label {{danger ? 'v2-as-btn-danger' : 'v2-as-btn-primary'}}">{{confirmText}}</text>
-                </view>
-            </view>
-
-            <view class="v2-as-group">
-                <view
-                    class="v2-as-btn"
-                    hover-class="v2-as-btn-hover"
-                    bindtap="onCancelTap"
-                    aria-role="button"
-                >
-                    <text class="v2-as-btn-label v2-as-btn-cancel">{{cancelText}}</text>
-                </view>
-            </view>
-        </view>
-    </view>
+<view class="s" style="{{scrimPaddingStyle}}" bindtap="onCancelTap" aria-role="dialog" aria-modal="true">
+<view class="k {{isWide ? 'kw' : ''}}" catchtap="noop">
+<view class="g">
+<view wx:if="{{message}}" class="m"><text class="mt">{{message}}</text></view>
+<view class="b" hover-class="hv" bindtap="onConfirmTap" aria-role="button"><text class="l {{danger ? 'dg' : 'pr'}}">{{confirmText}}</text></view>
+</view>
+<view class="g">
+<view class="b" hover-class="hv" bindtap="onCancelTap" aria-role="button"><text class="l cn">{{cancelText}}</text></view>
+</view>
+</view>
+</view>
 </root-portal>
