@@ -295,6 +295,8 @@ export const ensureScheduleLoaded = async (): Promise<V2ScheduleSnapshot> => {
 export const bindModalShell = (t: ShellTarget) => {
   let tm: null | ReturnType<typeof setTimeout> = null;
   let al = false;
+  let alive = true;
+  let bootReq = 0;
   const sync = (w?: number, h?: number) => {
     const ml = getModalHeaderLayout(t.data.skyline.isSkyline, w, h);
 
@@ -340,13 +342,28 @@ export const bindModalShell = (t: ShellTarget) => {
       syncVerticalBarTheme();
     },
     runBoot: async (errMsg: string, onOk: () => void) => {
+      if (!alive) {
+        return;
+      }
+
+      bootReq += 1;
+      const req = bootReq;
       t.setData({ err: "", loading: true });
 
       try {
         await ensureScheduleLoaded();
+
+        if (req !== bootReq) {
+          return;
+        }
+
         t.setData({ err: "", loading: false });
         onOk();
       } catch (e) {
+        if (req !== bootReq) {
+          return;
+        }
+
         t.setData({ err: getErrorMessage(e, errMsg), loading: false });
       }
     },
@@ -361,6 +378,8 @@ export const bindModalShell = (t: ShellTarget) => {
     },
     sync,
     unbind: () => {
+      alive = false;
+      bootReq += 1;
       setExitAlert(false);
       offs.forEach((fn) => fn());
       clr();

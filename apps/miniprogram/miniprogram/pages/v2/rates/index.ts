@@ -352,13 +352,22 @@ Page({
 
     try {
       const res = await saveServiceRates(payload);
-      setDirty(this, false);
-      this.setData({ dir: false, sv: false });
+
+      if (rts.has(this)) {
+        setDirty(this, false);
+        this.setData({ dir: false, sv: false });
+      }
+
       applyServicesSaved(res.services);
-      navigateBackModal(1);
+
+      if (rts.has(this)) {
+        navigateBackModal(1);
+      }
     } catch (err) {
-      this.setData({ sv: false });
-      toast(this, getErrorMessage(err, "保存价目表失败，请重试"));
+      if (rts.has(this)) {
+        this.setData({ sv: false });
+        toast(this, getErrorMessage(err, "保存价目表失败，请重试"));
+      }
     }
   },
 

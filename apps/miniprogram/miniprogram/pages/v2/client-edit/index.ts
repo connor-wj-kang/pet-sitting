@@ -175,17 +175,22 @@ Page({
 
             try {
               const r = await uploadSchedulePhoto(fp);
-              dirty(this, true);
-              this.setData({
-                avErr: false,
-                dir: true,
-                pp: r.path,
-                pu: r.url,
-                up: false,
-              });
+
+              if (rts.has(this)) {
+                dirty(this, true);
+                this.setData({
+                  avErr: false,
+                  dir: true,
+                  pp: r.path,
+                  pu: r.url,
+                  up: false,
+                });
+              }
             } catch (err) {
-              this.setData({ up: false });
-              toast(this, getErrorMessage(err, "头像上传失败，请重试"));
+              if (rts.has(this)) {
+                this.setData({ up: false });
+                toast(this, getErrorMessage(err, "头像上传失败，请重试"));
+              }
             }
           })();
         },
@@ -273,22 +278,32 @@ Page({
       this.setData({ dir: false });
       navigateBackModal(1);
     } else if (m === "delete" && d.eid) {
+      const nested = getRt(this).nested;
       this.setData({ sv: true });
 
       try {
         const res = await deleteScheduleClient(d.eid);
-        dirty(this, false);
-        this.setData({ dir: false, sv: false });
+
+        if (rts.has(this)) {
+          dirty(this, false);
+          this.setData({ dir: false, sv: false });
+        }
+
         applyClientDeleted({
           deletedClientId: res.deletedClientId || d.eid,
           owner: d.ow.trim(),
           removedTripIds: res.removedTripIds,
           removedVisitIds: res.removedVisitIds,
         });
-        navigateBackModal(getRt(this).nested ? 2 : 1);
+
+        if (rts.has(this)) {
+          navigateBackModal(nested ? 2 : 1);
+        }
       } catch (err) {
-        this.setData({ sv: false });
-        toast(this, getErrorMessage(err, "删除客户失败，请重试"));
+        if (rts.has(this)) {
+          this.setData({ sv: false });
+          toast(this, getErrorMessage(err, "删除客户失败，请重试"));
+        }
       }
     }
   },
@@ -422,6 +437,7 @@ Page({
       vet: d.vet.trim(),
     };
 
+    const nested = getRt(this).nested;
     tapFeedback();
     this.setData({ sv: true });
 
@@ -436,18 +452,27 @@ Page({
             }),
             updatedVisitIds: ids0(),
           };
-      dirty(this, false);
-      this.setData({ dir: false, sv: false });
+
+      if (rts.has(this)) {
+        dirty(this, false);
+        this.setData({ dir: false, sv: false });
+      }
+
       applyClientSaved({
         client: res.client,
         isEdit,
-        showProfileToast: isEdit && getRt(this).nested,
+        showProfileToast: isEdit && nested,
         updatedVisitIds: res.updatedVisitIds,
       });
-      navigateBackModal(1);
+
+      if (rts.has(this)) {
+        navigateBackModal(1);
+      }
     } catch (err) {
-      this.setData({ sv: false });
-      toast(this, getErrorMessage(err, "保存客户资料失败，请重试"));
+      if (rts.has(this)) {
+        this.setData({ sv: false });
+        toast(this, getErrorMessage(err, "保存客户资料失败，请重试"));
+      }
     }
   },
 
