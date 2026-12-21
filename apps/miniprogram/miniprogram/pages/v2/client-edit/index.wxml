@@ -1,42 +1,398 @@
 <view class="skyline-page v2-mp {{skyline.viewportClass}}">
-<v2-modal-bar ml="{{ml}}" title="{{ie ? '编辑客户' : '新建客户'}}" left-text="取消" right-text="{{sv ? '保存中' : '完成'}}" right-pill="{{true}}" right-disabled="{{!ok || sv || up || loading || notFound}}" bind:lefttap="onClose" bind:righttap="onSave" />
-<scroll-view class="skyline-scroll" type="list" scroll-y enhanced show-scrollbar="{{false}}" associative-container="pop-gesture">
-<view class="v2-mp-body" style="{{ml.bodyStyle}}">
-<view wx:if="{{loading}}" class="skeleton-card"><view class="skeleton-line skeleton-line-lg" /><view class="skeleton-line skeleton-line-md" /></view>
-<v2-empty wx:elif="{{err || notFound}}" spacing="page" icon="{{err ? 'alert' : 'paw'}}" title="{{err ? '暂时无法加载客户资料' : '未找到该客户资料'}}" description="{{err || '该客户可能已被删除，请返回查看最新客户列表。'}}" action-label="{{err ? '重新加载' : '返回'}}" bind:action="{{err ? 'onRetry' : 'onClose'}}" />
-<view wx:else class="s">
-<view wx:if="{{!ie}}" class="intk r" hover-class="hv" data-a="sh" bindtap="onAct"><image class="aic il" src="/assets/icons/v2-share-accent.svg" mode="aspectFit" /><image class="aic id" src="/assets/icons/v2-share-accent-dark.svg" mode="aspectFit" /><text class="t1">转发给客户填</text><text class="sub tr col">家长填完自动同步档案</text></view>
-<view class="card"><view class="r g12"><v2-avatar photo-url="{{pu}}" species="{{sp}}" size="lg" /><view class="col c g2"><text class="t1">宠物头像（选填）</text><text class="sub">列表与日程时间轴展示</text></view><view class="r g6"><view class="out" hover-class="hv" data-a="ph" bindtap="onAct"><text class="t1">{{up ? '上传中' : (pu ? '更换' : '上传')}}</text></view><view wx:if="{{pu}}" class="lnk" hover-class="hv" data-a="rmph" bindtap="onAct"><text class="dng">移除</text></view></view></view></view>
-<view class="card">
-<text class="kk">家长与地址</text>
-<view class="r g8"><view class="fld col"><text class="lb">家长称呼</text><input class="in" value="{{ow}}" placeholder="如：林薇" placeholder-style="{{ph}}" data-f="ow" bindinput="onInp" /></view><view class="fld col"><text class="lb">微信 / 手机</text><input class="in" value="{{tel}}" placeholder="手机号或微信号" placeholder-style="{{ph}}" data-f="tel" bindinput="onInp" /></view></view>
-<view class="fld"><view class="hd"><text class="lb">小区名称</text><view class="lnk" hover-class="hv" data-a="loc" bindtap="onAct"><text class="acc">{{lat !== null ? '已定位 · 重新选择' : '地图选小区'}}</text></view></view><input class="in" value="{{cmp}}" placeholder="如：绿城桂花城" placeholder-style="{{ph}}" data-f="cmp" bindinput="onInp" /></view>
-<view class="fld"><text class="lb">楼栋门牌</text><input class="in" value="{{un}}" placeholder="如：3栋502室" placeholder-style="{{ph}}" data-f="un" bindinput="onInp" /></view>
-</view>
-<view class="card">
-<view class="hd"><text class="kk">宠物信息</text><text class="sub">{{pts.length}}只</text></view>
-<view class="c g8">
-<view wx:for="{{pts}}" wx:key="k" class="petbox c">
-<view class="hd"><text class="kk">宠物 {{index + 1}}</text><view wx:if="{{pts.length > 1}}" class="lnk" hover-class="hv" data-a="rmp" data-i="{{index}}" bindtap="onAct"><text class="dng">移除</text></view></view>
-<view class="r g8"><view class="fld col"><text class="lb">名字</text><input class="in in-e" value="{{item.n}}" placeholder="如：年糕" placeholder-style="{{ph}}" data-i="{{index}}" data-f="pn" bindinput="onInp" /></view><view class="fld col"><text class="lb">类型</text><view class="seg"><view class="sb {{item.s === 'cat' ? 'son' : ''}}" data-a="sp:cat" data-i="{{index}}" bindtap="onAct"><text class="sgt">猫咪</text></view><view class="sb {{item.s === 'dog' ? 'son' : ''}}" data-a="sp:dog" data-i="{{index}}" bindtap="onAct"><text class="sgt">狗狗</text></view></view></view></view>
-<view class="fld"><text class="lb">品种（选填）</text><input class="in in-e" value="{{item.b}}" placeholder="如：英短 / 柴犬" placeholder-style="{{ph}}" data-i="{{index}}" data-f="pb" bindinput="onInp" /></view>
-</view>
-</view>
-<view class="lnk" hover-class="hv" data-a="addp" bindtap="onAct"><text class="add-t">+ 添加宠物</text></view>
-</view>
-<view class="card">
-<view class="disc" hover-class="hv" data-a="tog" bindtap="onAct"><text class="t1">门禁密码与护理默认</text><view class="r g6"><text class="sub">{{ao ? '收起' : '选填'}}</text><image class="ch {{ao ? 'cho' : ''}} il" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" /><image class="ch {{ao ? 'cho' : ''}} id" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" /></view></view>
-<view wx:if="{{ao}}" class="db">
-<view class="fld"><text class="lb">入户方式</text><input class="in" value="{{ah}}" placeholder="如：入户密码锁" placeholder-style="{{ph}}" data-f="ah" bindinput="onInp" /></view>
-<view class="fld"><text class="lb">门禁 / 密码（加密保存）</text><view class="r g8"><input class="in col" password="{{!sc}}" value="{{ac}}" placeholder="{{cph}}" placeholder-style="{{ph}}" data-f="ac" bindinput="onInp" /><view class="vis ctr" hover-class="hv" data-a="vis" bindtap="onAct"><text class="t1">{{sc ? '隐藏' : '显示'}}</text></view></view></view>
-<view class="r g8"><view class="fld col"><text class="lb">默认单价 (¥)</text><input class="in" type="digit" value="{{ry}}" placeholder="68" placeholder-style="{{ph}}" data-f="ry" bindinput="onInp" /></view><view class="fld col"><text class="lb">常用医院</text><input class="in" value="{{vet}}" placeholder="如：瑞鹏宠物医院" placeholder-style="{{ph}}" data-f="vet" bindinput="onInp" /></view></view>
-<view class="fld"><text class="lb">默认护理清单（每行一项）</text><textarea class="ta" value="{{cl}}" placeholder="喂粮换水&#10;铲猫砂&#10;关门窗拍视频" placeholder-style="{{ph}}" maxlength="400" data-f="cl" bindinput="onInp" /></view>
-</view>
-</view>
-<view wx:if="{{ie}}" class="del" hover-class="hv" data-a="del" bindtap="onAct"><text class="dt">删除此客户</text></view>
-</view>
-</view>
-</scroll-view>
-<v2-action-sheet open="{{cm !== ''}}" message="{{cmsg}}" confirm-text="{{ct}}" danger="{{true}}" bind:confirm="onC" bind:cancel="onC" />
-<v2-toast visible="{{tst.vis}}" message="{{tst.msg}}" bind:dismiss="onToastDismiss" />
+  <v2-modal-bar
+    ml="{{ml}}"
+    title="{{ie ? '编辑客户' : '新建客户'}}"
+    title-align="left"
+    left-close="{{true}}"
+    left-label="取消"
+    right-type="check"
+    right-tone="accent"
+    right-label="保存客户"
+    right-disabled="{{!ok || sv || up || loading || notFound}}"
+    right-loading="{{sv}}"
+    bind:lefttap="onClose"
+    bind:righttap="onSave"
+  />
+  <scroll-view
+    class="skyline-scroll"
+    type="list"
+    scroll-y
+    enhanced
+    show-scrollbar="{{false}}"
+    associative-container="pop-gesture"
+  >
+    <view class="v2-mp-body" style="{{ml.bodyStyle}}">
+      <block wx:if="{{loading}}">
+        <view class="v2-hero ce-hero">
+          <view class="v2-skel-circle ce-skel-av" />
+          <view class="v2-skel-bar v2-skel-bar-sm" />
+        </view>
+        <view class="v2-skel-card">
+          <view class="v2-skel-bar v2-skel-bar-md" />
+          <view class="v2-skel-bar v2-skel-bar-lg" />
+        </view>
+        <view class="v2-skel-card v2-group-gap">
+          <view class="v2-skel-bar v2-skel-bar-md" />
+          <view class="v2-skel-bar v2-skel-bar-sm" />
+        </view>
+      </block>
+
+      <v2-empty
+        wx:elif="{{err || notFound}}"
+        spacing="page"
+        icon="{{err ? 'alert' : 'paw'}}"
+        title="{{err ? '暂时无法加载客户资料' : '未找到该客户资料'}}"
+        description="{{err || '该客户可能已被删除，请返回查看最新客户列表。'}}"
+        action-label="{{err ? '重新加载' : '返回'}}"
+        bind:action="{{err ? 'onRetry' : 'onClose'}}"
+      />
+
+      <block wx:else>
+        <view class="v2-hero ce-hero">
+          <view
+            class="v2-hero-up"
+            hover-class="v2-circ-hv"
+            data-a="ph"
+            bindtap="onAct"
+            aria-role="button"
+            aria-label="{{pu ? '更换宠物头像' : '上传宠物头像'}}"
+          >
+            <image
+              wx:if="{{pu && !avErr}}"
+              class="ce-av-img"
+              src="{{pu}}"
+              mode="aspectFill"
+              binderror="onAvErr"
+            />
+            <block wx:else>
+              <image class="ce-cam v2-il" src="/assets/icons/v2-camera-accent.svg" mode="aspectFit" />
+              <image class="ce-cam v2-id" src="/assets/icons/v2-camera-accent-dark.svg" mode="aspectFit" />
+            </block>
+          </view>
+          <view class="v2-flex-center v2-g-4">
+            <view
+              class="v2-link"
+              hover-class="v2-tap-hv"
+              data-a="ph"
+              bindtap="onAct"
+              aria-role="button"
+            >
+              <text>{{up ? '上传中...' : (pu ? '更换头像' : '上传宠物头像')}}</text>
+            </view>
+            <view
+              wx:if="{{pu && !up}}"
+              class="v2-link v2-link-danger"
+              hover-class="v2-tap-hv"
+              data-a="rmph"
+              bindtap="onAct"
+              aria-role="button"
+            >
+              <text>移除</text>
+            </view>
+          </view>
+        </view>
+
+        <view wx:if="{{!ie}}" class="v2-group">
+          <view
+            class="ce-intk v2-flex-row v2-g-3"
+            hover-class="v2-row-hv"
+            data-a="sh"
+            bindtap="onAct"
+            aria-role="button"
+          >
+            <view class="ce-intk-ic v2-flex-center v2-shrink-0">
+              <image class="v2-ic-18 v2-il" src="/assets/icons/v2-share-accent.svg" mode="aspectFit" />
+              <image class="v2-ic-18 v2-id" src="/assets/icons/v2-share-accent-dark.svg" mode="aspectFit" />
+            </view>
+            <view class="v2-flex-col v2-grow ce-intk-tx">
+              <text class="ce-intk-t">转发给客户自助填表</text>
+              <text class="ce-intk-s">家长填完后自动同步到客户档案</text>
+            </view>
+            <image class="v2-chev v2-il" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" />
+            <image class="v2-chev v2-id" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" />
+          </view>
+        </view>
+
+        <view class="v2-sec-hd {{ie ? 'v2-sec-first' : ''}}">
+          <text class="v2-sec-t">家长与地址</text>
+        </view>
+        <view class="v2-group">
+          <view class="v2-field">
+            <view class="v2-field-hd">
+              <text class="v2-flb">家长称呼</text>
+              <text class="ce-req">必填</text>
+            </view>
+            <input
+              class="v2-inp"
+              value="{{ow}}"
+              placeholder="如：林薇"
+              placeholder-style="{{ph}}"
+              data-f="ow"
+              bindinput="onInp"
+            />
+          </view>
+          <view class="v2-sep" />
+          <view class="v2-field">
+            <text class="v2-flb">微信 / 手机</text>
+            <input
+              class="v2-inp"
+              value="{{tel}}"
+              placeholder="手机号或微信号"
+              placeholder-style="{{ph}}"
+              data-f="tel"
+              bindinput="onInp"
+            />
+          </view>
+          <view class="v2-sep" />
+          <view class="v2-field">
+            <view class="v2-field-hd">
+              <text class="v2-flb">小区名称</text>
+              <view
+                class="v2-link v2-link-sm"
+                hover-class="v2-tap-hv"
+                data-a="loc"
+                bindtap="onAct"
+                aria-role="button"
+              >
+                <image class="ce-pin v2-il" src="/assets/icons/v2-pin.svg" mode="aspectFit" />
+                <image class="ce-pin v2-id" src="/assets/icons/v2-pin-dark.svg" mode="aspectFit" />
+                <text>{{lat !== null ? '已定位 · 重选' : '地图选小区'}}</text>
+              </view>
+            </view>
+            <input
+              class="v2-inp"
+              value="{{cmp}}"
+              placeholder="如：绿城桂花城"
+              placeholder-style="{{ph}}"
+              data-f="cmp"
+              bindinput="onInp"
+            />
+          </view>
+          <view class="v2-sep" />
+          <view class="v2-field">
+            <text class="v2-flb">楼栋门牌</text>
+            <input
+              class="v2-inp"
+              value="{{un}}"
+              placeholder="如：3栋502室"
+              placeholder-style="{{ph}}"
+              data-f="un"
+              bindinput="onInp"
+            />
+          </view>
+        </view>
+
+        <view class="v2-sec-hd">
+          <text class="v2-sec-t">毛孩子信息</text>
+          <text class="v2-sec-meta">{{pts.length}}只</text>
+        </view>
+        <view
+          wx:for="{{pts}}"
+          wx:key="k"
+          class="v2-group {{index > 0 ? 'v2-group-gap' : ''}}"
+        >
+          <block wx:if="{{pts.length > 1}}">
+            <view class="ce-pet-hd v2-flex-between">
+              <text class="ce-pet-idx">毛孩子 {{index + 1}}</text>
+              <view
+                class="v2-link v2-link-danger ce-pet-rm"
+                hover-class="v2-tap-hv"
+                data-a="rmp"
+                data-i="{{index}}"
+                bindtap="onAct"
+                aria-role="button"
+              >
+                <text>移除</text>
+              </view>
+            </view>
+            <view class="v2-sep" />
+          </block>
+          <view class="v2-field">
+            <view class="v2-field-hd">
+              <text class="v2-flb">宠物名字</text>
+              <text wx:if="{{index === 0}}" class="ce-req">必填</text>
+            </view>
+            <input
+              class="v2-inp"
+              value="{{item.n}}"
+              placeholder="如：年糕"
+              placeholder-style="{{ph}}"
+              data-i="{{index}}"
+              data-f="pn"
+              bindinput="onInp"
+            />
+          </view>
+          <view class="v2-sep" />
+          <view class="v2-row">
+            <text class="v2-klb">宠物类型</text>
+            <view class="v2-seg ce-seg">
+              <view
+                class="v2-seg-b {{item.s === 'cat' ? 'v2-seg-on' : ''}}"
+                data-a="sp:cat"
+                data-i="{{index}}"
+                bindtap="onAct"
+                aria-role="button"
+              >
+                <text>猫咪</text>
+              </view>
+              <view
+                class="v2-seg-b {{item.s === 'dog' ? 'v2-seg-on' : ''}}"
+                data-a="sp:dog"
+                data-i="{{index}}"
+                bindtap="onAct"
+                aria-role="button"
+              >
+                <text>狗狗</text>
+              </view>
+            </view>
+          </view>
+          <view class="v2-sep" />
+          <view class="v2-field">
+            <text class="v2-flb">品种（选填）</text>
+            <input
+              class="v2-inp"
+              value="{{item.b}}"
+              placeholder="如：英短 / 柴犬"
+              placeholder-style="{{ph}}"
+              data-i="{{index}}"
+              data-f="pb"
+              bindinput="onInp"
+            />
+          </view>
+        </view>
+        <view class="v2-group v2-group-gap">
+          <view
+            class="ce-add-row v2-flex-row"
+            hover-class="v2-row-hv"
+            data-a="addp"
+            bindtap="onAct"
+            aria-role="button"
+          >
+            <text class="ce-add-t">+ 添加另一只宠物</text>
+          </view>
+        </view>
+
+        <view class="v2-sec-hd">
+          <text class="v2-sec-t">门禁与护理默认</text>
+        </view>
+        <view class="v2-group">
+          <view
+            class="v2-row"
+            hover-class="v2-row-hv"
+            data-a="tog"
+            bindtap="onAct"
+            aria-role="button"
+          >
+            <text class="v2-rlb">门禁密码与护理默认</text>
+            <view class="v2-flex-row v2-g-2 v2-shrink-0">
+              <text class="ce-tog-s">{{ao ? '收起' : '选填'}}</text>
+              <image class="v2-chev {{ao ? 'v2-chev-open' : ''}} v2-il" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" />
+              <image class="v2-chev {{ao ? 'v2-chev-open' : ''}} v2-id" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" />
+            </view>
+          </view>
+          <block wx:if="{{ao}}">
+            <view class="v2-sep" />
+            <view class="v2-field">
+              <text class="v2-flb">入户方式</text>
+              <input
+                class="v2-inp"
+                value="{{ah}}"
+                placeholder="如：入户密码锁"
+                placeholder-style="{{ph}}"
+                data-f="ah"
+                bindinput="onInp"
+              />
+            </view>
+            <view class="v2-sep" />
+            <view class="v2-field">
+              <view class="v2-field-hd">
+                <text class="v2-flb">门禁 / 密码</text>
+                <view
+                  class="v2-link v2-link-sm"
+                  hover-class="v2-tap-hv"
+                  data-a="vis"
+                  bindtap="onAct"
+                  aria-role="button"
+                >
+                  <text>{{sc ? '隐藏' : '显示'}}</text>
+                </view>
+              </view>
+              <input
+                class="v2-inp"
+                password="{{!sc}}"
+                value="{{ac}}"
+                placeholder="{{cph}}"
+                placeholder-style="{{ph}}"
+                data-f="ac"
+                bindinput="onInp"
+              />
+            </view>
+            <view class="v2-sep" />
+            <view class="v2-row">
+              <text class="v2-rlb">默认单价</text>
+              <view class="v2-flex-row v2-g-1 v2-grow ce-rate-wrap">
+                <text class="v2-yen">¥</text>
+                <input
+                  class="v2-inp-r ce-rate-inp"
+                  type="digit"
+                  value="{{ry}}"
+                  placeholder="68"
+                  placeholder-style="{{ph}}"
+                  data-f="ry"
+                  bindinput="onInp"
+                />
+              </view>
+            </view>
+            <view class="v2-sep" />
+            <view class="v2-field">
+              <text class="v2-flb">常用宠物医院</text>
+              <input
+                class="v2-inp"
+                value="{{vet}}"
+                placeholder="如：瑞鹏宠物医院"
+                placeholder-style="{{ph}}"
+                data-f="vet"
+                bindinput="onInp"
+              />
+            </view>
+            <view class="v2-sep" />
+            <view class="v2-field">
+              <text class="v2-flb">默认护理清单（每行一项）</text>
+              <textarea
+                class="v2-ta"
+                value="{{cl}}"
+                placeholder="喂粮换水&#10;铲猫砂&#10;关门窗拍视频"
+                placeholder-style="{{ph}}"
+                maxlength="400"
+                data-f="cl"
+                bindinput="onInp"
+              />
+            </view>
+          </block>
+        </view>
+        <text class="v2-sec-foot">门禁密码服务端加密保存；留空护理清单将按猫咪/狗狗自动生成默认项。</text>
+
+        <view wx:if="{{ie}}" class="v2-group v2-group-sec">
+          <view
+            class="v2-danger-row"
+            hover-class="v2-danger-hv"
+            data-a="del"
+            bindtap="onAct"
+            aria-role="button"
+          >
+            <text>删除此客户</text>
+          </view>
+        </view>
+      </block>
+    </view>
+  </scroll-view>
+  <v2-action-sheet
+    open="{{cm !== ''}}"
+    message="{{cmsg}}"
+    confirm-text="{{ct}}"
+    danger="{{true}}"
+    bind:confirm="onC"
+    bind:cancel="onC"
+  />
+  <v2-toast visible="{{tst.vis}}" message="{{tst.msg}}" bind:dismiss="onToastDismiss" />
 </view>
