@@ -1,0 +1,230 @@
+<view class="skyline-page sp {{skyline.viewportClass}}">
+<view class="s-top" style="padding-top:{{nav.tp}}px;padding-bottom:{{tab === 'today' ? 8 : nav.bp}}px;">
+<view class="row s-bar" style="{{nav.bar}}">
+<view class="s-shit" hover-class="s-dim" data-a="rates" bindtap="onAct" aria-label="服务与价格">
+<view class="s-sav">
+<image wx:if="{{sitter && sitter.avatar && !avErr}}" class="s-simg" src="{{sitter.avatar}}" mode="aspectFill" binderror="onSitterErr" />
+<text wx:else class="s-smono">{{hd.mono}}</text>
+</view>
+</view>
+<view wx:if="{{tab === 'today'}}" class="row">
+<view class="s-ib" hover-class="s-dim" data-a="wk" data-d="{{-7}}" bindtap="onAct" aria-label="上一周"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-left.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-left-dark.svg" mode="aspectFit" /></view>
+<view class="s-mb" hover-class="s-dim" data-a="today" bindtap="onAct"><text class="s-mt">{{hd.mon}}</text></view>
+<view class="s-ib" hover-class="s-dim" data-a="wk" data-d="{{7}}" bindtap="onAct" aria-label="下一周"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" /></view>
+</view>
+</view>
+<view wx:if="{{tab === 'today'}}" class="row s-wk" style="{{nav.wk}}" aria-role="tablist">
+<view wx:for="{{wk}}" wx:key="date" class="s-day" hover-class="s-dim" data-a="day" data-date="{{item.date}}" data-count="{{item.visitCount}}" bindtap="onAct" aria-role="tab" aria-selected="{{item.isSelected}}">
+<text class="s-dow {{item.isToday ? 's-acc' : ''}}">{{item.dowLabel}}</text>
+<view class="s-ring {{item.isToday && !item.isSelected ? 's-rt' : ''}} {{item.isSelected && !item.isToday ? 's-rs' : ''}} {{item.isSelected && item.isToday ? 's-rts' : ''}}">
+<text class="s-num {{item.isToday && !item.isSelected ? 's-acc' : ''}} {{item.isSelected && !item.isToday ? 's-on' : ''}} {{item.isSelected && item.isToday ? 's-aon' : ''}}">{{item.dayNumber}}</text>
+</view>
+<view class="row s-dots">
+<view wx:if="{{item.dots.length > 0}}" class="s-dot s-d-{{item.dots[0].tone}}" />
+<view wx:if="{{item.dots.length > 1}}" class="s-dot s-d-{{item.dots[1].tone}}" />
+<view wx:if="{{item.dots.length > 2}}" class="s-dot s-d-{{item.dots[2].tone}}" />
+</view>
+</view>
+</view>
+</view>
+
+<scroll-view class="skyline-scroll" type="list" scroll-y refresher-enabled="{{true}}" refresher-triggered="{{ref}}" refresher-default-style="{{skyline.refresherStyle}}" scroll-top="{{scTop}}" bind:refresherrefresh="onPullRefresh" bind:scroll="onScroll">
+<view class="s-body" style="{{skyline.pagePaddingStyle}}">
+<view wx:if="{{loading && !loaded}}" class="skeleton-stack">
+<view class="skeleton-card"><view class="skeleton-row"><view class="skeleton-avatar" /><view class="grow"><view class="skeleton-line skeleton-line-lg" /><view class="skeleton-line skeleton-line-md" /></view></view></view>
+<view class="skeleton-card"><view class="skeleton-line skeleton-line-lg" /><view class="skeleton-line skeleton-line-md" /></view>
+</view>
+
+<view wx:elif="{{err && !loaded}}" class="s-st">
+<view class="s-stic"><image class="s-i24 s-lt" src="/assets/icons/v2-alert.svg" mode="aspectFit" /><image class="s-i24 s-dk" src="/assets/icons/v2-alert-dark.svg" mode="aspectFit" /></view>
+<text class="state-title">暂时无法加载日程</text>
+<text class="state-desc">{{err}}</text>
+<view class="state-actions"><button class="s-bi" hover-class="s-bh" data-a="retry" bindtap="onAct">重新加载</button></view>
+</view>
+
+<block wx:else>
+<view wx:if="{{tab === 'today'}}" class="s-col">
+<view class="between s-hd">
+<text class="s-ttl">{{hd.title}}</text>
+<view class="row s-g8">
+<view wx:if="{{hd.back}}" class="s-qp" hover-class="s-dim" data-a="today" bindtap="onAct"><text class="s-qpt">回今天</text></view>
+<text class="s-meta tabular">{{tl.totalCount > 0 ? ('已完成 ' + tl.doneCount + '/' + tl.totalCount + ' · ¥' + tl.totalYuanText) : '今日空闲'}}</text>
+</view>
+</view>
+
+<view wx:if="{{tl.totalCount === 0}}" class="s-st">
+<text class="state-title">{{tl.isToday ? '今日暂无排单' : (hd.dateLbl + '暂无排单')}}</text>
+<text class="state-desc">安排新的上门照护，或先建立第一位家长档案，随时查看门禁与护理清单。</text>
+<view class="state-actions">
+<button class="s-ba" hover-class="s-bh" data-a="book" bindtap="onAct">预约 {{hd.dateLbl}}</button>
+<button wx:if="{{clients.length === 0}}" class="s-bo" hover-class="s-bh" data-a="newC" bindtap="onAct">新建第一位客户</button>
+</view>
+</view>
+
+<view wx:else class="s-col">
+<block wx:for="{{tli}}" wx:key="id">
+<view wx:if="{{item.showNowLineBefore}}" class="row s-now">
+<text class="s-nowt tabular">{{tl.nowLabel}}</text>
+<view class="s-ax"><view class="s-lnf {{index === 0 ? 's-lnh' : ''}}" /><view class="s-nowd" /><view class="s-lnf" /></view>
+<view class="s-nowr" />
+</view>
+<view class="s-tli {{item.isFocus ? 's-tlf' : ''}}">
+<text class="s-tm tabular {{item.isDone ? 's-tmd' : ''}}">{{item.visit.start}}</text>
+<view class="s-ax">
+<view class="s-lnt {{index === 0 && !item.showNowLineBefore ? 's-lnh' : ''}}" />
+<view class="s-nd {{item.isDone ? 's-ndd' : ''}} {{item.isFocus ? 's-ndf' : ''}}" />
+<view class="s-lnf {{index === tli.length - 1 && !tl.showNowLineAtEnd ? 's-lnh' : ''}}" />
+</view>
+<view wx:if="{{item.isFocus}}" class="grow s-fw">
+<view class="s-fc">
+<view class="row s-g12" hover-class="s-dim" data-a="visit" data-id="{{item.visit.id}}" bindtap="onAct">
+<v2-avatar photo-url="{{item.visit.photoUrl}}" species="{{item.visit.species}}" size="lg" />
+<view class="grow s-col s-g2">
+<view class="between s-g8">
+<text class="grow s-fn" overflow="ellipsis" max-lines="{{1}}">{{item.visit.pet}}</text>
+<text class="s-fcdn">{{item.countdownLabel}}</text>
+</view>
+<text class="s-sub" overflow="ellipsis" max-lines="{{1}}">{{item.visit.owner}}{{item.visit.area ? (' · ' + item.visit.area) : ''}}{{item.tripTotal > 1 ? (' · 行程 ' + item.tripIndex + '/' + item.tripTotal) : ''}}</text>
+</view>
+</view>
+<view wx:if="{{item.visit.note}}" class="s-fnt">
+<image class="s-nic s-lt" src="/assets/icons/v2-pill.svg" mode="aspectFit" />
+<image class="s-nic s-dk" src="/assets/icons/v2-pill-dark.svg" mode="aspectFit" />
+<text class="grow s-fntt">{{item.visit.note}}</text>
+</view>
+<view class="row s-g8">
+<button class="s-bi grow {{busyV === item.visit.id ? 'btn-disabled' : ''}}" hover-class="s-bh" disabled="{{busyV === item.visit.id}}" data-id="{{item.visit.id}}" data-mode="advance" bindtap="onVisitStatus">{{item.isLive ? '完成打卡' : '开始上门'}}</button>
+<button class="s-bo s-auto" hover-class="s-bh" data-a="nav" data-id="{{item.visit.id}}" bindtap="onAct">导航</button>
+<view class="s-ico" hover-class="s-bh" data-a="report" data-id="{{item.visit.id}}" bindtap="onAct" aria-label="转发喂养报告"><image class="s-i18 s-lt" src="/assets/icons/v2-share.svg" mode="aspectFit" /><image class="s-i18 s-dk" src="/assets/icons/v2-share-dark.svg" mode="aspectFit" /></view>
+</view>
+</view>
+</view>
+<view wx:else class="row grow s-rw {{index === tli.length - 1 ? 's-last' : ''}}">
+<view class="row grow s-rtap" hover-class="s-dim" data-a="visit" data-id="{{item.visit.id}}" bindtap="onAct">
+<v2-avatar photo-url="{{item.visit.photoUrl}}" species="{{item.visit.species}}" size="{{item.isDone ? 'sm' : 'md'}}" muted="{{item.isDone}}" />
+<view class="grow s-col s-g2">
+<view class="row s-g6">
+<text class="s-rn {{item.isDone ? 's-rnd' : ''}}" overflow="ellipsis" max-lines="{{1}}">{{item.visit.pet}}</text>
+<text wx:if="{{item.cueLabel}}" class="s-cue s-c-{{item.cueTone}}">{{item.cueLabel}}</text>
+</view>
+<text class="s-sub" overflow="ellipsis" max-lines="{{1}}">{{item.visit.service}}{{item.visit.area ? (' · ' + item.visit.area) : ''}}</text>
+</view>
+</view>
+<view class="s-ckh" hover-class="s-dim" data-id="{{item.visit.id}}" data-mode="toggle" catchtap="onVisitStatus" aria-role="checkbox" aria-checked="{{item.isDone}}" aria-label="切换完成">
+<view class="s-ck {{item.isDone ? 's-ckd' : ''}}"><image wx:if="{{item.isDone}}" class="s-i13 s-lt" src="/assets/icons/v2-check-white.svg" mode="aspectFit" /><image wx:if="{{item.isDone}}" class="s-i13 s-dk" src="/assets/icons/v2-check-dark.svg" mode="aspectFit" /></view>
+</view>
+</view>
+</view>
+</block>
+<view wx:if="{{tl.showNowLineAtEnd}}" class="row s-now">
+<text class="s-nowt tabular">{{tl.nowLabel}}</text>
+<view class="s-ax"><view class="s-lnf" /><view class="s-nowd" /><view class="s-lnf s-lnh" /></view>
+<view class="s-nowr" />
+</view>
+</view>
+</view>
+
+<view wx:elif="{{tab === 'clients'}}" class="s-col">
+<view class="between s-hd">
+<text class="s-ttl">客户</text>
+<view class="row s-g8">
+<text class="s-meta tabular">{{clients.length}}户</text>
+<view class="s-qp" hover-class="s-dim" data-a="newC" bindtap="onAct"><text class="s-qpt">+ 新建</text></view>
+</view>
+</view>
+<view wx:if="{{clients.length > 0}}" class="row s-srch">
+<image class="s-i16 s-lt" src="/assets/icons/v2-search-muted.svg" mode="aspectFit" />
+<image class="s-i16 s-dk" src="/assets/icons/v2-search-muted-dark.svg" mode="aspectFit" />
+<input class="grow s-sinp" value="{{cQ}}" placeholder="搜索家长、宠物或小区" placeholder-style="{{skyline.placeholderStyle}}" confirm-type="search" bindinput="onClientSearch" />
+<view wx:if="{{cQ}}" class="s-sclr" hover-class="s-dim" data-a="clr" bindtap="onAct" aria-label="清空搜索"><image class="s-i13 s-lt" src="/assets/icons/v2-close.svg" mode="aspectFit" /><image class="s-i13 s-dk" src="/assets/icons/v2-close-dark.svg" mode="aspectFit" /></view>
+</view>
+<view wx:if="{{clients.length === 0}}" class="s-st">
+<text class="state-title">还没有客户</text>
+<text class="state-desc">手动建立客户与宠物档案，或直接转发建档卡片请家长自助填写。</text>
+<view class="state-actions">
+<button class="s-ba" hover-class="s-bh" data-a="newC" bindtap="onAct">新建客户</button>
+<button class="s-bo" hover-class="s-bh" data-a="intake" bindtap="onAct">转发给客户填</button>
+</view>
+</view>
+<view wx:elif="{{cl.length === 0}}" class="s-st">
+<text class="state-title">未找到匹配客户</text>
+<text class="state-desc">试试更换家长称呼、宠物名或小区关键词。</text>
+<view class="state-actions"><button class="s-bo" hover-class="s-bh" data-a="clr" bindtap="onAct">清空搜索</button></view>
+</view>
+<view wx:else class="s-col">
+<view wx:for="{{cl}}" wx:key="id" class="row s-lr {{index === cl.length - 1 ? 's-last' : ''}} {{hlId === item.client.id ? 's-lhl' : ''}}" hover-class="s-dim" data-a="client" data-id="{{item.client.id}}" bindtap="onAct">
+<v2-avatar photo-url="{{item.client.photoUrl}}" species="{{item.primarySpecies}}" size="md" />
+<view class="grow s-col s-g2">
+<view class="between s-g8">
+<text class="s-rn" overflow="ellipsis" max-lines="{{1}}">{{item.client.owner}}</text>
+<text class="s-nxt {{item.nextVisitLabel === '未排单' ? 's-nxtm' : ''}}">{{item.nextVisitLabel}}</text>
+</view>
+<text class="s-sub" overflow="ellipsis" max-lines="{{1}}">{{item.petsLabel}}{{item.client.compound ? (' · ' + item.client.compound) : ''}} · {{item.defaultRateText}}</text>
+</view>
+<image class="s-i14 s-lt" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" />
+<image class="s-i14 s-dk" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" />
+</view>
+</view>
+</view>
+
+<view wx:else class="s-col">
+<view class="between s-hd">
+<text class="s-ttl">账单</text>
+<view class="row">
+<view class="s-ib" hover-class="s-dim" data-a="mon" data-d="{{-1}}" bindtap="onAct" aria-label="上个月"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-left.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-left-dark.svg" mode="aspectFit" /></view>
+<text class="s-bmt tabular">{{bill.monthLabel}}</text>
+<view class="s-ib" hover-class="s-dim" data-a="mon" data-d="{{1}}" bindtap="onAct" aria-label="下个月"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" /></view>
+</view>
+</view>
+<view class="s-bhc">
+<text class="s-sub">{{bill.monthLabel}}预计上门收入</text>
+<text class="s-btot tabular">¥{{bill.totalYuanText}}</text>
+<view class="row s-bcols">
+<view class="grow s-col s-g2"><text class="tiny muted">已收款</text><text class="s-bcv s-sage tabular">¥{{bill.paidYuanText}}</text></view>
+<view class="grow s-col s-g2"><text class="tiny muted">待收款</text><text class="s-bcv s-acc tabular">¥{{bill.unpaidYuanText}}</text></view>
+</view>
+</view>
+<view class="row s-fstrip">
+<view class="s-fc2 {{bFilt === 'all' ? 's-fc2on' : ''}}" hover-class="s-dim" data-a="bf" data-f="all" bindtap="onAct"><text class="s-fc2t {{bFilt === 'all' ? 's-on' : ''}}">全部 {{bill.allCount}}</text></view>
+<view class="s-fc2 {{bFilt === 'unpaid' ? 's-fc2on' : ''}}" hover-class="s-dim" data-a="bf" data-f="unpaid" bindtap="onAct"><text class="s-fc2t {{bFilt === 'unpaid' ? 's-on' : ''}}">待收款 {{bill.unpaidCount}}</text></view>
+<view class="s-fc2 {{bFilt === 'paid' ? 's-fc2on' : ''}}" hover-class="s-dim" data-a="bf" data-f="paid" bindtap="onAct"><text class="s-fc2t {{bFilt === 'paid' ? 's-on' : ''}}">已收款 {{bill.paidCount}}</text></view>
+</view>
+<view wx:if="{{bill.items.length === 0}}" class="s-st">
+<text class="state-title">{{bill.allCount === 0 ? '本月暂无上门账单' : '暂无该状态的账单'}}</text>
+<text class="state-desc">{{bill.allCount === 0 ? '完成排单后会自动按多日行程与单次上门归集账单。' : '切换筛选条件或月份查看其他收款记录。'}}</text>
+<view wx:if="{{bill.allCount === 0}}" class="state-actions"><button class="s-ba" hover-class="s-bh" data-a="book" bindtap="onAct">快速排单</button></view>
+</view>
+<view wx:else class="s-col s-g10">
+<view wx:for="{{bill.items}}" wx:key="id" class="s-bc">
+<view class="s-bhd">
+<view class="grow s-col s-g2">
+<view class="row s-btr">
+<text class="s-rn" overflow="ellipsis" max-lines="{{1}}">{{item.owner}} · {{item.pet}}</text>
+<view class="s-pt {{item.paid ? 's-ptp' : ''}}"><text class="s-ptt {{item.paid ? 's-pttp' : ''}}">{{item.paid ? '已收款' : '待收款'}}</text></view>
+</view>
+<text class="s-sub" overflow="ellipsis" max-lines="{{1}}">{{item.dateSpan}} · {{item.service}} · {{item.kind === 'trip' ? ('共' + item.totalCount + '次（已完成' + item.doneCount + '次）') : ('单次上门' + (item.doneCount === 1 ? '（已完成）' : ''))}}</text>
+</view>
+<text class="s-bamt tabular">¥{{item.totalYuanText}}</text>
+</view>
+<view class="row s-g8">
+<button class="s-bo grow {{busyB === item.id ? 'btn-disabled' : ''}}" hover-class="s-bh" disabled="{{busyB === item.id}}" data-id="{{item.id}}" data-kind="{{item.kind}}" bindtap="onTogglePaid">{{item.paid ? '标为待收款' : '标记已收款'}}</button>
+<button class="s-bi s-auto" hover-class="s-bh" data-a="invoice" data-id="{{item.id}}" bindtap="onAct">发账单</button>
+</view>
+</view>
+</view>
+</view>
+</block>
+<view style="{{nav.sp}}" />
+</view>
+</scroll-view>
+
+<v2-dock active-tab="{{tab}}" unpaid-count="{{bill.unpaidCount}}" minimized="{{dockMin}}" bind:tabchange="onTabChange" bind:search="onAct" data-a="search" bind:add="onDockAdd" />
+<v2-toast visible="{{tst.vis}}" message="{{tst.msg}}" action-text="{{tst.act}}" bind:action="onToastAction" bind:dismiss="onToastDismiss" />
+<v2-booking-sheet open="{{sht === 'booking'}}" prefill-date="{{bkDate}}" prefill-client-id="{{bkCid}}" today-iso="{{today}}" clients="{{clients}}" services="{{services}}" visits="{{visits}}" bind:close="onCloseSheet" bind:clientcreated="onSub" bind:booked="onBooked" bind:shareintake="onSub" bind:toast="onSub" />
+<v2-visit-detail-sheet open="{{sht === 'visitDetail'}}" visit="{{curV}}" trip="{{curT}}" bind:close="onCloseSheet" bind:visitupdated="onVisitUpdated" bind:visitdeleted="onVisitDeleted" bind:sharereport="onSub" bind:toast="onSub" />
+<v2-client-profile-sheet open="{{sht === 'clientProfile'}}" client="{{curC}}" visits="{{visits}}" bind:close="onCloseSheet" bind:edit="onSub" bind:book="onSub" bind:openvisit="onSub" bind:toast="onSub" />
+<v2-client-edit-sheet open="{{sht === 'clientEdit'}}" client="{{editC}}" visits="{{visits}}" bind:close="onSub" bind:clientsaved="onClientSaved" bind:clientdeleted="onClientDeleted" bind:shareintake="onSub" bind:toast="onSub" />
+<v2-search-sheet open="{{sht === 'search'}}" visits="{{visits}}" bind:close="onCloseSheet" bind:openvisit="onSub" />
+<v2-rates-sheet open="{{sht === 'rates'}}" sitter="{{sitter}}" services="{{services}}" bind:close="onCloseSheet" bind:servicessaved="onSub" bind:toast="onSub" />
+<v2-share-sheet open="{{sht === 'share'}}" title="{{sh.title}}" loading="{{sh.loading}}" error="{{sh.error}}" kicker="{{sh.kicker}}" headline="{{sh.headline}}" description="{{sh.description}}" photo-urls="{{sh.photoUrls}}" rows="{{sh.rows}}" checklist-lines="{{sh.checklistLines}}" cta-label="{{sh.ctaLabel}}" preview-path="{{sh.previewPath}}" bind:close="onCloseSheet" bind:retry="onAct" data-a="shRetry" bind:openpreview="onSub" />
+</view>

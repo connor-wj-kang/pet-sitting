@@ -1,0 +1,27 @@
+<root-portal wx:if="{{visible && message}}">
+    <view class="v2-toast-anchor" style="{{topStyle}}">
+        <view
+            class="v2-toast-pill"
+            bindtap="onDismissTap"
+            aria-role="status"
+        >
+            <text
+                class="v2-toast-text"
+                overflow="ellipsis"
+                max-lines="{{1}}"
+            >{{message}}</text>
+            <view
+                wx:if="{{actionText}}"
+                class="v2-toast-action-hit"
+                hover-class="v2-toast-action-hover"
+                catchtap="onActionTap"
+                aria-role="button"
+                aria-label="{{actionText}}"
+            >
+                <view class="v2-toast-action-btn">
+                    <text class="v2-toast-action-label">{{actionText}}</text>
+                </view>
+            </view>
+        </view>
+    </view>
+</root-portal>

@@ -1,0 +1,104 @@
+<view class="skyline-page ip {{skyline.viewportClass}}">
+<nav-bar title="填写宠物档案" back="{{back}}" />
+<scroll-view class="skyline-scroll" type="list" scroll-y>
+<view class="i-body" style="{{skyline.pagePaddingStyle}}">
+<view wx:if="{{loading}}" class="skeleton-stack">
+<view class="skeleton-card"><view class="skeleton-line skeleton-line-lg" /><view class="skeleton-line skeleton-line-md" /></view>
+<view class="skeleton-card"><view class="skeleton-line skeleton-line-sm" /><view class="skeleton-line skeleton-line-md" /></view>
+</view>
+<view wx:elif="{{err}}" class="i-st">
+<view class="i-stc"><image class="i-i24 i-lt" src="/assets/icons/v2-alert.svg" mode="aspectFit" /><image class="i-i24 i-dk" src="/assets/icons/v2-alert-dark.svg" mode="aspectFit" /></view>
+<text class="state-title">无法打开建档页面</text>
+<text class="state-desc">{{err}}</text>
+<view wx:if="{{code}}" class="state-actions"><button class="i-pb" hover-class="i-bh" data-a="retry" bindtap="onAct">重新加载</button></view>
+</view>
+<view wx:elif="{{st === 'EXPIRED'}}" class="i-st">
+<view class="i-stc"><image class="i-i24 i-lt" src="/assets/icons/v2-alert.svg" mode="aspectFit" /><image class="i-i24 i-dk" src="/assets/icons/v2-alert-dark.svg" mode="aspectFit" /></view>
+<text class="state-title">建档链接已过期</text>
+<text class="state-desc">该建档链接已过期，请联系宠托师重新发送。</text>
+</view>
+<view wx:elif="{{st === 'SUBMITTED'}}" class="i-st i-stok">
+<view class="i-stc"><image class="i-i24 i-lt" src="/assets/icons/v2-check-sage.svg" mode="aspectFit" /><image class="i-i24 i-dk" src="/assets/icons/v2-check-sage-dark.svg" mode="aspectFit" /></view>
+<text class="state-title">已提交成功</text>
+<text class="state-desc">已提交成功，档案已同步给宠托师。为保护隐私，提交后的联系与门禁信息不再展示。</text>
+</view>
+<view wx:elif="{{st === 'OPEN'}}" class="i-col i-g12">
+<view class="row i-hero">
+<view class="i-av">
+<image wx:if="{{sAv && !avErr}}" class="i-avimg" src="{{sAv}}" mode="aspectFill" binderror="onSitterErr" />
+<text wx:else class="i-avm">{{mono}}</text>
+</view>
+<view class="grow i-col i-g3">
+<text class="i-ht">{{sName}} 邀请你填写宠物档案</text>
+<text class="tiny muted">信息仅同步给当前宠托师，门禁密码加密保存，提交后链接自动失效。</text>
+</view>
+</view>
+<view class="i-card">
+<text class="i-k">家长与联系方式</text>
+<view class="i-col i-g6"><text class="i-l">家长称呼 *</text><input class="i-in" value="{{owner}}" maxlength="32" placeholder="如：陈女士" placeholder-style="{{skyline.placeholderStyle}}" data-f="owner" bindinput="onInp" /></view>
+<view class="i-col i-g6"><text class="i-l">微信 / 手机 *</text><input class="i-in" value="{{phone}}" maxlength="32" placeholder="用于上门前后联系反馈" placeholder-style="{{skyline.placeholderStyle}}" data-f="phone" bindinput="onInp" /></view>
+</view>
+<view class="i-card">
+<text class="i-k">上门地址</text>
+<view class="i-col i-g6">
+<view class="between"><text class="i-l">小区名称</text><view class="row i-lk" hover-class="i-dim" data-a="poi" bindtap="onAct"><image class="i-i14 i-lt" src="/assets/icons/v2-pin.svg" mode="aspectFit" /><image class="i-i14 i-dk" src="/assets/icons/v2-pin-dark.svg" mode="aspectFit" /><text class="i-lkt">地图选小区</text></view></view>
+<input class="i-in" value="{{compound}}" maxlength="64" placeholder="如：绿城桂花城" placeholder-style="{{skyline.placeholderStyle}}" data-f="compound" bindinput="onInp" />
+</view>
+<view class="i-col i-g6"><text class="i-l">楼栋门牌</text><input class="i-in" value="{{unit}}" maxlength="48" placeholder="如：3栋502室" placeholder-style="{{skyline.placeholderStyle}}" data-f="unit" bindinput="onInp" /></view>
+</view>
+<view class="i-card">
+<view class="between"><text class="i-k">毛孩子信息</text><text class="tiny tertiary">{{pets.length}}只</text></view>
+<view class="row i-pbox">
+<v2-avatar photo-url="{{photoUrl}}" species="{{pets.length > 0 ? pets[0].species : 'cat'}}" size="lg" />
+<view class="grow i-col i-g3">
+<text class="i-l">宠物头像（选填）</text>
+<text class="tiny muted">{{up ? '正在上传照片...' : (photoUrl ? '已上传，将展示在日程中' : '方便宠托师上门认出毛孩子')}}</text>
+</view>
+<view class="row i-g6">
+<view class="i-pbtn {{up ? 'btn-disabled' : ''}}" hover-class="i-dim" data-a="photo" bindtap="onAct"><text class="i-pbtnt">{{up ? '上传中' : (photoUrl ? '更换' : '上传')}}</text></view>
+<view wx:if="{{photoUrl && !up}}" class="i-pclr" hover-class="i-dim" data-a="clrPhoto" bindtap="onAct"><text class="i-dlk">移除</text></view>
+</view>
+</view>
+<view wx:for="{{pets}}" wx:key="k" class="i-pet">
+<view class="between"><text class="i-k">宠物 {{index + 1}}</text><view wx:if="{{pets.length > 1}}" class="row i-lk" hover-class="i-dim" data-a="rem" data-i="{{index}}" bindtap="onAct"><text class="i-dlk">移除</text></view></view>
+<view class="i-col i-g6"><text class="i-l">宠物名字 *</text><input class="i-in" value="{{item.name}}" maxlength="32" placeholder="如：豆包" placeholder-style="{{skyline.placeholderStyle}}" data-i="{{index}}" data-f="name" bindinput="onInp" /></view>
+<view class="i-col i-g6">
+<text class="i-l">类型</text>
+<view class="row i-seg">
+<view class="i-sb {{item.species === 'cat' ? 'i-sbon' : ''}}" hover-class="i-dim" data-a="sp" data-i="{{index}}" data-s="cat" bindtap="onAct"><text class="i-st2 {{item.species === 'cat' ? 'i-st2on' : ''}}">猫咪</text></view>
+<view class="i-sb {{item.species === 'dog' ? 'i-sbon' : ''}}" hover-class="i-dim" data-a="sp" data-i="{{index}}" data-s="dog" bindtap="onAct"><text class="i-st2 {{item.species === 'dog' ? 'i-st2on' : ''}}">狗狗</text></view>
+</view>
+</view>
+<view class="i-col i-g6"><text class="i-l">品种 / 特征</text><input class="i-in" value="{{item.breed}}" maxlength="32" placeholder="如：英短银渐层、老年比格" placeholder-style="{{skyline.placeholderStyle}}" data-i="{{index}}" data-f="breed" bindinput="onInp" /></view>
+</view>
+<view class="row i-add" hover-class="i-dim" data-a="add" bindtap="onAct"><text class="i-addt">+ 添加宠物</text></view>
+</view>
+<view class="i-card">
+<view class="between i-disc" hover-class="i-dim" data-a="acc" bindtap="onAct"><text class="bold">入户方式与门禁密码</text><text class="tiny tertiary">{{accOpen ? '收起' : '选填 · 提交后加密保存'}}</text></view>
+<view wx:if="{{accOpen}}" class="i-dbody">
+<view class="i-col i-g6"><text class="i-l">入户方式</text><input class="i-in" value="{{accessHint}}" maxlength="64" placeholder="如：入户密码锁 / 物业前台取钥匙" placeholder-style="{{skyline.placeholderStyle}}" data-f="accessHint" bindinput="onInp" /></view>
+<view class="i-col i-g6">
+<text class="i-l">门禁 / 密码（提交后加密保存）</text>
+<view class="row i-g8">
+<input class="i-in grow" value="{{accessCode}}" password="{{!showCode}}" maxlength="64" placeholder="如：临时密码或钥匙盒编号" placeholder-style="{{skyline.placeholderStyle}}" data-f="accessCode" bindinput="onInp" />
+<view class="i-vis" hover-class="i-dim" data-a="code" bindtap="onAct"><text class="i-vist">{{showCode ? '隐藏' : '显示'}}</text></view>
+</view>
+</view>
+</view>
+</view>
+<view class="i-card">
+<text class="i-k">医院与护理注意事项</text>
+<view class="i-col i-g6"><text class="i-l">常用宠物医院</text><input class="i-in" value="{{vet}}" maxlength="64" placeholder="如：瑞鹏宠物医院（文三路店）" placeholder-style="{{skyline.placeholderStyle}}" data-f="vet" bindinput="onInp" /></view>
+<view class="i-col i-g6"><text class="i-l">护理注意事项（每行一项）</text><textarea class="i-ta" value="{{checklistText}}" maxlength="400" placeholder="如：早晚各半罐主食罐&#10;铲猫砂并换净水&#10;关好门窗并拍视频" placeholder-style="{{skyline.placeholderStyle}}" data-f="checklistText" bindinput="onInp" /></view>
+</view>
+<view wx:if="{{fErr}}" class="i-err"><text class="i-errt">{{fErr}}</text></view>
+</view>
+<view class="safe-bottom" />
+</view>
+</scroll-view>
+<view wx:if="{{st === 'OPEN'}}" class="skyline-bottom-bar" style="{{skyline.bottomBarPaddingStyle}}">
+<view class="skyline-bottom-bar-inner">
+<button class="i-pb {{!canSub || sub || up ? 'btn-disabled' : ''}}" hover-class="i-bh" loading="{{sub}}" disabled="{{!canSub || sub || up}}" bindtap="onSubmit">{{sub ? '正在提交...' : '提交宠物档案'}}</button>
+</view>
+</view>
+</view>

@@ -69,8 +69,293 @@ const DEFAULT_ROOT = path.resolve(
   "miniprogram",
 );
 
+const RUNTIME_IMPORT_PATTERN =
+  /\b(?:import|export)\s+(?!type\b)(?:[^"'`]*?\s+from\s+)?["'](\.{1,2}\/[^"']+\.js)["']/g;
+
 const isRecord = (value: unknown): value is Record<string, unknown> => {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+};
+
+const toPosixRelative = (
+  rootDir: string,
+  targetPath: string,
+): null | string => {
+  const rel = path.relative(rootDir, targetPath);
+
+  if (rel.startsWith("..") || path.isAbsolute(rel)) {
+    return null;
+  }
+
+  return rel.split(path.sep).join("/");
+};
+
+const readJsonRecord = (filePath: string): null | Record<string, unknown> => {
+  if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+    return null;
+  }
+
+  const parsed: unknown = JSON.parse(fs.readFileSync(filePath, "utf8"));
+
+  return isRecord(parsed) ? parsed : null;
+};
+
+const stripComments = (source: string): string => {
+  let out = "";
+  let i = 0;
+
+  while (i < source.length) {
+    const ch = source[i];
+    const next = source[i + 1];
+
+    if (ch === '"' || ch === "'" || ch === "`") {
+      const quote = ch;
+      out += ch;
+      i += 1;
+
+      while (i < source.length) {
+        const inner = source[i];
+        out += inner ?? "";
+
+        if (inner === "\\") {
+          out += source[i + 1] ?? "";
+          i += 2;
+          continue;
+        }
+
+        i += 1;
+
+        if (inner === quote) {
+          break;
+        }
+      }
+
+      continue;
+    }
+
+    if (ch === "/" && next === "/") {
+      i += 2;
+
+      while (i < source.length && source[i] !== "\n") {
+        i += 1;
+      }
+
+      continue;
+    }
+
+    if (ch === "/" && next === "*") {
+      i += 2;
+
+      while (
+        i < source.length &&
+        !(source[i] === "*" && source[i + 1] === "/")
+      ) {
+        i += 1;
+      }
+
+      i += 2;
+      out += " ";
+      continue;
+    }
+
+    out += ch ?? "";
+    i += 1;
+  }
+
+  return out;
+};
+
+const collectDeclaredPageBases = (
+  appConfig: Record<string, unknown>,
+): string[] => {
+  const pages: string[] = [];
+
+  if (Array.isArray(appConfig.pages)) {
+    for (const page of appConfig.pages) {
+      if (typeof page === "string" && page.trim()) {
+        pages.push(page.trim().replace(/^\/+/, ""));
+      }
+    }
+  }
+
+  const rawSubpackages = appConfig.subpackages ?? appConfig.subPackages;
+
+  if (Array.isArray(rawSubpackages)) {
+    for (const pkg of rawSubpackages) {
+      if (
+        !isRecord(pkg) ||
+        typeof pkg.root !== "string" ||
+        !pkg.root.trim() ||
+        !Array.isArray(pkg.pages)
+      ) {
+        continue;
+      }
+
+      const root = pkg.root.trim().replace(/^\/+|\/+$/g, "");
+
+      for (const page of pkg.pages) {
+        if (typeof page === "string" && page.trim()) {
+          pages.push(`${root}/${page.trim().replace(/^\/+/, "")}`);
+        }
+      }
+    }
+  }
+
+  return pages;
+};
+
+const collectEntryClosure = (
+  rootDir: string,
+  entryBasePaths: readonly string[],
+  rootUsingComponents?: unknown,
+): Set<string> => {
+  const visitedTs = new Set<string>();
+  const visitedJson = new Set<string>();
+  const tsQueue: string[] = [];
+  const jsonQueue: Array<{
+    ownerDir: string;
+    usingComponents: unknown;
+  }> = [];
+
+  const enqueueTsFile = (absPath: string): void => {
+    if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
+      return;
+    }
+
+    const rel = toPosixRelative(rootDir, absPath);
+
+    if (rel === null || visitedTs.has(rel)) {
+      return;
+    }
+
+    visitedTs.add(rel);
+    tsQueue.push(absPath);
+  };
+
+  const enqueueEntryBase = (baseAbsPath: string): void => {
+    enqueueTsFile(`${baseAbsPath}.ts`);
+    const jsonPath = `${baseAbsPath}.json`;
+    const jsonRel = toPosixRelative(rootDir, jsonPath);
+
+    if (jsonRel === null || visitedJson.has(jsonRel)) {
+      return;
+    }
+
+    visitedJson.add(jsonRel);
+    const config = readJsonRecord(jsonPath);
+
+    if (config?.usingComponents !== undefined) {
+      jsonQueue.push({
+        ownerDir: path.dirname(jsonPath),
+        usingComponents: config.usingComponents,
+      });
+    }
+  };
+
+  if (rootUsingComponents !== undefined) {
+    jsonQueue.push({
+      ownerDir: rootDir,
+      usingComponents: rootUsingComponents,
+    });
+  }
+
+  for (const baseRel of entryBasePaths) {
+    enqueueEntryBase(path.resolve(rootDir, baseRel));
+  }
+
+  while (jsonQueue.length > 0) {
+    const item = jsonQueue.shift();
+
+    if (!item || !isRecord(item.usingComponents)) {
+      continue;
+    }
+
+    for (const rawPath of Object.values(item.usingComponents)) {
+      if (typeof rawPath !== "string" || !rawPath.trim()) {
+        continue;
+      }
+
+      const targetBase = rawPath.startsWith("/")
+        ? path.resolve(rootDir, rawPath.replace(/^\/+/, ""))
+        : path.resolve(item.ownerDir, rawPath);
+
+      if (toPosixRelative(rootDir, `${targetBase}.ts`) !== null) {
+        enqueueEntryBase(targetBase);
+      }
+    }
+  }
+
+  while (tsQueue.length > 0) {
+    const absPath = tsQueue.shift();
+
+    if (absPath === undefined) {
+      continue;
+    }
+
+    const source = stripComments(fs.readFileSync(absPath, "utf8"));
+
+    for (const match of source.matchAll(RUNTIME_IMPORT_PATTERN)) {
+      const specifier = match[1];
+
+      if (specifier === undefined) {
+        continue;
+      }
+
+      const targetTs = path.resolve(
+        path.dirname(absPath),
+        `${specifier.slice(0, -3)}.ts`,
+      );
+      enqueueTsFile(targetTs);
+    }
+  }
+
+  return visitedTs;
+};
+
+const collectDormantOnlyTsFiles = (
+  rootDir: string,
+  sourceTsFiles: readonly string[],
+): Set<string> => {
+  const appConfig = readJsonRecord(path.join(rootDir, "app.json"));
+
+  if (!appConfig) {
+    return new Set();
+  }
+
+  const declaredPageBases = collectDeclaredPageBases(appConfig);
+  const activeTsFiles = collectEntryClosure(
+    rootDir,
+    ["app", ...declaredPageBases],
+    appConfig.usingComponents,
+  );
+  const declaredPageTsSet = new Set(
+    declaredPageBases.map((base) => `${base}.ts`),
+  );
+  const dormantPageBases = sourceTsFiles
+    .filter((rel) => {
+      if (!rel.startsWith("pages/") || declaredPageTsSet.has(rel)) {
+        return false;
+      }
+
+      const base = path.resolve(rootDir, rel.slice(0, -3));
+
+      return fs.existsSync(`${base}.wxml`);
+    })
+    .map((rel) => rel.slice(0, -3));
+
+  if (dormantPageBases.length === 0) {
+    return new Set();
+  }
+
+  const dormantReachable = collectEntryClosure(rootDir, dormantPageBases);
+  const dormantOnly = new Set<string>();
+
+  for (const rel of dormantReachable) {
+    if (!activeTsFiles.has(rel)) {
+      dormantOnly.add(rel);
+    }
+  }
+
+  return dormantOnly;
 };
 
 const collectTsRelativePaths = (
@@ -102,10 +387,15 @@ const normalizeCompiledKey = (key: string): string => {
 const findUnreachableTsFiles = (
   sourceTsFiles: readonly string[],
   compiledKeys: readonly string[],
+  dormantOnlyTsFiles: ReadonlySet<string> = new Set(),
 ): string[] => {
   const compiledKeySet = new Set(compiledKeys.map(normalizeCompiledKey));
 
   return sourceTsFiles.filter((tsRelativePath) => {
+    if (dormantOnlyTsFiles.has(tsRelativePath)) {
+      return false;
+    }
+
     const expectedJsPath = `${tsRelativePath.slice(0, -3)}.js`;
 
     return !compiledKeySet.has(expectedJsPath);
@@ -305,9 +595,14 @@ const runMiniprogramCompileCheck = async ({
     extensionBytes[ext] = (extensionBytes[ext] ?? 0) + size;
   }
 
+  const dormantOnlyTsFiles = collectDormantOnlyTsFiles(
+    resolvedProjectDir,
+    sourceTsFiles,
+  );
   const unreachableTsFiles = findUnreachableTsFiles(
     sourceTsFiles,
     compiledKeys,
+    dormantOnlyTsFiles,
   );
   const materializedDir = fs.mkdtempSync(
     path.join(os.tmpdir(), "miniprogram-compiled-check-"),

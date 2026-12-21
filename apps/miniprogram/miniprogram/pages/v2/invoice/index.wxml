@@ -1,0 +1,45 @@
+<view class="skyline-page vp {{skyline.viewportClass}}">
+<nav-bar title="服务账单" back="{{back}}" />
+<scroll-view class="skyline-scroll" type="list" scroll-y>
+<view class="v-body" style="{{skyline.pagePaddingStyle}}">
+<view wx:if="{{loading}}" class="skeleton-card"><view class="skeleton-line skeleton-line-lg" /><view class="skeleton-line skeleton-line-md" /><view class="skeleton-line skeleton-line-sm" /></view>
+<view wx:elif="{{err || !inv}}" class="v-st">
+<view class="v-stc"><image class="v-i24 v-lt" src="/assets/icons/v2-alert.svg" mode="aspectFit" /><image class="v-i24 v-dk" src="/assets/icons/v2-alert-dark.svg" mode="aspectFit" /></view>
+<text class="state-title">无法查看此账单</text>
+<text class="state-desc">{{err || '该账单不存在或已被移除'}}</text>
+<view wx:if="{{code}}" class="state-actions"><button class="v-btn" hover-class="v-bh" bindtap="onRetry">重新加载</button></view>
+</view>
+<view wx:else class="v-col v-g12">
+<view class="v-card">
+<view class="between v-g10">
+<view class="row grow v-g10">
+<view class="v-av"><image wx:if="{{inv.sitterAvatar && !avErr}}" class="v-avimg" src="{{inv.sitterAvatar}}" mode="aspectFill" binderror="onSitterErr" /><text wx:else class="v-avm">{{mono}}</text></view>
+<view class="grow v-col v-g2"><text class="v-sn">{{inv.sitterName || '宠托师'}}</text><text class="tiny tertiary">上门照护服务账单</text></view>
+</view>
+<view class="v-pill {{inv.paid ? 'v-pp' : ''}}"><text class="v-pt {{inv.paid ? 'v-ptp' : ''}}">{{inv.paid ? '已收款' : '待收款'}}</text></view>
+</view>
+<view class="v-amt">
+<text class="v-own">{{inv.ownerName}} · {{inv.petNames}}</text>
+<text class="v-tot tabular">¥{{tot}}</text>
+<text class="small muted">{{inv.service}} · {{cnt}}{{span ? (' · ' + span) : ''}}</text>
+</view>
+<text class="v-k">上门明细（{{rows.length}}次）</text>
+<view class="v-col">
+<view wx:for="{{rows}}" wx:key="id" class="between v-row {{index === rows.length - 1 ? 'v-last' : ''}}">
+<view class="v-col v-g4">
+<text class="v-rt tabular">{{item.d}} {{item.s}}</text>
+<view class="row v-g6"><text class="tiny tertiary">{{item.dur}}</text><view class="v-tag v-t-{{item.t}}"><text class="v-tt v-tt-{{item.t}}">{{item.st}}</text></view></view>
+</view>
+<text class="v-pr tabular">¥{{item.p}}</text>
+</view>
+</view>
+</view>
+<text class="v-priv">此账单已做隐私脱敏，仅包含服务时间与费用明细，不含门牌号及门禁信息。</text>
+</view>
+<view class="safe-bottom" />
+</view>
+</scroll-view>
+<view wx:if="{{!loading && inv}}" class="skyline-bottom-bar" style="{{skyline.bottomBarPaddingStyle}}">
+<view class="skyline-bottom-bar-inner"><button class="v-btn" hover-class="v-bh" bindtap="onCopy">复制账单明细</button></view>
+</view>
+</view>
