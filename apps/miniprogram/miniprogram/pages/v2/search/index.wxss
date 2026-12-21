@@ -1,0 +1,91 @@
+@import "../modal-shared.wxss";
+
+.sr-bar-wrap {
+  flex-shrink: 0;
+  width: 100%;
+  padding-bottom: 12px;
+  background: var(--v2-canvas);
+  box-sizing: border-box;
+}
+
+.sr-bar-in {
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.v2-sinp {
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+.sr-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-height: 68px;
+  padding: 12px 16px;
+  box-sizing: border-box;
+}
+
+.sr-main {
+  gap: 4px;
+}
+
+.sr-pet {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--v2-ink-1);
+}
+
+.sr-done {
+  font-weight: 500;
+  color: var(--v2-ink-2);
+}
+
+.sr-sub {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--v2-ink-2);
+}
+
+.sr-time {
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.sr-date {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--v2-accent-text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.sr-date-done {
+  font-weight: 500;
+  color: var(--v2-ink-3);
+}
+
+.sr-hour {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--v2-ink-3);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.sr-sk-av {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--v2-well);
+  flex-shrink: 0;
+  animation: skeletonShimmer 1.4s ease-in-out infinite;
+}

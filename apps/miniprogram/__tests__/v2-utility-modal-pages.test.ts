@@ -1,0 +1,1007 @@
+import type {
+  SitterClient,
+  SitterServiceRate,
+  SitterTrip,
+  SitterVisit,
+} from "@miniprogram/utils/v2/types.js";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+type BasePage<TData extends Record<string, unknown>> = {
+  data: TData;
+  setData: (patch: Partial<TData>) => void;
+};
+
+type RatesPage = BasePage<{
+  ae: boolean;
+  cm: string;
+  cmsg: string;
+  ct: string;
+  dir: boolean;
+  dr: Array<{
+    c: boolean;
+    id?: string;
+    k: string;
+    m: number;
+    n: string;
+    r: string;
+  }>;
+  err: string;
+  loading: boolean;
+  mn: string;
+  nd: string;
+  nn: string;
+  no: boolean;
+  nr: string;
+  sv: boolean;
+  tst: { msg: string; vis: boolean };
+  tt: string;
+}> & {
+  onAct: (e: {
+    currentTarget: { dataset: { a?: string; i?: number } };
+  }) => void;
+  onAvErr: () => void;
+  onC: (e: { type: string }) => void;
+  onClose: () => void;
+  onInp: (e: {
+    currentTarget: { dataset: { f?: string; i?: number } };
+    detail: { value: string };
+  }) => void;
+  onLoad: () => void;
+  onReady: () => void;
+  onRetry: () => void;
+  onSave: () => Promise<void>;
+  onShow: () => void;
+  onToastDismiss: () => void;
+  onToggleAdd: () => void;
+  onUnload: () => void;
+};
+
+type SearchPage = BasePage<{
+  err: string;
+  loading: boolean;
+  q: string;
+  rows: Array<{
+    ar: string;
+    dl: string;
+    dn: boolean;
+    id: string;
+    ow: string;
+    pt: string;
+    pu: string;
+    sp: string;
+    st: string;
+    sv: string;
+  }>;
+  tst: { msg: string; vis: boolean };
+}> & {
+  onClear: () => void;
+  onClose: () => void;
+  onInput: (e: { detail: { value: string } }) => void;
+  onLoad: () => void;
+  onReady: () => void;
+  onRetry: () => void;
+  onShow: () => void;
+  onTap: (e: { currentTarget: { dataset: { id?: string } } }) => void;
+  onToastDismiss: () => void;
+  onUnload: () => void;
+};
+
+type SharePage = BasePage<{
+  checklistLines: string[];
+  ctaLabel: string;
+  description: string;
+  err: string;
+  headline: string;
+  kicker: string;
+  loading: boolean;
+  pics: string[];
+  previewPath: string;
+  rows: Array<{ accent?: boolean; label: string; value: string }>;
+  title: string;
+}> & {
+  onClose: () => void;
+  onLoad: (opts: Record<string, string | undefined>) => void;
+  onPhoto: (e: { currentTarget: { dataset: { url?: string } } }) => void;
+  onPreview: () => void;
+  onReady: () => void;
+  onRetry: () => void;
+  onShareAppMessage: () => { imageUrl?: string; path: string; title: string };
+  onShow: () => void;
+  onUnload: () => void;
+};
+
+type WxRequestOptions = {
+  data?: unknown;
+  fail?: (err: { errMsg: string }) => void;
+  method?: string;
+  success?: (res: { data?: unknown; statusCode: number }) => void;
+  url: string;
+};
+
+const flushMicrotasks = async () => {
+  for (let i = 0; i < 10; i += 1) {
+    await Promise.resolve();
+  }
+};
+
+const sampleClient: SitterClient = {
+  accessHint: "入户密码锁",
+  compound: "绿城桂花城",
+  defaultChecklist: ["喂粮换水", "铲猫砂"],
+  defaultRateFen: 6800,
+  hasAccessCode: true,
+  id: "c1",
+  lastService: "上门喂猫",
+  latitude: 30.28,
+  longitude: 120.12,
+  owner: "林薇",
+  pets: [{ breed: "英短", id: "p1", name: "年糕", species: "cat" }],
+  phone: "13800001111",
+  photoPath: "",
+  photoUrl: "",
+  unit: "3栋502",
+  vet: "瑞鹏宠物医院",
+};
+
+const sampleServices: SitterServiceRate[] = [
+  {
+    durationMinutes: 30,
+    id: "s1",
+    isCustom: false,
+    name: "上门喂猫",
+    rateFen: 6800,
+    sortOrder: 0,
+  },
+  {
+    durationMinutes: 45,
+    id: "s2",
+    isCustom: true,
+    name: "上门遛狗",
+    rateFen: 8800,
+    sortOrder: 1,
+  },
+];
+
+const sampleVisit1: SitterVisit = {
+  accessHint: "入户密码锁",
+  address: "绿城桂花城 3栋502",
+  area: "绿城桂花城",
+  batchId: null,
+  checklist: [
+    { done: true, text: "喂粮换水" },
+    { done: false, text: "铲猫砂" },
+  ],
+  clientId: "c1",
+  date: "2030-06-16",
+  durationMinutes: 30,
+  hasAccessCode: true,
+  id: "v1",
+  invoiceShareCode: "inv_v1",
+  latitude: 30.28,
+  longitude: 120.12,
+  note: "早饭拌半片益生菌",
+  owner: "林薇",
+  paid: false,
+  pet: "年糕",
+  petIds: ["p1"],
+  photoPath: "",
+  photoPaths: ["storage:p1", "storage:p2"],
+  photoUrl: "https://api.homepet.cn/api/storage/avatar.jpg",
+  photoUrls: [
+    "https://api.homepet.cn/api/storage/pic1.jpg",
+    "https://api.homepet.cn/api/storage/pic2.jpg",
+  ],
+  rateFen: 6800,
+  reportShareCode: "",
+  service: "上门喂猫",
+  species: "cat",
+  start: "09:00",
+  status: "upcoming",
+  tags: [],
+  tripId: null,
+  vet: "瑞鹏宠物医院",
+};
+
+const sampleVisit2: SitterVisit = {
+  ...sampleVisit1,
+  address: "万科西溪 2栋101",
+  area: "万科西溪",
+  checklist: [{ done: true, text: "遛弯30分钟" }],
+  date: "2030-06-17",
+  id: "v2",
+  invoiceShareCode: "inv_v2",
+  note: "",
+  owner: "陈明",
+  paid: true,
+  pet: "豆包",
+  photoUrls: [],
+  rateFen: 8800,
+  service: "上门遛狗",
+  species: "dog",
+  start: "18:30",
+  status: "done",
+  tripId: "t1",
+};
+
+const sampleVisit3: SitterVisit = {
+  ...sampleVisit2,
+  date: "2030-06-18",
+  id: "v3",
+  invoiceShareCode: "inv_v3",
+  start: "18:30",
+  status: "upcoming",
+  tripId: "t1",
+};
+
+const sampleTrip: SitterTrip = {
+  batchId: "b1",
+  clientId: "c1",
+  id: "t1",
+  invoiceShareCode: "inv_trip_1",
+  owner: "陈明",
+  paid: false,
+  pet: "豆包",
+  service: "上门遛狗",
+  totalFen: 17600,
+  visitIds: ["v2", "v3"],
+};
+
+const installHarness = async (options?: {
+  pageStackLength?: number;
+  wxRequest?: ReturnType<typeof vi.fn<(opts: WxRequestOptions) => void>>;
+}) => {
+  vi.resetModules();
+  const navigateTo = vi.fn();
+  const navigateBack = vi.fn();
+  const reLaunch = vi.fn();
+  const previewImage = vi.fn();
+  const enableAlertBeforeUnload = vi.fn();
+  const disableAlertBeforeUnload = vi.fn();
+  const ensureAuth = vi.fn().mockResolvedValue("token-1");
+  const wxRequest =
+    options?.wxRequest ?? vi.fn<(opts: WxRequestOptions) => void>();
+
+  let stackLen = options?.pageStackLength ?? 2;
+
+  Object.assign(globalThis, {
+    getApp: () => ({
+      clearSession: vi.fn(),
+      ensureAuth,
+      globalData: { apiBase: "https://site.homepet.cn" },
+    }),
+    getCurrentPages: () =>
+      Array.from({ length: stackLen }, (_, idx) => ({
+        route: `page_${String(idx)}`,
+      })),
+    wx: {
+      disableAlertBeforeUnload,
+      enableAlertBeforeUnload,
+      getAppBaseInfo: () => ({ theme: "light" }),
+      getDeviceInfo: () => ({ model: "iPhone 15", platform: "ios" }),
+      getMenuButtonBoundingClientRect: () => ({
+        bottom: 90,
+        height: 32,
+        left: 294,
+        right: 381,
+        top: 58,
+        width: 87,
+      }),
+      getSkylineInfoSync: () => ({
+        isSupported: true,
+        reason: "",
+        version: "1.4.15",
+      }),
+      getStorageSync: () => "",
+      getWindowInfo: () => ({
+        safeArea: { bottom: 818, left: 0, right: 393, top: 59 },
+        screenHeight: 852,
+        screenWidth: 393,
+        statusBarHeight: 59,
+        windowHeight: 852,
+        windowWidth: 393,
+      }),
+      navigateBack,
+      navigateTo,
+      previewImage,
+      reLaunch,
+      request: wxRequest,
+      setNavigationBarColor: vi.fn(),
+      setStorageSync: vi.fn(),
+      vibrateShort: vi.fn(),
+    },
+  });
+
+  const createPageLoader = <T extends BasePage<Record<string, unknown>>>(
+    importer: () => Promise<unknown>,
+  ) => {
+    let cached: null | T = null;
+
+    return async (): Promise<T> => {
+      if (!cached) {
+        const box: { config: null | T } = { config: null };
+        Object.assign(globalThis, {
+          Page: (config: T) => {
+            box.config = config;
+          },
+        });
+        await importer();
+
+        if (!box.config) {
+          throw new Error("Expected Page() to register a page instance");
+        }
+
+        cached = box.config;
+      }
+
+      const data = structuredClone(cached.data);
+
+      return Object.assign({}, cached, {
+        data,
+        renderer: "skyline",
+        setData(patch: Record<string, unknown>) {
+          Object.assign(data, patch);
+        },
+      });
+    };
+  };
+
+  const loadRatesPage = createPageLoader<RatesPage>(
+    () => import("@miniprogram/pages/v2/rates/index.js"),
+  );
+  const loadSearchPage = createPageLoader<SearchPage>(
+    () => import("@miniprogram/pages/v2/search/index.js"),
+  );
+  const loadSharePage = createPageLoader<SharePage>(
+    () => import("@miniprogram/pages/v2/share/index.js"),
+  );
+
+  const store = await import("@miniprogram/utils/v2/modal-route.js");
+  store.resetScheduleStore();
+
+  return {
+    disableAlertBeforeUnload,
+    enableAlertBeforeUnload,
+    ensureAuth,
+    loadRatesPage,
+    loadSearchPage,
+    loadSharePage,
+    navigateBack,
+    navigateTo,
+    previewImage,
+    reLaunch,
+    setStackLength: (len: number) => {
+      stackLen = len;
+    },
+    store,
+    wxRequest,
+  };
+};
+
+describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, "Page");
+    Reflect.deleteProperty(globalThis, "getApp");
+    Reflect.deleteProperty(globalThis, "getCurrentPages");
+    Reflect.deleteProperty(globalThis, "wx");
+    vi.resetModules();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  describe("pages/v2/search", () => {
+    it("filters visits, clears query, navigates to nested visit-detail, and syncs live store updates", async () => {
+      const harness = await installHarness();
+      harness.store.syncScheduleSnapshot({
+        clients: [sampleClient],
+        loaded: true,
+        loadedAt: Date.now(),
+        services: sampleServices,
+        sitter: { avatar: "", id: "st1", name: "林暖", verified: true },
+        trips: [sampleTrip],
+        visits: [sampleVisit2, sampleVisit1],
+      });
+
+      const page = await harness.loadSearchPage();
+      page.onLoad();
+      page.onReady();
+
+      expect(page.data.rows.map((r) => r.id)).toEqual(["v1", "v2"]);
+      expect(page.data.rows[0]?.pt).toBe("年糕");
+      expect(page.data.rows[1]?.dn).toBe(true);
+
+      page.onInput({ detail: { value: "桂花城" } });
+      expect(page.data.q).toBe("桂花城");
+      expect(page.data.rows.map((r) => r.id)).toEqual(["v1"]);
+
+      page.onTap({ currentTarget: { dataset: { id: "v1" } } });
+      expect(harness.navigateTo).toHaveBeenCalledWith({
+        routeConfig: {
+          fullscreenDrag: true,
+          popGestureDirection: "vertical",
+        },
+        routeType: "wx://cupertino-modal-inside",
+        url: "/pages/v2/visit-detail/index?id=v1&nested=1",
+      });
+
+      harness.store.applyVisitUpdated({
+        visit: { ...sampleVisit1, status: "done" },
+      });
+      expect(page.data.q).toBe("桂花城");
+      expect(page.data.rows).toHaveLength(1);
+      expect(page.data.rows[0]?.dn).toBe(true);
+
+      harness.store.applyVisitDeleted({
+        deletedVisitId: "v1",
+        nested: true,
+        toastMessage: "已删除年糕的上门记录",
+      });
+      expect(page.data.q).toBe("桂花城");
+      expect(page.data.rows).toHaveLength(0);
+
+      page.onShow();
+      expect(page.data.tst).toEqual({
+        msg: "已删除年糕的上门记录",
+        vis: true,
+      });
+      page.onToastDismiss();
+      expect(page.data.tst.vis).toBe(false);
+
+      page.onClear();
+      expect(page.data.q).toBe("");
+      expect(page.data.rows.map((r) => r.id)).toEqual(["v2"]);
+
+      page.onClose();
+      expect(harness.navigateBack).toHaveBeenCalledWith({ delta: 1 });
+
+      page.onUnload();
+    });
+
+    it("cold-starts via bootstrap and recovers cleanly on retry", async () => {
+      let attempt = 0;
+      const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
+        if (opts.url.endsWith("/v1/sitter/schedule/bootstrap")) {
+          attempt += 1;
+
+          if (attempt === 1) {
+            opts.fail?.({ errMsg: "network timeout" });
+            return;
+          }
+
+          opts.success?.({
+            data: {
+              data: {
+                clients: [sampleClient],
+                services: sampleServices,
+                sitter: { avatar: "", id: "st1", name: "林暖", verified: true },
+                trips: [],
+                visits: [sampleVisit1],
+              },
+            },
+            statusCode: 200,
+          });
+        }
+      });
+
+      const harness = await installHarness({ pageStackLength: 1, wxRequest });
+      const page = await harness.loadSearchPage();
+      page.onLoad();
+      await flushMicrotasks();
+
+      expect(page.data.loading).toBe(false);
+      expect(page.data.err).toBe("network timeout");
+      expect(page.data.rows).toHaveLength(0);
+
+      page.onRetry();
+      await flushMicrotasks();
+
+      expect(page.data.err).toBe("");
+      expect(page.data.rows.map((r) => r.id)).toEqual(["v1"]);
+
+      page.onClose();
+      expect(harness.reLaunch).toHaveBeenCalledWith({
+        url: "/pages/v2/schedule/index",
+      });
+
+      page.onUnload();
+    });
+  });
+
+  describe("pages/v2/rates", () => {
+    it("supports stepper edits, custom service add/remove, dirty discard guard, and saving to store", async () => {
+      const updatedServices: SitterServiceRate[] = [
+        {
+          durationMinutes: 30,
+          id: "s1",
+          isCustom: false,
+          name: "上门喂猫",
+          rateFen: 7800,
+          sortOrder: 0,
+        },
+        {
+          durationMinutes: 40,
+          id: "s3",
+          isCustom: true,
+          name: "喂药特护",
+          rateFen: 12000,
+          sortOrder: 1,
+        },
+      ];
+      let savedBody: unknown = null;
+      const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
+        if (opts.url.endsWith("/v1/sitter/schedule/services")) {
+          savedBody = opts.data;
+          opts.success?.({
+            data: { data: { services: updatedServices } },
+            statusCode: 200,
+          });
+        }
+      });
+
+      const harness = await installHarness({ wxRequest });
+      harness.store.syncScheduleSnapshot({
+        clients: [sampleClient],
+        loaded: true,
+        loadedAt: Date.now(),
+        services: sampleServices,
+        sitter: {
+          avatar: "https://api.homepet.cn/api/storage/sitter.jpg",
+          id: "st1",
+          name: "林暖",
+          verified: true,
+        },
+        trips: [],
+        visits: [],
+      });
+
+      const page = await harness.loadRatesPage();
+      page.onLoad();
+      page.onReady();
+
+      expect(page.data.tt).toBe("林暖 · 独立宠托师");
+      expect(page.data.mn).toBe("林");
+      expect(page.data.dr).toHaveLength(2);
+      expect(page.data.dir).toBe(false);
+      expect(harness.enableAlertBeforeUnload).not.toHaveBeenCalled();
+
+      page.onAvErr();
+      expect(page.data.ae).toBe(true);
+
+      page.onAct({ currentTarget: { dataset: { a: "st:10", i: 0 } } });
+      expect(page.data.dr[0]?.r).toBe("78");
+      expect(page.data.dir).toBe(true);
+      expect(harness.enableAlertBeforeUnload).toHaveBeenCalledWith({
+        message: "当前有未保存的价目表修改，确定离开吗？",
+      });
+
+      page.onAct({ currentTarget: { dataset: { a: "st:-10", i: 0 } } });
+      expect(page.data.dr[0]?.r).toBe("68");
+      expect(page.data.dir).toBe(false);
+      expect(harness.disableAlertBeforeUnload).toHaveBeenCalledTimes(1);
+
+      page.onInp({
+        currentTarget: { dataset: { i: 0 } },
+        detail: { value: "78" },
+      });
+      expect(page.data.dir).toBe(true);
+
+      page.onAct({ currentTarget: { dataset: { a: "del", i: 1 } } });
+      expect(page.data.dr).toHaveLength(1);
+
+      page.onToggleAdd();
+      expect(page.data.no).toBe(true);
+
+      page.onInp({
+        currentTarget: { dataset: { f: "n" } },
+        detail: { value: "上门喂猫" },
+      });
+      page.onAct({ currentTarget: { dataset: { a: "add" } } });
+      expect(page.data.tst.msg).toBe("该服务名称已存在");
+      expect(page.data.dr).toHaveLength(1);
+
+      page.onInp({
+        currentTarget: { dataset: { f: "n" } },
+        detail: { value: "喂药特护" },
+      });
+      page.onInp({
+        currentTarget: { dataset: { f: "d" } },
+        detail: { value: "40" },
+      });
+      page.onInp({
+        currentTarget: { dataset: { f: "r" } },
+        detail: { value: "120" },
+      });
+      page.onAct({ currentTarget: { dataset: { a: "add" } } });
+      expect(page.data.no).toBe(false);
+      expect(page.data.dr).toHaveLength(2);
+      expect(page.data.dr[1]?.n).toBe("喂药特护");
+
+      harness.store.syncScheduleSnapshot({
+        sitter: { avatar: "", id: "st1", name: "小橘", verified: true },
+      });
+      expect(page.data.tt).toBe("小橘 · 独立宠托师");
+      expect(page.data.dr[1]?.n).toBe("喂药特护");
+
+      page.onClose();
+      expect(page.data.cm).toBe("discard");
+      page.onC({ type: "cancel" });
+      expect(page.data.cm).toBe("");
+      expect(harness.navigateBack).not.toHaveBeenCalled();
+
+      await page.onSave();
+      expect(savedBody).toEqual({
+        services: [
+          {
+            durationMinutes: 30,
+            id: "s1",
+            isCustom: false,
+            name: "上门喂猫",
+            rateFen: 7800,
+          },
+          {
+            durationMinutes: 40,
+            isCustom: true,
+            name: "喂药特护",
+            rateFen: 12000,
+          },
+        ],
+      });
+      expect(harness.disableAlertBeforeUnload).toHaveBeenCalledTimes(2);
+      expect(harness.navigateBack).toHaveBeenCalledWith({ delta: 1 });
+      expect(harness.store.getScheduleSnapshot().services).toEqual(
+        updatedServices,
+      );
+      expect(harness.store.consumeScheduleIntents()).toEqual([
+        { message: "已更新标准价目表", type: "toast" },
+      ]);
+
+      page.onUnload();
+    });
+
+    it("confirms discard exit when dirty and supports cold-start bootstrap", async () => {
+      const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
+        if (opts.url.endsWith("/v1/sitter/schedule/bootstrap")) {
+          opts.success?.({
+            data: {
+              data: {
+                clients: [],
+                services: sampleServices,
+                sitter: { avatar: "", id: "st1", name: "林暖", verified: true },
+                trips: [],
+                visits: [],
+              },
+            },
+            statusCode: 200,
+          });
+        }
+      });
+
+      const harness = await installHarness({ wxRequest });
+      const page = await harness.loadRatesPage();
+      page.onLoad();
+      await flushMicrotasks();
+
+      expect(page.data.loading).toBe(false);
+      expect(page.data.dr).toHaveLength(2);
+
+      page.onAct({ currentTarget: { dataset: { a: "tog" } } });
+      page.onInp({
+        currentTarget: { dataset: { f: "n" } },
+        detail: { value: "未提交草稿" },
+      });
+      expect(page.data.dir).toBe(true);
+
+      page.onClose();
+      expect(page.data.cm).toBe("discard");
+      page.onC({ type: "confirm" });
+      expect(harness.disableAlertBeforeUnload).toHaveBeenCalledTimes(1);
+      expect(harness.navigateBack).toHaveBeenCalledWith({ delta: 1 });
+
+      page.onUnload();
+    });
+
+    it("validates invalid service prices and recovers cleanly when save fails", async () => {
+      const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
+        if (opts.url.endsWith("/v1/sitter/schedule/services")) {
+          opts.fail?.({ errMsg: "保存接口异常" });
+        }
+      });
+
+      const harness = await installHarness({ wxRequest });
+      harness.store.syncScheduleSnapshot({
+        clients: [],
+        loaded: true,
+        loadedAt: Date.now(),
+        services: sampleServices,
+        sitter: { avatar: "", id: "st1", name: "林暖", verified: true },
+        trips: [],
+        visits: [],
+      });
+
+      const page = await harness.loadRatesPage();
+      page.onLoad();
+
+      page.onAct({ currentTarget: { dataset: { a: "del", i: 0 } } });
+      expect(page.data.dr).toHaveLength(2);
+
+      page.onInp({
+        currentTarget: { dataset: { i: 0 } },
+        detail: { value: "0" },
+      });
+      await page.onSave();
+      expect(page.data.tst.msg).toContain("上门喂猫");
+      expect(wxRequest).not.toHaveBeenCalled();
+
+      page.onInp({
+        currentTarget: { dataset: { i: 0 } },
+        detail: { value: "75" },
+      });
+      await page.onSave();
+      expect(page.data.sv).toBe(false);
+      expect(page.data.tst.msg).toBe("保存接口异常");
+      expect(harness.navigateBack).not.toHaveBeenCalled();
+
+      page.onToastDismiss();
+      expect(page.data.tst.vis).toBe(false);
+      page.onUnload();
+    });
+  });
+
+  describe("pages/v2/share", () => {
+    it("generates intake card, handles retry on error, shares natively, and previews via default horizontal push", async () => {
+      let attempt = 0;
+      const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
+        if (opts.url.endsWith("/v1/sitter/schedule/intake-invites")) {
+          attempt += 1;
+
+          if (attempt === 1) {
+            opts.fail?.({ errMsg: "生成超时" });
+            return;
+          }
+
+          opts.success?.({
+            data: {
+              data: {
+                code: "intake_abc",
+                expiresAt: 1999999999000,
+                sitterName: "林暖",
+              },
+            },
+            statusCode: 200,
+          });
+        }
+      });
+
+      const harness = await installHarness({ wxRequest });
+      const page = await harness.loadSharePage();
+      page.onLoad({ kind: "intake" });
+      await flushMicrotasks();
+
+      expect(page.data.loading).toBe(false);
+      expect(page.data.err).toBe("生成超时");
+      expect(page.onShareAppMessage()).toEqual({
+        path: "/pages/v2/schedule/index",
+        title: "宠托师日程 · 专业上门喂宠排单助手",
+      });
+
+      page.onRetry();
+      await flushMicrotasks();
+
+      expect(harness.ensureAuth).toHaveBeenCalled();
+      expect(page.data.err).toBe("");
+      expect(page.data.title).toBe("转发建档卡片");
+      expect(page.data.ctaLabel).toBe("转发建档卡片给家长");
+      expect(page.data.previewPath).toBe(
+        "/pages/v2/intake/index?code=intake_abc",
+      );
+      expect(page.onShareAppMessage()).toEqual({
+        imageUrl: "",
+        path: "/pages/v2/intake/index?code=intake_abc",
+        title: "林暖 邀请你填写宠物档案",
+      });
+
+      page.onPreview();
+      expect(harness.navigateTo).toHaveBeenCalledWith({
+        url: "/pages/v2/intake/index?code=intake_abc",
+      });
+
+      page.onClose();
+      expect(harness.navigateBack).toHaveBeenCalledWith({ delta: 1 });
+
+      page.onUnload();
+    });
+
+    it("generates visit report card, syncs reportShareCode into store, and supports photo preview", async () => {
+      const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
+        if (opts.url.endsWith("/v1/sitter/schedule/visits/v1/report")) {
+          opts.success?.({
+            data: {
+              data: {
+                reportId: "rep_1",
+                shareCode: "rep_code_1",
+              },
+            },
+            statusCode: 200,
+          });
+        }
+      });
+
+      const harness = await installHarness({ wxRequest });
+      harness.store.syncScheduleSnapshot({
+        clients: [sampleClient],
+        loaded: true,
+        loadedAt: Date.now(),
+        services: sampleServices,
+        sitter: { avatar: "", id: "st1", name: "林暖", verified: true },
+        trips: [],
+        visits: [sampleVisit1],
+      });
+
+      const page = await harness.loadSharePage();
+      page.onLoad({ id: "v1", kind: "report" });
+      await flushMicrotasks();
+
+      expect(page.data.loading).toBe(false);
+      expect(page.data.err).toBe("");
+      expect(page.data.title).toBe("转发喂养报告");
+      expect(page.data.headline).toBe("年糕 状态良好（已完成 1/2 项）");
+      expect(page.data.checklistLines).toEqual(["✓ 喂粮换水", "○ 铲猫砂"]);
+      expect(page.data.pics).toEqual([
+        "https://api.homepet.cn/api/storage/pic1.jpg",
+        "https://api.homepet.cn/api/storage/pic2.jpg",
+      ]);
+      expect(harness.store.getVisitById("v1")?.reportShareCode).toBe(
+        "rep_code_1",
+      );
+      expect(page.onShareAppMessage()).toEqual({
+        imageUrl: "https://api.homepet.cn/api/storage/pic1.jpg",
+        path: "/pages/report/index?code=rep_code_1",
+        title: "年糕 的上门喂养报告 · 6月16日",
+      });
+
+      page.onPhoto({
+        currentTarget: {
+          dataset: { url: "https://api.homepet.cn/api/storage/pic2.jpg" },
+        },
+      });
+      expect(harness.previewImage).toHaveBeenCalledWith({
+        current: "https://api.homepet.cn/api/storage/pic2.jpg",
+        urls: [
+          "https://api.homepet.cn/api/storage/pic1.jpg",
+          "https://api.homepet.cn/api/storage/pic2.jpg",
+        ],
+      });
+
+      page.onPreview();
+      expect(harness.navigateTo).toHaveBeenCalledWith({
+        url: "/pages/report/index?code=rep_code_1",
+      });
+
+      page.onUnload();
+    });
+
+    it("renders trip and single-visit invoice cards, supports cold-start boot, and handles invalid params", async () => {
+      const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
+        if (opts.url.endsWith("/v1/sitter/schedule/bootstrap")) {
+          opts.success?.({
+            data: {
+              data: {
+                clients: [sampleClient],
+                services: sampleServices,
+                sitter: { avatar: "", id: "st1", name: "林暖", verified: true },
+                trips: [sampleTrip],
+                visits: [sampleVisit1, sampleVisit2, sampleVisit3],
+              },
+            },
+            statusCode: 200,
+          });
+        }
+      });
+
+      const harness = await installHarness({ wxRequest });
+
+      const tripPage = await harness.loadSharePage();
+      tripPage.onLoad({ billKind: "trip", id: "t1", kind: "invoice" });
+      await flushMicrotasks();
+
+      expect(tripPage.data.loading).toBe(false);
+      expect(tripPage.data.title).toBe("转发行程账单");
+      expect(tripPage.data.ctaLabel).toBe("转发账单卡片给 陈明");
+      expect(tripPage.data.rows).toEqual([
+        { label: "服务项目", value: "上门遛狗 × 2次" },
+        { accent: true, label: "合计金额", value: "¥176" },
+        { label: "当前状态", value: "待微信转账" },
+      ]);
+      expect(tripPage.onShareAppMessage()).toEqual({
+        imageUrl: "",
+        path: "/pages/v2/invoice/index?code=inv_trip_1",
+        title: "陈明 · 豆包 的上门服务账单 ¥176",
+      });
+
+      tripPage.onPreview();
+      expect(harness.navigateTo).toHaveBeenCalledWith({
+        url: "/pages/v2/invoice/index?code=inv_trip_1",
+      });
+      tripPage.onUnload();
+
+      const visitInvoicePage = await harness.loadSharePage();
+      visitInvoicePage.onLoad({ id: "v1", kind: "invoice" });
+      expect(visitInvoicePage.data.loading).toBe(false);
+      expect(visitInvoicePage.data.title).toBe("转发上门账单");
+      expect(visitInvoicePage.onShareAppMessage().path).toBe(
+        "/pages/v2/invoice/index?code=inv_v1",
+      );
+      visitInvoicePage.onUnload();
+
+      const invalidPage = await harness.loadSharePage();
+      invalidPage.onLoad({});
+      expect(invalidPage.data.err).toBe("缺少分享参数，请返回重试");
+      expect(invalidPage.onShareAppMessage().path).toBe(
+        "/pages/v2/schedule/index",
+      );
+      invalidPage.onUnload();
+
+      const missingInvoicePage = await harness.loadSharePage();
+      missingInvoicePage.onLoad({ id: "missing_bill", kind: "invoice" });
+      expect(missingInvoicePage.data.err).toBe("该账单暂不可转发");
+      missingInvoicePage.onUnload();
+    });
+
+    it("ignores stale async share responses after unload and handles missing cold-start report visits", async () => {
+      const pendingInvite: { current: null | WxRequestOptions } = {
+        current: null,
+      };
+      const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
+        if (opts.url.endsWith("/v1/sitter/schedule/intake-invites")) {
+          pendingInvite.current = opts;
+          return;
+        }
+
+        if (opts.url.endsWith("/v1/sitter/schedule/bootstrap")) {
+          opts.success?.({
+            data: {
+              data: {
+                clients: [],
+                services: [],
+                sitter: { avatar: "", id: "st1", name: "林暖", verified: true },
+                trips: [],
+                visits: [],
+              },
+            },
+            statusCode: 200,
+          });
+        }
+      });
+
+      const harness = await installHarness({ wxRequest });
+
+      const intakePage = await harness.loadSharePage();
+      intakePage.onLoad({ kind: "intake" });
+      await flushMicrotasks();
+      expect(intakePage.data.loading).toBe(true);
+      intakePage.onUnload();
+
+      pendingInvite.current?.success?.({
+        data: {
+          data: {
+            code: "late_code",
+            expiresAt: 1999999999000,
+            sitterName: "林暖",
+          },
+        },
+        statusCode: 200,
+      });
+      await flushMicrotasks();
+      expect(intakePage.data.previewPath).toBe("");
+
+      const missingReportPage = await harness.loadSharePage();
+      missingReportPage.onLoad({ id: "nonexistent_visit", kind: "report" });
+      await flushMicrotasks();
+      expect(missingReportPage.data.loading).toBe(false);
+      expect(missingReportPage.data.err).toBe(
+        "未找到对应的上门记录，可能已被删除",
+      );
+      missingReportPage.onUnload();
+    });
+  });
+});

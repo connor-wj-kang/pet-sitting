@@ -1,0 +1,104 @@
+<view class="skyline-page v2-mp {{skyline.viewportClass}}">
+  <v2-modal-bar ml="{{ml}}" title="服务与价格" title-align="center" left-close="{{true}}" left-label="取消" right-type="check" right-tone="accent" right-label="保存价目表" right-disabled="{{sv || dr.length === 0 || loading || err !== ''}}" right-loading="{{sv}}" bind:lefttap="onClose" bind:righttap="onSave" />
+  <scroll-view class="skyline-scroll" type="list" scroll-y enhanced show-scrollbar="{{false}}" associative-container="pop-gesture">
+    <view class="v2-mp-body" style="{{ml.bodyStyle}}">
+      <block wx:if="{{loading}}">
+        <view class="v2-hero">
+          <view class="rt-sk-av" />
+          <view class="v2-skel-bar v2-skel-bar-sm" />
+        </view>
+        <view class="v2-skel-card">
+          <view class="v2-skel-bar v2-skel-bar-lg" />
+          <view class="v2-sep-full" />
+          <view class="v2-skel-bar v2-skel-bar-md" />
+        </view>
+      </block>
+      <v2-empty wx:elif="{{err}}" spacing="page" icon="alert" title="暂时无法加载价目表" description="{{err}}" action-label="重新加载" bind:action="onRetry" />
+      <block wx:else>
+        <view class="v2-hero rt-hero">
+          <view class="rt-av">
+            <image wx:if="{{sitter && sitter.avatar && !ae}}" class="rt-avi" src="{{sitter.avatar}}" mode="aspectFill" binderror="onAvErr" />
+            <text wx:else class="rt-mono">{{mn}}</text>
+          </view>
+          <text class="rt-sitter-name" overflow="ellipsis" max-lines="{{1}}">{{tt}}</text>
+        </view>
+        <view class="v2-sec-hd v2-sec-first">
+          <text class="v2-sec-t">标准价目表</text>
+          <view wx:if="{{dr.length > 0 || no}}" class="v2-sec-a" hover-class="v2-tap-hv" data-a="tog" bindtap="onAct" aria-role="button">
+            <text>{{no ? '收起' : '+ 添加项目'}}</text>
+          </view>
+        </view>
+        <view wx:if="{{dr.length === 0 && !no}}" class="v2-group">
+          <v2-empty icon="card" title="暂无服务项目" action-label="添加项目" spacing="inline" bind:action="onToggleAdd" />
+        </view>
+        <view wx:elif="{{dr.length > 0}}" class="v2-group">
+          <block wx:for="{{dr}}" wx:key="k">
+            <view class="rt-row">
+              <view class="v2-flex-col v2-grow rt-info">
+                <text class="rt-name" overflow="ellipsis" max-lines="{{1}}">{{item.n}}</text>
+                <view class="v2-flex-row v2-g-2">
+                  <text class="rt-meta v2-tabular">{{item.m}} 分钟</text>
+                  <view wx:if="{{item.c && dr.length > 1}}" class="v2-link v2-link-sm v2-link-danger" hover-class="v2-tap-hv" data-a="del" data-i="{{index}}" bindtap="onAct" aria-role="button">
+                    <text>删除</text>
+                  </view>
+                </view>
+              </view>
+              <view class="v2-flex-row v2-g-2 v2-shrink-0">
+                <view class="v2-flex-row rt-price">
+                  <text class="v2-yen">¥</text>
+                  <input class="v2-step-inp" type="digit" value="{{item.r}}" placeholder-style="{{ph}}" data-i="{{index}}" bindinput="onInp" />
+                </view>
+                <view class="v2-stepper">
+                  <view class="v2-st-btn" hover-class="v2-tap-hv" data-a="st:-10" data-i="{{index}}" bindtap="onAct" aria-role="button" aria-label="减少10元">
+                    <text>−</text>
+                  </view>
+                  <view class="v2-st-div" />
+                  <view class="v2-st-btn" hover-class="v2-tap-hv" data-a="st:10" data-i="{{index}}" bindtap="onAct" aria-role="button" aria-label="增加10元">
+                    <text>+</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+            <view wx:if="{{index < dr.length - 1}}" class="v2-sep" />
+          </block>
+        </view>
+        <text class="v2-sec-foot">仅对未来新排单生效，不影响已排期或已完成的历史订单。</text>
+        <block wx:if="{{no}}">
+          <view class="v2-sec-hd">
+            <text class="v2-sec-t">新增自定义服务</text>
+          </view>
+          <view class="v2-group">
+            <view class="v2-field">
+              <text class="v2-flb">服务名称</text>
+              <input class="v2-inp" value="{{nn}}" placeholder="如：喂药特护 / 洗澡接送" placeholder-style="{{ph}}" data-f="n" bindinput="onInp" />
+            </view>
+            <view class="v2-sep" />
+            <view class="v2-row">
+              <text class="v2-rlb">服务时长</text>
+              <view class="v2-flex-row v2-g-2 v2-grow">
+                <input class="v2-inp-r" type="number" value="{{nd}}" placeholder="30" placeholder-style="{{ph}}" data-f="d" bindinput="onInp" />
+                <text class="v2-unit">分钟</text>
+              </view>
+            </view>
+            <view class="v2-sep" />
+            <view class="v2-row">
+              <text class="v2-rlb">基础价格</text>
+              <view class="v2-flex-row v2-g-1 v2-grow">
+                <text class="v2-yen">¥</text>
+                <input class="v2-inp-r" type="digit" value="{{nr}}" placeholder="98" placeholder-style="{{ph}}" data-f="r" bindinput="onInp" />
+              </view>
+            </view>
+            <view class="v2-sep" />
+            <view class="rt-add-foot">
+              <view class="v2-cta-inv" hover-class="v2-btn-hv" data-a="add" bindtap="onAct" aria-role="button">
+                <text>添加到价目表</text>
+              </view>
+            </view>
+          </view>
+        </block>
+      </block>
+    </view>
+  </scroll-view>
+  <v2-action-sheet open="{{cm !== ''}}" message="{{cmsg}}" confirm-text="{{ct}}" danger="{{true}}" bind:confirm="onC" bind:cancel="onC" />
+  <v2-toast visible="{{tst.vis}}" message="{{tst.msg}}" bind:dismiss="onToastDismiss" />
+</view>

@@ -1,0 +1,73 @@
+<view class="skyline-page v2-mp {{skyline.viewportClass}}">
+  <v2-modal-bar ml="{{ml}}" title="{{title || '转发到微信'}}" title-align="center" left-close="{{true}}" right-type="none" bind:lefttap="onClose" />
+  <scroll-view class="skyline-scroll" type="list" scroll-y enhanced show-scrollbar="{{false}}" associative-container="pop-gesture">
+    <view class="v2-mp-body" style="{{!loading && !err ? ml.scrollBodyStyle : ml.bodyStyle}}">
+      <block wx:if="{{loading}}">
+        <view class="v2-sec-hd v2-sec-first">
+          <text class="v2-sec-t">转发卡片预览</text>
+        </view>
+        <view class="v2-skel-card">
+          <view class="v2-skel-bar v2-skel-bar-sm" />
+          <view class="v2-skel-bar v2-skel-bar-lg" />
+          <view class="v2-skel-bar v2-skel-bar-md" />
+          <view class="v2-sep-full" />
+          <view class="v2-flex-between">
+            <view class="v2-skel-bar sh-sk-xs" />
+            <view class="v2-skel-bar v2-skel-bar-sm" />
+          </view>
+          <view class="v2-flex-between">
+            <view class="v2-skel-bar sh-sk-xs" />
+            <view class="v2-skel-bar sh-sk-xs" />
+          </view>
+        </view>
+      </block>
+      <v2-empty wx:elif="{{err}}" spacing="page" icon="alert" title="无法生成分享卡片" description="{{err}}" action-label="重新生成" bind:action="onRetry" />
+      <block wx:else>
+        <view class="v2-sec-hd v2-sec-first">
+          <text class="v2-sec-t">转发卡片预览</text>
+        </view>
+        <view class="v2-group">
+          <view class="sh-head">
+            <view wx:if="{{kicker}}" class="v2-pill v2-pill-accent sh-kicker">
+              <text>{{kicker}}</text>
+            </view>
+            <text wx:if="{{headline}}" class="sh-hl">{{headline}}</text>
+            <text wx:if="{{description}}" class="sh-desc">{{description}}</text>
+          </view>
+          <view wx:if="{{pics.length > 0}}" class="v2-flex-row v2-g-2 sh-pics">
+            <image wx:for="{{pics}}" wx:key="*this" class="sh-pic" src="{{item}}" mode="aspectFill" data-url="{{item}}" bindtap="onPhoto" />
+          </view>
+          <block wx:if="{{rows.length > 0}}">
+            <view class="v2-sep" />
+            <block wx:for="{{rows}}" wx:key="label">
+              <view class="v2-row v2-row-sm">
+                <text class="sh-rlb">{{item.label}}</text>
+                <text class="{{item.accent ? 'sh-val-big' : 'v2-kval'}} v2-tabular v2-tr">{{item.value}}</text>
+              </view>
+              <view wx:if="{{index < rows.length - 1}}" class="v2-sep" />
+            </block>
+          </block>
+          <block wx:if="{{checklistLines.length > 0}}">
+            <view class="v2-sep" />
+            <view class="v2-flex-col v2-g-1 sh-chk">
+              <text wx:for="{{checklistLines}}" wx:key="*this" class="sh-ln">{{item}}</text>
+            </view>
+          </block>
+        </view>
+        <view wx:if="{{previewPath}}" class="v2-group v2-group-gap">
+          <view class="v2-row" hover-class="v2-row-hv" bindtap="onPreview" aria-role="button">
+            <text class="sh-preview-t">预览对方看到的完整页面</text>
+            <image class="v2-chev v2-il" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" />
+            <image class="v2-chev v2-id" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" />
+          </view>
+        </view>
+        <text class="v2-sec-foot">点击下方按钮直接发送给微信好友或客户群；门禁密码不会包含在分享内容中。</text>
+      </block>
+    </view>
+  </scroll-view>
+  <view wx:if="{{!loading && !err}}" class="v2-mp-footer" style="{{ml.footerStyle}}">
+    <view class="v2-mp-footer-in">
+      <button class="v2-cta v2-share-cta" hover-class="v2-btn-hv" open-type="share">{{ctaLabel || '转发到微信'}}</button>
+    </view>
+  </view>
+</view>
