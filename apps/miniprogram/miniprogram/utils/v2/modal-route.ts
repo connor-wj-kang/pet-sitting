@@ -2,6 +2,7 @@ import type { AppInstance } from "../api.js";
 import type { SkylinePageTarget, SkylineShellState } from "../skyline.js";
 import type { ViewportMetrics } from "../wx-compat.js";
 import type {
+  BillingItem,
   SitterClient,
   SitterServiceRate,
   SitterSummary,
@@ -22,13 +23,16 @@ import {
   syncVerticalBarTheme,
 } from "../wx-compat.js";
 import { fetchScheduleBootstrap } from "./api.js";
+import { buildAllBillingItems } from "./schedule-helpers.js";
 
 export type ModalHeaderLayout = {
   bodyStyle: string;
+  footerStyle: string;
   grabberHeight: number;
   grabberStyle: string;
   headerRowStyle: string;
   isWide: boolean;
+  scrollBodyStyle: string;
   shellTopStyle: string;
   showGrabber: boolean;
 };
@@ -40,6 +44,12 @@ export type V2ModalNavOpts = {
 };
 
 export type V2ScheduleIntent =
+  | {
+      batchId: string;
+      count: number;
+      targetDate: string;
+      type: "booking-created";
+    }
   | {
       client: SitterClient;
       isEdit: boolean;
@@ -53,6 +63,7 @@ export type V2ScheduleIntent =
       owner: string;
       type: "client-deleted";
     }
+  | { message: string; type: "toast" }
   | { type: "open-visit"; visitId: string }
   | { type: "share-intake" };
 
@@ -92,10 +103,28 @@ const emptySnap = (): V2ScheduleSnapshot => ({
 
 let snap = emptySnap();
 let intents: V2ScheduleIntent[] = [];
-let profileToast = "";
+let modalToast = "";
 const subs = new Set<(s: V2ScheduleSnapshot) => void>();
 const rd = Math.round;
 const mx = Math.max;
+
+const upsertById = <T extends { id: string }>(
+  list: readonly T[],
+  item: null | T | undefined,
+  prepend = false,
+): T[] => {
+  if (!item) {
+    return list.slice();
+  }
+
+  const idx = list.findIndex((x) => x.id === item.id);
+
+  if (idx < 0) {
+    return prepend ? [item, ...list] : [...list, item];
+  }
+
+  return list.map((x, i) => (i === idx ? item : x));
+};
 
 export const safeDecodeParam = (v?: string): string => {
   if (!v) {
@@ -156,8 +185,11 @@ export const computeModalHeaderLayout = (
 ): ModalHeaderLayout => {
   const isWide = vp.windowWidth >= 600;
   const s = isWide ? 24 : 16;
+  const safeBottom = mx(0, rd(vp.safeAreaBottom));
   const headerRowStyle = `padding-left:${String(mx(s, rd(vp.safeAreaLeft)))}px;padding-right:${String(mx(s, rd(vp.safeAreaRight)))}px;`;
-  const bodyStyle = `${headerRowStyle}padding-bottom:${String(24 + mx(0, rd(vp.safeAreaBottom)))}px;`;
+  const bodyStyle = `${headerRowStyle}padding-bottom:${String(24 + safeBottom)}px;`;
+  const scrollBodyStyle = `${headerRowStyle}padding-bottom:20px;`;
+  const footerStyle = `${headerRowStyle}padding-bottom:${String((isWide ? 18 : 16) + safeBottom)}px;`;
   const gh = isSkyline
     ? Math.min(
         48,
@@ -175,10 +207,12 @@ export const computeModalHeaderLayout = (
 
   return {
     bodyStyle,
+    footerStyle,
     grabberHeight: gh,
     grabberStyle: isSkyline ? `height:${String(gh)}px;` : "",
     headerRowStyle,
     isWide,
+    scrollBodyStyle,
     shellTopStyle: isSkyline
       ? ""
       : `padding-top:${String(mx(rd(nav.totalHeight), rd(vp.safeAreaTop)))}px;`,
@@ -216,6 +250,31 @@ export const getScheduleSnapshot = (): V2ScheduleSnapshot => snap;
 
 export const getClientById = (id: string): null | SitterClient =>
   id ? (snap.clients.find((c) => c.id === id) ?? null) : null;
+
+export const getVisitById = (id: string): null | SitterVisit =>
+  id ? (snap.visits.find((v) => v.id === id) ?? null) : null;
+
+export const getTripById = (id: string): null | SitterTrip =>
+  id ? (snap.trips.find((t) => t.id === id) ?? null) : null;
+
+export const getTripForVisit = (
+  visit: null | SitterVisit,
+): null | SitterTrip => (visit?.tripId ? getTripById(visit.tripId) : null);
+
+export const getBillingItemById = (
+  id: string,
+  kind: "" | "trip" | "visit" = "",
+): BillingItem | null => {
+  if (!id) {
+    return null;
+  }
+
+  return (
+    buildAllBillingItems(snap.visits, snap.trips).find(
+      (item) => item.id === id && (!kind || item.kind === kind),
+    ) ?? null
+  );
+};
 
 export const syncScheduleSnapshot = (
   patch: Partial<Omit<V2ScheduleSnapshot, "version">>,
@@ -333,12 +392,15 @@ export const consumeScheduleIntents = (): V2ScheduleIntent[] => {
   return out;
 };
 
-export const consumePendingProfileToast = (): string => {
-  const out = profileToast;
-  profileToast = "";
+export const consumePendingModalToast = (): string => {
+  const out = modalToast;
+  modalToast = "";
 
   return out;
 };
+
+export const consumePendingProfileToast = (): string =>
+  consumePendingModalToast();
 
 export const applyClientSaved = (p: {
   client: SitterClient;
@@ -346,16 +408,10 @@ export const applyClientSaved = (p: {
   showProfileToast?: boolean;
   updatedVisitIds?: string[];
 }): V2ScheduleSnapshot => {
-  const i = snap.clients.findIndex((c) => c.id === p.client.id);
-  const clients =
-    i < 0
-      ? p.isEdit
-        ? [...snap.clients, p.client]
-        : [p.client, ...snap.clients]
-      : snap.clients.map((c, idx) => (idx === i ? p.client : c));
+  const clients = upsertById(snap.clients, p.client, !p.isEdit);
 
   if (p.isEdit && p.showProfileToast) {
-    profileToast = `已保存 ${p.client.owner}`;
+    modalToast = `已保存 ${p.client.owner}`;
   }
 
   queueScheduleIntent({
@@ -367,6 +423,12 @@ export const applyClientSaved = (p: {
 
   return syncScheduleSnapshot({ clients, loaded: true });
 };
+
+export const applyClientCreated = (client: SitterClient): V2ScheduleSnapshot =>
+  syncScheduleSnapshot({
+    clients: upsertById(snap.clients, client, true),
+    loaded: true,
+  });
 
 export const applyClientDeleted = (p: {
   deletedClientId: string;
@@ -394,9 +456,96 @@ export const applyClientDeleted = (p: {
   });
 };
 
+export const applyBookingCreated = (p: {
+  batchId?: string;
+  dates?: string[];
+  trip?: null | SitterTrip;
+  visits: SitterVisit[];
+}): V2ScheduleSnapshot => {
+  const visits = p.visits.reduce(
+    (acc, visit) => upsertById(acc, visit),
+    snap.visits,
+  );
+  const trips = upsertById(snap.trips, p.trip, true);
+  const firstVisit = p.visits[0];
+  const clients = firstVisit
+    ? snap.clients.map((c) =>
+        c.id === firstVisit.clientId
+          ? { ...c, lastService: firstVisit.service }
+          : c,
+      )
+    : snap.clients;
+
+  queueScheduleIntent({
+    batchId: p.batchId ?? "",
+    count: p.visits.length,
+    targetDate: p.dates?.[0] ?? firstVisit?.date ?? "",
+    type: "booking-created",
+  });
+
+  return syncScheduleSnapshot({ clients, loaded: true, trips, visits });
+};
+
+export const applyVisitUpdated = (p: {
+  trip?: null | SitterTrip;
+  visit: SitterVisit;
+}): V2ScheduleSnapshot =>
+  syncScheduleSnapshot({
+    loaded: true,
+    trips: upsertById(snap.trips, p.trip, true),
+    visits: upsertById(snap.visits, p.visit),
+  });
+
+export const applyVisitReportShared = (
+  visitId: string,
+  shareCode: string,
+): V2ScheduleSnapshot => {
+  if (!visitId || !snap.visits.some((v) => v.id === visitId)) {
+    return snap;
+  }
+
+  return syncScheduleSnapshot({
+    visits: snap.visits.map((v) =>
+      v.id === visitId ? { ...v, reportShareCode: shareCode } : v,
+    ),
+  });
+};
+
+export const applyVisitDeleted = (p: {
+  deletedVisitId: string;
+  nested?: boolean;
+  toastMessage?: string;
+  trip?: null | SitterTrip;
+}): V2ScheduleSnapshot => {
+  const removed = snap.visits.find((v) => v.id === p.deletedVisitId);
+  const visits = snap.visits.filter((v) => v.id !== p.deletedVisitId);
+  const trips = p.trip
+    ? upsertById(snap.trips, p.trip, true)
+    : removed?.tripId
+      ? snap.trips.filter((t) => t.id !== removed.tripId)
+      : snap.trips;
+  const message = p.toastMessage || "已删除此次上门";
+
+  if (p.nested) {
+    modalToast = message;
+  } else {
+    queueScheduleIntent({ message, type: "toast" });
+  }
+
+  return syncScheduleSnapshot({ trips, visits });
+};
+
+export const applyServicesSaved = (
+  services: SitterServiceRate[],
+): V2ScheduleSnapshot => {
+  queueScheduleIntent({ message: "已更新标准价目表", type: "toast" });
+
+  return syncScheduleSnapshot({ loaded: true, services });
+};
+
 export const resetScheduleStore = (): void => {
   snap = emptySnap();
   intents = [];
-  profileToast = "";
+  modalToast = "";
   subs.clear();
 };
