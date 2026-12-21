@@ -182,7 +182,7 @@ const setupStudentHall = async (options: SetupHallOptions = {}) => {
     },
   });
 
-  await import("@miniprogram/pages/student/hall/index.js");
+  await import("@miniprogram-legacy/pages/student/hall/index.js");
 
   if (!registered.page) {
     throw new Error("student/hall Page() was not registered");

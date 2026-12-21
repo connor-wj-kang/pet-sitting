@@ -2,7 +2,7 @@ import type {
   Canvas2DContextLike,
   CanvasImageLike,
   CanvasLike,
-} from "@miniprogram/utils/moment-card.js";
+} from "@miniprogram/utils/sitter-posters.js";
 
 import {
   formatFenYuan,

@@ -20,7 +20,6 @@ import type {
 } from "../../../utils/v2/types.js";
 
 import { getErrorMessage } from "../../../utils/api.js";
-import { tapFeedback } from "../../../utils/format.js";
 import {
   bindSkylineShell,
   createSkylineShellDefaults,
@@ -65,6 +64,7 @@ import {
   subscribeThemeChange,
   subscribeWindowResize,
   syncVerticalBarTheme,
+  tapFeedback,
 } from "../../../utils/wx-compat.js";
 
 type CRow = ClientListItem & { id: string };

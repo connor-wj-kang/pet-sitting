@@ -230,7 +230,7 @@ const loadPetEditPage = async (
 ) => {
   vi.resetModules();
   const harness = installHarness<PetEditPageData, PetEditPageInstance>(options);
-  await import("@miniprogram/pages/owner/pet-edit/index.js");
+  await import("@miniprogram-legacy/pages/owner/pet-edit/index.js");
 
   if (!harness.registered.page) {
     throw new Error("owner/pet-edit Page() was not invoked");
@@ -252,7 +252,7 @@ describe("pet editing flow across owner/me, owner/publish, and owner/pet-edit", 
   it("navigates to pet-edit with encoded id from owner/me and owner/publish", async () => {
     vi.resetModules();
     const meHarness = installHarness<OwnerMePageData, OwnerMePageInstance>();
-    await import("@miniprogram/pages/owner/me/index.js");
+    await import("@miniprogram-legacy/pages/owner/me/index.js");
     const mePage = meHarness.registered.page;
     expect(mePage).not.toBeNull();
 
@@ -330,7 +330,7 @@ describe("pet editing flow across owner/me, owner/publish, and owner/pet-edit", 
       OwnerPublishPageData,
       OwnerPublishPageInstance
     >({ wxRequest });
-    await import("@miniprogram/pages/owner/publish/index.js");
+    await import("@miniprogram-legacy/pages/owner/publish/index.js");
     const publishPage = publishHarness.registered.page;
     expect(publishPage).not.toBeNull();
 

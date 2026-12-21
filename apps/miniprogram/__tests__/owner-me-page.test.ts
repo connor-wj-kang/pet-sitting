@@ -130,7 +130,7 @@ const setupOwnerMe = async (homePayload: Record<string, unknown>) => {
     },
   });
 
-  await import("@miniprogram/pages/owner/me/index.js");
+  await import("@miniprogram-legacy/pages/owner/me/index.js");
 
   if (!registered.page) {
     throw new Error("owner/me Page() was not registered");

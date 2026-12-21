@@ -1,4 +1,4 @@
-import { tapFeedback } from "../../utils/format.js";
+import { tapFeedback } from "../../utils/wx-compat.js";
 
 Component({
   methods: {

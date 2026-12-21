@@ -10,6 +10,7 @@
         "!AGENTS.md",
         "!CLAUDE.md",
         "!__tests__/**",
+        "!legacy-v1/**",
         "!vitest*"
       ],
       "outputs": []
@@ -25,6 +26,7 @@
         "!AGENTS.md",
         "!CLAUDE.md",
         "!__tests__/**",
+        "!legacy-v1/**",
         "!vitest*"
       ],
       "outputs": [],

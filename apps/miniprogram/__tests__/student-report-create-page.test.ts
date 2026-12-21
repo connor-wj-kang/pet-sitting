@@ -242,7 +242,7 @@ const setupReportCreatePage = async () => {
     },
   });
 
-  await import("@miniprogram/pages/student/report-create/index.js");
+  await import("@miniprogram-legacy/pages/student/report-create/index.js");
 
   if (!registered.page) {
     throw new Error("student/report-create Page() was not registered");

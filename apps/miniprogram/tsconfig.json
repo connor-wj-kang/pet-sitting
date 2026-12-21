@@ -8,7 +8,8 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "paths": {
-      "@miniprogram/*": ["./miniprogram/*"]
+      "@miniprogram/*": ["./miniprogram/*"],
+      "@miniprogram-legacy/*": ["./legacy-v1/*"]
     },
     "target": "ES2022",
     "types": ["miniprogram-api-typings", "node"]
@@ -16,6 +17,7 @@
   "exclude": ["node_modules", "coverage"],
   "include": [
     "miniprogram/**/*.ts",
+    "legacy-v1/**/*.ts",
     "__tests__/**/*.ts",
     "vitest.config.mts",
     "vitest.setup.ts"

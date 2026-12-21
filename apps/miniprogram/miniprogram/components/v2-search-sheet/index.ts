@@ -1,9 +1,12 @@
 import type { PetSpecies, SitterVisit } from "../../utils/v2/types.js";
 
-import { tapFeedback } from "../../utils/format.js";
 import { formatCnDate } from "../../utils/v2/calendar.js";
 import { filterVisitsByQuery } from "../../utils/v2/schedule-helpers.js";
-import { getSystemTheme, subscribeThemeChange } from "../../utils/wx-compat.js";
+import {
+  getSystemTheme,
+  subscribeThemeChange,
+  tapFeedback,
+} from "../../utils/wx-compat.js";
 
 type Row = {
   ar: string;

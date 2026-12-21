@@ -1,4 +1,4 @@
-import { tapFeedback } from "../../utils/format.js";
+import { tapFeedback } from "../../utils/wx-compat.js";
 
 type Row = { accent?: boolean; label: string; value: string };
 type Tap = WechatMiniprogram.TouchEvent<object, object, { url?: string }>;

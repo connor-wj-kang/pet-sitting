@@ -10,7 +10,6 @@ import type {
 } from "../../../utils/v2/types.js";
 
 import { getErrorMessage, getErrorStatusCode } from "../../../utils/api.js";
-import { tapFeedback } from "../../../utils/format.js";
 import {
   bindSkylineShell,
   createSkylineShellDefaults,
@@ -25,7 +24,10 @@ import {
   validateClientInput,
   validatePhoneInput,
 } from "../../../utils/v2/schedule-helpers.js";
-import { chooseCompressedImages } from "../../../utils/wx-compat.js";
+import {
+  chooseCompressedImages,
+  tapFeedback,
+} from "../../../utils/wx-compat.js";
 
 type FKey =
   | "accessCode"
