@@ -55,7 +55,7 @@
           </block>
         </view>
         <view wx:if="{{previewPath}}" class="v2-group v2-group-gap">
-          <view class="v2-row" hover-class="v2-row-hv" bindtap="onPreview" aria-role="button">
+          <view class="v2-row" hover-class="v2-row-hv" hover-start-time="{{20}}" hover-stay-time="{{70}}" bindtap="onPreview" aria-role="button">
             <text class="sh-preview-t">预览对方看到的完整页面</text>
             <image class="v2-chev v2-il" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" />
             <image class="v2-chev v2-id" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" />

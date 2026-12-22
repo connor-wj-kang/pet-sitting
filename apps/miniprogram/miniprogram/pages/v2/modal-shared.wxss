@@ -208,6 +208,7 @@ button::after {
   color: var(--v2-accent-text);
   flex-shrink: 0;
   box-sizing: border-box;
+  transition: opacity 0.08s ease-out;
 }
 
 .v2-sec-foot {
@@ -338,6 +339,7 @@ button::after {
   min-height: 52px;
   padding: 8px 16px;
   box-sizing: border-box;
+  transition: background-color 0.08s ease-out;
 }
 
 .v2-row-sm {
@@ -435,6 +437,7 @@ button::after {
   min-height: 44px;
   flex-shrink: 0;
   box-sizing: border-box;
+  transition: opacity 0.08s ease-out;
 }
 
 .v2-pick-pill {
@@ -452,6 +455,7 @@ button::after {
   color: var(--v2-ink-1);
   font-variant-numeric: tabular-nums;
   box-sizing: border-box;
+  transition: opacity 0.08s ease-out;
 }
 
 .v2-chev {
@@ -479,6 +483,7 @@ button::after {
   color: var(--v2-accent-text);
   flex-shrink: 0;
   box-sizing: border-box;
+  transition: opacity 0.08s ease-out;
 }
 
 .v2-link-sm {
@@ -577,6 +582,9 @@ button::after {
   min-height: 44px;
   flex-shrink: 0;
   box-sizing: border-box;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 
 .v2-well-btn {
@@ -633,6 +641,7 @@ button::after {
   height: 44px;
   flex-shrink: 0;
   box-sizing: border-box;
+  transition: opacity 0.08s ease-out;
 }
 
 .v2-sclr {
@@ -675,6 +684,9 @@ button::after {
   overflow: hidden;
   flex-shrink: 0;
   box-sizing: border-box;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 
 .v2-hero-title {
@@ -719,6 +731,7 @@ button::after {
   font-weight: 600;
   color: var(--v2-ink-2);
   box-sizing: border-box;
+  transition: opacity 0.08s ease-out;
 }
 
 .v2-seg-on {
@@ -752,6 +765,7 @@ button::after {
   color: var(--v2-ink-1);
   flex-shrink: 0;
   box-sizing: border-box;
+  transition: opacity 0.08s ease-out;
 }
 
 .v2-st-div {
@@ -780,6 +794,9 @@ button.v2-cta,
   font-weight: 600;
   box-shadow: var(--v2-shadow-cta);
   box-sizing: border-box;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 
 button.v2-cta.btn-disabled,
@@ -806,6 +823,9 @@ button.v2-cta.btn-disabled,
   line-height: 20px;
   font-weight: 600;
   box-sizing: border-box;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 
 .v2-cta-inv-lg {
@@ -830,6 +850,9 @@ button.v2-cta.btn-disabled,
   font-weight: 600;
   color: var(--v2-ink-1);
   box-sizing: border-box;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 
 .v2-danger-row {
@@ -845,14 +868,15 @@ button.v2-cta.btn-disabled,
   font-weight: 600;
   color: var(--v2-danger);
   box-sizing: border-box;
+  transition: background-color 0.08s ease-out;
 }
 
 .v2-row-hv {
-  background: var(--v2-row-hv);
+  background-color: var(--v2-row-hv);
 }
 
 .v2-danger-hv {
-  background: var(--v2-danger-soft);
+  background-color: var(--v2-danger-soft);
 }
 
 .v2-tap-hv {
@@ -865,8 +889,8 @@ button.v2-cta.btn-disabled,
 }
 
 .v2-circ-hv {
-  opacity: 0.78;
-  transform: scale(0.93);
+  opacity: 0.8;
+  transform: scale(0.94);
 }
 
 .v2-skel-card {

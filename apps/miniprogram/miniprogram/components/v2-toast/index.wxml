@@ -2,7 +2,7 @@
 <view class="a" style="{{topStyle}}">
 <view class="p" bindtap="onDismissTap" aria-role="status">
 <text class="t" overflow="ellipsis" max-lines="{{1}}">{{message}}</text>
-<view wx:if="{{actionText}}" class="ah" hover-class="hv" catchtap="onActionTap" aria-role="button" aria-label="{{actionText}}"><view class="ab"><text class="al">{{actionText}}</text></view></view>
+<view wx:if="{{actionText}}" class="ah" hover-class="hv" hover-start-time="{{10}}" hover-stay-time="{{70}}" catchtap="onActionTap" aria-role="button" aria-label="{{actionText}}"><view class="ab"><text class="al">{{actionText}}</text></view></view>
 </view>
 </view>
 </root-portal>

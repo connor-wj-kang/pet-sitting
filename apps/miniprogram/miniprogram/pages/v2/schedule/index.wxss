@@ -96,8 +96,8 @@
 .s-ib,
 .s-day {
   transition:
-    transform 0.14s var(--ease-out),
-    opacity 0.14s var(--ease-out);
+    transform 0.09s var(--ease-out),
+    opacity 0.09s var(--ease-out);
 }
 .s-ih {
   opacity: 0.56;
@@ -506,8 +506,8 @@
   background: var(--bg-surface-elevated);
   flex-shrink: 0;
   transition:
-    transform 0.12s var(--ease-out),
-    opacity 0.12s var(--ease-out);
+    transform 0.09s var(--ease-out),
+    opacity 0.09s var(--ease-out);
 }
 .s-rw {
   gap: 6px;
@@ -712,8 +712,8 @@
   border-radius: 999px;
   box-sizing: border-box;
   transition:
-    transform 0.12s var(--ease-out),
-    opacity 0.12s var(--ease-out);
+    transform 0.09s var(--ease-out),
+    opacity 0.09s var(--ease-out);
 }
 .s-bi {
   background: var(--ink-primary);
@@ -733,6 +733,16 @@
 }
 .s-bto {
   color: var(--ink-primary);
+}
+.s-shit,
+.s-mb,
+.s-qp,
+.s-rtap,
+.s-ckh,
+.s-sclr,
+.s-lr,
+.s-fc2 {
+  transition: opacity 0.08s ease-out;
 }
 .s-bh {
   opacity: 0.84;

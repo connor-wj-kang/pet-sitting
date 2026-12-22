@@ -812,4 +812,41 @@ describe("scripts/validate-miniprogram.ts", () => {
     );
     expect(runValidator(validButtonsDir)).toContain("Mini program checks OK:");
   });
+
+  it("enforces numeric crisp hover timing and non-empty hover-class on <view> buttons", () => {
+    const missingTimingDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(missingTimingDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><view hover-class="hv">Tap</view></scroll-view></view>',
+    );
+    expect(() => runValidator(missingTimingDir)).toThrow(/hover-start-time/);
+
+    const stringTimingDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(stringTimingDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><view hover-class="hv" hover-start-time="20" hover-stay-time="70">Tap</view></scroll-view></view>',
+    );
+    expect(() => runValidator(stringTimingDir)).toThrow(/hover-start-time/);
+
+    const slowStayDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(slowStayDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><view hover-class="hv" hover-start-time="{{20}}" hover-stay-time="{{400}}">Tap</view></scroll-view></view>',
+    );
+    expect(() => runValidator(slowStayDir)).toThrow(/hover-stay-time/);
+
+    const emptyHoverClassDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(emptyHoverClassDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><view hover-class="{{disabled ? \'\' : \'hv\'}}" hover-start-time="{{20}}" hover-stay-time="{{70}}">Tap</view></scroll-view></view>',
+    );
+    expect(() => runValidator(emptyHoverClassDir)).toThrow(/empty hover-class/);
+
+    const validHoverDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(validHoverDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><view wx:if="{{count > 0}}" hover-class="{{disabled ? \'none\' : \'hv\'}}" hover-start-time="{{20}}" hover-stay-time="{{70}}">Tap</view><view hover-class="none">Disabled</view></scroll-view></view>',
+    );
+    expect(runValidator(validHoverDir)).toContain("Mini program checks OK:");
+  });
 });

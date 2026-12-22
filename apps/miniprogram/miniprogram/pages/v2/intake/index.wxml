@@ -28,7 +28,7 @@
 <view class="i-card">
 <text class="i-k">上门地址</text>
 <view class="i-col i-g6">
-<view class="between"><text class="i-l">小区名称</text><view class="row i-lk" hover-class="i-dim" data-a="poi" bindtap="onAct"><image class="i-i14 i-lt" src="/assets/icons/v2-pin.svg" mode="aspectFit" /><image class="i-i14 i-dk" src="/assets/icons/v2-pin-dark.svg" mode="aspectFit" /><text class="i-lkt">地图选小区</text></view></view>
+<view class="between"><text class="i-l">小区名称</text><view class="row i-lk" hover-class="i-dim" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="poi" bindtap="onAct"><image class="i-i14 i-lt" src="/assets/icons/v2-pin.svg" mode="aspectFit" /><image class="i-i14 i-dk" src="/assets/icons/v2-pin-dark.svg" mode="aspectFit" /><text class="i-lkt">地图选小区</text></view></view>
 <input class="i-in" value="{{compound}}" maxlength="64" placeholder="如：绿城桂花城" placeholder-style="{{skyline.placeholderStyle}}" data-f="compound" bindinput="onInp" />
 </view>
 <view class="i-col i-g6"><text class="i-l">楼栋门牌</text><input class="i-in" value="{{unit}}" maxlength="48" placeholder="如：3栋502室" placeholder-style="{{skyline.placeholderStyle}}" data-f="unit" bindinput="onInp" /></view>
@@ -42,33 +42,33 @@
 <text class="tiny muted">{{up ? '正在上传照片...' : (photoUrl ? '已上传，将展示在日程中' : '方便宠托师上门认出毛孩子')}}</text>
 </view>
 <view class="row i-g6">
-<view class="i-pbtn {{up ? 'btn-disabled' : ''}}" hover-class="i-dim" data-a="photo" bindtap="onAct"><text class="i-pbtnt">{{up ? '上传中' : (photoUrl ? '更换' : '上传')}}</text></view>
-<view wx:if="{{photoUrl && !up}}" class="i-pclr" hover-class="i-dim" data-a="clrPhoto" bindtap="onAct"><text class="i-dlk">移除</text></view>
+<view class="i-pbtn {{up ? 'btn-disabled' : ''}}" hover-class="{{up ? 'none' : 'i-dim'}}" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="photo" bindtap="onAct"><text class="i-pbtnt">{{up ? '上传中' : (photoUrl ? '更换' : '上传')}}</text></view>
+<view wx:if="{{photoUrl && !up}}" class="i-pclr" hover-class="i-dim" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="clrPhoto" bindtap="onAct"><text class="i-dlk">移除</text></view>
 </view>
 </view>
 <view wx:for="{{pets}}" wx:key="k" class="i-pet">
-<view class="between"><text class="i-k">宠物 {{index + 1}}</text><view wx:if="{{pets.length > 1}}" class="row i-lk" hover-class="i-dim" data-a="rem" data-i="{{index}}" bindtap="onAct"><text class="i-dlk">移除</text></view></view>
+<view class="between"><text class="i-k">宠物 {{index + 1}}</text><view wx:if="{{pets.length > 1}}" class="row i-lk" hover-class="i-dim" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="rem" data-i="{{index}}" bindtap="onAct"><text class="i-dlk">移除</text></view></view>
 <view class="i-col i-g6"><text class="i-l">宠物名字 *</text><input class="i-in" value="{{item.name}}" maxlength="32" placeholder="如：豆包" placeholder-style="{{skyline.placeholderStyle}}" data-i="{{index}}" data-f="name" bindinput="onInp" /></view>
 <view class="i-col i-g6">
 <text class="i-l">类型</text>
 <view class="row i-seg">
-<view class="i-sb {{item.species === 'cat' ? 'i-sbon' : ''}}" hover-class="i-dim" data-a="sp" data-i="{{index}}" data-s="cat" bindtap="onAct"><text class="i-st2 {{item.species === 'cat' ? 'i-st2on' : ''}}">猫咪</text></view>
-<view class="i-sb {{item.species === 'dog' ? 'i-sbon' : ''}}" hover-class="i-dim" data-a="sp" data-i="{{index}}" data-s="dog" bindtap="onAct"><text class="i-st2 {{item.species === 'dog' ? 'i-st2on' : ''}}">狗狗</text></view>
+<view class="i-sb {{item.species === 'cat' ? 'i-sbon' : ''}}" hover-class="{{item.species === 'cat' ? 'none' : 'i-dim'}}" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="sp" data-i="{{index}}" data-s="cat" bindtap="onAct"><text class="i-st2 {{item.species === 'cat' ? 'i-st2on' : ''}}">猫咪</text></view>
+<view class="i-sb {{item.species === 'dog' ? 'i-sbon' : ''}}" hover-class="{{item.species === 'dog' ? 'none' : 'i-dim'}}" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="sp" data-i="{{index}}" data-s="dog" bindtap="onAct"><text class="i-st2 {{item.species === 'dog' ? 'i-st2on' : ''}}">狗狗</text></view>
 </view>
 </view>
 <view class="i-col i-g6"><text class="i-l">品种 / 特征</text><input class="i-in" value="{{item.breed}}" maxlength="32" placeholder="如：英短银渐层、老年比格" placeholder-style="{{skyline.placeholderStyle}}" data-i="{{index}}" data-f="breed" bindinput="onInp" /></view>
 </view>
-<view class="row i-add" hover-class="i-dim" data-a="add" bindtap="onAct"><text class="i-addt">+ 添加宠物</text></view>
+<view class="row i-add" hover-class="i-dim" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="add" bindtap="onAct"><text class="i-addt">+ 添加宠物</text></view>
 </view>
 <view class="i-card">
-<view class="between i-disc" hover-class="i-dim" data-a="acc" bindtap="onAct"><text class="bold">入户方式与门禁密码</text><text class="tiny tertiary">{{accOpen ? '收起' : '选填 · 提交后加密保存'}}</text></view>
+<view class="between i-disc" hover-class="i-dim" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="acc" bindtap="onAct"><text class="bold">入户方式与门禁密码</text><text class="tiny tertiary">{{accOpen ? '收起' : '选填 · 提交后加密保存'}}</text></view>
 <view wx:if="{{accOpen}}" class="i-dbody">
 <view class="i-col i-g6"><text class="i-l">入户方式</text><input class="i-in" value="{{accessHint}}" maxlength="64" placeholder="如：入户密码锁 / 物业前台取钥匙" placeholder-style="{{skyline.placeholderStyle}}" data-f="accessHint" bindinput="onInp" /></view>
 <view class="i-col i-g6">
 <text class="i-l">门禁 / 密码（提交后加密保存）</text>
 <view class="row i-g8">
 <input class="i-in grow" value="{{accessCode}}" password="{{!showCode}}" maxlength="64" placeholder="如：临时密码或钥匙盒编号" placeholder-style="{{skyline.placeholderStyle}}" data-f="accessCode" bindinput="onInp" />
-<view class="i-vis" hover-class="i-dim" data-a="code" bindtap="onAct"><text class="i-vist">{{showCode ? '隐藏' : '显示'}}</text></view>
+<view class="i-vis" hover-class="i-dim" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="code" bindtap="onAct"><text class="i-vist">{{showCode ? '隐藏' : '显示'}}</text></view>
 </view>
 </view>
 </view>
@@ -85,7 +85,7 @@
 </scroll-view>
 <view wx:if="{{st === 'OPEN'}}" class="skyline-bottom-bar" style="{{skyline.bottomBarPaddingStyle}}">
 <view class="skyline-bottom-bar-inner">
-<button class="i-pb {{!canSub || sub || up ? 'btn-disabled' : ''}}" hover-class="i-bh" loading="{{sub}}" disabled="{{!canSub || sub || up}}" bindtap="onSubmit">{{sub ? '正在提交...' : '提交宠物档案'}}</button>
+<button class="i-pb {{!canSub || sub || up ? 'btn-disabled' : ''}}" hover-class="{{!canSub || sub || up ? 'none' : 'i-bh'}}" loading="{{sub}}" disabled="{{!canSub || sub || up}}" bindtap="onSubmit">{{sub ? '正在提交...' : '提交宠物档案'}}</button>
 </view>
 </view>
 </view>

@@ -52,6 +52,9 @@
   background: var(--v2-well);
   flex-shrink: 0;
   box-sizing: border-box;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 
 .bk-cp-on {
@@ -136,6 +139,9 @@
   border-radius: 999px;
   background: var(--v2-well);
   box-sizing: border-box;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 
 .bk-pch-on {
@@ -222,6 +228,9 @@
   border-radius: 999px;
   background: var(--v2-well);
   box-sizing: border-box;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 
 .bk-sch-on {
@@ -273,6 +282,9 @@
   margin: -4px 0;
   flex-shrink: 0;
   box-sizing: border-box;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 
 .bk-cnav {
@@ -318,6 +330,9 @@
   width: 100%;
   height: 44px;
   box-sizing: border-box;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 
 .bk-cd {
@@ -398,6 +413,9 @@
   border-radius: 16px;
   background: var(--v2-well);
   box-sizing: border-box;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 
 .bk-win-on {
@@ -496,6 +514,7 @@
   min-height: 44px;
   margin: -6px 0;
   box-sizing: border-box;
+  transition: opacity 0.08s ease-out;
 }
 
 .bk-ap {

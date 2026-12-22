@@ -142,6 +142,9 @@
 .mb-hit {
   width: 44px;
   height: 44px;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 
 .mb-circ {
@@ -198,6 +201,7 @@
 .mb-tb {
   min-width: 44px;
   min-height: 44px;
+  transition: opacity 0.08s ease-out;
 }
 
 .mb-tl {
@@ -217,6 +221,9 @@
 .mb-ph {
   min-width: 60px;
   min-height: 44px;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 
 .mb-p {

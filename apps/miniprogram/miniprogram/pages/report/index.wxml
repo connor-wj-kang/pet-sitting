@@ -71,7 +71,7 @@
                 </view>
 
                 <!-- 宠护师自然露出卡片 -->
-                <view class="card rep-sitter-card" hover-class="tap-press" bindtap="goSitterCard">
+                <view class="card rep-sitter-card" hover-class="tap-press" hover-start-time="{{20}}" hover-stay-time="{{70}}" bindtap="goSitterCard">
                     <image wx:if="{{sitter.avatar}}" class="rep-sitter-avatar" src="{{sitter.avatar}}" mode="aspectFill" />
                     <view wx:else class="rep-sitter-avatar rep-sitter-initial">{{sitterInitial}}</view>
                     <view class="grow rep-sitter-info">

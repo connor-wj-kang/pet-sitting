@@ -3,10 +3,10 @@
 <view class="k {{isWide ? 'kw' : ''}}" catchtap="noop">
 <view class="g">
 <view wx:if="{{message}}" class="m"><text class="mt">{{message}}</text></view>
-<view class="b" hover-class="hv" bindtap="onConfirmTap" aria-role="button"><text class="l {{danger ? 'dg' : 'pr'}}">{{confirmText}}</text></view>
+<view class="b" hover-class="hv" hover-start-time="{{10}}" hover-stay-time="{{70}}" bindtap="onConfirmTap" aria-role="button"><text class="l {{danger ? 'dg' : 'pr'}}">{{confirmText}}</text></view>
 </view>
 <view class="g">
-<view class="b" hover-class="hv" bindtap="onCancelTap" aria-role="button"><text class="l cn">{{cancelText}}</text></view>
+<view class="b" hover-class="hv" hover-start-time="{{10}}" hover-stay-time="{{70}}" bindtap="onCancelTap" aria-role="button"><text class="l cn">{{cancelText}}</text></view>
 </view>
 </view>
 </view>

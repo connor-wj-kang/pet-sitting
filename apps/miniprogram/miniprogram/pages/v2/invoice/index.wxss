@@ -169,6 +169,9 @@ button.v-btn {
   font-size: 16px;
   font-weight: 600;
   box-sizing: border-box;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 .v-bh {
   opacity: 0.86;

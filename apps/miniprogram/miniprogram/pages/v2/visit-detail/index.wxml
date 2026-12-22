@@ -67,6 +67,8 @@
           <view
             class="vd-nav-hit"
             hover-class="v2-btn-hv"
+            hover-start-time="{{20}}"
+            hover-stay-time="{{70}}"
             data-a="nav"
             bindtap="onAct"
             aria-role="button"
@@ -91,6 +93,8 @@
               <view
                 class="v2-link v2-link-sm"
                 hover-class="v2-tap-hv"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="se"
                 bindtap="onAct"
                 aria-role="button"
@@ -116,6 +120,8 @@
               <view
                 class="vd-pill-hit"
                 hover-class="v2-tap-hv"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="pd"
                 bindtap="onAct"
                 aria-role="button"
@@ -129,6 +135,8 @@
                 wx:if="{{!idn}}"
                 class="v2-link v2-link-sm"
                 hover-class="v2-tap-hv"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="re"
                 bindtap="onAct"
                 aria-role="button"
@@ -154,6 +162,8 @@
                 <view
                   class="v2-st-btn"
                   hover-class="v2-tap-hv"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
                   data-a="st:-10"
                   bindtap="onAct"
                   aria-role="button"
@@ -165,6 +175,8 @@
                 <view
                   class="v2-st-btn"
                   hover-class="v2-tap-hv"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
                   data-a="st:10"
                   bindtap="onAct"
                   aria-role="button"
@@ -177,6 +189,8 @@
             <view
               class="vd-app-hit"
               hover-class="v2-btn-hv"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="svr"
               bindtap="onAct"
               aria-role="button"
@@ -208,6 +222,8 @@
           <view
             class="v2-row"
             hover-class="v2-row-hv"
+            hover-start-time="{{20}}"
+            hover-stay-time="{{70}}"
             data-a="se"
             bindtap="onAct"
             aria-role="button"
@@ -232,7 +248,12 @@
             <view class="v2-row">
               <text class="v2-klb">上门日期</text>
               <picker mode="date" value="{{ed}}" data-f="d" bindchange="onVal">
-                <view class="v2-pick-hit" hover-class="v2-tap-hv">
+                <view
+                  class="v2-pick-hit"
+                  hover-class="v2-tap-hv"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
+                >
                   <view class="v2-pick-pill">
                     <text>{{ed}}</text>
                   </view>
@@ -243,7 +264,12 @@
             <view class="v2-row">
               <text class="v2-klb">上门时间</text>
               <picker mode="time" value="{{es}}" data-f="t" bindchange="onVal">
-                <view class="v2-pick-hit" hover-class="v2-tap-hv">
+                <view
+                  class="v2-pick-hit"
+                  hover-class="v2-tap-hv"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
+                >
                   <view class="v2-pick-pill">
                     <text>{{es}}</text>
                   </view>
@@ -267,7 +293,9 @@
             <view class="vd-save-wrap">
               <view
                 class="v2-cta-inv {{sv ? 'vd-busy' : ''}}"
-                hover-class="{{sv ? '' : 'v2-btn-hv'}}"
+                hover-class="{{sv ? 'none' : 'v2-btn-hv'}}"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="svs"
                 bindtap="onAct"
                 aria-role="button"
@@ -289,6 +317,8 @@
               <view
                 class="vd-chk-row"
                 hover-class="v2-row-hv"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="chk"
                 data-i="{{index}}"
                 bindtap="onAct"
@@ -325,6 +355,8 @@
             wx:if="{{visit.photoUrls.length > 0}}"
             class="v2-sec-a"
             hover-class="v2-tap-hv"
+            hover-start-time="{{20}}"
+            hover-stay-time="{{70}}"
             data-a="aph"
             bindtap="onAct"
             aria-role="button"
@@ -348,6 +380,8 @@
               <view
                 class="vd-pdel"
                 hover-class="v2-tap-hv"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="rmp"
                 data-i="{{index}}"
                 catchtap="onAct"
@@ -364,6 +398,8 @@
             wx:else
             class="vd-pemp"
             hover-class="v2-row-hv"
+            hover-start-time="{{20}}"
+            hover-stay-time="{{70}}"
             data-a="aph"
             bindtap="onAct"
             aria-role="button"
@@ -399,7 +435,9 @@
             </view>
             <view
               class="v2-well-btn-hit"
-              hover-class="{{al ? '' : 'v2-btn-hv'}}"
+              hover-class="{{al ? 'none' : 'v2-btn-hv'}}"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="acc"
               bindtap="onAct"
               aria-role="button"
@@ -417,6 +455,8 @@
           <view
             class="{{idn ? 'v2-cta' : 'v2-cta-inv v2-cta-inv-lg'}}"
             hover-class="v2-btn-hv"
+            hover-start-time="{{20}}"
+            hover-stay-time="{{70}}"
             data-a="rep"
             bindtap="onAct"
             aria-role="button"
@@ -427,6 +467,8 @@
             <view
               class="v2-danger-row"
               hover-class="v2-danger-hv"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="del"
               bindtap="onAct"
               aria-role="button"

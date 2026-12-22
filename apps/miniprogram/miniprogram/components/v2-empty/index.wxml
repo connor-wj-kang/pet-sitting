@@ -11,7 +11,7 @@
 <text wx:if="{{title}}" class="e-t e-t-{{spacing}}">{{title}}</text>
 <text wx:if="{{description}}" class="e-d e-d-{{spacing}}">{{description}}</text>
 <view wx:if="{{actionLabel || secondaryLabel}}" class="e-acts e-acts-{{spacing}}">
-<view wx:if="{{actionLabel}}" class="e-btn" hover-class="e-pr" bindtap="onActionTap" aria-role="button"><text class="e-bt">{{actionLabel}}</text></view>
-<view wx:if="{{secondaryLabel}}" class="e-sec" hover-class="e-dm" bindtap="onSecondaryTap" aria-role="button"><text class="e-st">{{secondaryLabel}}</text></view>
+<view wx:if="{{actionLabel}}" class="e-btn" hover-class="e-pr" hover-start-time="{{20}}" hover-stay-time="{{70}}" bindtap="onActionTap" aria-role="button"><text class="e-bt">{{actionLabel}}</text></view>
+<view wx:if="{{secondaryLabel}}" class="e-sec" hover-class="e-dm" hover-start-time="{{20}}" hover-stay-time="{{70}}" bindtap="onSecondaryTap" aria-role="button"><text class="e-st">{{secondaryLabel}}</text></view>
 </view>
 </view>

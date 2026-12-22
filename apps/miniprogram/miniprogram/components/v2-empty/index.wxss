@@ -139,8 +139,8 @@
   border-radius: 999px;
   background: rgba(168, 79, 39, 0.11);
   transition:
-    opacity 0.12s ease,
-    transform 0.12s ease;
+    opacity 0.08s ease-out,
+    transform 0.08s ease-out;
 }
 .e-bt {
   color: #a84f27;
@@ -151,7 +151,7 @@
 .e-sec {
   min-height: 44px;
   padding: 0 16px;
-  transition: opacity 0.12s ease;
+  transition: opacity 0.08s ease-out;
 }
 .e-st {
   color: #a84f27;
