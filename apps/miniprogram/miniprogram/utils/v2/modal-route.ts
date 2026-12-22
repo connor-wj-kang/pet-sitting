@@ -26,6 +26,19 @@ import {
 import { fetchScheduleBootstrap } from "./api.js";
 import { buildAllBillingItems } from "./schedule-helpers.js";
 
+export type ChooseLocationPoiOptions = {
+  errorMessage?: string;
+  onError?: (message: string) => void;
+  onSelect: (poi: ChosenLocationPoi) => void;
+};
+
+export type ChosenLocationPoi = {
+  address: string;
+  latitude: number;
+  longitude: number;
+  name: string;
+};
+
 export type ModalHeaderLayout = {
   bodyStyle: string;
   footerStyle: string;
@@ -38,10 +51,40 @@ export type ModalHeaderLayout = {
   showGrabber: boolean;
 };
 
-export type V2ModalNavOpts = {
+export type ModalNavigateOptions = {
   fullscreenDrag?: boolean;
   nested?: boolean;
   popGestureDirection?: "horizontal" | "multi" | "vertical";
+};
+
+export type ModalPageRuntimeStore<T> = {
+  delete: (page: object) => void;
+  get: (page: object) => T;
+  has: (page: object) => boolean;
+  peek: (page: object) => T | undefined;
+};
+
+export type ModalShellTarget = SkylinePageTarget & {
+  data: { modalLayout: ModalHeaderLayout; skyline: SkylineShellState };
+  setData: (patch: {
+    loadError?: string;
+    loading?: boolean;
+    modalLayout?: ModalHeaderLayout;
+    skyline?: SkylineShellState;
+    toast?: { message: string; visible: boolean };
+  }) => void;
+};
+
+export type OpenLocationOptions = {
+  address: string;
+  copiedMessage?: string;
+  copyFailMessage?: string;
+  emptyMessage?: string;
+  latitude?: null | number;
+  longitude?: null | number;
+  name?: string;
+  onToast: (message: string) => void;
+  scale?: number;
 };
 
 export type V2ScheduleIntent =
@@ -76,19 +119,9 @@ export type V2ScheduleSnapshot = {
   visits: SitterVisit[];
 };
 
-type ShellTarget = SkylinePageTarget & {
-  data: { ml: ModalHeaderLayout; skyline: SkylineShellState };
-  setData: (p: {
-    err?: string;
-    loading?: boolean;
-    ml?: ModalHeaderLayout;
-    ph?: string;
-    skyline?: SkylineShellState;
-    tst?: { msg: string; vis: boolean };
-  }) => void;
-};
+const IOS_MODAL_BARRIER_COLOR = "rgba(20,17,15,0.88)";
 
-const emptySnap = (): V2ScheduleSnapshot => ({
+const createEmptySnapshot = (): V2ScheduleSnapshot => ({
   clients: [],
   loaded: false,
   loadedAt: 0,
@@ -99,82 +132,201 @@ const emptySnap = (): V2ScheduleSnapshot => ({
   visits: [],
 });
 
-let snap = emptySnap();
-let intents: V2ScheduleIntent[] = [];
-let modalToast = "";
+let scheduleSnapshot = createEmptySnapshot();
+let pendingIntents: V2ScheduleIntent[] = [];
+let pendingModalToast = "";
 let pendingBookingClientId = "";
-const subs = new Set<(s: V2ScheduleSnapshot) => void>();
-const rd = Math.round;
-const mx = Math.max;
+const storeSubscribers = new Set<(snapshot: V2ScheduleSnapshot) => void>();
 
-const upsertById = <T extends { id: string }>(
-  list: readonly T[],
+const isIosRuntime = (): boolean => getPlatform().toLowerCase() === "ios";
+
+const computeGrabberHeight = (
+  nav: Pick<
+    ReturnType<typeof getNavBarMetrics>,
+    "capsuleHeight" | "capsuleTop" | "statusBarHeight"
+  >,
+): number => {
+  const capsuleBottom =
+    Math.max(0, Math.round(nav.capsuleTop)) +
+    Math.max(0, Math.round(nav.capsuleHeight));
+  const capsuleOffsetFromStatusBar = Math.max(
+    0,
+    capsuleBottom - Math.max(0, Math.round(nav.statusBarHeight)),
+  );
+
+  return Math.min(48, Math.max(30, capsuleOffsetFromStatusBar + 4));
+};
+
+const isSameModalHeaderLayout = (
+  left: ModalHeaderLayout,
+  right: ModalHeaderLayout,
+): boolean =>
+  left.bodyStyle === right.bodyStyle &&
+  left.footerStyle === right.footerStyle &&
+  left.grabberHeight === right.grabberHeight &&
+  left.grabberStyle === right.grabberStyle &&
+  left.headerRowStyle === right.headerRowStyle &&
+  left.isWide === right.isWide &&
+  left.scrollBodyStyle === right.scrollBodyStyle &&
+  left.shellTopStyle === right.shellTopStyle &&
+  left.showGrabber === right.showGrabber;
+
+export const upsertById = <T extends { id: string }>(
+  items: readonly T[],
   item: null | T | undefined,
   prepend = false,
 ): T[] => {
   if (!item) {
-    return list.slice();
+    return items.slice();
   }
 
-  const idx = list.findIndex((x) => x.id === item.id);
+  const existingIndex = items.findIndex((entry) => entry.id === item.id);
 
-  if (idx < 0) {
-    return prepend ? [item, ...list] : [...list, item];
+  if (existingIndex < 0) {
+    return prepend ? [item, ...items] : [...items, item];
   }
 
-  return list.map((x, i) => (i === idx ? item : x));
+  return items.map((entry, index) => (index === existingIndex ? item : entry));
 };
 
-export const safeDecodeParam = (v?: string): string => {
-  if (!v) {
+export const createModalPageRuntime = <T>(
+  factory: () => T,
+): ModalPageRuntimeStore<T> => {
+  const runtimes = new WeakMap<object, T>();
+
+  return {
+    delete: (page) => {
+      runtimes.delete(page);
+    },
+    get: (page) => {
+      const existing = runtimes.get(page);
+
+      if (existing !== undefined) {
+        return existing;
+      }
+
+      const created = factory();
+      runtimes.set(page, created);
+
+      return created;
+    },
+    has: (page) => runtimes.has(page),
+    peek: (page) => runtimes.get(page),
+  };
+};
+
+export const openLocationOrCopyAddress = (
+  options: OpenLocationOptions,
+): void => {
+  const trimmedAddress = options.address.trim();
+  const copyAddress = (): void => {
+    if (!trimmedAddress) {
+      options.onToast(options.emptyMessage ?? "该客户暂未填写小区地址");
+      return;
+    }
+
+    void wx.setClipboardData({
+      data: trimmedAddress,
+      fail: () => {
+        options.onToast(options.copyFailMessage ?? "复制地址失败");
+      },
+      success: () => {
+        options.onToast(
+          options.copiedMessage ?? "已复制地址，可粘贴到地图导航",
+        );
+      },
+    });
+  };
+
+  if (
+    typeof options.latitude === "number" &&
+    typeof options.longitude === "number"
+  ) {
+    void wx.openLocation({
+      address: trimmedAddress,
+      fail: copyAddress,
+      latitude: options.latitude,
+      longitude: options.longitude,
+      name: options.name || trimmedAddress,
+      ...(options.scale !== undefined ? { scale: options.scale } : {}),
+    });
+  } else {
+    copyAddress();
+  }
+};
+
+export const chooseLocationPoi = (options: ChooseLocationPoiOptions): void => {
+  wx.chooseLocation({
+    fail: (error) => {
+      if (!error.errMsg.toLowerCase().includes("cancel")) {
+        options.onError?.(
+          options.errorMessage ?? "选择位置失败，请检查定位权限",
+        );
+      }
+    },
+    success: (result) => {
+      options.onSelect({
+        address: result.address || "",
+        latitude: result.latitude,
+        longitude: result.longitude,
+        name: result.name || "",
+      });
+    },
+  });
+};
+
+export const safeDecodeParam = (rawValue?: string): string => {
+  if (!rawValue) {
     return "";
   }
 
   try {
-    return decodeURIComponent(v).trim();
+    return decodeURIComponent(rawValue).trim();
   } catch {
-    return v.trim();
+    return rawValue.trim();
   }
 };
 
-const IOS_MODAL_BARRIER_COLOR = "rgba(20,17,15,0.88)";
-const isIosRuntime = (): boolean => getPlatform().toLowerCase() === "ios";
-
 export const buildModalNavigateOption = (
   url: string,
-  o: V2ModalNavOpts = {},
+  options: ModalNavigateOptions = {},
 ): WechatMiniprogram.NavigateToOption => {
   const barrierColor =
-    !o.nested && isIosRuntime() ? IOS_MODAL_BARRIER_COLOR : "";
+    !options.nested && isIosRuntime() ? IOS_MODAL_BARRIER_COLOR : "";
 
   return {
     routeConfig: {
       ...(barrierColor ? { barrierColor } : {}),
-      fullscreenDrag: o.fullscreenDrag ?? true,
-      popGestureDirection: o.popGestureDirection ?? "vertical",
+      fullscreenDrag: options.fullscreenDrag ?? true,
+      popGestureDirection: options.popGestureDirection ?? "vertical",
     },
-    routeType: o.nested
+    routeType: options.nested
       ? "wx://cupertino-modal-inside"
       : "wx://cupertino-modal",
     url,
   };
 };
 
-export const navigateToModalPage = (url: string, o?: V2ModalNavOpts): void => {
-  void wx.navigateTo(buildModalNavigateOption(url, o));
+export const navigateToModalPage = (
+  url: string,
+  options?: ModalNavigateOptions,
+): void => {
+  void wx.navigateTo(buildModalNavigateOption(url, options));
 };
 
 export const navigateBackModal = (
   delta = 1,
-  fallback = "/pages/v2/schedule/index",
+  fallbackUrl = "/pages/v2/schedule/index",
 ): void => {
-  const n =
+  const pageCount =
     typeof getCurrentPages === "function" ? getCurrentPages().length : 0;
 
-  if (n > 1) {
-    void wx.navigateBack({ delta: Math.min(mx(1, rd(delta)), n - 1) });
+  if (pageCount > 1) {
+    void wx.navigateBack({
+      delta: Math.min(Math.max(1, Math.round(delta)), pageCount - 1),
+    });
   } else {
-    void wx.reLaunch({ url: fallback });
+    void wx.reLaunch({ url: fallbackUrl });
   }
 };
 
@@ -183,7 +335,7 @@ export const computeModalHeaderLayout = (
     ReturnType<typeof getNavBarMetrics>,
     "capsuleHeight" | "capsuleTop" | "statusBarHeight" | "totalHeight"
   >,
-  vp: Pick<
+  viewport: Pick<
     ViewportMetrics,
     | "safeAreaBottom"
     | "safeAreaLeft"
@@ -193,52 +345,41 @@ export const computeModalHeaderLayout = (
   >,
   isSkyline: boolean,
 ): ModalHeaderLayout => {
-  const isWide = vp.windowWidth >= 600;
-  const s = isWide ? 24 : 16;
-  const safeBottom = mx(0, rd(vp.safeAreaBottom));
-  const headerRowStyle = `padding-left:${String(mx(s, rd(vp.safeAreaLeft)))}px;padding-right:${String(mx(s, rd(vp.safeAreaRight)))}px;`;
+  const isWide = viewport.windowWidth >= 600;
+  const sideGutter = isWide ? 24 : 16;
+  const safeBottom = Math.max(0, Math.round(viewport.safeAreaBottom));
+  const leftPadding = Math.max(sideGutter, Math.round(viewport.safeAreaLeft));
+  const rightPadding = Math.max(sideGutter, Math.round(viewport.safeAreaRight));
+  const headerRowStyle = `padding-left:${String(leftPadding)}px;padding-right:${String(rightPadding)}px;`;
   const bodyStyle = `${headerRowStyle}padding-bottom:${String(24 + safeBottom)}px;`;
   const scrollBodyStyle = `${headerRowStyle}padding-bottom:20px;`;
   const footerStyle = `${headerRowStyle}padding-bottom:${String((isWide ? 18 : 16) + safeBottom)}px;`;
-  const gh = isSkyline
-    ? Math.min(
-        48,
-        mx(
-          30,
-          mx(
-            0,
-            mx(0, rd(nav.capsuleTop)) +
-              mx(0, rd(nav.capsuleHeight)) -
-              mx(0, rd(nav.statusBarHeight)),
-          ) + 4,
-        ),
-      )
-    : 0;
+  const grabberHeight = isSkyline ? computeGrabberHeight(nav) : 0;
 
   return {
     bodyStyle,
     footerStyle,
-    grabberHeight: gh,
-    grabberStyle: isSkyline ? `height:${String(gh)}px;` : "",
+    grabberHeight,
+    grabberStyle: isSkyline ? `height:${String(grabberHeight)}px;` : "",
     headerRowStyle,
     isWide,
     scrollBodyStyle,
     shellTopStyle: isSkyline
       ? ""
-      : `padding-top:${String(mx(rd(nav.totalHeight), rd(vp.safeAreaTop)))}px;`,
+      : `padding-top:${String(Math.max(Math.round(nav.totalHeight), Math.round(viewport.safeAreaTop)))}px;`,
     showGrabber: isSkyline,
   };
 };
 
 export const getModalHeaderLayout = (
   isSkyline = true,
-  w?: number,
-  h?: number,
+  windowWidth?: number,
+  windowHeight?: number,
 ): ModalHeaderLayout =>
   computeModalHeaderLayout(
-    getNavBarMetrics(20, w),
-    w !== undefined && h !== undefined
-      ? getViewportMetrics({ windowHeight: h, windowWidth: w })
+    getNavBarMetrics(20, windowWidth),
+    windowWidth !== undefined && windowHeight !== undefined
+      ? getViewportMetrics({ windowHeight, windowWidth })
       : getViewportMetrics(),
     isSkyline,
   );
@@ -247,25 +388,28 @@ export const createModalPageData = () => {
   const skyline = createSkylineShellDefaults();
 
   return {
-    err: "",
+    loadError: "",
     loading: false,
-    ml: getModalHeaderLayout(),
-    ph: skyline.placeholderStyle,
+    modalLayout: getModalHeaderLayout(),
     skyline,
-    tst: { msg: "", vis: false },
+    toast: { message: "", visible: false },
   };
 };
 
-export const getScheduleSnapshot = (): V2ScheduleSnapshot => snap;
+export const getScheduleSnapshot = (): V2ScheduleSnapshot => scheduleSnapshot;
 
 export const getClientById = (id: string): null | SitterClient =>
-  id ? (snap.clients.find((c) => c.id === id) ?? null) : null;
+  id
+    ? (scheduleSnapshot.clients.find((client) => client.id === id) ?? null)
+    : null;
 
 export const getVisitById = (id: string): null | SitterVisit =>
-  id ? (snap.visits.find((v) => v.id === id) ?? null) : null;
+  id
+    ? (scheduleSnapshot.visits.find((visit) => visit.id === id) ?? null)
+    : null;
 
 export const getTripById = (id: string): null | SitterTrip =>
-  id ? (snap.trips.find((t) => t.id === id) ?? null) : null;
+  id ? (scheduleSnapshot.trips.find((trip) => trip.id === id) ?? null) : null;
 
 export const getTripForVisit = (
   visit: null | SitterVisit,
@@ -280,7 +424,7 @@ export const getBillingItemById = (
   }
 
   return (
-    buildAllBillingItems(snap.visits, snap.trips).find(
+    buildAllBillingItems(scheduleSnapshot.visits, scheduleSnapshot.trips).find(
       (item) => item.id === id && (!kind || item.kind === kind),
     ) ?? null
   );
@@ -289,10 +433,14 @@ export const getBillingItemById = (
 export const syncScheduleSnapshot = (
   patch: Partial<Omit<V2ScheduleSnapshot, "version">>,
 ): V2ScheduleSnapshot => {
-  snap = { ...snap, ...patch, version: snap.version + 1 };
-  subs.forEach((fn) => fn(snap));
+  scheduleSnapshot = {
+    ...scheduleSnapshot,
+    ...patch,
+    version: scheduleSnapshot.version + 1,
+  };
+  storeSubscribers.forEach((listener) => listener(scheduleSnapshot));
 
-  return snap;
+  return scheduleSnapshot;
 };
 
 export const ensureScheduleLoaded = async (): Promise<V2ScheduleSnapshot> => {
@@ -305,161 +453,178 @@ export const ensureScheduleLoaded = async (): Promise<V2ScheduleSnapshot> => {
   });
 };
 
-export const bindModalShell = (t: ShellTarget) => {
-  let tm: null | ReturnType<typeof setTimeout> = null;
-  let al = false;
+export const bindModalShell = (target: ModalShellTarget) => {
+  let toastTimer: null | ReturnType<typeof setTimeout> = null;
+  let exitAlertEnabled = false;
   let alive = true;
-  let bootReq = 0;
-  const syncLayout = (w?: number, h?: number) => {
-    const ml = getModalHeaderLayout(t.data.skyline.isSkyline, w, h);
+  let bootRequestId = 0;
 
-    if (JSON.stringify(t.data.ml) !== JSON.stringify(ml)) {
-      t.setData({ ml });
+  const syncLayout = (windowWidth?: number, windowHeight?: number): void => {
+    const nextLayout = getModalHeaderLayout(
+      target.data.skyline.isSkyline,
+      windowWidth,
+      windowHeight,
+    );
+
+    if (!isSameModalHeaderLayout(target.data.modalLayout, nextLayout)) {
+      target.setData({ modalLayout: nextLayout });
     }
   };
-  const clr = () => {
-    if (tm !== null) {
-      clearTimeout(tm);
-      tm = null;
+
+  const clearToastTimer = (): void => {
+    if (toastTimer !== null) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
     }
   };
-  const setExitAlert = (on: boolean, msg = "") => {
-    if (on && !al) {
-      al = true;
-      enableAlertBeforeUnload(msg);
-    } else if (!on && al) {
-      al = false;
+
+  const setExitAlert = (enabled: boolean, message = ""): void => {
+    if (enabled && !exitAlertEnabled) {
+      exitAlertEnabled = true;
+      enableAlertBeforeUnload(message);
+    } else if (!enabled && exitAlertEnabled) {
+      exitAlertEnabled = false;
       disableAlertBeforeUnload();
     }
   };
-  const syncChrome = (th?: AppTheme) => {
-    syncVerticalBarTheme(th, {
-      forceLightStatusBar: t.data.skyline.isSkyline && isIosRuntime(),
+
+  const syncChrome = (theme?: AppTheme): void => {
+    syncVerticalBarTheme(theme, {
+      forceLightStatusBar: target.data.skyline.isSkyline && isIosRuntime(),
     });
   };
-  const offs = [
-    bindSkylineShell(t),
-    subscribeWindowResize((m) => syncLayout(m.windowWidth, m.windowHeight)),
+
+  const cleanups = [
+    bindSkylineShell(target),
+    subscribeWindowResize((metrics) =>
+      syncLayout(metrics.windowWidth, metrics.windowHeight),
+    ),
     subscribeMenuButtonChange(() => syncLayout()),
-    subscribeThemeChange((th) => {
-      syncChrome(th);
-      t.setData({ ph: th === "dark" ? "color: #a89d93;" : "color: #786b62;" });
+    subscribeThemeChange((theme) => {
+      syncChrome(theme);
     }),
   ];
-  t.setData({ ph: t.data.skyline.placeholderStyle });
+
   syncLayout();
   syncChrome();
 
   return {
-    dismissToast: () => {
-      clr();
-      t.setData({ tst: { msg: "", vis: false } });
+    dismissToast: (): void => {
+      clearToastTimer();
+      target.setData({ toast: { message: "", visible: false } });
     },
-    onShow: () => {
+    onShow: (): void => {
       syncLayout();
       syncChrome();
     },
-    runBoot: async (errMsg: string, onOk: () => void) => {
+    runBoot: async (fallbackError: string, onSuccess: () => void) => {
       if (!alive) {
         return;
       }
 
-      bootReq += 1;
-      const req = bootReq;
-      t.setData({ err: "", loading: true });
+      bootRequestId += 1;
+      const requestId = bootRequestId;
+      target.setData({ loadError: "", loading: true });
 
       try {
         await ensureScheduleLoaded();
 
-        if (req !== bootReq) {
+        if (requestId !== bootRequestId) {
           return;
         }
 
-        t.setData({ err: "", loading: false });
-        onOk();
-      } catch (e) {
-        if (req !== bootReq) {
+        target.setData({ loadError: "", loading: false });
+        onSuccess();
+      } catch (error) {
+        if (requestId !== bootRequestId) {
           return;
         }
 
-        t.setData({ err: getErrorMessage(e, errMsg), loading: false });
+        target.setData({
+          loadError: getErrorMessage(error, fallbackError),
+          loading: false,
+        });
       }
     },
     setExitAlert,
-    showToast: (msg: string) => {
-      clr();
-      t.setData({ tst: { msg, vis: true } });
-      tm = setTimeout(() => {
-        tm = null;
-        t.setData({ tst: { msg: "", vis: false } });
+    showToast: (message: string): void => {
+      clearToastTimer();
+      target.setData({ toast: { message, visible: true } });
+      toastTimer = setTimeout(() => {
+        toastTimer = null;
+        target.setData({ toast: { message: "", visible: false } });
       }, 3200);
     },
-    sync: (w?: number, h?: number) => {
-      syncLayout(w, h);
+    sync: (windowWidth?: number, windowHeight?: number): void => {
+      syncLayout(windowWidth, windowHeight);
       syncChrome();
     },
-    unbind: () => {
+    unbind: (): void => {
       alive = false;
-      bootReq += 1;
+      bootRequestId += 1;
       setExitAlert(false);
-      offs.forEach((fn) => fn());
-      clr();
+      cleanups.forEach((cleanup) => cleanup());
+      clearToastTimer();
     },
   };
 };
 
 export const subscribeScheduleStore = (
-  fn: (s: V2ScheduleSnapshot) => void,
+  listener: (snapshot: V2ScheduleSnapshot) => void,
 ): (() => void) => {
-  subs.add(fn);
+  storeSubscribers.add(listener);
 
   return () => {
-    subs.delete(fn);
+    storeSubscribers.delete(listener);
   };
 };
 
-export const queueScheduleIntent = (i: V2ScheduleIntent): void => {
-  intents.push(i);
+export const queueScheduleIntent = (intent: V2ScheduleIntent): void => {
+  pendingIntents.push(intent);
 };
 
 export const consumeScheduleIntents = (): V2ScheduleIntent[] => {
-  const out = intents;
-  intents = [];
+  const consumed = pendingIntents;
+  pendingIntents = [];
 
-  return out;
+  return consumed;
 };
 
 export const consumePendingModalToast = (): string => {
-  const out = modalToast;
-  modalToast = "";
+  const consumed = pendingModalToast;
+  pendingModalToast = "";
 
-  return out;
+  return consumed;
 };
 
 export const consumePendingBookingClientId = (): string => {
-  const out = pendingBookingClientId;
+  const consumed = pendingBookingClientId;
   pendingBookingClientId = "";
 
-  return out;
+  return consumed;
 };
 
-export const applyClientSaved = (p: {
+export const applyClientSaved = (params: {
   client: SitterClient;
   isEdit: boolean;
   showProfileToast?: boolean;
   updatedVisitIds?: string[];
 }): V2ScheduleSnapshot => {
-  const clients = upsertById(snap.clients, p.client, !p.isEdit);
+  const clients = upsertById(
+    scheduleSnapshot.clients,
+    params.client,
+    !params.isEdit,
+  );
 
-  if (p.isEdit && p.showProfileToast) {
-    modalToast = `已保存 ${p.client.owner}`;
+  if (params.isEdit && params.showProfileToast) {
+    pendingModalToast = `已保存 ${params.client.owner}`;
   }
 
   queueScheduleIntent({
-    client: p.client,
-    isEdit: p.isEdit,
+    client: params.client,
+    isEdit: params.isEdit,
     type: "client-saved",
-    updatedVisitIds: p.updatedVisitIds ?? [],
+    updatedVisitIds: params.updatedVisitIds ?? [],
   });
 
   return syncScheduleSnapshot({ clients, loaded: true });
@@ -467,116 +632,129 @@ export const applyClientSaved = (p: {
 
 export const applyClientCreated = (
   client: SitterClient,
-  opts?: { selectForBooking?: boolean },
+  options?: { selectForBooking?: boolean },
 ): V2ScheduleSnapshot => {
-  if (opts?.selectForBooking) {
+  if (options?.selectForBooking) {
     pendingBookingClientId = client.id;
   }
 
   return syncScheduleSnapshot({
-    clients: upsertById(snap.clients, client, true),
+    clients: upsertById(scheduleSnapshot.clients, client, true),
     loaded: true,
   });
 };
 
-export const applyClientDeleted = (p: {
+export const applyClientDeleted = (params: {
   deletedClientId: string;
   owner: string;
   removedTripIds?: string[];
   removedVisitIds?: string[];
 }): V2ScheduleSnapshot => {
-  const rmT = new Set(p.removedTripIds);
-  const rmV = new Set(p.removedVisitIds);
-  const trips = snap.trips.filter((t) => !rmT.has(t.id));
+  const removedTripIdSet = new Set(params.removedTripIds);
+  const removedVisitIdSet = new Set(params.removedVisitIds);
+  const trips = scheduleSnapshot.trips.filter(
+    (trip) => !removedTripIdSet.has(trip.id),
+  );
 
   queueScheduleIntent({
-    deletedClientId: p.deletedClientId,
+    deletedClientId: params.deletedClientId,
     hasSurvivingTrip:
-      Boolean(p.deletedClientId) &&
-      trips.some((t) => t.clientId === p.deletedClientId),
-    owner: p.owner || "客户",
+      Boolean(params.deletedClientId) &&
+      trips.some((trip) => trip.clientId === params.deletedClientId),
+    owner: params.owner || "客户",
     type: "client-deleted",
   });
 
   return syncScheduleSnapshot({
-    clients: snap.clients.filter((c) => c.id !== p.deletedClientId),
+    clients: scheduleSnapshot.clients.filter(
+      (client) => client.id !== params.deletedClientId,
+    ),
     trips,
-    visits: snap.visits.filter((v) => !rmV.has(v.id)),
+    visits: scheduleSnapshot.visits.filter(
+      (visit) => !removedVisitIdSet.has(visit.id),
+    ),
   });
 };
 
-export const applyBookingCreated = (p: {
+export const applyBookingCreated = (params: {
   batchId?: string;
   dates?: string[];
   trip?: null | SitterTrip;
   visits: SitterVisit[];
 }): V2ScheduleSnapshot => {
-  const visits = p.visits.reduce(
+  const visits = params.visits.reduce(
     (acc, visit) => upsertById(acc, visit),
-    snap.visits,
+    scheduleSnapshot.visits,
   );
-  const trips = upsertById(snap.trips, p.trip, true);
-  const firstVisit = p.visits[0];
+  const trips = upsertById(scheduleSnapshot.trips, params.trip, true);
+  const firstVisit = params.visits[0];
   const clients = firstVisit
-    ? snap.clients.map((c) =>
-        c.id === firstVisit.clientId
-          ? { ...c, lastService: firstVisit.service }
-          : c,
+    ? scheduleSnapshot.clients.map((client) =>
+        client.id === firstVisit.clientId
+          ? { ...client, lastService: firstVisit.service }
+          : client,
       )
-    : snap.clients;
+    : scheduleSnapshot.clients;
 
   queueScheduleIntent({
-    batchId: p.batchId ?? "",
-    count: p.visits.length,
-    targetDate: p.dates?.[0] ?? firstVisit?.date ?? "",
+    batchId: params.batchId ?? "",
+    count: params.visits.length,
+    targetDate: params.dates?.[0] ?? firstVisit?.date ?? "",
     type: "booking-created",
   });
 
   return syncScheduleSnapshot({ clients, loaded: true, trips, visits });
 };
 
-export const applyVisitUpdated = (p: {
+export const applyVisitUpdated = (params: {
   trip?: null | SitterTrip;
   visit: SitterVisit;
 }): V2ScheduleSnapshot =>
   syncScheduleSnapshot({
     loaded: true,
-    trips: upsertById(snap.trips, p.trip, true),
-    visits: upsertById(snap.visits, p.visit),
+    trips: upsertById(scheduleSnapshot.trips, params.trip, true),
+    visits: upsertById(scheduleSnapshot.visits, params.visit),
   });
 
 export const applyVisitReportShared = (
   visitId: string,
   shareCode: string,
 ): V2ScheduleSnapshot => {
-  if (!visitId || !snap.visits.some((v) => v.id === visitId)) {
-    return snap;
+  if (
+    !visitId ||
+    !scheduleSnapshot.visits.some((visit) => visit.id === visitId)
+  ) {
+    return scheduleSnapshot;
   }
 
   return syncScheduleSnapshot({
-    visits: snap.visits.map((v) =>
-      v.id === visitId ? { ...v, reportShareCode: shareCode } : v,
+    visits: scheduleSnapshot.visits.map((visit) =>
+      visit.id === visitId ? { ...visit, reportShareCode: shareCode } : visit,
     ),
   });
 };
 
-export const applyVisitDeleted = (p: {
+export const applyVisitDeleted = (params: {
   deletedVisitId: string;
   nested?: boolean;
   toastMessage?: string;
   trip?: null | SitterTrip;
 }): V2ScheduleSnapshot => {
-  const removed = snap.visits.find((v) => v.id === p.deletedVisitId);
-  const visits = snap.visits.filter((v) => v.id !== p.deletedVisitId);
-  const trips = p.trip
-    ? upsertById(snap.trips, p.trip, true)
+  const removed = scheduleSnapshot.visits.find(
+    (visit) => visit.id === params.deletedVisitId,
+  );
+  const visits = scheduleSnapshot.visits.filter(
+    (visit) => visit.id !== params.deletedVisitId,
+  );
+  const trips = params.trip
+    ? upsertById(scheduleSnapshot.trips, params.trip, true)
     : removed?.tripId
-      ? snap.trips.filter((t) => t.id !== removed.tripId)
-      : snap.trips;
-  const message = p.toastMessage || "已删除此次上门";
+      ? scheduleSnapshot.trips.filter((trip) => trip.id !== removed.tripId)
+      : scheduleSnapshot.trips;
+  const message = params.toastMessage || "已删除此次上门";
 
-  if (p.nested) {
-    modalToast = message;
+  if (params.nested) {
+    pendingModalToast = message;
   } else {
     queueScheduleIntent({ message, type: "toast" });
   }
@@ -593,9 +771,9 @@ export const applyServicesSaved = (
 };
 
 export const resetScheduleStore = (): void => {
-  snap = emptySnap();
-  intents = [];
-  modalToast = "";
+  scheduleSnapshot = createEmptySnapshot();
+  pendingIntents = [];
+  pendingModalToast = "";
   pendingBookingClientId = "";
-  subs.clear();
+  storeSubscribers.clear();
 };

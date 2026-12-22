@@ -46,6 +46,13 @@ const yuanToFen = (yuan: number | string): number => {
   return Math.round(parsed * 100);
 };
 
+const stepYuanText = (yuanText: string, deltaYuan: number): string => {
+  const currentYuan = Math.round(yuanToFen(yuanText) / 100) || 1;
+  const safeDelta = Number.isFinite(deltaYuan) ? deltaYuan : 0;
+
+  return String(Math.max(1, currentYuan + safeDelta));
+};
+
 const sortVisitsChronologically = (
   visits: readonly SitterVisit[],
 ): SitterVisit[] =>
@@ -185,6 +192,7 @@ const buildDayTimeline = (
       countdownLabel,
       cueLabel,
       cueTone,
+      id: visit.id,
       isDone,
       isFocus,
       isLive,
@@ -398,6 +406,7 @@ const buildClientList = (
     return {
       client,
       defaultRateText: formatYuanLabel(client.defaultRateFen),
+      id: client.id,
       nextVisitLabel,
       petsLabel: client.pets.map((pet) => pet.name).join(" & "),
       primarySpecies: firstPet ? firstPet.species : "cat",
@@ -573,12 +582,12 @@ type ScheduleNavBarInput = {
 };
 
 type ScheduleNavLayout = {
-  bar: string;
   barHeight: number;
-  bp: number;
-  sp: string;
-  tp: number;
-  wk: string;
+  barStyle: string;
+  bottomPadding: number;
+  bottomSpacerStyle: string;
+  topPadding: number;
+  weekStripStyle: string;
 };
 
 type ScheduleViewportInput = {
@@ -601,8 +610,11 @@ const computeScheduleNavLayout = (
     Math.min(Math.floor((desiredBarHeight - capsuleHeight) / 2), capsuleTop),
   );
   const barHeight = capsuleHeight + maxHalfExtra * 2;
-  const tp = capsuleTop - maxHalfExtra;
-  const bp = Math.max(2, Math.round(nav.navBottomPadding) - maxHalfExtra);
+  const topPadding = capsuleTop - maxHalfExtra;
+  const bottomPadding = Math.max(
+    2,
+    Math.round(nav.navBottomPadding) - maxHalfExtra,
+  );
   const leftInset = Math.max(16, viewport.safeAreaLeft + 16);
   const rightInset = Math.max(
     nav.capsuleRightInset,
@@ -615,12 +627,12 @@ const computeScheduleNavLayout = (
   );
 
   return {
-    bar: `height:${String(barHeight)}px;padding-left:${String(leftInset)}px;padding-right:${String(rightInset)}px;`,
     barHeight,
-    bp,
-    sp: `height:${String(104 + viewport.safeAreaBottom)}px;`,
-    tp,
-    wk: `padding-left:${String(weekSideInset)}px;padding-right:${String(weekSideInset)}px;`,
+    barStyle: `height:${String(barHeight)}px;padding-left:${String(leftInset)}px;padding-right:${String(rightInset)}px;`,
+    bottomPadding,
+    bottomSpacerStyle: `height:${String(104 + viewport.safeAreaBottom)}px;`,
+    topPadding,
+    weekStripStyle: `padding-left:${String(weekSideInset)}px;padding-right:${String(weekSideInset)}px;`,
   };
 };
 
@@ -639,6 +651,7 @@ export {
   formatYuanLabel,
   getSitterMonogram,
   sortVisitsChronologically,
+  stepYuanText,
   validateClientInput,
   validatePhoneInput,
   validateServiceRateInput,

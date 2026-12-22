@@ -152,14 +152,6 @@ describe("miniprogram app.ts", () => {
         return;
       }
 
-      if (options.url.endsWith("/v1/notifications/subscribe/templates")) {
-        options.success?.({
-          data: { data: { templates: {} } },
-          statusCode: 200,
-        });
-        return;
-      }
-
       options.complete?.();
     });
 
@@ -170,20 +162,11 @@ describe("miniprogram app.ts", () => {
     expect(token).toBe("tok-1");
     expect(store.get("zoo.authToken")).toBe("tok-1");
     expect(store.get("zoo.authProfile")).toEqual({ id: "u1", name: "小橘" });
+    expect(wxRequest).toHaveBeenCalledTimes(1);
     expect(wxRequest).toHaveBeenCalledWith(
       expect.objectContaining({
         method: "POST",
         url: "https://site.homepet.cn/v1/auth/wechat/login",
-      }),
-    );
-
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 0);
-    });
-    expect(wxRequest).toHaveBeenCalledWith(
-      expect.objectContaining({
-        method: "GET",
-        url: "https://site.homepet.cn/v1/notifications/subscribe/templates",
       }),
     );
 

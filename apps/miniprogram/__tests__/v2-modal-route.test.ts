@@ -16,11 +16,13 @@ import {
   applyVisitUpdated,
   bindModalShell,
   buildModalNavigateOption,
+  chooseLocationPoi,
   computeModalHeaderLayout,
   consumePendingBookingClientId,
   consumePendingModalToast,
   consumeScheduleIntents,
   createModalPageData,
+  createModalPageRuntime,
   ensureScheduleLoaded,
   getBillingItemById,
   getClientById,
@@ -31,11 +33,13 @@ import {
   getVisitById,
   navigateBackModal,
   navigateToModalPage,
+  openLocationOrCopyAddress,
   queueScheduleIntent,
   resetScheduleStore,
   safeDecodeParam,
   subscribeScheduleStore,
   syncScheduleSnapshot,
+  upsertById,
 } from "@miniprogram/utils/v2/modal-route.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -464,19 +468,20 @@ describe("miniprogram utils/v2/modal-route", () => {
 
     const shell = bindModalShell(target);
     expect(data.skyline.isSkyline).toBe(true);
-    expect(data.ml.showGrabber).toBe(true);
-    expect(data.ph).toBe("color: #786b62;");
+    expect(data.modalLayout.showGrabber).toBe(true);
+    expect("ph" in data).toBe(false);
+    expect(data.skyline.placeholderStyle).toBe("color: #786b62;");
 
     resizeListeners.forEach((fn) =>
       fn({ size: { windowHeight: 900, windowWidth: 720 } }),
     );
-    expect(data.ml.isWide).toBe(true);
+    expect(data.modalLayout.isWide).toBe(true);
 
     menuListeners.forEach((fn) => fn());
     themeListeners.forEach((fn) => fn({ theme: "dark" }));
-    expect(data.ph).toBe("color: #a89d93;");
+    expect(data.skyline.placeholderStyle).toBe("color: #a89d93;");
     themeListeners.forEach((fn) => fn({ theme: "light" }));
-    expect(data.ph).toBe("color: #786b62;");
+    expect(data.skyline.placeholderStyle).toBe("color: #786b62;");
 
     shell.onShow();
     expect(setNavigationBarColor).toHaveBeenCalled();
@@ -511,15 +516,15 @@ describe("miniprogram utils/v2/modal-route", () => {
     webviewShell.unbind();
 
     shell.showToast("第一条提示");
-    expect(data.tst).toEqual({ msg: "第一条提示", vis: true });
+    expect(data.toast).toEqual({ message: "第一条提示", visible: true });
     shell.showToast("第二条提示");
-    expect(data.tst).toEqual({ msg: "第二条提示", vis: true });
+    expect(data.toast).toEqual({ message: "第二条提示", visible: true });
     vi.advanceTimersByTime(3200);
-    expect(data.tst).toEqual({ msg: "", vis: false });
+    expect(data.toast).toEqual({ message: "", visible: false });
 
     shell.showToast("待关闭提示");
     shell.dismissToast();
-    expect(data.tst).toEqual({ msg: "", vis: false });
+    expect(data.toast).toEqual({ message: "", visible: false });
 
     shell.setExitAlert(true, "确认离开？");
     shell.setExitAlert(true, "确认离开？");
@@ -532,12 +537,12 @@ describe("miniprogram utils/v2/modal-route", () => {
     await shell.runBoot("加载失败", onOk);
     expect(onOk).toHaveBeenCalledTimes(1);
     expect(data.loading).toBe(false);
-    expect(data.err).toBe("");
+    expect(data.loadError).toBe("");
 
     shouldFailBoot = true;
     await shell.runBoot("加载失败", onOk);
     expect(data.loading).toBe(false);
-    expect(data.err).toBeTruthy();
+    expect(data.loadError).toBeTruthy();
 
     shell.setExitAlert(true, "再次开启");
     shell.showToast("卸载前提示");
@@ -654,7 +659,7 @@ describe("miniprogram utils/v2/modal-route", () => {
 
     pending[2]?.fail?.({ errMsg: "stale err" });
     await p3;
-    expect(t1.data.err).toBe("");
+    expect(t1.data.loadError).toBe("");
     expect(t1.data.loading).toBe(true);
 
     pending[3]?.success?.(okRes);
@@ -1054,5 +1059,148 @@ describe("miniprogram utils/v2/modal-route", () => {
     expect(consumeScheduleIntents()).toEqual([
       { message: "已更新标准价目表", type: "toast" },
     ]);
+  });
+
+  it("supports upsertById, non-re-inserting modal runtimes, openLocationOrCopyAddress, and chooseLocationPoi", () => {
+    const initial = [
+      { id: "a", value: 1 },
+      { id: "b", value: 2 },
+    ];
+    expect(upsertById(initial, null)).toEqual(initial);
+    expect(upsertById(initial, { id: "c", value: 3 })).toEqual([
+      { id: "a", value: 1 },
+      { id: "b", value: 2 },
+      { id: "c", value: 3 },
+    ]);
+    expect(upsertById(initial, { id: "c", value: 3 }, true)).toEqual([
+      { id: "c", value: 3 },
+      { id: "a", value: 1 },
+      { id: "b", value: 2 },
+    ]);
+    expect(upsertById(initial, { id: "b", value: 20 })).toEqual([
+      { id: "a", value: 1 },
+      { id: "b", value: 20 },
+    ]);
+
+    const factory = vi.fn(() => ({ requestId: 0 }));
+    const runtimeStore = createModalPageRuntime(factory);
+    const page = {};
+
+    expect(runtimeStore.has(page)).toBe(false);
+    expect(runtimeStore.peek(page)).toBeUndefined();
+    expect(factory).not.toHaveBeenCalled();
+
+    const first = runtimeStore.get(page);
+    first.requestId = 2;
+    expect(runtimeStore.has(page)).toBe(true);
+    expect(runtimeStore.get(page)).toBe(first);
+    expect(runtimeStore.peek(page)?.requestId).toBe(2);
+    expect(factory).toHaveBeenCalledTimes(1);
+
+    runtimeStore.delete(page);
+    expect(runtimeStore.has(page)).toBe(false);
+    expect(runtimeStore.peek(page)).toBeUndefined();
+    expect(runtimeStore.has(page)).toBe(false);
+    expect(factory).toHaveBeenCalledTimes(1);
+
+    const openLocation = vi.fn();
+    const setClipboardData = vi.fn();
+    const chooseLocation = vi.fn();
+    Object.assign(globalThis, {
+      wx: { chooseLocation, openLocation, setClipboardData },
+    });
+
+    const toasts: string[] = [];
+    openLocationOrCopyAddress({
+      address: " 绿城桂花城 3栋502 ",
+      latitude: 30.28,
+      longitude: 120.12,
+      name: "绿城桂花城",
+      onToast: (message) => toasts.push(message),
+      scale: 16,
+    });
+    expect(openLocation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: "绿城桂花城 3栋502",
+        latitude: 30.28,
+        longitude: 120.12,
+        name: "绿城桂花城",
+        scale: 16,
+      }),
+    );
+
+    openLocation.mockImplementationOnce((opts: { fail?: () => void }) =>
+      opts.fail?.(),
+    );
+    setClipboardData.mockImplementationOnce((opts: { success?: () => void }) =>
+      opts.success?.(),
+    );
+    openLocationOrCopyAddress({
+      address: "绿城桂花城 3栋502",
+      latitude: 30.28,
+      longitude: 120.12,
+      onToast: (message) => toasts.push(message),
+    });
+    expect(setClipboardData).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: "绿城桂花城 3栋502" }),
+    );
+    expect(toasts.at(-1)).toBe("已复制地址，可粘贴到地图导航");
+
+    setClipboardData.mockImplementationOnce((opts: { fail?: () => void }) =>
+      opts.fail?.(),
+    );
+    openLocationOrCopyAddress({
+      address: "绿城桂花城",
+      latitude: null,
+      longitude: null,
+      onToast: (message) => toasts.push(message),
+    });
+    expect(toasts.at(-1)).toBe("复制地址失败");
+
+    openLocationOrCopyAddress({
+      address: "   ",
+      onToast: (message) => toasts.push(message),
+    });
+    expect(toasts.at(-1)).toBe("该客户暂未填写小区地址");
+
+    const onSelect = vi.fn();
+    const onError = vi.fn();
+    chooseLocation.mockImplementationOnce(
+      (opts: {
+        success?: (res: {
+          address: string;
+          latitude: number;
+          longitude: number;
+          name: string;
+        }) => void;
+      }) =>
+        opts.success?.({
+          address: "杭州市西湖区文三路",
+          latitude: 30.27,
+          longitude: 120.13,
+          name: "桂花城",
+        }),
+    );
+    chooseLocationPoi({ onError, onSelect });
+    expect(onSelect).toHaveBeenCalledWith({
+      address: "杭州市西湖区文三路",
+      latitude: 30.27,
+      longitude: 120.13,
+      name: "桂花城",
+    });
+
+    chooseLocation.mockImplementationOnce(
+      (opts: { fail?: (err: { errMsg: string }) => void }) =>
+        opts.fail?.({ errMsg: "chooseLocation:fail cancel" }),
+    );
+    chooseLocationPoi({ onError, onSelect });
+    expect(onError).not.toHaveBeenCalled();
+
+    chooseLocation.mockImplementationOnce(
+      (opts: { fail?: (err: { errMsg: string }) => void }) =>
+        opts.fail?.({ errMsg: "chooseLocation:fail auth deny" }),
+    );
+    chooseLocationPoi({ onError, onSelect });
+    expect(onError).toHaveBeenCalledWith("选择位置失败，请检查定位权限");
   });
 });

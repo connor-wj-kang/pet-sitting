@@ -32,6 +32,7 @@ export type BookingFrequency = "multi" | "once" | "recurring";
 export type ClientListItem = {
   client: SitterClient;
   defaultRateText: string;
+  id: string;
   nextVisitLabel: string;
   petsLabel: string;
   primarySpecies: PetSpecies;
@@ -314,6 +315,7 @@ export type TimelineItem = {
   countdownLabel: string;
   cueLabel: string;
   cueTone: "" | "cat" | "meds" | "trip";
+  id: string;
   isDone: boolean;
   isFocus: boolean;
   isLive: boolean;

@@ -15,15 +15,26 @@ import type {
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
 const CONFLICT_THRESHOLD = 3;
 
+const MORNING_WINDOW: VisitWindowOption = {
+  defaultStart: "08:30",
+  endMinutes: 11 * 60,
+  hoursLabel: "07:00–10:00",
+  id: "morning",
+  label: "早时段",
+  startMinutes: 7 * 60,
+};
+
+const EVENING_WINDOW: VisitWindowOption = {
+  defaultStart: "18:00",
+  endMinutes: 21 * 60,
+  hoursLabel: "17:00–20:00",
+  id: "evening",
+  label: "晚时段",
+  startMinutes: 17 * 60,
+};
+
 const VISIT_WINDOWS: readonly VisitWindowOption[] = [
-  {
-    defaultStart: "08:30",
-    endMinutes: 11 * 60,
-    hoursLabel: "07:00–10:00",
-    id: "morning",
-    label: "早时段",
-    startMinutes: 7 * 60,
-  },
+  MORNING_WINDOW,
   {
     defaultStart: "12:30",
     endMinutes: 14 * 60,
@@ -40,14 +51,7 @@ const VISIT_WINDOWS: readonly VisitWindowOption[] = [
     label: "下午",
     startMinutes: 14 * 60,
   },
-  {
-    defaultStart: "18:00",
-    endMinutes: 21 * 60,
-    hoursLabel: "17:00–20:00",
-    id: "evening",
-    label: "晚时段",
-    startMinutes: 17 * 60,
-  },
+  EVENING_WINDOW,
 ];
 
 const WEEKDAYS: readonly WeekdayOption[] = [
@@ -206,34 +210,18 @@ const timeToMinutes = (hhmm: string): number => {
   return hours * 60 + minutes;
 };
 
-const getWindowForMinutesSafe = (hhmm: string): VisitWindowOption => {
-  const mins = timeToMinutes(hhmm);
+const getWindowForTime = (hhmm: string): VisitWindowOption => {
+  const minutes = timeToMinutes(hhmm);
 
   for (const option of VISIT_WINDOWS) {
-    if (mins >= option.startMinutes && mins < option.endMinutes) {
+    if (minutes >= option.startMinutes && minutes < option.endMinutes) {
       return option;
     }
   }
 
-  if (mins < 7 * 60) {
-    return {
-      defaultStart: "08:30",
-      endMinutes: 11 * 60,
-      hoursLabel: "07:00–10:00",
-      id: "morning",
-      label: "早时段",
-      startMinutes: 7 * 60,
-    };
-  }
-
-  return {
-    defaultStart: "18:00",
-    endMinutes: 21 * 60,
-    hoursLabel: "17:00–20:00",
-    id: "evening",
-    label: "晚时段",
-    startMinutes: 17 * 60,
-  };
+  return minutes < MORNING_WINDOW.startMinutes
+    ? MORNING_WINDOW
+    : EVENING_WINDOW;
 };
 
 const buildWeekDays = (
@@ -277,85 +265,112 @@ const buildWeekDays = (
   return cells;
 };
 
-const SLOTS: readonly WeekSlotIndex[] = [0, 1, 2];
+const WEEK_CAROUSEL_SLOTS: readonly WeekSlotIndex[] = [0, 1, 2];
 
 const normalizeWeekSlotIndex = (index: number): WeekSlotIndex => {
-  const n = Number.isFinite(index) ? ((Math.trunc(index) % 3) + 3) % 3 : 0;
+  const normalized = Number.isFinite(index)
+    ? ((Math.trunc(index) % 3) + 3) % 3
+    : 0;
 
-  return n === 1 ? 1 : n === 2 ? 2 : 0;
+  return normalized === 1 ? 1 : normalized === 2 ? 2 : 0;
 };
 
 const resolveCircularWeekDelta = (
-  from: WeekSlotIndex,
-  to: WeekSlotIndex,
+  fromSlot: WeekSlotIndex,
+  toSlot: WeekSlotIndex,
 ): -1 | 0 | 1 => {
-  const step = (to - from + 3) % 3;
+  const step = (toSlot - fromSlot + 3) % 3;
 
   return step === 1 ? 1 : step === 2 ? -1 : 0;
 };
 
 const buildWeekHeaderColumns = (
-  wkStart: string,
-  today: string,
+  weekStartIso: string,
+  todayIso: string,
 ): WeekHeaderColumn[] =>
-  WEEKDAYS.map((w, i) => {
-    const date = addDays(wkStart, i);
+  WEEKDAYS.map((weekday, index) => {
+    const date = addDays(weekStartIso, index);
 
-    return { date, dow: w.dow, isToday: date === today, label: w.shortLabel };
+    return {
+      date,
+      dow: weekday.dow,
+      isToday: date === todayIso,
+      label: weekday.shortLabel,
+    };
   });
 
 const buildWeekCarouselPanes = (
-  wkStart: string,
-  active: WeekSlotIndex,
-  sel: string,
-  today: string,
+  weekStartIso: string,
+  activeSlot: WeekSlotIndex,
+  selectedDate: string,
+  todayIso: string,
   visits: readonly SitterVisit[],
 ): WeekCarouselPane[] =>
-  SLOTS.map((slot) => {
-    const d = resolveCircularWeekDelta(active, slot);
-    const weekStart = d === 0 ? wkStart : addDays(wkStart, d * 7);
+  WEEK_CAROUSEL_SLOTS.map((slot) => {
+    const weekDelta = resolveCircularWeekDelta(activeSlot, slot);
+    const weekStart =
+      weekDelta === 0 ? weekStartIso : addDays(weekStartIso, weekDelta * 7);
 
     return {
-      days: buildWeekDays(weekStart, sel, today, visits),
+      days: buildWeekDays(weekStart, selectedDate, todayIso, visits),
       slot,
       weekStart,
     };
   });
 
 const planWeekCarouselJump = (
-  curWk: string,
-  curSlot: WeekSlotIndex,
-  targetWk: string,
-  sel: string,
-  today: string,
+  currentWeekStart: string,
+  currentSlot: WeekSlotIndex,
+  targetWeekStart: string,
+  selectedDate: string,
+  todayIso: string,
   visits: readonly SitterVisit[],
 ): WeekJumpPlan => {
-  const dir: -1 | 0 | 1 = targetWk === curWk ? 0 : targetWk > curWk ? 1 : -1;
-  const nextSlot = normalizeWeekSlotIndex(curSlot + dir);
-  const needsRefresh = dir !== 0 && targetWk !== addDays(curWk, dir * 7);
-  const offWk = needsRefresh ? addDays(targetWk, dir * 7) : "";
+  const direction: -1 | 0 | 1 =
+    targetWeekStart === currentWeekStart
+      ? 0
+      : targetWeekStart > currentWeekStart
+        ? 1
+        : -1;
+  const nextSlot = normalizeWeekSlotIndex(currentSlot + direction);
+  const needsRefresh =
+    direction !== 0 &&
+    targetWeekStart !== addDays(currentWeekStart, direction * 7);
+  const oppositeWeekStart = needsRefresh
+    ? addDays(targetWeekStart, direction * 7)
+    : "";
 
   return {
-    direction: dir,
+    direction,
     needsRefresh,
     nextSlot,
     panes: needsRefresh
-      ? SLOTS.map((slot) => {
+      ? WEEK_CAROUSEL_SLOTS.map((slot) => {
           const weekStart =
-            slot === curSlot ? curWk : slot === nextSlot ? targetWk : offWk;
+            slot === currentSlot
+              ? currentWeekStart
+              : slot === nextSlot
+                ? targetWeekStart
+                : oppositeWeekStart;
 
           return {
             days: buildWeekDays(
               weekStart,
-              slot === nextSlot ? sel : "",
-              today,
+              slot === nextSlot ? selectedDate : "",
+              todayIso,
               visits,
             ),
             slot,
             weekStart,
           };
         })
-      : buildWeekCarouselPanes(targetWk, nextSlot, sel, today, visits),
+      : buildWeekCarouselPanes(
+          targetWeekStart,
+          nextSlot,
+          selectedDate,
+          todayIso,
+          visits,
+        ),
   };
 };
 
@@ -411,7 +426,7 @@ const detectWindowConflict = (
 
   for (const date of dates) {
     for (const slot of slots) {
-      const windowOption = getWindowForMinutesSafe(slot.start);
+      const windowOption = getWindowForTime(slot.start);
       const existing = visits.filter((visit) => {
         if (visit.date !== date) {
           return false;
@@ -465,7 +480,7 @@ export {
   getMonthKey,
   getNowMinutes,
   getTodayIso,
-  getWindowForMinutesSafe as getWindowForTime,
+  getWindowForTime,
   normalizeWeekSlotIndex,
   parseIsoDate,
   planWeekCarouselJump,

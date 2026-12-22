@@ -1,7 +1,6 @@
 import type { AppInstance, AuthProfile, AuthSession } from "./utils/api.js";
 
-import { createApiError, getErrorMessage } from "./utils/api.js";
-import { syncSubscribeTemplates } from "./utils/subscribe.js";
+import { errorFromResponse, getErrorMessage, isRecord } from "./utils/api.js";
 import {
   getPlatform,
   getSystemTheme,
@@ -22,9 +21,6 @@ type LoginPayload = {
   deviceId: string;
   nickname: string;
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
 
 const readStoredString = (key: string): string => {
   const value: unknown = wx.getStorageSync(key);
@@ -67,24 +63,6 @@ const extractSession = (body: unknown): AuthSession | null => {
   return null;
 };
 
-const extractErrorInfo = (
-  body: unknown,
-  statusCode: number,
-): { code: string | undefined; message: string } => {
-  const payload = isRecord(body) ? body : {};
-  const nested = isRecord(payload.error) ? payload.error : null;
-  const rawCode = nested?.code ?? payload.code;
-  const code = typeof rawCode === "string" ? rawCode : undefined;
-  const nestedMessage =
-    typeof nested?.message === "string" ? nested.message : "";
-  const payloadMessage =
-    typeof payload.message === "string" ? payload.message : "";
-  const message =
-    nestedMessage || payloadMessage || `登录失败（${statusCode}）`;
-
-  return { code, message };
-};
-
 const requestLogin = (url: string, data: LoginPayload): Promise<AuthSession> =>
   new Promise((resolve, reject) => {
     wx.request({
@@ -104,18 +82,14 @@ const requestLogin = (url: string, data: LoginPayload): Promise<AuthSession> =>
           return;
         }
 
-        const { code, message } = extractErrorInfo(
-          response.data,
-          response.statusCode,
-        );
-        reject(createApiError(message, response.statusCode, code));
+        reject(errorFromResponse(response, "登录失败"));
       },
       timeout: 10000,
       url,
     });
   });
 
-const deviceID = (): string => {
+const getDeviceId = (): string => {
   let value = readStoredString(DEVICE_KEY);
 
   if (!value) {
@@ -197,7 +171,7 @@ App<AppInstance>({
     const session = await requestLogin(`${baseUrl}/v1/auth/wechat/login`, {
       avatar: "",
       code,
-      deviceId: deviceID(),
+      deviceId: getDeviceId(),
       nickname: "",
     });
     this.setSession(session);
@@ -236,19 +210,11 @@ App<AppInstance>({
     });
     this.globalData.token = readStoredString(TOKEN_KEY);
     this.globalData.profile = readStoredProfile();
-    this.globalData.authReady = this.ensureAuth()
-      .then((token) => {
-        if (token) {
-          void syncSubscribeTemplates();
-        }
+    this.globalData.authReady = this.ensureAuth().catch((error: unknown) => {
+      this.globalData.authError = getErrorMessage(error, "登录失败");
 
-        return token;
-      })
-      .catch((error: unknown) => {
-        this.globalData.authError = getErrorMessage(error, "登录失败");
-
-        return "";
-      });
+      return "";
+    });
   },
 
   onThemeChange(result) {

@@ -500,6 +500,57 @@ describe("scripts/validate-miniprogram.ts", () => {
       '<view><scroll-view type="list" scroll-y><input class="soft-field" /></scroll-view></view>',
     );
     expect(runValidator(validInputDir)).toContain("Mini program checks OK:");
+
+    const importedValidInputDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(importedValidInputDir, "pages", "shared.wxss"),
+      ".shared-input { box-sizing: border-box; height: 44px; min-height: 44px; padding: 0 12px; }\n",
+    );
+    fs.writeFileSync(
+      path.join(importedValidInputDir, "pages", "home", "index.wxss"),
+      '@import "../shared.wxss";\n',
+    );
+    fs.writeFileSync(
+      path.join(importedValidInputDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><input class="shared-input" /></scroll-view></view>',
+    );
+    expect(runValidator(importedValidInputDir)).toContain(
+      "Mini program checks OK:",
+    );
+
+    const importedCrushedInputDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(importedCrushedInputDir, "pages", "shared.wxss"),
+      ".shared-input { box-sizing: border-box; height: 64rpx; padding: 20rpx 12rpx; }\n",
+    );
+    fs.writeFileSync(
+      path.join(importedCrushedInputDir, "pages", "home", "index.wxss"),
+      '@import "../shared.wxss";\n',
+    );
+    fs.writeFileSync(
+      path.join(importedCrushedInputDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><input class="shared-input" /></scroll-view></view>',
+    );
+    expect(() => runValidator(importedCrushedInputDir)).toThrow(
+      /content height/,
+    );
+
+    const importedOverriddenInputDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(importedOverriddenInputDir, "pages", "shared.wxss"),
+      ".shared-input { box-sizing: border-box; height: 64rpx; padding: 20rpx 12rpx; }\n",
+    );
+    fs.writeFileSync(
+      path.join(importedOverriddenInputDir, "pages", "home", "index.wxss"),
+      '@import "../shared.wxss";\n.shared-input { height: 88rpx; padding: 0 12rpx; }\n',
+    );
+    fs.writeFileSync(
+      path.join(importedOverriddenInputDir, "pages", "home", "index.wxml"),
+      '<view><scroll-view type="list" scroll-y><input class="shared-input" /></scroll-view></view>',
+    );
+    expect(runValidator(importedOverriddenInputDir)).toContain(
+      "Mini program checks OK:",
+    );
   });
 
   it("rejects missing page files, subpackage pages, and page-level usingComponents", () => {
@@ -584,7 +635,9 @@ describe("scripts/validate-miniprogram.ts", () => {
       path.join(oversizedDir, "assets", "huge.png"),
       Buffer.alloc(1600 * 1024, 0),
     );
-    expect(() => runValidator(oversizedDir)).toThrow();
+    expect(() => runValidator(oversizedDir)).toThrow(
+      /raw unminified source size.*test:miniprogram:compile/,
+    );
   });
 
   it("rejects disabled or omitted es6/enhance, TypeScript plugin, and ignoreUploadUnusedFiles settings", () => {
