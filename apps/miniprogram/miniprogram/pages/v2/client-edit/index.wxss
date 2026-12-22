@@ -38,6 +38,7 @@
   min-height: 58px;
   padding: 12px 16px;
   box-sizing: border-box;
+  transition: background-color 0.08s ease-out;
 }
 
 .ce-intk-ic {
@@ -106,6 +107,7 @@
   min-height: 52px;
   padding: 0 16px;
   box-sizing: border-box;
+  transition: background-color 0.08s ease-out;
 }
 
 .ce-add-t {

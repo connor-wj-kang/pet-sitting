@@ -16,6 +16,7 @@
   min-height: 44px;
   margin: -4px 0;
   box-sizing: border-box;
+  transition: opacity 0.08s ease-out;
 }
 
 .cp-phone-pill {
@@ -60,6 +61,9 @@
   background: var(--v2-accent);
   box-shadow: var(--v2-shadow-cta);
   box-sizing: border-box;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 
 .cp-pri-t {
@@ -125,6 +129,7 @@
   min-height: 56px;
   padding: 12px 16px;
   box-sizing: border-box;
+  transition: background-color 0.08s ease-out;
 }
 
 .cp-vr-t {

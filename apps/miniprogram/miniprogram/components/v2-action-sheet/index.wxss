@@ -73,9 +73,10 @@
   width: 100%;
   min-height: 56px;
   padding: 0 16px;
+  transition: background-color 0.08s ease-out;
 }
 .hv {
-  background: #f5efe6;
+  background-color: #f5efe6;
 }
 .l {
   font-size: 17px;
@@ -107,7 +108,7 @@
     color: #c7b9ae;
   }
   .hv {
-    background: #332c27;
+    background-color: #332c27;
   }
   .dg {
     color: #ff7b73;

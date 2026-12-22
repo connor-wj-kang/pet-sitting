@@ -54,6 +54,8 @@
             wx:if="{{client.phone}}"
             class="cp-phone-hit"
             hover-class="v2-tap-hv"
+            hover-start-time="{{20}}"
+            hover-stay-time="{{70}}"
             data-a="ph"
             bindtap="onAct"
             aria-role="button"
@@ -67,6 +69,8 @@
             <view
               class="cp-pri"
               hover-class="v2-btn-hv"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="bk"
               bindtap="onAct"
               aria-role="button"
@@ -76,6 +80,8 @@
             <view
               class="v2-surface-btn v2-shrink-0"
               hover-class="v2-btn-hv"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="nav"
               bindtap="onAct"
               aria-role="button"
@@ -125,7 +131,9 @@
             </view>
             <view
               class="v2-well-btn-hit"
-              hover-class="{{al ? '' : 'v2-btn-hv'}}"
+              hover-class="{{al ? 'none' : 'v2-btn-hv'}}"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="acc"
               bindtap="onAct"
               aria-role="button"
@@ -173,6 +181,8 @@
               <view
                 class="cp-vr v2-flex-between v2-g-3"
                 hover-class="v2-row-hv"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="v"
                 data-id="{{item.id}}"
                 bindtap="onAct"

@@ -6,7 +6,7 @@
         <image class="v2-ic-18 v2-il" src="/assets/icons/v2-search-muted.svg" mode="aspectFit" />
         <image class="v2-ic-18 v2-id" src="/assets/icons/v2-search-muted-dark.svg" mode="aspectFit" />
         <input class="v2-sinp" confirm-type="search" value="{{q}}" placeholder="搜索宠物、家长或小区" placeholder-style="{{ph}}" bindinput="onInput" />
-        <view wx:if="{{q}}" class="v2-sclr-hit" hover-class="v2-tap-hv" bindtap="onClear" aria-role="button" aria-label="清空搜索">
+        <view wx:if="{{q}}" class="v2-sclr-hit" hover-class="v2-tap-hv" hover-start-time="{{10}}" hover-stay-time="{{70}}" bindtap="onClear" aria-role="button" aria-label="清空搜索">
           <view class="v2-sclr">
             <image class="v2-sclr-ic v2-il" src="/assets/icons/v2-close.svg" mode="aspectFit" />
             <image class="v2-sclr-ic v2-id" src="/assets/icons/v2-close-dark.svg" mode="aspectFit" />
@@ -47,7 +47,7 @@
         </view>
         <view class="v2-group">
           <block wx:for="{{rows}}" wx:key="id">
-            <view class="sr-row" hover-class="v2-row-hv" data-id="{{item.id}}" bindtap="onTap" aria-role="button">
+            <view class="sr-row" hover-class="v2-row-hv" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-id="{{item.id}}" bindtap="onTap" aria-role="button">
               <v2-avatar photo-url="{{item.pu}}" species="{{item.sp}}" size="md" muted="{{item.dn}}" />
               <view class="v2-flex-col v2-grow sr-main">
                 <text class="sr-pet {{item.dn ? 'sr-done' : ''}}" overflow="ellipsis" max-lines="{{1}}">{{item.pt}}</text>

@@ -49,6 +49,8 @@
             wx:if="{{rc.length > 0 || qa || sq}}"
             class="v2-sec-a"
             hover-class="v2-tap-hv"
+            hover-start-time="{{20}}"
+            hover-stay-time="{{70}}"
             data-a="qa"
             bindtap="onAct"
             aria-role="button"
@@ -85,6 +87,8 @@
                   wx:key="id"
                   class="bk-cp {{item.s ? 'bk-cp-on' : ''}}"
                   hover-class="v2-btn-hv"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
                   data-a="c:{{item.id}}"
                   bindtap="onAct"
                   aria-role="button"
@@ -132,6 +136,8 @@
                 wx:if="{{sq}}"
                 class="v2-sclr-hit"
                 hover-class="v2-tap-hv"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="clrq"
                 bindtap="onAct"
                 aria-role="button"
@@ -159,6 +165,8 @@
               <view
                 class="v2-row"
                 hover-class="v2-row-hv"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="c:{{item.id}}"
                 bindtap="onAct"
                 aria-role="button"
@@ -181,6 +189,8 @@
             <view
               class="v2-row"
               hover-class="v2-row-hv"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="qaf"
               bindtap="onAct"
               aria-role="button"
@@ -200,6 +210,8 @@
                   wx:key="id"
                   class="bk-pch {{item.c ? 'bk-pch-on' : ''}}"
                   hover-class="v2-btn-hv"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
                   data-a="pet:{{item.id}}"
                   bindtap="onAct"
                   aria-role="button"
@@ -248,6 +260,8 @@
             <view
               class="v2-link v2-link-sm"
               hover-class="v2-tap-hv"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="qash"
               bindtap="onAct"
               aria-role="button"
@@ -309,7 +323,9 @@
             <view class="v2-seg bk-seg-sm">
               <view
                 class="v2-seg-b {{qasp === 'cat' ? 'v2-seg-on' : ''}}"
-                hover-class="{{qasp === 'cat' ? '' : 'v2-tap-hv'}}"
+                hover-class="{{qasp === 'cat' ? 'none' : 'v2-tap-hv'}}"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="qasp:cat"
                 bindtap="onAct"
                 aria-role="button"
@@ -318,7 +334,9 @@
               </view>
               <view
                 class="v2-seg-b {{qasp === 'dog' ? 'v2-seg-on' : ''}}"
-                hover-class="{{qasp === 'dog' ? '' : 'v2-tap-hv'}}"
+                hover-class="{{qasp === 'dog' ? 'none' : 'v2-tap-hv'}}"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="qasp:dog"
                 bindtap="onAct"
                 aria-role="button"
@@ -331,7 +349,9 @@
           <view class="bk-qa-foot">
             <view
               class="v2-cta-inv {{qas ? 'bk-busy' : ''}}"
-              hover-class="{{qas ? '' : 'v2-btn-hv'}}"
+              hover-class="{{qas ? 'none' : 'v2-btn-hv'}}"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="qasv"
               bindtap="onAct"
               aria-role="button"
@@ -352,6 +372,8 @@
               wx:key="n"
               class="bk-sch {{item.s ? 'bk-sch-on' : ''}}"
               hover-class="v2-btn-hv"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="svc"
               data-v="{{item.n}}"
               bindtap="onAct"
@@ -371,7 +393,9 @@
           <view class="v2-seg">
             <view
               class="v2-seg-b {{fr === 'once' ? 'v2-seg-on' : ''}}"
-              hover-class="{{fr === 'once' ? '' : 'v2-tap-hv'}}"
+              hover-class="{{fr === 'once' ? 'none' : 'v2-tap-hv'}}"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="fr:once"
               bindtap="onAct"
               aria-role="button"
@@ -380,7 +404,9 @@
             </view>
             <view
               class="v2-seg-b {{fr === 'multi' ? 'v2-seg-on' : ''}}"
-              hover-class="{{fr === 'multi' ? '' : 'v2-tap-hv'}}"
+              hover-class="{{fr === 'multi' ? 'none' : 'v2-tap-hv'}}"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="fr:multi"
               bindtap="onAct"
               aria-role="button"
@@ -389,7 +415,9 @@
             </view>
             <view
               class="v2-seg-b {{fr === 'recurring' ? 'v2-seg-on' : ''}}"
-              hover-class="{{fr === 'recurring' ? '' : 'v2-tap-hv'}}"
+              hover-class="{{fr === 'recurring' ? 'none' : 'v2-tap-hv'}}"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="fr:recurring"
               bindtap="onAct"
               aria-role="button"
@@ -405,6 +433,8 @@
                 <view
                   class="bk-cnav-hit"
                   hover-class="v2-circ-hv"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
                   data-a="sh:-14"
                   bindtap="onAct"
                   aria-role="button"
@@ -426,6 +456,8 @@
                 <view
                   class="bk-cnav-hit"
                   hover-class="v2-circ-hv"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
                   data-a="sh:14"
                   bindtap="onAct"
                   aria-role="button"
@@ -455,6 +487,8 @@
                 <view
                   class="bk-cd-hit"
                   hover-class="v2-circ-hv"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
                   data-a="day:{{item.date}}"
                   bindtap="onAct"
                   aria-role="button"
@@ -475,6 +509,8 @@
                 <view
                   class="bk-cd-hit"
                   hover-class="v2-circ-hv"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
                   data-a="dow:{{item.d}}"
                   bindtap="onAct"
                   aria-role="button"
@@ -490,7 +526,9 @@
               <view class="v2-seg bk-seg-sm">
                 <view
                   class="v2-seg-b {{rw === 2 ? 'v2-seg-on' : ''}}"
-                  hover-class="{{rw === 2 ? '' : 'v2-tap-hv'}}"
+                  hover-class="{{rw === 2 ? 'none' : 'v2-tap-hv'}}"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
                   data-a="wks:2"
                   bindtap="onAct"
                   aria-role="button"
@@ -499,7 +537,9 @@
                 </view>
                 <view
                   class="v2-seg-b {{rw === 4 ? 'v2-seg-on' : ''}}"
-                  hover-class="{{rw === 4 ? '' : 'v2-tap-hv'}}"
+                  hover-class="{{rw === 4 ? 'none' : 'v2-tap-hv'}}"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
                   data-a="wks:4"
                   bindtap="onAct"
                   aria-role="button"
@@ -520,7 +560,12 @@
             bindchange="onInp"
           >
             <view class="v2-pick-hit bk-hd-pick">
-              <view class="v2-pick-pill bk-time-pill" hover-class="v2-tap-hv">
+              <view
+                class="v2-pick-pill bk-time-pill"
+                hover-class="v2-tap-hv"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
+              >
                 <text>{{et ? '具体时间 ' + et : '指定具体时间'}}</text>
               </view>
             </view>
@@ -533,6 +578,8 @@
               wx:key="id"
               class="bk-win {{item.s ? 'bk-win-on' : ''}}"
               hover-class="v2-btn-hv"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="win:{{item.id}}"
               bindtap="onAct"
               aria-role="button"
@@ -580,6 +627,8 @@
           <view
             class="v2-row"
             hover-class="v2-row-hv"
+            hover-start-time="{{20}}"
+            hover-stay-time="{{70}}"
             data-a="mo"
             bindtap="onAct"
             aria-role="button"
@@ -624,6 +673,8 @@
                   <view
                     class="v2-st-btn"
                     hover-class="v2-tap-hv"
+                    hover-start-time="{{20}}"
+                    hover-stay-time="{{70}}"
                     data-a="st:-10"
                     bindtap="onAct"
                     aria-role="button"
@@ -635,6 +686,8 @@
                   <view
                     class="v2-st-btn"
                     hover-class="v2-tap-hv"
+                    hover-start-time="{{20}}"
+                    hover-stay-time="{{70}}"
                     data-a="st:10"
                     bindtap="onAct"
                     aria-role="button"
@@ -649,6 +702,8 @@
               <view
                 class="bk-adj-hit"
                 hover-class="v2-tap-hv"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="hol"
                 bindtap="onAct"
                 aria-role="button"
@@ -661,6 +716,8 @@
                 wx:if="{{ro}}"
                 class="bk-adj-hit"
                 hover-class="v2-tap-hv"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="rst"
                 bindtap="onAct"
                 aria-role="button"
@@ -677,7 +734,9 @@
               <view class="v2-seg bk-seg-md">
                 <view
                   class="v2-seg-b {{!pd ? 'v2-seg-on' : ''}}"
-                  hover-class="{{!pd ? '' : 'v2-tap-hv'}}"
+                  hover-class="{{!pd ? 'none' : 'v2-tap-hv'}}"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
                   data-a="pd:0"
                   bindtap="onAct"
                   aria-role="button"
@@ -686,7 +745,9 @@
                 </view>
                 <view
                   class="v2-seg-b {{pd ? 'v2-seg-on' : ''}}"
-                  hover-class="{{pd ? '' : 'v2-tap-hv'}}"
+                  hover-class="{{pd ? 'none' : 'v2-tap-hv'}}"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
                   data-a="pd:1"
                   bindtap="onAct"
                   aria-role="button"
@@ -704,6 +765,8 @@
                   wx:if="{{et}}"
                   class="v2-link v2-link-sm"
                   hover-class="v2-tap-hv"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
                   data-a="clrx"
                   bindtap="onAct"
                   aria-role="button"
@@ -717,7 +780,12 @@
                   bindchange="onInp"
                 >
                   <view class="v2-pick-hit">
-                    <view class="v2-pick-pill" hover-class="v2-tap-hv">
+                    <view
+                      class="v2-pick-pill"
+                      hover-class="v2-tap-hv"
+                      hover-start-time="{{20}}"
+                      hover-stay-time="{{70}}"
+                    >
                       <text>{{et || '按时段'}}</text>
                     </view>
                   </view>
@@ -752,7 +820,7 @@
     <view class="v2-mp-footer-in">
       <button
         class="v2-cta {{cd ? 'btn-disabled' : ''}}"
-        hover-class="{{cd ? '' : 'v2-btn-hv'}}"
+        hover-class="{{cd ? 'none' : 'v2-btn-hv'}}"
         disabled="{{cd}}"
         bindtap="onSubmit"
       >

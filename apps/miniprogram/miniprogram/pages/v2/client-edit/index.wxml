@@ -52,6 +52,8 @@
           <view
             class="v2-hero-up"
             hover-class="v2-circ-hv"
+            hover-start-time="{{20}}"
+            hover-stay-time="{{70}}"
             data-a="ph"
             bindtap="onAct"
             aria-role="button"
@@ -73,6 +75,8 @@
             <view
               class="v2-link"
               hover-class="v2-tap-hv"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="ph"
               bindtap="onAct"
               aria-role="button"
@@ -83,6 +87,8 @@
               wx:if="{{pu && !up}}"
               class="v2-link v2-link-danger"
               hover-class="v2-tap-hv"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
               data-a="rmph"
               bindtap="onAct"
               aria-role="button"
@@ -96,6 +102,8 @@
           <view
             class="ce-intk v2-flex-row v2-g-3"
             hover-class="v2-row-hv"
+            hover-start-time="{{20}}"
+            hover-stay-time="{{70}}"
             data-a="sh"
             bindtap="onAct"
             aria-role="button"
@@ -150,6 +158,8 @@
               <view
                 class="v2-link v2-link-sm"
                 hover-class="v2-tap-hv"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="loc"
                 bindtap="onAct"
                 aria-role="button"
@@ -197,6 +207,8 @@
               <view
                 class="v2-link v2-link-danger ce-pet-rm"
                 hover-class="v2-tap-hv"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="rmp"
                 data-i="{{index}}"
                 bindtap="onAct"
@@ -228,7 +240,9 @@
             <view class="v2-seg ce-seg">
               <view
                 class="v2-seg-b {{item.s === 'cat' ? 'v2-seg-on' : ''}}"
-                hover-class="{{item.s === 'cat' ? '' : 'v2-tap-hv'}}"
+                hover-class="{{item.s === 'cat' ? 'none' : 'v2-tap-hv'}}"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="sp:cat"
                 data-i="{{index}}"
                 bindtap="onAct"
@@ -238,7 +252,9 @@
               </view>
               <view
                 class="v2-seg-b {{item.s === 'dog' ? 'v2-seg-on' : ''}}"
-                hover-class="{{item.s === 'dog' ? '' : 'v2-tap-hv'}}"
+                hover-class="{{item.s === 'dog' ? 'none' : 'v2-tap-hv'}}"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
                 data-a="sp:dog"
                 data-i="{{index}}"
                 bindtap="onAct"
@@ -266,6 +282,8 @@
           <view
             class="ce-add-row v2-flex-row"
             hover-class="v2-row-hv"
+            hover-start-time="{{20}}"
+            hover-stay-time="{{70}}"
             data-a="addp"
             bindtap="onAct"
             aria-role="button"
@@ -281,6 +299,8 @@
           <view
             class="v2-row"
             hover-class="v2-row-hv"
+            hover-start-time="{{20}}"
+            hover-stay-time="{{70}}"
             data-a="tog"
             bindtap="onAct"
             aria-role="button"
@@ -312,6 +332,8 @@
                 <view
                   class="v2-link v2-link-sm"
                   hover-class="v2-tap-hv"
+                  hover-start-time="{{20}}"
+                  hover-stay-time="{{70}}"
                   data-a="vis"
                   bindtap="onAct"
                   aria-role="button"
@@ -378,6 +400,8 @@
           <view
             class="v2-danger-row"
             hover-class="v2-danger-hv"
+            hover-start-time="{{20}}"
+            hover-stay-time="{{70}}"
             data-a="del"
             bindtap="onAct"
             aria-role="button"

@@ -24,7 +24,7 @@
         </view>
         <view class="v2-sec-hd v2-sec-first">
           <text class="v2-sec-t">标准价目表</text>
-          <view wx:if="{{dr.length > 0 || no}}" class="v2-sec-a" hover-class="v2-tap-hv" data-a="tog" bindtap="onAct" aria-role="button">
+          <view wx:if="{{dr.length > 0 || no}}" class="v2-sec-a" hover-class="v2-tap-hv" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="tog" bindtap="onAct" aria-role="button">
             <text>{{no ? '收起' : '+ 添加项目'}}</text>
           </view>
         </view>
@@ -38,7 +38,7 @@
                 <text class="rt-name" overflow="ellipsis" max-lines="{{1}}">{{item.n}}</text>
                 <view class="v2-flex-row v2-g-2">
                   <text class="rt-meta v2-tabular">{{item.m}} 分钟</text>
-                  <view wx:if="{{item.c && dr.length > 1}}" class="v2-link v2-link-sm v2-link-danger" hover-class="v2-tap-hv" data-a="del" data-i="{{index}}" bindtap="onAct" aria-role="button">
+                  <view wx:if="{{item.c && dr.length > 1}}" class="v2-link v2-link-sm v2-link-danger" hover-class="v2-tap-hv" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="del" data-i="{{index}}" bindtap="onAct" aria-role="button">
                     <text>删除</text>
                   </view>
                 </view>
@@ -49,11 +49,11 @@
                   <input class="v2-step-inp" type="digit" value="{{item.r}}" placeholder-style="{{ph}}" data-i="{{index}}" bindinput="onInp" />
                 </view>
                 <view class="v2-stepper">
-                  <view class="v2-st-btn" hover-class="v2-tap-hv" data-a="st:-10" data-i="{{index}}" bindtap="onAct" aria-role="button" aria-label="减少10元">
+                  <view class="v2-st-btn" hover-class="v2-tap-hv" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="st:-10" data-i="{{index}}" bindtap="onAct" aria-role="button" aria-label="减少10元">
                     <text>−</text>
                   </view>
                   <view class="v2-st-div" />
-                  <view class="v2-st-btn" hover-class="v2-tap-hv" data-a="st:10" data-i="{{index}}" bindtap="onAct" aria-role="button" aria-label="增加10元">
+                  <view class="v2-st-btn" hover-class="v2-tap-hv" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="st:10" data-i="{{index}}" bindtap="onAct" aria-role="button" aria-label="增加10元">
                     <text>+</text>
                   </view>
                 </view>
@@ -90,7 +90,7 @@
             </view>
             <view class="v2-sep" />
             <view class="rt-add-foot">
-              <view class="v2-cta-inv" hover-class="v2-btn-hv" data-a="add" bindtap="onAct" aria-role="button">
+              <view class="v2-cta-inv" hover-class="v2-btn-hv" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="add" bindtap="onAct" aria-role="button">
                 <text>添加到价目表</text>
               </view>
             </view>

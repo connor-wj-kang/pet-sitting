@@ -59,6 +59,7 @@
   margin-bottom: -6px;
   padding-left: 2px;
   flex-shrink: 0;
+  transition: opacity 0.08s ease-out;
 }
 .ab {
   min-height: 30px;

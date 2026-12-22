@@ -83,7 +83,7 @@ After editing files under `apps/miniprogram/miniprogram/`:
 - **WXML (`*.wxml`):**
   - Every `wx:for` element must declare `wx:key`.
   - Every static `/assets/...` `src` must exist on disk.
-  - Use `hover-class` (`.button-hover`, `.chip-hover`, `.drawer-trigger-hover`, `.tap-press`) on interactive views.
+  - Use `hover-class` (`.button-hover`, `.chip-hover`, `.drawer-trigger-hover`, `.tap-press`, `.v2-*-hv`) on interactive views, and ALWAYS pair `<view hover-class>` with numeric `hover-start-time="{{20}}"` (`{{10}}` on fixed chrome, `<= 30`) and `hover-stay-time="{{70}}"` (`1..100`) — `<view>` defaults to `50ms`/`400ms` (unlike `<button>`'s `20ms`/`70ms`), which causes delayed color/size snap-back after release. Use `'none'` (never `''`) when conditionally disabling `hover-class`.
 - **WXSS (`*.wxss`):**
   - Never use CSS `:active` pseudo-classes (WeChat Audits accessibility rule).
   - Always pair `overflow: scroll` / `overflow-x|y: auto|scroll` with `-webkit-overflow-scrolling: touch`.

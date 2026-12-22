@@ -248,11 +248,23 @@ button.i-pb {
   font-size: 16px;
   font-weight: 600;
   box-sizing: border-box;
+  transition:
+    transform 0.08s ease-out,
+    opacity 0.08s ease-out;
 }
 button.i-pb.btn-disabled {
   background: var(--brand-warm-dark);
   color: var(--ink-on-accent);
   opacity: 0.45;
+}
+.i-lk,
+.i-pbtn,
+.i-pclr,
+.i-sb,
+.i-add,
+.i-disc,
+.i-vis {
+  transition: opacity 0.08s ease-out;
 }
 .i-bh {
   opacity: 0.86;

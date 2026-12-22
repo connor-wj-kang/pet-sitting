@@ -103,6 +103,11 @@ const EM_UNIT_PATTERN =
   /(?:^|[\s:(,+-])(?:\d+(?:\.\d+)?|\.\d+)em(?![a-zA-Z_-])/i;
 const WECHAT_DEFAULT_INPUT_HEIGHT_RPX = 44.8;
 const MIN_INPUT_CONTENT_HEIGHT_RPX = 40;
+const MAX_VIEW_HOVER_START_MS = 30;
+const MAX_VIEW_HOVER_STAY_MS = 100;
+const NUMERIC_MUSTACHE_PATTERN = /^\{\{\s*(\d+)\s*\}\}$/;
+const EMPTY_HOVER_CLASS_CONDITIONAL_PATTERN =
+  /^\{\{[\s\S]*?(?:\?|:)\s*(?:''|"")[\s\S]*?\}\}$/;
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 const isRecord = (value: unknown): value is Record<string, unknown> => {
@@ -1090,6 +1095,159 @@ const shouldIncludeAppWxss = (
   );
 };
 
+const scanWxmlOpeningTags = (
+  source: string,
+): Array<{ attrs: string; name: string }> => {
+  const tags: Array<{ attrs: string; name: string }> = [];
+  let index = 0;
+
+  while (index < source.length) {
+    if (source.startsWith("<!--", index)) {
+      const commentEnd = source.indexOf("-->", index + 4);
+      index = commentEnd < 0 ? source.length : commentEnd + 3;
+      continue;
+    }
+
+    if (source[index] !== "<") {
+      index += 1;
+      continue;
+    }
+
+    const start = index;
+    index += 1;
+
+    while (index < source.length) {
+      if (source.startsWith("{{", index)) {
+        const exprEnd = source.indexOf("}}", index + 2);
+        index = exprEnd < 0 ? source.length : exprEnd + 2;
+        continue;
+      }
+
+      const ch = source[index];
+
+      if (ch === '"' || ch === "'") {
+        const quote = ch;
+        index += 1;
+
+        while (index < source.length && source[index] !== quote) {
+          if (source.startsWith("{{", index)) {
+            const exprEnd = source.indexOf("}}", index + 2);
+            index = exprEnd < 0 ? source.length : exprEnd + 2;
+          } else {
+            index += 1;
+          }
+        }
+
+        index += 1;
+        continue;
+      }
+
+      if (ch === ">") {
+        index += 1;
+        break;
+      }
+
+      index += 1;
+    }
+
+    const rawTag = source.slice(start, index);
+
+    if (rawTag.startsWith("</") || rawTag.startsWith("<!")) {
+      continue;
+    }
+
+    const headerMatch = /^<([a-zA-Z][\w-]*)([\s\S]*?)\/?\s*>$/.exec(rawTag);
+    const name = headerMatch?.[1];
+
+    if (name !== undefined) {
+      tags.push({ attrs: headerMatch?.[2] ?? "", name });
+    }
+  }
+
+  return tags;
+};
+
+const readWxmlAttr = (attrs: string, attrName: string): null | string => {
+  const pattern = new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`);
+  const match = pattern.exec(attrs);
+
+  if (!match) {
+    return null;
+  }
+
+  return match[1] ?? match[2] ?? "";
+};
+
+const validateViewHoverTimingInWxml = (filePath: string): void => {
+  const source = readUtf8File(filePath);
+
+  for (const { attrs, name } of scanWxmlOpeningTags(source)) {
+    if (name !== "view" && name !== "button") {
+      continue;
+    }
+
+    const hoverClass = readWxmlAttr(attrs, "hover-class");
+
+    if (hoverClass === null) {
+      continue;
+    }
+
+    const trimmedHoverClass = hoverClass.trim();
+
+    if (
+      trimmedHoverClass === "" ||
+      EMPTY_HOVER_CLASS_CONDITIONAL_PATTERN.test(trimmedHoverClass)
+    ) {
+      throw new Error(
+        `${filePath}: <${name} hover-class="${hoverClass}"> uses an empty hover-class; use "none" to disable press feedback cleanly under Skyline`,
+      );
+    }
+
+    if (name !== "view" || trimmedHoverClass === "none") {
+      continue;
+    }
+
+    const rawStartTime = readWxmlAttr(attrs, "hover-start-time");
+    const rawStayTime = readWxmlAttr(attrs, "hover-stay-time");
+    const startMatch =
+      rawStartTime !== null
+        ? NUMERIC_MUSTACHE_PATTERN.exec(rawStartTime.trim())
+        : null;
+    const stayMatch =
+      rawStayTime !== null
+        ? NUMERIC_MUSTACHE_PATTERN.exec(rawStayTime.trim())
+        : null;
+
+    if (!startMatch?.[1]) {
+      throw new Error(
+        `${filePath}: <view hover-class="${hoverClass}"> must declare numeric hover-start-time="{{N}}" (0-${String(MAX_VIEW_HOVER_START_MS)}ms) so glass-easel/Skyline does not fall back to <view>'s 50ms default`,
+      );
+    }
+
+    const startMs = Number(startMatch[1]);
+
+    if (startMs > MAX_VIEW_HOVER_START_MS) {
+      throw new Error(
+        `${filePath}: <view hover-class="${hoverClass}"> hover-start-time="{{${String(startMs)}}}" exceeds ${String(MAX_VIEW_HOVER_START_MS)}ms and delays press feedback`,
+      );
+    }
+
+    if (!stayMatch?.[1]) {
+      throw new Error(
+        `${filePath}: <view hover-class="${hoverClass}"> must declare numeric hover-stay-time="{{N}}" (1-${String(MAX_VIEW_HOVER_STAY_MS)}ms) to override <view>'s sluggish 400ms default`,
+      );
+    }
+
+    const stayMs = Number(stayMatch[1]);
+
+    if (stayMs < 1 || stayMs > MAX_VIEW_HOVER_STAY_MS) {
+      throw new Error(
+        `${filePath}: <view hover-class="${hoverClass}"> hover-stay-time="{{${String(stayMs)}}}" must be between 1 and ${String(MAX_VIEW_HOVER_STAY_MS)}ms to avoid delayed color/size snap-back`,
+      );
+    }
+  }
+};
+
 const validateV2ButtonsInWxml = (
   resolvedRoot: string,
   filePath: string,
@@ -1764,6 +1922,7 @@ export const validateMiniprogram = (
 
   for (const file of wxmlFiles) {
     validateWxmlFile(resolvedRoot, file, skylinePageWxmlPaths.has(file));
+    validateViewHoverTimingInWxml(file);
     validateInputHeightsInWxml(file, appWxssRules);
 
     if (isStyleV2) {

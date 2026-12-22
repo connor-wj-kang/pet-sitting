@@ -1,16 +1,16 @@
 <view class="skyline-page sp {{skyline.viewportClass}}">
 <view class="s-top" style="padding-top:{{nav.tp}}px;padding-bottom:{{tab === 'today' ? 6 : nav.bp}}px;">
 <view class="row s-bar" style="{{nav.bar}}">
-<view class="s-shit" hover-class="s-dim" data-a="rates" bindtap="onAct" aria-label="服务与价格">
+<view class="s-shit" hover-class="s-dim" hover-start-time="{{10}}" hover-stay-time="{{70}}" data-a="rates" bindtap="onAct" aria-label="服务与价格">
 <view class="s-sav">
 <image wx:if="{{sitter && sitter.avatar && !avErr}}" class="s-simg" src="{{sitter.avatar}}" mode="aspectFill" binderror="onSitterErr" />
 <text wx:else class="s-smono">{{hd.mono}}</text>
 </view>
 </view>
 <view wx:if="{{tab === 'today'}}" class="row s-bnav">
-<view class="s-ib s-bib" hover-class="s-ih" hover-start-time="0" hover-stay-time="60" data-a="wk" data-d="{{-7}}" bindtap="onAct" aria-label="上一周"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-left.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-left-dark.svg" mode="aspectFit" /></view>
-<view class="s-mb" hover-class="s-dim" hover-start-time="0" hover-stay-time="60" data-a="today" bindtap="onAct"><view class="row {{mAn}}"><text class="s-mt">{{hd.mon}}</text></view></view>
-<view class="s-ib s-bib" hover-class="s-ih" hover-start-time="0" hover-stay-time="60" data-a="wk" data-d="{{7}}" bindtap="onAct" aria-label="下一周"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" /></view>
+<view class="s-ib s-bib" hover-class="s-ih" hover-start-time="{{10}}" hover-stay-time="{{70}}" data-a="wk" data-d="{{-7}}" bindtap="onAct" aria-label="上一周"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-left.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-left-dark.svg" mode="aspectFit" /></view>
+<view class="s-mb" hover-class="s-dim" hover-start-time="{{10}}" hover-stay-time="{{70}}" data-a="today" bindtap="onAct"><view class="row {{mAn}}"><text class="s-mt">{{hd.mon}}</text></view></view>
+<view class="s-ib s-bib" hover-class="s-ih" hover-start-time="{{10}}" hover-stay-time="{{70}}" data-a="wk" data-d="{{7}}" bindtap="onAct" aria-label="下一周"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" /></view>
 </view>
 </view>
 <view wx:if="{{tab === 'today'}}" class="s-wk">
@@ -20,7 +20,7 @@
 <swiper class="s-sw" current="{{wkIdx}}" circular duration="280" easing-function="easeOutCubic" cache-extent="1" bindchange="onWkChg" bindanimationfinish="onWkFin">
 <swiper-item wx:for="{{wkP}}" wx:key="slot" class="s-si">
 <view class="row s-sr" style="{{nav.wk}}" aria-role="tablist">
-<view wx:for="{{item.days}}" wx:for-item="d" wx:key="dowLabel" class="s-day" hover-class="s-dh" hover-start-time="0" hover-stay-time="60" data-a="day" data-date="{{d.date}}" data-count="{{d.visitCount}}" bindtap="onAct" aria-role="tab" aria-selected="{{d.isSelected}}" aria-label="{{d.date}} 周{{d.dowLabel}}{{d.isToday ? ' 今天' : ''}}{{d.visitCount > 0 ? (' ' + d.visitCount + '单') : ''}}">
+<view wx:for="{{item.days}}" wx:for-item="d" wx:key="dowLabel" class="s-day" hover-class="s-dh" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="day" data-date="{{d.date}}" data-count="{{d.visitCount}}" bindtap="onAct" aria-role="tab" aria-selected="{{d.isSelected}}" aria-label="{{d.date}} 周{{d.dowLabel}}{{d.isToday ? ' 今天' : ''}}{{d.visitCount > 0 ? (' ' + d.visitCount + '单') : ''}}">
 <view class="s-ring {{d.isSelected ? (d.isToday ? 's-rts' : 's-rs') : (d.isToday ? 's-rt' : '')}}">
 <text class="s-num tabular {{d.isSelected ? (d.isToday ? 's-aon' : 's-on') : (d.isToday ? 's-acc' : '')}}">{{d.dayNumber}}</text>
 </view>
@@ -50,7 +50,7 @@
 <view class="between s-hd">
 <text class="s-ttl">{{hd.title}}</text>
 <view class="row s-g8">
-<view wx:if="{{hd.back}}" class="s-qp" hover-class="s-dim" data-a="today" bindtap="onAct"><text class="s-qpt">回今天</text></view>
+<view wx:if="{{hd.back}}" class="s-qp" hover-class="s-dim" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="today" bindtap="onAct"><text class="s-qpt">回今天</text></view>
 <text class="s-meta tabular">{{tl.totalCount > 0 ? ('已完成 ' + tl.doneCount + '/' + tl.totalCount + ' · ¥' + tl.totalYuanText) : '暂无排单'}}</text>
 </view>
 </view>
@@ -73,7 +73,7 @@
 </view>
 <view wx:if="{{item.isFocus}}" class="grow s-fw">
 <view class="s-fc">
-<view class="row s-g12" hover-class="s-dim" data-a="visit" data-id="{{item.visit.id}}" bindtap="onAct">
+<view class="row s-g12" hover-class="s-dim" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="visit" data-id="{{item.visit.id}}" bindtap="onAct">
 <v2-avatar photo-url="{{item.visit.photoUrl}}" species="{{item.visit.species}}" size="lg" />
 <view class="grow s-col s-g2">
 <view class="between s-g8">
@@ -89,14 +89,14 @@
 <text class="grow s-fntt">{{item.visit.note}}</text>
 </view>
 <view class="row s-g8">
-<view class="s-btn s-bi grow {{busyV === item.visit.id ? 'btn-disabled' : ''}}" hover-class="{{busyV === item.visit.id ? '' : 's-bh'}}" data-id="{{item.visit.id}}" data-mode="advance" bindtap="onVisitStatus" aria-role="button" aria-disabled="{{busyV === item.visit.id}}"><text class="s-bt s-bti">{{item.isLive ? '完成打卡' : '开始上门'}}</text></view>
-<view class="s-btn s-bo s-auto" hover-class="s-bh" data-a="nav" data-id="{{item.visit.id}}" bindtap="onAct" aria-role="button"><text class="s-bt s-bto">导航</text></view>
-<view class="s-ico" hover-class="s-bh" data-a="report" data-id="{{item.visit.id}}" bindtap="onAct" aria-role="button" aria-label="转发喂养报告"><image class="s-i18 s-lt" src="/assets/icons/v2-share.svg" mode="aspectFit" /><image class="s-i18 s-dk" src="/assets/icons/v2-share-dark.svg" mode="aspectFit" /></view>
+<view class="s-btn s-bi grow {{busyV === item.visit.id ? 'btn-disabled' : ''}}" hover-class="{{busyV === item.visit.id ? 'none' : 's-bh'}}" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-id="{{item.visit.id}}" data-mode="advance" bindtap="onVisitStatus" aria-role="button" aria-disabled="{{busyV === item.visit.id}}"><text class="s-bt s-bti">{{item.isLive ? '完成打卡' : '开始上门'}}</text></view>
+<view class="s-btn s-bo s-auto" hover-class="s-bh" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="nav" data-id="{{item.visit.id}}" bindtap="onAct" aria-role="button"><text class="s-bt s-bto">导航</text></view>
+<view class="s-ico" hover-class="s-bh" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="report" data-id="{{item.visit.id}}" bindtap="onAct" aria-role="button" aria-label="转发喂养报告"><image class="s-i18 s-lt" src="/assets/icons/v2-share.svg" mode="aspectFit" /><image class="s-i18 s-dk" src="/assets/icons/v2-share-dark.svg" mode="aspectFit" /></view>
 </view>
 </view>
 </view>
 <view wx:else class="row grow s-rw {{index === tli.length - 1 ? 's-last' : ''}}">
-<view class="row grow s-rtap" hover-class="s-dim" data-a="visit" data-id="{{item.visit.id}}" bindtap="onAct">
+<view class="row grow s-rtap" hover-class="s-dim" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="visit" data-id="{{item.visit.id}}" bindtap="onAct">
 <v2-avatar photo-url="{{item.visit.photoUrl}}" species="{{item.visit.species}}" size="{{item.isDone ? 'sm' : 'md'}}" muted="{{item.isDone}}" />
 <view class="grow s-col s-g2">
 <view class="row s-g6">
@@ -106,7 +106,7 @@
 <text class="s-sub" overflow="ellipsis" max-lines="{{1}}">{{item.visit.service}}{{item.visit.area ? (' · ' + item.visit.area) : ''}}</text>
 </view>
 </view>
-<view class="s-ckh" hover-class="s-dim" data-id="{{item.visit.id}}" data-mode="toggle" catchtap="onVisitStatus" aria-role="checkbox" aria-checked="{{item.isDone}}" aria-label="切换完成">
+<view class="s-ckh" hover-class="s-dim" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-id="{{item.visit.id}}" data-mode="toggle" catchtap="onVisitStatus" aria-role="checkbox" aria-checked="{{item.isDone}}" aria-label="切换完成">
 <view class="s-ck {{item.isDone ? 's-ckd' : ''}}"><image wx:if="{{item.isDone}}" class="s-i13 s-lt" src="/assets/icons/v2-check-white.svg" mode="aspectFit" /><image wx:if="{{item.isDone}}" class="s-i13 s-dk" src="/assets/icons/v2-check-dark.svg" mode="aspectFit" /></view>
 </view>
 </view>
@@ -125,19 +125,19 @@
 <text class="s-ttl">客户</text>
 <view class="row s-g8">
 <text class="s-meta tabular">{{clients.length}}户</text>
-<view wx:if="{{clients.length > 0}}" class="s-qp" hover-class="s-dim" data-a="newC" bindtap="onAct"><text class="s-qpt">+ 新建</text></view>
+<view wx:if="{{clients.length > 0}}" class="s-qp" hover-class="s-dim" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="newC" bindtap="onAct"><text class="s-qpt">+ 新建</text></view>
 </view>
 </view>
 <view wx:if="{{clients.length > 0}}" class="row s-srch">
 <image class="s-i16 s-lt" src="/assets/icons/v2-search-muted.svg" mode="aspectFit" />
 <image class="s-i16 s-dk" src="/assets/icons/v2-search-muted-dark.svg" mode="aspectFit" />
 <input class="grow s-sinp" value="{{cQ}}" placeholder="搜索家长、宠物或小区" placeholder-style="{{skyline.placeholderStyle}}" confirm-type="search" bindinput="onClientSearch" />
-<view wx:if="{{cQ}}" class="s-sclr" hover-class="s-dim" data-a="clr" bindtap="onAct" aria-label="清空搜索"><image class="s-i13 s-lt" src="/assets/icons/v2-close.svg" mode="aspectFit" /><image class="s-i13 s-dk" src="/assets/icons/v2-close-dark.svg" mode="aspectFit" /></view>
+<view wx:if="{{cQ}}" class="s-sclr" hover-class="s-dim" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="clr" bindtap="onAct" aria-label="清空搜索"><image class="s-i13 s-lt" src="/assets/icons/v2-close.svg" mode="aspectFit" /><image class="s-i13 s-dk" src="/assets/icons/v2-close-dark.svg" mode="aspectFit" /></view>
 </view>
 <v2-empty wx:if="{{clients.length === 0}}" icon="paw" title="暂无客户" secondary-label="转发建档卡片" spacing="canvas" data-a="intake" bind:secondary="onAct" />
 <v2-empty wx:elif="{{cl.length === 0}}" icon="search" title="无匹配结果" description="未找到「{{cQ}}」" secondary-label="清空搜索" spacing="canvas" data-a="clr" bind:secondary="onAct" />
 <view wx:else class="s-col">
-<view wx:for="{{cl}}" wx:key="id" class="row s-lr {{index === cl.length - 1 ? 's-last' : ''}} {{hlId === item.client.id ? 's-lhl' : ''}}" hover-class="s-dim" data-a="client" data-id="{{item.client.id}}" bindtap="onAct">
+<view wx:for="{{cl}}" wx:key="id" class="row s-lr {{index === cl.length - 1 ? 's-last' : ''}} {{hlId === item.client.id ? 's-lhl' : ''}}" hover-class="s-dim" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="client" data-id="{{item.client.id}}" bindtap="onAct">
 <v2-avatar photo-url="{{item.client.photoUrl}}" species="{{item.primarySpecies}}" size="md" />
 <view class="grow s-col s-g2">
 <view class="between s-g8">
@@ -156,9 +156,9 @@
 <view class="between s-hd">
 <text class="s-ttl">账单</text>
 <view class="row">
-<view class="s-ib" hover-class="s-dim" data-a="mon" data-d="{{-1}}" bindtap="onAct" aria-label="上个月"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-left.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-left-dark.svg" mode="aspectFit" /></view>
+<view class="s-ib" hover-class="s-dim" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="mon" data-d="{{-1}}" bindtap="onAct" aria-label="上个月"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-left.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-left-dark.svg" mode="aspectFit" /></view>
 <text class="s-bmt tabular">{{bill.monthLabel}}</text>
-<view class="s-ib" hover-class="s-dim" data-a="mon" data-d="{{1}}" bindtap="onAct" aria-label="下个月"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" /></view>
+<view class="s-ib" hover-class="s-dim" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="mon" data-d="{{1}}" bindtap="onAct" aria-label="下个月"><image class="s-i15 s-lt" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" /><image class="s-i15 s-dk" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" /></view>
 </view>
 </view>
 <view class="s-bhc">
@@ -170,9 +170,9 @@
 </view>
 </view>
 <view class="row s-fstrip" aria-role="tablist">
-<view class="s-fc2 {{bFilt === 'all' ? 's-fc2on' : ''}}" hover-class="s-dim" data-a="bf" data-f="all" bindtap="onAct" aria-role="tab" aria-selected="{{bFilt === 'all'}}"><text class="s-fc2t {{bFilt === 'all' ? 's-fc2ton' : ''}}">全部 {{bill.allCount}}</text></view>
-<view class="s-fc2 {{bFilt === 'unpaid' ? 's-fc2on' : ''}}" hover-class="s-dim" data-a="bf" data-f="unpaid" bindtap="onAct" aria-role="tab" aria-selected="{{bFilt === 'unpaid'}}"><text class="s-fc2t {{bFilt === 'unpaid' ? 's-fc2ton' : ''}}">待收款 {{bill.unpaidCount}}</text></view>
-<view class="s-fc2 {{bFilt === 'paid' ? 's-fc2on' : ''}}" hover-class="s-dim" data-a="bf" data-f="paid" bindtap="onAct" aria-role="tab" aria-selected="{{bFilt === 'paid'}}"><text class="s-fc2t {{bFilt === 'paid' ? 's-fc2ton' : ''}}">已收款 {{bill.paidCount}}</text></view>
+<view class="s-fc2 {{bFilt === 'all' ? 's-fc2on' : ''}}" hover-class="{{bFilt === 'all' ? 'none' : 's-dim'}}" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="bf" data-f="all" bindtap="onAct" aria-role="tab" aria-selected="{{bFilt === 'all'}}"><text class="s-fc2t {{bFilt === 'all' ? 's-fc2ton' : ''}}">全部 {{bill.allCount}}</text></view>
+<view class="s-fc2 {{bFilt === 'unpaid' ? 's-fc2on' : ''}}" hover-class="{{bFilt === 'unpaid' ? 'none' : 's-dim'}}" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="bf" data-f="unpaid" bindtap="onAct" aria-role="tab" aria-selected="{{bFilt === 'unpaid'}}"><text class="s-fc2t {{bFilt === 'unpaid' ? 's-fc2ton' : ''}}">待收款 {{bill.unpaidCount}}</text></view>
+<view class="s-fc2 {{bFilt === 'paid' ? 's-fc2on' : ''}}" hover-class="{{bFilt === 'paid' ? 'none' : 's-dim'}}" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="bf" data-f="paid" bindtap="onAct" aria-role="tab" aria-selected="{{bFilt === 'paid'}}"><text class="s-fc2t {{bFilt === 'paid' ? 's-fc2ton' : ''}}">已收款 {{bill.paidCount}}</text></view>
 </view>
 <block wx:if="{{bill.items.length === 0}}">
 <v2-empty wx:if="{{bill.allCount === 0}}" icon="card" title="本月暂无账单" spacing="compact" />
@@ -192,8 +192,8 @@
 <text class="s-bamt tabular">¥{{item.totalYuanText}}</text>
 </view>
 <view class="row s-g8">
-<view class="s-btn s-bo grow {{busyB === item.id ? 'btn-disabled' : ''}}" hover-class="{{busyB === item.id ? '' : 's-bh'}}" data-id="{{item.id}}" data-kind="{{item.kind}}" bindtap="onTogglePaid" aria-role="button" aria-disabled="{{busyB === item.id}}"><text class="s-bt s-bto">{{item.paid ? '标为待收款' : '标记已收款'}}</text></view>
-<view class="s-btn s-bi s-auto" hover-class="s-bh" data-a="invoice" data-id="{{item.id}}" data-kind="{{item.kind}}" bindtap="onAct" aria-role="button"><text class="s-bt s-bti">发账单</text></view>
+<view class="s-btn s-bo grow {{busyB === item.id ? 'btn-disabled' : ''}}" hover-class="{{busyB === item.id ? 'none' : 's-bh'}}" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-id="{{item.id}}" data-kind="{{item.kind}}" bindtap="onTogglePaid" aria-role="button" aria-disabled="{{busyB === item.id}}"><text class="s-bt s-bto">{{item.paid ? '标为待收款' : '标记已收款'}}</text></view>
+<view class="s-btn s-bi s-auto" hover-class="s-bh" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-a="invoice" data-id="{{item.id}}" data-kind="{{item.kind}}" bindtap="onAct" aria-role="button"><text class="s-bt s-bti">发账单</text></view>
 </view>
 </view>
 </view>
