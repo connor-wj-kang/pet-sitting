@@ -487,8 +487,8 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
       page.onOpenVisit({ currentTarget: { dataset: { id: "v1" } } });
       expect(harness.navigateTo).toHaveBeenCalledWith({
         routeConfig: {
-          fullscreenDrag: true,
-          popGestureDirection: "vertical",
+          fullscreenDrag: false,
+          popGestureDirection: "multi",
         },
         routeType: "wx://cupertino-modal-inside",
         url: "/pages/v2/visit-detail/index?id=v1&nested=1",
@@ -635,8 +635,8 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
       page.onOpenClient({ currentTarget: { dataset: { id: "c2" } } });
       expect(harness.navigateTo).toHaveBeenCalledWith({
         routeConfig: {
-          fullscreenDrag: true,
-          popGestureDirection: "vertical",
+          fullscreenDrag: false,
+          popGestureDirection: "multi",
         },
         routeType: "wx://cupertino-modal-inside",
         url: "/pages/v2/client-profile/index?id=c2",
@@ -719,8 +719,8 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
       });
       expect(harness.navigateTo).toHaveBeenCalledWith({
         routeConfig: {
-          fullscreenDrag: true,
-          popGestureDirection: "vertical",
+          fullscreenDrag: false,
+          popGestureDirection: "multi",
         },
         routeType: "wx://cupertino-modal-inside",
         url: "/pages/v2/share/index?kind=invoice&id=t1&billKind=trip",

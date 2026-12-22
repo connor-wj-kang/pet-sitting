@@ -675,8 +675,8 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
     page.onOpenReportShare();
     expect(harness.navigateTo).toHaveBeenCalledWith({
       routeConfig: {
-        fullscreenDrag: true,
-        popGestureDirection: "vertical",
+        fullscreenDrag: false,
+        popGestureDirection: "multi",
       },
       routeType: "wx://cupertino-modal-inside",
       url: "/pages/v2/share/index?kind=report&id=v1&nested=1",

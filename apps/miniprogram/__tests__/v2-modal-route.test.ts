@@ -149,13 +149,13 @@ describe("miniprogram utils/v2/modal-route", () => {
     expect(safeDecodeParam("%E0%A4%A")).toBe("%E0%A4%A");
   });
 
-  it("builds cupertino-modal and cupertino-modal-inside navigate options with vertical pop gesture and iOS dark top barrier", () => {
+  it("builds cupertino-modal and cupertino-modal-inside navigate options with multi pop gesture, edge-only horizontal drag, and iOS dark top barrier", () => {
     expect(
       buildModalNavigateOption("/pages/v2/client-profile/index?id=c1"),
     ).toEqual({
       routeConfig: {
-        fullscreenDrag: true,
-        popGestureDirection: "vertical",
+        fullscreenDrag: false,
+        popGestureDirection: "multi",
       },
       routeType: "wx://cupertino-modal",
       url: "/pages/v2/client-profile/index?id=c1",
@@ -169,8 +169,8 @@ describe("miniprogram utils/v2/modal-route", () => {
     ).toEqual({
       routeConfig: {
         barrierColor: "rgba(20,17,15,0.88)",
-        fullscreenDrag: true,
-        popGestureDirection: "vertical",
+        fullscreenDrag: false,
+        popGestureDirection: "multi",
       },
       routeType: "wx://cupertino-modal",
       url: "/pages/v2/client-profile/index?id=c1",
@@ -178,14 +178,14 @@ describe("miniprogram utils/v2/modal-route", () => {
 
     expect(
       buildModalNavigateOption("/pages/v2/client-edit/index?id=c1&nested=1", {
-        fullscreenDrag: false,
+        fullscreenDrag: true,
         nested: true,
-        popGestureDirection: "multi",
+        popGestureDirection: "vertical",
       }),
     ).toEqual({
       routeConfig: {
-        fullscreenDrag: false,
-        popGestureDirection: "multi",
+        fullscreenDrag: true,
+        popGestureDirection: "vertical",
       },
       routeType: "wx://cupertino-modal-inside",
       url: "/pages/v2/client-edit/index?id=c1&nested=1",
@@ -198,8 +198,8 @@ describe("miniprogram utils/v2/modal-route", () => {
       buildModalNavigateOption("/pages/v2/client-profile/index?id=c1"),
     ).toEqual({
       routeConfig: {
-        fullscreenDrag: true,
-        popGestureDirection: "vertical",
+        fullscreenDrag: false,
+        popGestureDirection: "multi",
       },
       routeType: "wx://cupertino-modal",
       url: "/pages/v2/client-profile/index?id=c1",
@@ -225,8 +225,8 @@ describe("miniprogram utils/v2/modal-route", () => {
     });
     expect(navigateTo).toHaveBeenCalledWith({
       routeConfig: {
-        fullscreenDrag: true,
-        popGestureDirection: "vertical",
+        fullscreenDrag: false,
+        popGestureDirection: "multi",
       },
       routeType: "wx://cupertino-modal-inside",
       url: "/pages/v2/client-edit/index?id=c1&nested=1",

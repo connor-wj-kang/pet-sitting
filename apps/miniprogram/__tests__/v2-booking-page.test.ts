@@ -521,8 +521,8 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     page.onQuickAddClient();
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
-        fullscreenDrag: true,
-        popGestureDirection: "vertical",
+        fullscreenDrag: false,
+        popGestureDirection: "multi",
       },
       routeType: "wx://cupertino-modal-inside",
       url: "/pages/v2/client-edit/index?nested=1&pick=1",
@@ -538,8 +538,8 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     page.onQuickAddFromSearch();
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
-        fullscreenDrag: true,
-        popGestureDirection: "vertical",
+        fullscreenDrag: false,
+        popGestureDirection: "multi",
       },
       routeType: "wx://cupertino-modal-inside",
       url: `/pages/v2/client-edit/index?nested=1&pick=1&owner=${encodeURIComponent("王女士")}`,
@@ -883,8 +883,8 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     page.onEmptyShareIntake();
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
-        fullscreenDrag: true,
-        popGestureDirection: "vertical",
+        fullscreenDrag: false,
+        popGestureDirection: "multi",
       },
       routeType: "wx://cupertino-modal-inside",
       url: "/pages/v2/share/index?kind=intake&nested=1",
@@ -894,8 +894,8 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     expect(harness.navigateTo).toHaveBeenCalledTimes(2);
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
-        fullscreenDrag: true,
-        popGestureDirection: "vertical",
+        fullscreenDrag: false,
+        popGestureDirection: "multi",
       },
       routeType: "wx://cupertino-modal-inside",
       url: "/pages/v2/client-edit/index?nested=1&pick=1",

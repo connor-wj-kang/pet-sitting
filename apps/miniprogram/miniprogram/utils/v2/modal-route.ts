@@ -297,8 +297,8 @@ export const buildModalNavigateOption = (
   return {
     routeConfig: {
       ...(barrierColor ? { barrierColor } : {}),
-      fullscreenDrag: options.fullscreenDrag ?? true,
-      popGestureDirection: options.popGestureDirection ?? "vertical",
+      fullscreenDrag: options.fullscreenDrag ?? false,
+      popGestureDirection: options.popGestureDirection ?? "multi",
     },
     routeType: options.nested
       ? "wx://cupertino-modal-inside"
