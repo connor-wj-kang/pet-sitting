@@ -1,46 +1,27 @@
 @import "../modal-shared.wxss";
 
-.v2-inp {
-  height: 36px;
-  min-height: 36px;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-.v2-inp-r {
-  height: 44px;
-  min-height: 44px;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-.ce-hero {
+.client-edit-hero {
   padding-bottom: 16px;
 }
 
-.ce-av-img {
+.client-edit-avatar-img {
   width: 100%;
   height: 100%;
 }
 
-.ce-cam {
+.client-edit-camera-icon {
   width: 32px;
   height: 32px;
   flex-shrink: 0;
 }
 
-.ce-skel-av {
-  width: 88px;
-  height: 88px;
-}
-
-.ce-intk {
+.client-edit-intake {
   min-height: 58px;
   padding: 12px 16px;
   box-sizing: border-box;
 }
 
-.ce-intk-ic {
+.client-edit-intake-icon {
   width: 34px;
   height: 34px;
   border-radius: 50%;
@@ -48,24 +29,24 @@
   box-sizing: border-box;
 }
 
-.ce-intk-tx {
+.client-edit-intake-text {
   gap: 2px;
 }
 
-.ce-intk-t {
+.client-edit-intake-title {
   font-size: 15px;
   line-height: 20px;
   font-weight: 600;
   color: var(--v2-ink-1);
 }
 
-.ce-intk-s {
+.client-edit-intake-sub {
   font-size: 12px;
   line-height: 16px;
   color: var(--v2-ink-3);
 }
 
-.ce-req {
+.client-edit-required {
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
@@ -73,59 +54,45 @@
   flex-shrink: 0;
 }
 
-.ce-pin {
+.client-edit-pin-icon {
   width: 13px;
   height: 13px;
   flex-shrink: 0;
 }
 
-.ce-pet-hd {
+.client-edit-pet-header {
   min-height: 44px;
   padding: 4px 16px;
   box-sizing: border-box;
 }
 
-.ce-pet-idx {
+.client-edit-pet-index {
   font-size: 13px;
   line-height: 18px;
   font-weight: 600;
   color: var(--v2-ink-2);
 }
 
-.ce-pet-rm {
+.client-edit-pet-remove {
   font-size: 13px;
   margin-right: -4px;
 }
 
-.ce-seg {
-  width: 148px;
-  flex-shrink: 0;
-}
-
-.ce-add-row {
+.client-edit-add-pet {
   min-height: 52px;
   padding: 0 16px;
   box-sizing: border-box;
 }
 
-.ce-add-t {
+.client-edit-add-pet-text {
   font-size: 15px;
   line-height: 20px;
   font-weight: 600;
   color: var(--v2-sage-text);
 }
 
-.ce-tog-s {
+.client-edit-toggle-hint {
   font-size: 14px;
   line-height: 20px;
   color: var(--v2-ink-3);
-}
-
-.ce-rate-wrap {
-  justify-content: flex-end;
-}
-
-.ce-rate-inp {
-  flex: none;
-  width: 84px;
 }

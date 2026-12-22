@@ -12,76 +12,118 @@ type BasePage<TData extends Record<string, unknown>> = {
 };
 
 type ClientEditPage = BasePage<{
-  ao: boolean;
-  avErr: boolean;
-  cm: string;
-  cmsg: string;
-  dir: boolean;
-  eid: string;
-  ie: boolean;
+  accessSectionOpen: boolean;
+  avatarLoadFailed: boolean;
+  canSave: boolean;
+  compound: string;
+  confirmLabel: string;
+  confirmMessage: string;
+  confirmMode: string;
+  hasLocation: boolean;
+  isDirty: boolean;
+  isEditMode: boolean;
   loading: boolean;
   notFound: boolean;
-  ok: boolean;
-  ow: string;
-  pk: boolean;
-  pts: Array<{ b: string; id?: string; k: string; n: string; s: PetSpecies }>;
-  pu: string;
-  sc: boolean;
-  sv: boolean;
-  tst: { msg: string; vis: boolean };
+  owner: string;
+  petDrafts: Array<{
+    breed: string;
+    id?: string;
+    key: string;
+    name: string;
+    species: PetSpecies;
+  }>;
+  photoUrl: string;
+  saving: boolean;
+  selectAfterCreate: boolean;
+  showAccessCode: boolean;
+  toast: { message: string; visible: boolean };
 }> & {
-  onAct: (e: {
-    currentTarget: { dataset: { a?: string; i?: number } };
-  }) => void;
-  onAvErr: () => void;
-  onC: (e: { type: string }) => Promise<void>;
+  onAddPet: () => void;
+  onAvatarError: () => void;
+  onChooseLocation: () => void;
   onClose: () => void;
-  onInp: (e: {
-    currentTarget: { dataset: { f?: string; i?: number } };
+  onConfirmAction: (e: { type: string }) => Promise<void>;
+  onFieldInput: (e: {
+    currentTarget: { dataset: { field?: string } };
     detail: { value: string };
   }) => void;
   onLoad: (options: Record<string, string | undefined>) => void;
+  onPetFieldInput: (e: {
+    currentTarget: { dataset: { field?: string; index?: number } };
+    detail: { value: string };
+  }) => void;
+  onRemovePet: (e: { currentTarget: { dataset: { index?: number } } }) => void;
+  onRemovePhoto: () => void;
+  onRequestDelete: () => void;
   onSave: () => Promise<void>;
+  onSelectSpecies: (e: {
+    currentTarget: { dataset: { index?: number; species?: string } };
+  }) => void;
+  onShareIntake: () => void;
   onShow: () => void;
+  onToggleAccessCodeVisible: () => void;
+  onToggleAccessSection: () => void;
   onUnload: () => void;
 };
 
 type ClientProfilePage = BasePage<{
-  ac: string;
-  ar: boolean;
+  accessCode: string;
+  accessLoading: boolean;
+  accessRevealed: boolean;
   client: null | SitterClient;
-  err: string;
+  loadError: string;
   loading: boolean;
-  ps: Array<{ id: string; n: string; s: string; sp: PetSpecies }>;
-  tst: { msg: string; vis: boolean };
-  up: Array<{ d: string; id: string; p: string; s: string; t: string }>;
-  ut: number;
+  petRows: Array<{
+    id: string;
+    name: string;
+    species: PetSpecies;
+    subtitle: string;
+  }>;
+  toast: { message: string; visible: boolean };
+  upcomingTotalCount: number;
+  upcomingVisits: Array<{
+    dateLabel: string;
+    id: string;
+    pet: string;
+    service: string;
+    startTime: string;
+  }>;
 }> & {
-  onAct: (e: {
-    currentTarget: { dataset: { a?: string; id?: string } };
-  }) => void;
   onClose: () => void;
+  onCopyPhone: () => void;
   onEdit: () => void;
   onLoad: (options: Record<string, string | undefined>) => void;
+  onNavigateLocation: () => void;
+  onOpenVisit: (e: { currentTarget: { dataset: { id?: string } } }) => void;
+  onQuickBook: () => void;
   onShow: () => void;
+  onToggleAccessCode: () => void;
   onUnload: () => void;
 };
 
 type SchedulePage = BasePage<{
   clients: SitterClient[];
-  hlId: string;
+  highlightedClientId: string;
   loaded: boolean;
   tab: string;
-  tst: { act: string; msg: string; vis: boolean };
+  toast: { actionText: string; message: string; visible: boolean };
   visits: SitterVisit[];
 }> & {
-  onAct: (e: {
-    currentTarget: { dataset: { a?: string; id?: string } };
-  }) => void;
   onDockAdd: () => void;
   onLoad: () => void;
+  onOpenClient: (e: { currentTarget: { dataset: { id?: string } } }) => void;
   onShow: () => void;
   onUnload: () => void;
+};
+
+type WxChooseLocationOptions = {
+  fail?: (err: { errMsg: string }) => void;
+  success?: (res: {
+    address: string;
+    latitude: number;
+    longitude: number;
+    name: string;
+  }) => void;
 };
 
 type WxRequestOptions = {
@@ -151,6 +193,9 @@ const sampleVisit: SitterVisit = {
 };
 
 const installPageHarness = async (options?: {
+  chooseLocation?: ReturnType<
+    typeof vi.fn<(opts: WxChooseLocationOptions) => void>
+  >;
   pageStackLength?: number;
   wxRequest?: ReturnType<typeof vi.fn<(opts: WxRequestOptions) => void>>;
 }) => {
@@ -161,9 +206,12 @@ const installPageHarness = async (options?: {
   const reLaunch = vi.fn();
   const enableAlertBeforeUnload = vi.fn();
   const disableAlertBeforeUnload = vi.fn();
+  const vibrateShort = vi.fn();
   const setClipboardData = vi.fn((opts: { success?: () => void }) => {
     opts.success?.();
   });
+  const chooseLocation =
+    options?.chooseLocation ?? vi.fn<(opts: WxChooseLocationOptions) => void>();
   const wxRequest =
     options?.wxRequest ?? vi.fn<(opts: WxRequestOptions) => void>();
 
@@ -180,6 +228,7 @@ const installPageHarness = async (options?: {
         route: `page_${String(idx)}`,
       })),
     wx: {
+      chooseLocation,
       disableAlertBeforeUnload,
       enableAlertBeforeUnload,
       getAppBaseInfo: () => ({ theme: "light" }),
@@ -214,7 +263,7 @@ const installPageHarness = async (options?: {
       setClipboardData,
       setNavigationBarColor: vi.fn(),
       setStorageSync: vi.fn(),
-      vibrateShort: vi.fn(),
+      vibrateShort,
     },
   });
 
@@ -247,6 +296,7 @@ const installPageHarness = async (options?: {
   store.resetScheduleStore();
 
   return {
+    chooseLocation,
     disableAlertBeforeUnload,
     enableAlertBeforeUnload,
     loadEditPage: () =>
@@ -270,6 +320,7 @@ const installPageHarness = async (options?: {
       stackLen = len;
     },
     store,
+    vibrateShort,
     wxRequest,
   };
 };
@@ -342,8 +393,8 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
     expect(schedule.data.loaded).toBe(true);
     expect(schedule.data.clients).toHaveLength(1);
 
-    schedule.onAct({
-      currentTarget: { dataset: { a: "client", id: "c1" } },
+    schedule.onOpenClient({
+      currentTarget: { dataset: { id: "c1" } },
     });
     expect(harness.navigateTo).toHaveBeenCalledWith({
       routeConfig: {
@@ -358,11 +409,11 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
     const profile = await harness.loadProfilePage();
     profile.onLoad({ id: "c1" });
     expect(profile.data.client?.owner).toBe("林薇");
-    expect(profile.data.ps).toEqual([
-      { id: "p1", n: "年糕", s: "英短", sp: "cat" },
+    expect(profile.data.petRows).toEqual([
+      { id: "p1", name: "年糕", species: "cat", subtitle: "英短" },
     ]);
-    expect(profile.data.up).toHaveLength(1);
-    expect(profile.data.ut).toBe(1);
+    expect(profile.data.upcomingVisits).toHaveLength(1);
+    expect(profile.data.upcomingTotalCount).toBe(1);
 
     profile.onEdit();
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
@@ -376,16 +427,17 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
 
     const edit = await harness.loadEditPage();
     edit.onLoad({ id: "c1", nested: "1", owner: "忽略", pick: "1" });
-    expect(edit.data.ie).toBe(true);
-    expect(edit.data.pk).toBe(false);
-    expect(edit.data.ow).toBe("林薇");
+    expect(edit.data.isEditMode).toBe(true);
+    expect(edit.data.selectAfterCreate).toBe(false);
+    expect(edit.data.owner).toBe("林薇");
+    expect(edit.data.hasLocation).toBe(true);
     expect(harness.enableAlertBeforeUnload).not.toHaveBeenCalled();
 
-    edit.onInp({
-      currentTarget: { dataset: { f: "ow" } },
+    edit.onFieldInput({
+      currentTarget: { dataset: { field: "owner" } },
       detail: { value: "林薇（更新）" },
     });
-    expect(edit.data.dir).toBe(true);
+    expect(edit.data.isDirty).toBe(true);
     expect(harness.enableAlertBeforeUnload).toHaveBeenCalledTimes(1);
 
     await edit.onSave();
@@ -394,9 +446,9 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
     expect(profile.data.client?.owner).toBe("林薇（更新）");
 
     profile.onShow();
-    expect(profile.data.tst).toEqual({
-      msg: "已保存 林薇（更新）",
-      vis: true,
+    expect(profile.data.toast).toEqual({
+      message: "已保存 林薇（更新）",
+      visible: true,
     });
 
     schedule.onShow();
@@ -437,20 +489,20 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
     const edit = await harness.loadEditPage();
     edit.onLoad({ id: "c1", nested: "1" });
 
-    edit.onAct({ currentTarget: { dataset: { a: "del" } } });
-    expect(edit.data.cm).toBe("delete");
-    expect(edit.data.cmsg).toContain("1 条待上门记录");
+    edit.onRequestDelete();
+    expect(edit.data.confirmMode).toBe("delete");
+    expect(edit.data.confirmMessage).toContain("1 条待上门记录");
 
-    await edit.onC({ type: "confirm" });
+    await edit.onConfirmAction({ type: "confirm" });
     expect(harness.navigateBack).toHaveBeenCalledWith({ delta: 2 });
     expect(harness.store.getScheduleSnapshot().clients).toHaveLength(0);
 
     schedule.onShow();
     expect(schedule.data.clients).toHaveLength(0);
-    expect(schedule.data.tst).toEqual({
-      act: "撤销",
-      msg: "已删除 林薇",
-      vis: true,
+    expect(schedule.data.toast).toEqual({
+      actionText: "撤销",
+      message: "已删除 林薇",
+      visible: true,
     });
 
     edit.onUnload();
@@ -499,11 +551,17 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
 
     const edit = await harness.loadEditPage();
     edit.onLoad({});
-    expect(edit.data.ie).toBe(false);
-    expect(edit.data.ok).toBe(false);
-    expect(edit.data.ao).toBe(false);
+    expect(edit.data.isEditMode).toBe(false);
+    expect(edit.data.canSave).toBe(false);
+    expect(edit.data.accessSectionOpen).toBe(false);
 
-    edit.onAct({ currentTarget: { dataset: { a: "sh" } } });
+    harness.vibrateShort.mockClear();
+    edit.onRemovePet({ currentTarget: { dataset: { index: 0 } } });
+    edit.onRemovePhoto();
+    edit.onRequestDelete();
+    expect(harness.vibrateShort).not.toHaveBeenCalled();
+
+    edit.onShareIntake();
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
         fullscreenDrag: true,
@@ -515,64 +573,126 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
     expect(harness.navigateBack).not.toHaveBeenCalled();
     expect(harness.store.consumeScheduleIntents()).toEqual([]);
 
-    edit.onInp({
-      currentTarget: { dataset: { f: "ow" } },
+    edit.onFieldInput({
+      currentTarget: { dataset: { field: "owner" } },
       detail: { value: "王女士" },
     });
     expect(harness.enableAlertBeforeUnload).toHaveBeenCalledTimes(1);
     edit.onClose();
-    expect(edit.data.cm).toBe("discard");
-    await edit.onC({ type: "cancel" });
-    expect(edit.data.cm).toBe("");
+    expect(edit.data.confirmMode).toBe("discard");
+    await edit.onConfirmAction({ type: "cancel" });
+    expect(edit.data.confirmMode).toBe("");
 
-    edit.onAct({ currentTarget: { dataset: { a: "addp" } } });
-    expect(edit.data.pts).toHaveLength(2);
-    edit.onAct({ currentTarget: { dataset: { a: "sp:dog", i: 1 } } });
-    expect(edit.data.pts[1]?.s).toBe("dog");
-    edit.onAct({ currentTarget: { dataset: { a: "rmp", i: 1 } } });
-    expect(edit.data.pts).toHaveLength(1);
+    edit.onAddPet();
+    expect(edit.data.petDrafts).toHaveLength(2);
+    edit.onSelectSpecies({
+      currentTarget: { dataset: { index: 1, species: "dog" } },
+    });
+    expect(edit.data.petDrafts[1]?.species).toBe("dog");
+    edit.onRemovePet({ currentTarget: { dataset: { index: 1 } } });
+    expect(edit.data.petDrafts).toHaveLength(1);
 
-    edit.onAct({ currentTarget: { dataset: { a: "tog" } } });
-    expect(edit.data.ao).toBe(true);
-    edit.onAct({ currentTarget: { dataset: { a: "vis" } } });
-    expect(edit.data.sc).toBe(true);
+    edit.onToggleAccessSection();
+    expect(edit.data.accessSectionOpen).toBe(true);
+    edit.onToggleAccessCodeVisible();
+    expect(edit.data.showAccessCode).toBe(true);
 
-    edit.onAvErr();
-    expect(edit.data.avErr).toBe(true);
+    edit.onAvatarError();
+    expect(edit.data.avatarLoadFailed).toBe(true);
 
-    edit.onInp({
-      currentTarget: { dataset: { f: "pn", i: 0 } },
+    edit.onPetFieldInput({
+      currentTarget: { dataset: { field: "name", index: 0 } },
       detail: { value: "汤圆" },
     });
-    expect(edit.data.ok).toBe(true);
+    expect(edit.data.canSave).toBe(true);
 
     await edit.onSave();
     expect(harness.disableAlertBeforeUnload).toHaveBeenCalledTimes(1);
     expect(harness.navigateBack).toHaveBeenCalledWith({ delta: 1 });
 
     schedule.onShow();
-    expect(schedule.data.hlId).toBe("c_new");
-    expect(schedule.data.tst).toEqual({
-      act: "立即排单",
-      msg: "已新建客户 王女士",
-      vis: true,
+    expect(schedule.data.highlightedClientId).toBe("c_new");
+    expect(schedule.data.toast).toEqual({
+      actionText: "立即排单",
+      message: "已新建客户 王女士",
+      visible: true,
     });
     vi.advanceTimersByTime(2000);
-    expect(schedule.data.hlId).toBe("");
+    expect(schedule.data.highlightedClientId).toBe("");
 
     edit.onLoad({});
-    edit.onInp({
-      currentTarget: { dataset: { f: "ow" } },
+    edit.onFieldInput({
+      currentTarget: { dataset: { field: "owner" } },
       detail: { value: "草稿" },
     });
     edit.onClose();
-    await edit.onC({ type: "confirm" });
-    expect(edit.data.dir).toBe(false);
+    await edit.onConfirmAction({ type: "confirm" });
+    expect(edit.data.isDirty).toBe(false);
     expect(harness.disableAlertBeforeUnload).toHaveBeenCalledTimes(2);
     expect(harness.navigateBack).toHaveBeenCalledTimes(2);
 
     edit.onUnload();
     schedule.onUnload();
+  });
+
+  it("clears stored coordinates in client-edit when compound is manually edited after map selection", async () => {
+    const chooseLocation = vi.fn<(opts: WxChooseLocationOptions) => void>(
+      (opts) => {
+        opts.success?.({
+          address: "西湖区文三路 99 号",
+          latitude: 30.275,
+          longitude: 120.135,
+          name: "西溪花园",
+        });
+      },
+    );
+    const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
+      if (opts.url.endsWith("/v1/sitter/schedule/clients")) {
+        opts.success?.({
+          data: { data: { ...sampleClient, id: "c_loc" } },
+          statusCode: 200,
+        });
+      }
+    });
+
+    const harness = await installPageHarness({ chooseLocation, wxRequest });
+    harness.store.syncScheduleSnapshot({
+      clients: [sampleClient],
+      loaded: true,
+      loadedAt: Date.now(),
+      visits: [],
+    });
+
+    const edit = await harness.loadEditPage();
+    edit.onLoad({});
+    edit.onFieldInput({
+      currentTarget: { dataset: { field: "owner" } },
+      detail: { value: "陈女士" },
+    });
+    edit.onPetFieldInput({
+      currentTarget: { dataset: { field: "name", index: 0 } },
+      detail: { value: "橘子" },
+    });
+
+    edit.onChooseLocation();
+    expect(edit.data.compound).toBe("西溪花园");
+    expect(edit.data.hasLocation).toBe(true);
+
+    edit.onFieldInput({
+      currentTarget: { dataset: { field: "compound" } },
+      detail: { value: "万科草庄" },
+    });
+    expect(edit.data.compound).toBe("万科草庄");
+    expect(edit.data.hasLocation).toBe(false);
+
+    await edit.onSave();
+    expect(wxRequest.mock.calls[0]?.[0]?.data).toMatchObject({
+      compound: "万科草庄",
+      latitude: null,
+      longitude: null,
+    });
+
+    edit.onUnload();
   });
 
   it("opens nested booking and visit-detail modals from client-profile and syncs live snapshot updates and modal toasts", async () => {
@@ -600,10 +720,10 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
 
     const profile = await harness.loadProfilePage();
     profile.onLoad({ id: "c1" });
-    expect(profile.data.up).toHaveLength(1);
-    expect(profile.data.ut).toBe(1);
+    expect(profile.data.upcomingVisits).toHaveLength(1);
+    expect(profile.data.upcomingTotalCount).toBe(1);
 
-    profile.onAct({ currentTarget: { dataset: { a: "bk" } } });
+    profile.onQuickBook();
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
         fullscreenDrag: true,
@@ -613,7 +733,7 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
       url: "/pages/v2/booking/index?clientId=c1&nested=1",
     });
 
-    profile.onAct({ currentTarget: { dataset: { a: "v", id: "v1" } } });
+    profile.onOpenVisit({ currentTarget: { dataset: { id: "v1" } } });
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
         fullscreenDrag: true,
@@ -636,42 +756,45 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
       dates: ["2030-06-18"],
       visits: [addedVisit],
     });
-    expect(profile.data.ut).toBe(2);
-    expect(profile.data.up.map((item) => item.id)).toEqual(["v1", "v2"]);
+    expect(profile.data.upcomingTotalCount).toBe(2);
+    expect(profile.data.upcomingVisits.map((item) => item.id)).toEqual([
+      "v1",
+      "v2",
+    ]);
 
     harness.store.applyVisitUpdated({
       visit: { ...sampleVisit, status: "done" },
     });
-    expect(profile.data.ut).toBe(1);
-    expect(profile.data.up.map((item) => item.id)).toEqual(["v2"]);
+    expect(profile.data.upcomingTotalCount).toBe(1);
+    expect(profile.data.upcomingVisits.map((item) => item.id)).toEqual(["v2"]);
 
     harness.store.applyVisitDeleted({
       deletedVisitId: "v2",
       nested: true,
     });
-    expect(profile.data.ut).toBe(0);
-    expect(profile.data.up).toEqual([]);
+    expect(profile.data.upcomingTotalCount).toBe(0);
+    expect(profile.data.upcomingVisits).toEqual([]);
 
     profile.onShow();
-    expect(profile.data.tst).toEqual({
-      msg: "已删除此次上门",
-      vis: true,
+    expect(profile.data.toast).toEqual({
+      message: "已删除此次上门",
+      visible: true,
     });
 
-    profile.onAct({ currentTarget: { dataset: { a: "acc" } } });
+    profile.onToggleAccessCode();
     await flushMicrotasks();
-    expect(profile.data.ar).toBe(true);
-    expect(profile.data.ac).toBe("2580#");
+    expect(profile.data.accessRevealed).toBe(true);
+    expect(profile.data.accessCode).toBe("2580#");
 
-    profile.onAct({ currentTarget: { dataset: { a: "acc" } } });
-    expect(profile.data.ar).toBe(false);
-    expect(profile.data.ac).toBe("");
+    profile.onToggleAccessCode();
+    expect(profile.data.accessRevealed).toBe(false);
+    expect(profile.data.accessCode).toBe("");
 
-    profile.onAct({ currentTarget: { dataset: { a: "ph" } } });
+    profile.onCopyPhone();
     expect(harness.setClipboardData).toHaveBeenCalledTimes(1);
-    expect(profile.data.tst.msg).toBe("已复制联系方式");
+    expect(profile.data.toast.message).toBe("已复制联系方式");
 
-    profile.onAct({ currentTarget: { dataset: { a: "nav" } } });
+    profile.onNavigateLocation();
     expect(harness.openLocation).toHaveBeenCalledWith(
       expect.objectContaining({
         latitude: 30.28,
@@ -681,6 +804,44 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
     );
 
     profile.onUnload();
+  });
+
+  it("ignores in-flight client-profile access code responses after unload", async () => {
+    let resolveAccess:
+      ((res: { data?: unknown; statusCode: number }) => void) | undefined;
+    const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
+      if (opts.url.endsWith("/v1/sitter/schedule/clients/c1/access")) {
+        resolveAccess = opts.success;
+      }
+    });
+
+    const harness = await installPageHarness({ wxRequest });
+    harness.store.syncScheduleSnapshot({
+      clients: [sampleClient],
+      loaded: true,
+      loadedAt: Date.now(),
+      visits: [],
+    });
+
+    const profile = await harness.loadProfilePage();
+    profile.onLoad({ id: "c1" });
+    profile.onToggleAccessCode();
+    expect(profile.data.accessLoading).toBe(true);
+
+    profile.onUnload();
+    resolveAccess?.({
+      data: {
+        data: {
+          accessCode: "9999#",
+          accessHint: "电子密码锁",
+        },
+      },
+      statusCode: 200,
+    });
+    await flushMicrotasks();
+
+    expect(profile.data.accessRevealed).toBe(false);
+    expect(profile.data.accessCode).toBe("");
   });
 
   it("hydrates cold-opened client-profile and client-edit pages via bootstrap", async () => {

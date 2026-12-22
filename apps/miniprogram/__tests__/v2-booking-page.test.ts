@@ -6,7 +6,11 @@ import type {
   TwoWeekGridCell,
 } from "@miniprogram/utils/v2/types.js";
 
-import { addDays, getTodayIso } from "@miniprogram/utils/v2/calendar.js";
+import {
+  addDays,
+  getTodayIso,
+  startOfWeek,
+} from "@miniprogram/utils/v2/calendar.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 type BasePage<TData extends Record<string, unknown>> = {
@@ -15,87 +19,148 @@ type BasePage<TData extends Record<string, unknown>> = {
 };
 
 type BookingPage = BasePage<{
-  bd: string;
-  cc: TwoWeekGridCell[];
-  cd: boolean;
-  cfl: string;
-  cid: string;
-  cl: string;
-  cnt: string;
-  cr: string;
-  cs: string;
-  dd: Array<{ c: string; id: string; o: string; p: string }>;
-  dir: boolean;
-  dis: boolean;
-  drf: number;
-  dts: string[];
-  err: string;
-  et: string;
-  fr: string;
-  hc: boolean;
-  hs: string;
+  autofillSummary: string;
+  calendarCells: TwoWeekGridCell[];
+  calendarRangeLabel: string;
+  calendarStartDate: string;
+  clientId: string;
+  conflictWarning: string;
+  dateCountSummary: string;
+  discardSheetOpen: boolean;
+  exactTime: string;
+  frequency: string;
+  hasSelectedClient: boolean;
+  isDirty: boolean;
+  isRateOverridden: boolean;
+  loadError: string;
   loading: boolean;
-  mo: boolean;
-  ms: string;
-  nt: string;
-  pc: Array<{ c: boolean; id: string; n: string; sp: string }>;
-  pd: boolean;
-  pids: string[];
-  rc: Array<{ id: string; o: string; p: string; s: boolean }>;
-  rd: number[];
-  rdv: Array<{ d: number; l: string; s: boolean }>;
-  ro: boolean;
-  rw: number;
-  ry: string;
-  sc: Array<{ n: string; r: string; s: boolean }>;
-  sh: string;
-  sq: string;
-  sub: boolean;
-  svc: string;
-  tst: { msg: string; vis: boolean };
-  wc: Array<{ h: string; id: string; l: string; s: boolean }>;
-  wins: string[];
+  moreOptionsOpen: boolean;
+  moreOptionsSummary: string;
+  note: string;
+  paid: boolean;
+  petOptions: Array<{
+    checked: boolean;
+    id: string;
+    name: string;
+    speciesLabel: string;
+  }>;
+  rateYuanText: string;
+  recentClients: Array<{
+    id: string;
+    owner: string;
+    petsLabel: string;
+    selected: boolean;
+  }>;
+  recurringDays: number[];
+  recurringWeekdayOptions: Array<{
+    dow: number;
+    label: string;
+    selected: boolean;
+  }>;
+  recurringWeeks: number;
+  searchMatches: Array<{
+    compound: string;
+    id: string;
+    owner: string;
+    petsLabel: string;
+  }>;
+  searchQuery: string;
+  selectedDates: string[];
+  selectedPetIds: string[];
+  selectedWindows: string[];
+  serviceChips: Array<{ name: string; rateLabel: string; selected: boolean }>;
+  serviceHint: string;
+  serviceName: string;
+  submitDisabled: boolean;
+  submitLabel: string;
+  submitting: boolean;
+  toast: { message: string; visible: boolean };
+  windowChips: Array<{
+    hoursLabel: string;
+    id: string;
+    label: string;
+    selected: boolean;
+  }>;
 }> & {
-  onAct: (e: {
-    currentTarget: { dataset: { a?: string; v?: number | string } };
-  }) => void;
+  onApplyHolidayRate: () => void;
+  onClearExactTime: () => void;
+  onClearSearch: () => void;
   onClose: () => void;
   onDiscard: (e: { type: string }) => void;
-  onEmptyQa: () => void;
-  onEmptyShare: () => void;
-  onInp: (e: {
-    currentTarget: { dataset: { f?: string } };
-    detail: { value: string };
-  }) => void;
+  onEmptyQuickAdd: () => void;
+  onEmptyShareIntake: () => void;
+  onExactTimeChange: (e: { detail: { value: string } }) => void;
   onLoad: (options: Record<string, string | undefined>) => void;
+  onNoteInput: (e: { detail: { value: string } }) => void;
+  onQuickAddClient: () => void;
+  onQuickAddFromSearch: () => void;
+  onRateInput: (e: { detail: { value: string } }) => void;
   onReady: () => void;
+  onResetRate: () => void;
   onRetry: () => void;
+  onSearchInput: (e: { detail: { value: string } }) => void;
+  onSelectClient: (e: { currentTarget: { dataset: { id?: string } } }) => void;
+  onSelectDate: (e: { currentTarget: { dataset: { date?: string } } }) => void;
+  onSelectFrequency: (e: {
+    currentTarget: { dataset: { frequency?: string } };
+  }) => void;
+  onSelectPaidStatus: (e: {
+    currentTarget: { dataset: { paid?: string } };
+  }) => void;
+  onSelectRecurringWeeks: (e: {
+    currentTarget: { dataset: { weeks?: number | string } };
+  }) => void;
+  onSelectService: (e: {
+    currentTarget: { dataset: { name?: string } };
+  }) => void;
+  onShiftCalendar: (e: {
+    currentTarget: { dataset: { days?: number | string } };
+  }) => void;
   onShow: () => void;
+  onStepRate: (e: {
+    currentTarget: { dataset: { delta?: number | string } };
+  }) => void;
   onSubmit: () => Promise<void>;
   onToastDismiss: () => void;
+  onToggleMoreOptions: () => void;
+  onTogglePet: (e: { currentTarget: { dataset: { id?: string } } }) => void;
+  onToggleWeekday: (e: {
+    currentTarget: { dataset: { dow?: number | string } };
+  }) => void;
+  onToggleWindow: (e: { currentTarget: { dataset: { id?: string } } }) => void;
   onUnload: () => void;
 };
 
 type ClientEditPage = BasePage<{
-  dir: boolean;
-  ie: boolean;
-  ok: boolean;
-  ow: string;
-  pk: boolean;
-  pts: Array<{ b: string; id?: string; k: string; n: string; s: string }>;
-  ry: string;
-  sv: boolean;
-  tst: { msg: string; vis: boolean };
+  canSave: boolean;
+  defaultRateYuanText: string;
+  isDirty: boolean;
+  isEditMode: boolean;
+  owner: string;
+  petDrafts: Array<{
+    breed: string;
+    id?: string;
+    key: string;
+    name: string;
+    species: string;
+  }>;
+  saving: boolean;
+  selectAfterCreate: boolean;
+  toast: { message: string; visible: boolean };
 }> & {
-  onAct: (e: {
-    currentTarget: { dataset: { a?: string; i?: number } };
-  }) => void;
-  onInp: (e: {
-    currentTarget: { dataset: { f?: string; i?: number } };
+  onFieldInput: (e: {
+    currentTarget: { dataset: { field?: string } };
     detail: { value: string };
   }) => void;
   onLoad: (options: Record<string, string | undefined>) => void;
+  onPetFieldInput: (e: {
+    currentTarget: { dataset: { field?: string; index?: number } };
+    detail: { value: string };
+  }) => void;
   onSave: () => Promise<void>;
+  onSelectSpecies: (e: {
+    currentTarget: { dataset: { index?: number; species?: string } };
+  }) => void;
   onUnload: () => void;
 };
 
@@ -333,25 +398,26 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
       date: encodeURIComponent(targetDate),
     });
 
-    expect(page.data.bd).toBe(targetDate);
-    expect(page.data.dts).toEqual([targetDate]);
-    expect(page.data.cid).toBe("c1");
-    expect(page.data.hc).toBe(true);
-    expect(page.data.pids).toEqual(["p1", "p2"]);
-    expect(page.data.svc).toBe("上门喂猫");
-    expect(page.data.ry).toBe("68");
-    expect(page.data.cd).toBe(false);
-    expect(page.data.cl).toBe("保存 1 次上门 · ¥68");
-    expect(page.data.hs).toContain("绿城桂花城 3栋502");
-    expect(page.data.hs).toContain("2项护理");
-    expect(page.data.dir).toBe(false);
+    expect(page.data.selectedDates).toEqual([targetDate]);
+    expect(page.data.calendarStartDate).toBe(startOfWeek(targetDate));
+    expect(page.data.clientId).toBe("c1");
+    expect(page.data.hasSelectedClient).toBe(true);
+    expect(page.data.selectedPetIds).toEqual(["p1", "p2"]);
+    expect(page.data.serviceName).toBe("上门喂猫");
+    expect(page.data.rateYuanText).toBe("68");
+    expect(page.data.submitDisabled).toBe(false);
+    expect(page.data.submitLabel).toBe("保存 1 次上门 · ¥68");
+    expect(page.data.autofillSummary).toContain("绿城桂花城 3栋502");
+    expect(page.data.autofillSummary).toContain("2项护理");
+    expect(page.data.isDirty).toBe(false);
     expect(harness.enableAlertBeforeUnload).not.toHaveBeenCalled();
 
     page.onLoad({ date: "not-a-date" });
-    expect(page.data.bd).toBe(today);
-    expect(page.data.cid).toBe("");
-    expect(page.data.cd).toBe(true);
-    expect(page.data.cl).toBe("请先选择客户");
+    expect(page.data.selectedDates).toEqual([today]);
+    expect(page.data.calendarStartDate).toBe(startOfWeek(today));
+    expect(page.data.clientId).toBe("");
+    expect(page.data.submitDisabled).toBe(true);
+    expect(page.data.submitLabel).toBe("请先选择客户");
 
     page.onUnload();
   });
@@ -394,15 +460,15 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     await flushMicrotasks();
 
     expect(page.data.loading).toBe(false);
-    expect(page.data.err).toBe("服务暂不可用");
+    expect(page.data.loadError).toBe("服务暂不可用");
 
     page.onRetry();
     await flushMicrotasks();
 
     expect(page.data.loading).toBe(false);
-    expect(page.data.err).toBe("");
-    expect(page.data.cid).toBe("c1");
-    expect(page.data.rc).toHaveLength(1);
+    expect(page.data.loadError).toBe("");
+    expect(page.data.clientId).toBe("c1");
+    expect(page.data.recentClients).toHaveLength(1);
 
     page.onClose();
     expect(harness.reLaunch).toHaveBeenCalledWith({
@@ -452,7 +518,7 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     const page = await harness.loadBookingPage();
     page.onLoad({});
 
-    page.onAct({ currentTarget: { dataset: { a: "qa" } } });
+    page.onQuickAddClient();
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
         fullscreenDrag: true,
@@ -462,20 +528,14 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
       url: "/pages/v2/client-edit/index?nested=1&pick=1",
     });
 
-    page.onInp({
-      currentTarget: { dataset: { f: "q" } },
-      detail: { value: "林薇" },
-    });
-    expect(page.data.dd).toHaveLength(1);
-    expect(page.data.dd[0]?.id).toBe("c1");
+    page.onSearchInput({ detail: { value: "林薇" } });
+    expect(page.data.searchMatches).toHaveLength(1);
+    expect(page.data.searchMatches[0]?.id).toBe("c1");
 
-    page.onInp({
-      currentTarget: { dataset: { f: "q" } },
-      detail: { value: "王女士" },
-    });
-    expect(page.data.dd).toHaveLength(0);
+    page.onSearchInput({ detail: { value: "王女士" } });
+    expect(page.data.searchMatches).toHaveLength(0);
 
-    page.onAct({ currentTarget: { dataset: { a: "qaf" } } });
+    page.onQuickAddFromSearch();
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
         fullscreenDrag: true,
@@ -484,7 +544,7 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
       routeType: "wx://cupertino-modal-inside",
       url: `/pages/v2/client-edit/index?nested=1&pick=1&owner=${encodeURIComponent("王女士")}`,
     });
-    expect(page.data.sq).toBe("王女士");
+    expect(page.data.searchQuery).toBe("王女士");
     expect(harness.enableAlertBeforeUnload).not.toHaveBeenCalled();
 
     const edit = await harness.loadClientEditPage();
@@ -493,34 +553,36 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
       owner: encodeURIComponent("王女士"),
       pick: "1",
     });
-    expect(edit.data.ie).toBe(false);
-    expect(edit.data.pk).toBe(true);
-    expect(edit.data.ow).toBe("王女士");
-    expect(edit.data.ok).toBe(false);
-    expect(edit.data.dir).toBe(false);
+    expect(edit.data.isEditMode).toBe(false);
+    expect(edit.data.selectAfterCreate).toBe(true);
+    expect(edit.data.owner).toBe("王女士");
+    expect(edit.data.canSave).toBe(false);
+    expect(edit.data.isDirty).toBe(false);
 
-    edit.onInp({
-      currentTarget: { dataset: { f: "tel" } },
+    edit.onFieldInput({
+      currentTarget: { dataset: { field: "phone" } },
       detail: { value: "13900002222" },
     });
-    edit.onInp({
-      currentTarget: { dataset: { f: "cmp" } },
+    edit.onFieldInput({
+      currentTarget: { dataset: { field: "compound" } },
       detail: { value: "翠苑小区" },
     });
-    edit.onInp({
-      currentTarget: { dataset: { f: "un" } },
+    edit.onFieldInput({
+      currentTarget: { dataset: { field: "unit" } },
       detail: { value: "2栋101" },
     });
-    edit.onInp({
-      currentTarget: { dataset: { f: "pn", i: 0 } },
+    edit.onPetFieldInput({
+      currentTarget: { dataset: { field: "name", index: 0 } },
       detail: { value: "旺财" },
     });
-    edit.onAct({ currentTarget: { dataset: { a: "sp:dog", i: 0 } } });
-    edit.onInp({
-      currentTarget: { dataset: { f: "ry" } },
+    edit.onSelectSpecies({
+      currentTarget: { dataset: { index: 0, species: "dog" } },
+    });
+    edit.onFieldInput({
+      currentTarget: { dataset: { field: "defaultRateYuanText" } },
       detail: { value: "88" },
     });
-    expect(edit.data.ok).toBe(true);
+    expect(edit.data.canSave).toBe(true);
 
     await edit.onSave();
 
@@ -540,14 +602,14 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     expect(harness.store.consumeScheduleIntents()).toEqual([]);
 
     page.onShow();
-    expect(page.data.cid).toBe("c_new");
-    expect(page.data.sq).toBe("");
-    expect(page.data.svc).toBe("上门遛狗");
-    expect(page.data.ry).toBe("88");
-    expect(page.data.dir).toBe(true);
-    expect(page.data.tst).toEqual({
-      msg: "已新建并选中 王女士",
-      vis: true,
+    expect(page.data.clientId).toBe("c_new");
+    expect(page.data.searchQuery).toBe("");
+    expect(page.data.serviceName).toBe("上门遛狗");
+    expect(page.data.rateYuanText).toBe("88");
+    expect(page.data.isDirty).toBe(true);
+    expect(page.data.toast).toEqual({
+      message: "已新建并选中 王女士",
+      visible: true,
     });
     expect(harness.enableAlertBeforeUnload).toHaveBeenLastCalledWith({
       message: "放弃当前未保存的排单草稿？",
@@ -556,7 +618,7 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     harness.store.applyClientCreated(sampleClient, { selectForBooking: true });
     page.onLoad({});
     expect(harness.store.consumePendingBookingClientId()).toBe("");
-    expect(page.data.cid).toBe("");
+    expect(page.data.clientId).toBe("");
 
     edit.onUnload();
     page.onUnload();
@@ -635,30 +697,29 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     const page = await harness.loadBookingPage();
     page.onLoad({ clientId: "c1", date: day1 });
 
-    page.onAct({ currentTarget: { dataset: { a: "pet:p2" } } });
-    expect(page.data.pids).toEqual(["p1"]);
+    page.onTogglePet({ currentTarget: { dataset: { id: "p2" } } });
+    expect(page.data.selectedPetIds).toEqual(["p1"]);
 
-    page.onAct({ currentTarget: { dataset: { a: "fr:multi" } } });
-    page.onAct({ currentTarget: { dataset: { a: `day:${day2}` } } });
-    page.onAct({ currentTarget: { dataset: { a: "win:evening" } } });
-    page.onAct({ currentTarget: { dataset: { a: "mo" } } });
-    expect(page.data.mo).toBe(true);
-
-    page.onAct({ currentTarget: { dataset: { a: "hol" } } });
-    expect(page.data.ro).toBe(true);
-    expect(page.data.ry).toBe("82");
-
-    page.onAct({ currentTarget: { dataset: { a: "st:10" } } });
-    expect(page.data.ry).toBe("92");
-
-    page.onAct({ currentTarget: { dataset: { a: "pd:1" } } });
-    page.onInp({
-      currentTarget: { dataset: { f: "n" } },
-      detail: { value: "早饭拌半片消炎药" },
+    page.onSelectFrequency({
+      currentTarget: { dataset: { frequency: "multi" } },
     });
+    page.onSelectDate({ currentTarget: { dataset: { date: day2 } } });
+    page.onToggleWindow({ currentTarget: { dataset: { id: "evening" } } });
+    page.onToggleMoreOptions();
+    expect(page.data.moreOptionsOpen).toBe(true);
 
-    expect(page.data.cl).toBe("保存 4 次上门 · ¥368");
-    expect(page.data.ms).toBe("已收款 · ¥92/次 · 备注");
+    page.onApplyHolidayRate();
+    expect(page.data.isRateOverridden).toBe(true);
+    expect(page.data.rateYuanText).toBe("82");
+
+    page.onStepRate({ currentTarget: { dataset: { delta: 10 } } });
+    expect(page.data.rateYuanText).toBe("92");
+
+    page.onSelectPaidStatus({ currentTarget: { dataset: { paid: "1" } } });
+    page.onNoteInput({ detail: { value: "早饭拌半片消炎药" } });
+
+    expect(page.data.submitLabel).toBe("保存 4 次上门 · ¥368");
+    expect(page.data.moreOptionsSummary).toBe("已收款 · ¥92/次 · 备注");
 
     await page.onSubmit();
 
@@ -726,37 +787,36 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     const page = await harness.loadBookingPage();
     page.onLoad({ clientId: "c1", date: today, nested: "1" });
 
-    page.onAct({ currentTarget: { dataset: { a: "svc", v: "上门遛狗" } } });
-    expect(page.data.svc).toBe("上门遛狗");
-    expect(page.data.ry).toBe("88");
+    page.onSelectService({ currentTarget: { dataset: { name: "上门遛狗" } } });
+    expect(page.data.serviceName).toBe("上门遛狗");
+    expect(page.data.rateYuanText).toBe("88");
 
-    page.onAct({ currentTarget: { dataset: { a: "st:-10" } } });
-    expect(page.data.ry).toBe("78");
-    page.onAct({ currentTarget: { dataset: { a: "rst" } } });
-    expect(page.data.ro).toBe(false);
-    expect(page.data.ry).toBe("88");
+    page.onStepRate({ currentTarget: { dataset: { delta: -10 } } });
+    expect(page.data.rateYuanText).toBe("78");
+    page.onResetRate();
+    expect(page.data.isRateOverridden).toBe(false);
+    expect(page.data.rateYuanText).toBe("88");
 
-    page.onAct({ currentTarget: { dataset: { a: "fr:recurring" } } });
-    page.onAct({ currentTarget: { dataset: { a: "dow:2" } } });
-    page.onAct({ currentTarget: { dataset: { a: "wks:4" } } });
-    expect(page.data.fr).toBe("recurring");
-    expect(page.data.rw).toBe(4);
-    expect(page.data.rd).toContain(2);
-
-    page.onInp({
-      currentTarget: { dataset: { f: "e" } },
-      detail: { value: "10:15" },
+    page.onSelectFrequency({
+      currentTarget: { dataset: { frequency: "recurring" } },
     });
-    expect(page.data.et).toBe("10:15");
-    expect(page.data.wc.find((w) => w.id === "morning")?.s).toBe(true);
+    page.onToggleWeekday({ currentTarget: { dataset: { dow: 2 } } });
+    page.onSelectRecurringWeeks({ currentTarget: { dataset: { weeks: 4 } } });
+    expect(page.data.frequency).toBe("recurring");
+    expect(page.data.recurringWeeks).toBe(4);
+    expect(page.data.recurringDays).toContain(2);
 
-    page.onAct({ currentTarget: { dataset: { a: "clrx" } } });
-    expect(page.data.et).toBe("");
+    page.onExactTimeChange({ detail: { value: "10:15" } });
+    expect(page.data.exactTime).toBe("10:15");
+    expect(
+      page.data.windowChips.find((windowChip) => windowChip.id === "morning")
+        ?.selected,
+    ).toBe(true);
 
-    page.onInp({
-      currentTarget: { dataset: { f: "e" } },
-      detail: { value: "10:15" },
-    });
+    page.onClearExactTime();
+    expect(page.data.exactTime).toBe("");
+
+    page.onExactTimeChange({ detail: { value: "10:15" } });
     await page.onSubmit();
 
     const body = wxRequest.mock.calls[0]?.[0]?.data;
@@ -788,7 +848,7 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
 
     const page = await harness.loadBookingPage();
     page.onLoad({ clientId: "c1", date: targetDate });
-    expect(page.data.cfl).toBe("");
+    expect(page.data.conflictWarning).toBe("");
 
     harness.store.syncScheduleSnapshot({
       visits: [
@@ -797,12 +857,12 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
         makeVisit("v3", targetDate, "09:30", { area: "绿城桂花城" }),
       ],
     });
-    expect(page.data.cfl).toContain("早时段已有 3 单");
-    expect(page.data.cfl).toContain("含同小区 2 单");
+    expect(page.data.conflictWarning).toContain("早时段已有 3 单");
+    expect(page.data.conflictWarning).toContain("含同小区 2 单");
 
-    page.onAct({ currentTarget: { dataset: { a: "win:evening" } } });
-    page.onAct({ currentTarget: { dataset: { a: "win:morning" } } });
-    expect(page.data.cfl).toBe("");
+    page.onToggleWindow({ currentTarget: { dataset: { id: "evening" } } });
+    page.onToggleWindow({ currentTarget: { dataset: { id: "morning" } } });
+    expect(page.data.conflictWarning).toBe("");
 
     page.onUnload();
   });
@@ -820,7 +880,7 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     const page = await harness.loadBookingPage();
     page.onLoad({});
 
-    page.onEmptyShare();
+    page.onEmptyShareIntake();
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
         fullscreenDrag: true,
@@ -830,7 +890,7 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
       url: "/pages/v2/share/index?kind=intake&nested=1",
     });
 
-    page.onEmptyQa();
+    page.onEmptyQuickAdd();
     expect(harness.navigateTo).toHaveBeenCalledTimes(2);
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
@@ -858,34 +918,34 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     page.onLoad({});
 
     page.onClose();
-    expect(page.data.dis).toBe(false);
+    expect(page.data.discardSheetOpen).toBe(false);
     expect(harness.navigateBack).toHaveBeenCalledWith({ delta: 1 });
 
     harness.navigateBack.mockClear();
-    page.onAct({ currentTarget: { dataset: { a: "qa" } } });
-    expect(page.data.dir).toBe(false);
+    page.onQuickAddClient();
+    expect(page.data.isDirty).toBe(false);
     expect(harness.enableAlertBeforeUnload).not.toHaveBeenCalled();
 
-    page.onAct({ currentTarget: { dataset: { a: "c:c1" } } });
-    expect(page.data.dir).toBe(true);
+    page.onSelectClient({ currentTarget: { dataset: { id: "c1" } } });
+    expect(page.data.isDirty).toBe(true);
     expect(harness.enableAlertBeforeUnload).toHaveBeenCalledTimes(1);
     expect(harness.enableAlertBeforeUnload).toHaveBeenCalledWith({
       message: "放弃当前未保存的排单草稿？",
     });
 
     page.onClose();
-    expect(page.data.dis).toBe(true);
+    expect(page.data.discardSheetOpen).toBe(true);
     expect(harness.navigateBack).not.toHaveBeenCalled();
 
     page.onDiscard({ type: "cancel" });
-    expect(page.data.dis).toBe(false);
-    expect(page.data.dir).toBe(true);
+    expect(page.data.discardSheetOpen).toBe(false);
+    expect(page.data.isDirty).toBe(true);
 
     page.onClose();
-    expect(page.data.dis).toBe(true);
+    expect(page.data.discardSheetOpen).toBe(true);
     page.onDiscard({ type: "confirm" });
-    expect(page.data.dis).toBe(false);
-    expect(page.data.dir).toBe(false);
+    expect(page.data.discardSheetOpen).toBe(false);
+    expect(page.data.isDirty).toBe(false);
     expect(harness.disableAlertBeforeUnload).toHaveBeenCalledTimes(1);
     expect(harness.navigateBack).toHaveBeenCalledWith({ delta: 1 });
 
@@ -922,48 +982,42 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     page.onReady();
     page.onShow();
 
-    expect(page.data.rc).toHaveLength(6);
-    expect(page.data.rc[0]?.id).toBe("c_7");
-    expect(page.data.rc[0]?.s).toBe(true);
+    expect(page.data.recentClients).toHaveLength(6);
+    expect(page.data.recentClients[0]?.id).toBe("c_7");
+    expect(page.data.recentClients[0]?.selected).toBe(true);
 
-    const startBeforeShift = page.data.cs;
-    page.onAct({ currentTarget: { dataset: { a: "sh:14" } } });
-    expect(page.data.cs).toBe(addDays(startBeforeShift, 14));
-    page.onAct({ currentTarget: { dataset: { a: "sh:-14" } } });
-    expect(page.data.cs).toBe(startBeforeShift);
+    const startBeforeShift = page.data.calendarStartDate;
+    page.onShiftCalendar({ currentTarget: { dataset: { days: 14 } } });
+    expect(page.data.calendarStartDate).toBe(addDays(startBeforeShift, 14));
+    page.onShiftCalendar({ currentTarget: { dataset: { days: -14 } } });
+    expect(page.data.calendarStartDate).toBe(startBeforeShift);
 
-    page.onInp({
-      currentTarget: { dataset: { f: "q" } },
-      detail: { value: "家长2" },
-    });
-    expect(page.data.dd).toHaveLength(1);
-    page.onAct({ currentTarget: { dataset: { a: "clrq" } } });
-    expect(page.data.sq).toBe("");
-    expect(page.data.dd).toHaveLength(0);
+    page.onSearchInput({ detail: { value: "家长2" } });
+    expect(page.data.searchMatches).toHaveLength(1);
+    page.onClearSearch();
+    expect(page.data.searchQuery).toBe("");
+    expect(page.data.searchMatches).toHaveLength(0);
 
-    page.onInp({
-      currentTarget: { dataset: { f: "r" } },
-      detail: { value: "0" },
-    });
+    page.onRateInput({ detail: { value: "0" } });
     await page.onSubmit();
     expect(wxRequest).not.toHaveBeenCalled();
-    expect(page.data.tst).toEqual({
-      msg: "单次价格需不低于 1 元",
-      vis: true,
+    expect(page.data.toast).toEqual({
+      message: "单次价格需不低于 1 元",
+      visible: true,
     });
     page.onToastDismiss();
-    expect(page.data.tst.vis).toBe(false);
+    expect(page.data.toast.visible).toBe(false);
 
-    page.onAct({ currentTarget: { dataset: { a: "rst" } } });
+    page.onResetRate();
     await page.onSubmit();
-    expect(page.data.sub).toBe(false);
-    expect(page.data.tst).toEqual({ msg: "时段冲突", vis: true });
+    expect(page.data.submitting).toBe(false);
+    expect(page.data.toast).toEqual({ message: "时段冲突", visible: true });
 
-    page.setData({ sub: true });
+    page.setData({ submitting: true });
     page.onClose();
-    expect(page.data.dis).toBe(false);
+    expect(page.data.discardSheetOpen).toBe(false);
     expect(harness.navigateBack).not.toHaveBeenCalled();
-    page.setData({ sub: false });
+    page.setData({ submitting: false });
 
     page.onUnload();
   });

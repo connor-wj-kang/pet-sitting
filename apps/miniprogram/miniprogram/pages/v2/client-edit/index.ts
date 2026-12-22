@@ -16,7 +16,9 @@ import {
   applyClientDeleted,
   applyClientSaved,
   bindModalShell,
+  chooseLocationPoi,
   createModalPageData,
+  createModalPageRuntime,
   getClientById,
   getScheduleSnapshot,
   navigateBackModal,
@@ -33,365 +35,500 @@ import {
   tapFeedback,
 } from "../../../utils/wx-compat.js";
 
-type CMode = "" | "delete" | "discard";
-type DPet = { b: string; id?: string; k: string; n: string; s: PetSpecies };
-type Ds = { a?: string; f?: string; i?: number | string };
-type EData = ReturnType<typeof createModalPageData> &
-  ReturnType<typeof mkEdit> & { notFound: boolean };
-type EInst = { data: EData; setData: (p: Partial<EData>) => void };
-type Rt = {
-  cid: string;
-  nested: boolean;
-  pick: boolean;
-  prefillOwner: string;
-  sh: null | ReturnType<typeof bindModalShell>;
+type ClientEditFormState = {
+  accessCode: string;
+  accessCodePlaceholder: string;
+  accessHint: string;
+  accessSectionOpen: boolean;
+  avatarLoadFailed: boolean;
+  canSave: boolean;
+  checklistText: string;
+  compound: string;
+  confirmLabel: string;
+  confirmMessage: string;
+  confirmMode: ConfirmActionMode;
+  defaultRateYuanText: string;
+  hasLocation: boolean;
+  isDirty: boolean;
+  isEditMode: boolean;
+  owner: string;
+  petDrafts: EditablePetDraft[];
+  phone: string;
+  photoUrl: string;
+  saving: boolean;
+  selectAfterCreate: boolean;
+  showAccessCode: boolean;
+  unit: string;
+  uploadingPhoto: boolean;
+  vet: string;
 };
 
-const CLR: { cm: CMode; cmsg: string; ct: string } = {
-  cm: "",
-  cmsg: "",
-  ct: "",
-};
-const FK: Record<
-  string,
-  "ac" | "ah" | "cl" | "cmp" | "ry" | "tel" | "un" | "vet"
-> = {
-  ac: "ac",
-  ah: "ah",
-  cl: "cl",
-  cmp: "cmp",
-  ry: "ry",
-  tel: "tel",
-  un: "un",
-  vet: "vet",
-};
-const EXIT = "当前有未保存的客户资料修改，确定离开吗？";
-const rts = new WeakMap<object, Rt>();
-const getRt = (o: object): Rt => {
-  const hit = rts.get(o);
-
-  if (hit) {
-    return hit;
-  }
-
-  const nx: Rt = {
-    cid: "",
-    nested: false,
-    pick: false,
-    prefillOwner: "",
-    sh: null,
+type ClientEditPageData = ClientEditFormState &
+  ReturnType<typeof createModalPageData> & {
+    notFound: boolean;
   };
-  rts.set(o, nx);
 
-  return nx;
+type ClientEditPageInstance = {
+  data: ClientEditPageData;
+  setData: (patch: Partial<ClientEditPageData>) => void;
 };
-const ids0 = (): string[] => [];
-const okI = (i: number, n: number) => Number.isInteger(i) && i >= 0 && i < n;
-const okS = (o: string, pts: readonly DPet[]) =>
-  o.trim().length > 0 && pts.some((p) => p.n.trim().length > 0);
-const dirty = (p: EInst, on: boolean) => getRt(p).sh?.setExitAlert(on, EXIT);
-const toast = (p: EInst, m: string) => getRt(p).sh?.showToast(m);
-const mkEdit = (c: null | SitterClient = null, prefillOwner = "") => {
-  const pts: DPet[] =
-    c && c.pets.length > 0
-      ? c.pets.map((p, i) => ({
-          b: p.breed,
-          id: p.id,
-          k: p.id || `e_${String(i)}`,
-          n: p.name,
-          s: p.species,
+
+type ClientEditRuntime = {
+  clientId: string;
+  editingClientId: string;
+  latitude: null | number;
+  longitude: null | number;
+  nested: boolean;
+  photoPath: string;
+  prefillOwner: string;
+  selectAfterCreate: boolean;
+  shell: null | ReturnType<typeof bindModalShell>;
+};
+
+type ClientTextFieldKey =
+  | "accessCode"
+  | "accessHint"
+  | "checklistText"
+  | "compound"
+  | "defaultRateYuanText"
+  | "owner"
+  | "phone"
+  | "unit"
+  | "vet";
+
+type ConfirmActionMode = "" | "delete" | "discard";
+
+type EditablePetDraft = {
+  breed: string;
+  id?: string;
+  key: string;
+  name: string;
+  species: PetSpecies;
+};
+
+const EMPTY_CONFIRM_SHEET: {
+  confirmLabel: string;
+  confirmMessage: string;
+  confirmMode: ConfirmActionMode;
+} = {
+  confirmLabel: "",
+  confirmMessage: "",
+  confirmMode: "",
+};
+
+const UNSAVED_EXIT_MESSAGE = "当前有未保存的客户资料修改，确定离开吗？";
+
+const isClientTextFieldKey = (value: string): value is ClientTextFieldKey =>
+  value === "accessCode" ||
+  value === "accessHint" ||
+  value === "checklistText" ||
+  value === "compound" ||
+  value === "defaultRateYuanText" ||
+  value === "owner" ||
+  value === "phone" ||
+  value === "unit" ||
+  value === "vet";
+
+const isValidIndex = (index: number, length: number): boolean =>
+  Number.isInteger(index) && index >= 0 && index < length;
+
+const canSaveClient = (
+  owner: string,
+  petDrafts: readonly EditablePetDraft[],
+): boolean =>
+  owner.trim().length > 0 &&
+  petDrafts.some((pet) => pet.name.trim().length > 0);
+
+const clientEditRuntimes = createModalPageRuntime<ClientEditRuntime>(() => ({
+  clientId: "",
+  editingClientId: "",
+  latitude: null,
+  longitude: null,
+  nested: false,
+  photoPath: "",
+  prefillOwner: "",
+  selectAfterCreate: false,
+  shell: null,
+}));
+
+const setExitGuard = (page: ClientEditPageInstance, enabled: boolean): void => {
+  clientEditRuntimes
+    .peek(page)
+    ?.shell?.setExitAlert(enabled, UNSAVED_EXIT_MESSAGE);
+};
+
+const showToast = (page: ClientEditPageInstance, message: string): void => {
+  clientEditRuntimes.peek(page)?.shell?.showToast(message);
+};
+
+const createClientEditForm = (
+  client: null | SitterClient = null,
+  prefillOwner = "",
+): ClientEditFormState => {
+  const petDrafts: EditablePetDraft[] =
+    client && client.pets.length > 0
+      ? client.pets.map((pet, index) => ({
+          breed: pet.breed,
+          id: pet.id,
+          key: pet.id || `e_${String(index)}`,
+          name: pet.name,
+          species: pet.species,
         }))
-      : [{ b: "", k: `n_${String(Date.now())}`, n: "", s: "cat" }];
-  const ow = c?.owner ?? prefillOwner;
+      : [
+          {
+            breed: "",
+            key: `n_${String(Date.now())}`,
+            name: "",
+            species: "cat",
+          },
+        ];
+  const owner = client?.owner ?? prefillOwner;
 
   return {
-    ...CLR,
-    ac: "",
-    ah: c?.accessHint ?? "",
-    ao: Boolean(c),
-    avErr: false,
-    cl: c ? c.defaultChecklist.join("\n") : "",
-    cmp: c?.compound ?? "",
-    cph: c?.hasAccessCode
+    ...EMPTY_CONFIRM_SHEET,
+    accessCode: "",
+    accessCodePlaceholder: client?.hasAccessCode
       ? "已加密保存，留空则保持不变"
       : "输入门禁密码或取钥匙说明",
-    dir: false,
-    eid: c?.id ?? "",
-    ie: Boolean(c),
-    lat: c ? c.latitude : null,
-    lng: c ? c.longitude : null,
-    ok: okS(ow, pts),
-    ow,
-    pk: false,
-    pp: c?.photoPath ?? "",
-    pts,
-    pu: c?.photoUrl ?? "",
-    ry: c ? formatYuan(c.defaultRateFen || 6800) : "68",
-    sc: false,
-    sv: false,
-    tel: c?.phone ?? "",
-    un: c?.unit ?? "",
-    up: false,
-    vet: c?.vet ?? "",
+    accessHint: client?.accessHint ?? "",
+    accessSectionOpen: Boolean(client),
+    avatarLoadFailed: false,
+    canSave: canSaveClient(owner, petDrafts),
+    checklistText: client ? client.defaultChecklist.join("\n") : "",
+    compound: client?.compound ?? "",
+    defaultRateYuanText: client
+      ? formatYuan(client.defaultRateFen || 6800)
+      : "68",
+    hasLocation: client !== null && client.latitude !== null,
+    isDirty: false,
+    isEditMode: Boolean(client),
+    owner,
+    petDrafts,
+    phone: client?.phone ?? "",
+    photoUrl: client?.photoUrl ?? "",
+    saving: false,
+    selectAfterCreate: false,
+    showAccessCode: false,
+    unit: client?.unit ?? "",
+    uploadingPhoto: false,
+    vet: client?.vet ?? "",
   };
 };
-const setPts = (p: EInst, pts: DPet[]) => {
-  dirty(p, true);
-  p.setData({
-    dir: true,
-    ok: okS(p.data.ow, pts),
-    pts,
+
+const updatePetDrafts = (
+  page: ClientEditPageInstance,
+  petDrafts: EditablePetDraft[],
+): void => {
+  setExitGuard(page, true);
+  page.setData({
+    canSave: canSaveClient(page.data.owner, petDrafts),
+    isDirty: true,
+    petDrafts,
   });
 };
-const initForm = (p: EInst) => {
-  const rt = getRt(p);
-  const cid = rt.cid;
-  dirty(p, false);
-  const c = cid ? getClientById(cid) : null;
-  p.setData(
-    !cid || c
-      ? {
-          ...mkEdit(c, cid ? "" : rt.prefillOwner),
-          err: "",
-          loading: false,
-          notFound: false,
-          pk: rt.pick,
-        }
-      : { err: "", ie: true, loading: false, notFound: true, pk: false },
-  );
-};
-const boot = (p: EInst) => {
-  p.setData({ notFound: false });
-  void getRt(p).sh?.runBoot("加载客户资料失败，请重试", () => initForm(p));
+
+const initForm = (page: ClientEditPageInstance): void => {
+  const runtime = clientEditRuntimes.get(page);
+  const clientId = runtime.clientId;
+  setExitGuard(page, false);
+  const client = clientId ? getClientById(clientId) : null;
+
+  if (!clientId || client) {
+    runtime.editingClientId = client?.id ?? "";
+    runtime.photoPath = client?.photoPath ?? "";
+    runtime.latitude = client ? client.latitude : null;
+    runtime.longitude = client ? client.longitude : null;
+    page.setData({
+      ...createClientEditForm(client, clientId ? "" : runtime.prefillOwner),
+      loadError: "",
+      loading: false,
+      notFound: false,
+      selectAfterCreate: runtime.selectAfterCreate,
+    });
+  } else {
+    runtime.editingClientId = "";
+    runtime.photoPath = "";
+    runtime.latitude = null;
+    runtime.longitude = null;
+    page.setData({
+      isEditMode: true,
+      loadError: "",
+      loading: false,
+      notFound: true,
+      selectAfterCreate: false,
+    });
+  }
 };
 
-const eData: EData = { ...createModalPageData(), ...mkEdit(), notFound: false };
+const boot = (page: ClientEditPageInstance): void => {
+  page.setData({ notFound: false });
+  void clientEditRuntimes
+    .peek(page)
+    ?.shell?.runBoot("加载客户资料失败，请重试", () => {
+      initForm(page);
+    });
+};
+
+const initialClientEditData: ClientEditPageData = {
+  ...createModalPageData(),
+  ...createClientEditForm(),
+  notFound: false,
+};
 
 Page({
-  data: eData,
+  data: initialClientEditData,
 
-  onAct(e: { currentTarget: { dataset: Ds } }) {
-    const d = this.data;
-    const [a, p] = (e.currentTarget.dataset.a ?? "").split(":");
-    const i = Number(e.currentTarget.dataset.i);
+  onAddPet() {
     tapFeedback();
+    const petDrafts = this.data.petDrafts;
+    updatePetDrafts(this, [
+      ...petDrafts,
+      {
+        breed: "",
+        key: `p_${String(Date.now())}_${String(petDrafts.length)}`,
+        name: "",
+        species: petDrafts[petDrafts.length - 1]?.species ?? "cat",
+      },
+    ]);
+  },
 
-    if (a === "sh") {
-      navigateToModalPage("/pages/v2/share/index?kind=intake&nested=1", {
-        nested: true,
-      });
-    } else if (a === "ph" && !d.up) {
-      chooseCompressedImages({
-        count: 1,
-        onSelect: ([fp]) => {
-          if (!fp) {
-            return;
-          }
-
-          void (async () => {
-            this.setData({ up: true });
-
-            try {
-              const r = await uploadSchedulePhoto(fp);
-
-              if (rts.has(this)) {
-                dirty(this, true);
-                this.setData({
-                  avErr: false,
-                  dir: true,
-                  pp: r.path,
-                  pu: r.url,
-                  up: false,
-                });
-              }
-            } catch (err) {
-              if (rts.has(this)) {
-                this.setData({ up: false });
-                toast(this, getErrorMessage(err, "头像上传失败，请重试"));
-              }
-            }
-          })();
-        },
-        onUnsupported: () => toast(this, "当前环境暂不支持选择照片"),
-        sourceType: ["album", "camera"],
-      });
-    } else if (a === "rmph") {
-      dirty(this, true);
-      this.setData({ avErr: false, dir: true, pp: "", pu: "" });
-    } else if (a === "loc") {
-      wx.chooseLocation({
-        fail: (err) => {
-          if (!err.errMsg.toLowerCase().includes("cancel")) {
-            toast(this, "选择位置失败，请检查定位权限");
-          }
-        },
-        success: (r) => {
-          dirty(this, true);
-          this.setData({
-            cmp: (r.name || r.address || "").trim() || d.cmp,
-            dir: true,
-            lat: r.latitude,
-            lng: r.longitude,
-          });
-        },
-      });
-    } else if (a === "addp") {
-      setPts(this, [
-        ...d.pts,
-        {
-          b: "",
-          k: `p_${String(Date.now())}_${String(d.pts.length)}`,
-          n: "",
-          s: d.pts[d.pts.length - 1]?.s ?? "cat",
-        },
-      ]);
-    } else if (a === "rmp" && okI(i, d.pts.length) && d.pts.length > 1) {
-      setPts(
-        this,
-        d.pts.filter((_, k) => k !== i),
-      );
-    } else if (a === "sp" && okI(i, d.pts.length)) {
-      const s: PetSpecies = p === "dog" ? "dog" : "cat";
-      setPts(
-        this,
-        d.pts.map((x, k) => (k === i ? { ...x, s } : x)),
-      );
-    } else if (a === "tog") {
-      this.setData({ ao: !d.ao });
-    } else if (a === "vis") {
-      this.setData({ sc: !d.sc });
-    } else if (a === "del" && d.ie && d.eid && !d.sv) {
-      const ow = d.ow.trim() || "该客户";
-      const up = getScheduleSnapshot().visits.filter(
-        (v) => v.clientId === d.eid && v.status !== "done",
-      ).length;
-      this.setData({
-        cm: "delete",
-        cmsg:
-          up > 0
-            ? `删除「${ow}」并移除 ${String(up)} 条待上门记录？已完成历史保留。`
-            : `确定删除客户「${ow}」？未完成安排将一并移除，已完成历史保留。`,
-        ct: "删除客户",
-      });
+  onAvatarError() {
+    if (!this.data.avatarLoadFailed) {
+      this.setData({ avatarLoadFailed: true });
     }
   },
 
-  onAvErr() {
-    if (!this.data.avErr) {
-      this.setData({ avErr: true });
-    }
-  },
+  onChooseLocation() {
+    tapFeedback();
+    chooseLocationPoi({
+      errorMessage: "选择位置失败，请检查定位权限",
+      onError: (message) => {
+        if (clientEditRuntimes.has(this)) {
+          showToast(this, message);
+        }
+      },
+      onSelect: (poi) => {
+        const runtime = clientEditRuntimes.peek(this);
 
-  async onC(e: { type: string }) {
-    const d = this.data;
-    const m = d.cm;
-    this.setData(CLR);
-
-    if (e.type !== "confirm") {
-      return;
-    }
-
-    if (m === "discard") {
-      dirty(this, false);
-      this.setData({ dir: false });
-      navigateBackModal(1);
-    } else if (m === "delete" && d.eid) {
-      const nested = getRt(this).nested;
-      this.setData({ sv: true });
-
-      try {
-        const res = await deleteScheduleClient(d.eid);
-
-        if (rts.has(this)) {
-          dirty(this, false);
-          this.setData({ dir: false, sv: false });
+        if (!runtime) {
+          return;
         }
 
-        applyClientDeleted({
-          deletedClientId: res.deletedClientId || d.eid,
-          owner: d.ow.trim(),
-          removedTripIds: res.removedTripIds,
-          removedVisitIds: res.removedVisitIds,
+        runtime.latitude = poi.latitude;
+        runtime.longitude = poi.longitude;
+        setExitGuard(this, true);
+        this.setData({
+          compound: (poi.name || poi.address).trim() || this.data.compound,
+          hasLocation: true,
+          isDirty: true,
         });
-
-        if (rts.has(this)) {
-          navigateBackModal(nested ? 2 : 1);
-        }
-      } catch (err) {
-        if (rts.has(this)) {
-          this.setData({ sv: false });
-          toast(this, getErrorMessage(err, "删除客户失败，请重试"));
-        }
-      }
-    }
+      },
+    });
   },
 
   onClose() {
-    if (this.data.sv) {
+    if (this.data.saving) {
       return;
     }
 
     tapFeedback();
 
-    if (this.data.dir) {
+    if (this.data.isDirty) {
       this.setData({
-        cm: "discard",
-        cmsg: "放弃未保存的客户资料修改？",
-        ct: "放弃修改",
+        confirmLabel: "放弃修改",
+        confirmMessage: "放弃未保存的客户资料修改？",
+        confirmMode: "discard",
       });
     } else {
       navigateBackModal(1);
     }
   },
 
-  onInp(e: { currentTarget: { dataset: Ds }; detail: { value: string } }) {
-    const d = this.data;
-    const f = e.currentTarget.dataset.f ?? "";
-    const v = e.detail.value;
+  async onConfirmAction(event: { type: string }) {
+    const data = this.data;
+    const mode = data.confirmMode;
+    this.setData(EMPTY_CONFIRM_SHEET);
 
-    if (f === "ow") {
-      dirty(this, true);
-      this.setData({ dir: true, ok: okS(v, d.pts), ow: v });
-    } else if (f === "pn" || f === "pb") {
-      const i = Number(e.currentTarget.dataset.i);
+    if (event.type !== "confirm") {
+      return;
+    }
 
-      if (okI(i, d.pts.length)) {
-        setPts(
-          this,
-          d.pts.map((p, k) =>
-            k === i ? { ...p, ...(f === "pb" ? { b: v } : { n: v }) } : p,
-          ),
-        );
+    if (mode === "discard") {
+      setExitGuard(this, false);
+      this.setData({ isDirty: false });
+      navigateBackModal(1);
+    } else if (mode === "delete") {
+      const runtime = clientEditRuntimes.peek(this);
+      const editingClientId = runtime?.editingClientId ?? "";
+
+      if (!editingClientId) {
+        return;
       }
-    } else {
-      const k = FK[f];
 
-      if (k) {
-        dirty(this, true);
-        this.setData({ dir: true, [k]: v });
+      const nested = runtime?.nested ?? false;
+      this.setData({ saving: true });
+
+      try {
+        const response = await deleteScheduleClient(editingClientId);
+
+        if (clientEditRuntimes.has(this)) {
+          setExitGuard(this, false);
+          this.setData({ isDirty: false, saving: false });
+        }
+
+        applyClientDeleted({
+          deletedClientId: response.deletedClientId || editingClientId,
+          owner: data.owner.trim(),
+          removedTripIds: response.removedTripIds,
+          removedVisitIds: response.removedVisitIds,
+        });
+
+        if (clientEditRuntimes.has(this)) {
+          navigateBackModal(nested ? 2 : 1);
+        }
+      } catch (error) {
+        if (clientEditRuntimes.has(this)) {
+          this.setData({ saving: false });
+          showToast(this, getErrorMessage(error, "删除客户失败，请重试"));
+        }
       }
     }
   },
 
-  onLoad(opts) {
-    const rt = getRt(this);
-    rt.cid = safeDecodeParam(opts.id);
-    rt.nested = opts.nested === "1";
-    rt.pick = !rt.cid && opts.pick === "1";
-    rt.prefillOwner = rt.cid ? "" : safeDecodeParam(opts.owner);
-    rt.sh?.unbind();
-    rt.sh = bindModalShell(this);
+  onFieldInput(event: {
+    currentTarget: { dataset: { field?: string } };
+    detail: { value: string };
+  }) {
+    const field = event.currentTarget.dataset.field ?? "";
 
-    if (!rt.cid || getScheduleSnapshot().loaded) {
+    if (!isClientTextFieldKey(field)) {
+      return;
+    }
+
+    const value = event.detail.value;
+    setExitGuard(this, true);
+
+    if (field === "owner") {
+      this.setData({
+        canSave: canSaveClient(value, this.data.petDrafts),
+        isDirty: true,
+        owner: value,
+      });
+      return;
+    }
+
+    if (field === "compound") {
+      const runtime = clientEditRuntimes.get(this);
+      runtime.latitude = null;
+      runtime.longitude = null;
+      this.setData({
+        compound: value,
+        hasLocation: false,
+        isDirty: true,
+      });
+      return;
+    }
+
+    this.setData({ [field]: value, isDirty: true });
+  },
+
+  onLoad(options) {
+    const runtime = clientEditRuntimes.get(this);
+    runtime.clientId = safeDecodeParam(options.id);
+    runtime.nested = options.nested === "1";
+    runtime.selectAfterCreate = !runtime.clientId && options.pick === "1";
+    runtime.prefillOwner = runtime.clientId
+      ? ""
+      : safeDecodeParam(options.owner);
+    runtime.shell?.unbind();
+    runtime.shell = bindModalShell(this);
+
+    if (!runtime.clientId || getScheduleSnapshot().loaded) {
       initForm(this);
     } else {
-      this.setData({ ie: true, pk: false });
+      this.setData({ isEditMode: true, selectAfterCreate: false });
       boot(this);
     }
   },
 
+  onPetFieldInput(event: {
+    currentTarget: { dataset: { field?: string; index?: number | string } };
+    detail: { value: string };
+  }) {
+    const field = event.currentTarget.dataset.field ?? "";
+    const index = Number(event.currentTarget.dataset.index);
+
+    if (
+      (field !== "name" && field !== "breed") ||
+      !isValidIndex(index, this.data.petDrafts.length)
+    ) {
+      return;
+    }
+
+    const value = event.detail.value;
+    updatePetDrafts(
+      this,
+      this.data.petDrafts.map((pet, currentIndex) =>
+        currentIndex === index ? { ...pet, [field]: value } : pet,
+      ),
+    );
+  },
+
   onReady() {
-    getRt(this).sh?.sync();
+    clientEditRuntimes.peek(this)?.shell?.sync();
+  },
+
+  onRemovePet(event: {
+    currentTarget: { dataset: { index?: number | string } };
+  }) {
+    const index = Number(event.currentTarget.dataset.index);
+    const petDrafts = this.data.petDrafts;
+
+    if (!isValidIndex(index, petDrafts.length) || petDrafts.length <= 1) {
+      return;
+    }
+
+    tapFeedback();
+    updatePetDrafts(
+      this,
+      petDrafts.filter((_, currentIndex) => currentIndex !== index),
+    );
+  },
+
+  onRemovePhoto() {
+    if (this.data.uploadingPhoto || !this.data.photoUrl) {
+      return;
+    }
+
+    tapFeedback();
+    const runtime = clientEditRuntimes.get(this);
+    runtime.photoPath = "";
+    setExitGuard(this, true);
+    this.setData({ avatarLoadFailed: false, isDirty: true, photoUrl: "" });
+  },
+
+  onRequestDelete() {
+    const data = this.data;
+    const editingClientId =
+      clientEditRuntimes.peek(this)?.editingClientId ?? "";
+
+    if (!data.isEditMode || !editingClientId || data.saving) {
+      return;
+    }
+
+    tapFeedback();
+    const owner = data.owner.trim() || "该客户";
+    const upcomingCount = getScheduleSnapshot().visits.filter(
+      (visit) => visit.clientId === editingClientId && visit.status !== "done",
+    ).length;
+    this.setData({
+      confirmLabel: "删除客户",
+      confirmMessage:
+        upcomingCount > 0
+          ? `删除「${owner}」并移除 ${String(upcomingCount)} 条待上门记录？已完成历史保留。`
+          : `确定删除客户「${owner}」？未完成安排将一并移除，已完成历史保留。`,
+      confirmMode: "delete",
+    });
   },
 
   onRetry() {
@@ -400,120 +537,211 @@ Page({
   },
 
   async onSave() {
-    const d = this.data;
+    const data = this.data;
 
-    if (d.sv || d.up || d.loading || d.notFound) {
+    if (data.saving || data.uploadingPhoto || data.loading || data.notFound) {
       return;
     }
 
-    const owner = d.ow.trim();
-    const pets: ClientPetInput[] = d.pts
-      .filter((p) => p.n.trim().length > 0)
-      .map((p) => ({
-        ...(p.b.trim() ? { breed: p.b.trim() } : {}),
-        ...(p.id ? { id: p.id } : {}),
-        name: p.n.trim(),
-        species: p.s,
+    const runtime = clientEditRuntimes.get(this);
+    const owner = data.owner.trim();
+    const pets: ClientPetInput[] = data.petDrafts
+      .filter((pet) => pet.name.trim().length > 0)
+      .map((pet) => ({
+        ...(pet.breed.trim() ? { breed: pet.breed.trim() } : {}),
+        ...(pet.id ? { id: pet.id } : {}),
+        name: pet.name.trim(),
+        species: pet.species,
       }));
-    const cat = (pets[0]?.species ?? "cat") === "cat";
-    const rateFen = yuanToFen(d.ry) || (cat ? 6800 : 8800);
-    const chk = validateClientInput({
-      defaultRateFen: rateFen,
+    const isCat = (pets[0]?.species ?? "cat") === "cat";
+    const defaultRateFen =
+      yuanToFen(data.defaultRateYuanText) || (isCat ? 6800 : 8800);
+    const validation = validateClientInput({
+      defaultRateFen,
       owner,
       pets,
-      phone: d.tel,
+      phone: data.phone,
     });
 
-    if (!chk.valid) {
-      toast(this, chk.error);
+    if (!validation.valid) {
+      showToast(this, validation.error);
       return;
     }
 
-    const lines = d.cl
+    const checklistLines = data.checklistText
       .split(/\r?\n+/)
-      .map((s) => s.trim())
+      .map((line) => line.trim())
       .filter(Boolean);
-    const code = d.ac.trim();
-    const base = {
-      ...(code ? { accessCode: code } : {}),
-      accessHint: d.ah.trim(),
-      compound: d.cmp.trim(),
+    const accessCode = data.accessCode.trim();
+    const basePayload = {
+      ...(accessCode ? { accessCode } : {}),
+      accessHint: data.accessHint.trim(),
+      compound: data.compound.trim(),
       defaultChecklist:
-        lines.length > 0
-          ? lines
-          : d.ie
+        checklistLines.length > 0
+          ? checklistLines
+          : data.isEditMode
             ? []
-            : cat
+            : isCat
               ? ["喂粮换水", "铲猫砂", "拍视频反馈"]
               : ["遛弯30分钟", "换水擦爪", "拍视频反馈"],
-      defaultRateFen: rateFen,
-      latitude: d.lat,
-      longitude: d.lng,
+      defaultRateFen,
+      latitude: runtime.latitude,
+      longitude: runtime.longitude,
       owner,
       pets,
-      phone: d.tel.trim(),
-      photoPath: d.pp || null,
-      unit: d.un.trim(),
-      vet: d.vet.trim(),
+      phone: data.phone.trim(),
+      photoPath: runtime.photoPath || null,
+      unit: data.unit.trim(),
+      vet: data.vet.trim(),
     };
 
-    const { nested, pick } = getRt(this);
+    const { editingClientId, nested, selectAfterCreate } = runtime;
     tapFeedback();
-    this.setData({ sv: true });
+    this.setData({ saving: true });
 
     try {
-      const isEdit = Boolean(d.ie && d.eid);
-      const res = isEdit
-        ? await updateScheduleClient(d.eid, base)
-        : {
-            client: await createScheduleClient({
-              ...base,
-              lastService: cat ? "上门喂猫" : "上门遛狗",
-            }),
-            updatedVisitIds: ids0(),
-          };
+      const isEdit = Boolean(data.isEditMode && editingClientId);
+      let savedClient: SitterClient;
+      let updatedVisitIds: string[] = [];
 
-      if (rts.has(this)) {
-        dirty(this, false);
-        this.setData({ dir: false, sv: false });
-      }
-
-      if (!isEdit && pick) {
-        applyClientCreated(res.client, { selectForBooking: true });
+      if (isEdit) {
+        const updated = await updateScheduleClient(
+          editingClientId,
+          basePayload,
+        );
+        savedClient = updated.client;
+        updatedVisitIds = updated.updatedVisitIds;
       } else {
-        applyClientSaved({
-          client: res.client,
-          isEdit,
-          showProfileToast: isEdit && nested,
-          updatedVisitIds: res.updatedVisitIds,
+        savedClient = await createScheduleClient({
+          ...basePayload,
+          lastService: isCat ? "上门喂猫" : "上门遛狗",
         });
       }
 
-      if (rts.has(this)) {
+      if (clientEditRuntimes.has(this)) {
+        setExitGuard(this, false);
+        this.setData({ isDirty: false, saving: false });
+      }
+
+      if (!isEdit && selectAfterCreate) {
+        applyClientCreated(savedClient, { selectForBooking: true });
+      } else {
+        applyClientSaved({
+          client: savedClient,
+          isEdit,
+          showProfileToast: isEdit && nested,
+          updatedVisitIds,
+        });
+      }
+
+      if (clientEditRuntimes.has(this)) {
         navigateBackModal(1);
       }
-    } catch (err) {
-      if (rts.has(this)) {
-        this.setData({ sv: false });
-        toast(this, getErrorMessage(err, "保存客户资料失败，请重试"));
+    } catch (error) {
+      if (clientEditRuntimes.has(this)) {
+        this.setData({ saving: false });
+        showToast(this, getErrorMessage(error, "保存客户资料失败，请重试"));
       }
     }
+  },
+
+  onSelectSpecies(event: {
+    currentTarget: { dataset: { index?: number | string; species?: string } };
+  }) {
+    const index = Number(event.currentTarget.dataset.index);
+
+    if (!isValidIndex(index, this.data.petDrafts.length)) {
+      return;
+    }
+
+    const species: PetSpecies =
+      event.currentTarget.dataset.species === "dog" ? "dog" : "cat";
+    tapFeedback();
+    updatePetDrafts(
+      this,
+      this.data.petDrafts.map((pet, currentIndex) =>
+        currentIndex === index ? { ...pet, species } : pet,
+      ),
+    );
+  },
+
+  onShareIntake() {
+    tapFeedback();
+    navigateToModalPage("/pages/v2/share/index?kind=intake&nested=1", {
+      nested: true,
+    });
   },
 
   onShow() {
-    getRt(this).sh?.onShow();
+    clientEditRuntimes.peek(this)?.shell?.onShow();
   },
 
   onToastDismiss() {
-    getRt(this).sh?.dismissToast();
+    clientEditRuntimes.peek(this)?.shell?.dismissToast();
+  },
+
+  onToggleAccessCodeVisible() {
+    tapFeedback();
+    this.setData({ showAccessCode: !this.data.showAccessCode });
+  },
+
+  onToggleAccessSection() {
+    tapFeedback();
+    this.setData({ accessSectionOpen: !this.data.accessSectionOpen });
   },
 
   onUnload() {
-    const rt = rts.get(this);
+    const runtime = clientEditRuntimes.peek(this);
 
-    if (rt) {
-      rt.sh?.unbind();
-      rts.delete(this);
+    if (runtime) {
+      runtime.shell?.unbind();
+      clientEditRuntimes.delete(this);
     }
+  },
+
+  onUploadPhoto() {
+    if (this.data.uploadingPhoto) {
+      return;
+    }
+
+    tapFeedback();
+    chooseCompressedImages({
+      count: 1,
+      onSelect: ([filePath]) => {
+        if (!filePath) {
+          return;
+        }
+
+        void (async () => {
+          this.setData({ uploadingPhoto: true });
+
+          try {
+            const uploaded = await uploadSchedulePhoto(filePath);
+            const runtime = clientEditRuntimes.peek(this);
+
+            if (runtime) {
+              runtime.photoPath = uploaded.path;
+              setExitGuard(this, true);
+              this.setData({
+                avatarLoadFailed: false,
+                isDirty: true,
+                photoUrl: uploaded.url,
+                uploadingPhoto: false,
+              });
+            }
+          } catch (error) {
+            if (clientEditRuntimes.has(this)) {
+              this.setData({ uploadingPhoto: false });
+              showToast(this, getErrorMessage(error, "头像上传失败，请重试"));
+            }
+          }
+        })();
+      },
+      onUnsupported: () => {
+        showToast(this, "当前环境暂不支持选择照片");
+      },
+      sourceType: ["album", "camera"],
+    });
   },
 });
