@@ -140,6 +140,7 @@ import type * as sitterSchedule_model_clients from "../sitterSchedule/model/clie
 import type * as sitterSchedule_model_constants from "../sitterSchedule/model/constants.js";
 import type * as sitterSchedule_model_helpers from "../sitterSchedule/model/helpers.js";
 import type * as sitterSchedule_model_index from "../sitterSchedule/model/index.js";
+import type * as sitterSchedule_model_offlineInvoices from "../sitterSchedule/model/offlineInvoices.js";
 import type * as sitterSchedule_model_publicShares from "../sitterSchedule/model/publicShares.js";
 import type * as sitterSchedule_model_services from "../sitterSchedule/model/services.js";
 import type * as sitterSchedule_model_validators from "../sitterSchedule/model/validators.js";
@@ -311,6 +312,7 @@ declare const fullApi: ApiFromModules<{
   "sitterSchedule/model/constants": typeof sitterSchedule_model_constants;
   "sitterSchedule/model/helpers": typeof sitterSchedule_model_helpers;
   "sitterSchedule/model/index": typeof sitterSchedule_model_index;
+  "sitterSchedule/model/offlineInvoices": typeof sitterSchedule_model_offlineInvoices;
   "sitterSchedule/model/publicShares": typeof sitterSchedule_model_publicShares;
   "sitterSchedule/model/services": typeof sitterSchedule_model_services;
   "sitterSchedule/model/validators": typeof sitterSchedule_model_validators;

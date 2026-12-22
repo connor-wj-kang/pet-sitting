@@ -6,6 +6,12 @@ export {
   updateClientTx,
 } from "./clients";
 export {
+  createOfflineInvoiceTx,
+  deleteOfflineInvoiceTx,
+  restoreOfflineInvoiceTx,
+  updateOfflineInvoiceTx,
+} from "./offlineInvoices";
+export {
   createIntakeInviteTx,
   getPublicIntakeQuery,
   getPublicInvoiceQuery,
@@ -25,12 +31,15 @@ export {
   clientRestoreResultValidator,
   clientUpdateResultValidator,
   intakeInviteCreateResultValidator,
+  offlineInvoiceDeleteResultValidator,
+  offlineInvoiceItemInputValidator,
   publicIntakeInfoViewValidator,
   publicIntakeSubmitResultValidator,
   publicInvoiceViewValidator,
   scheduleBootstrapViewValidator,
   serviceRateInputValidator,
   sitterClientViewValidator,
+  sitterOfflineInvoiceViewValidator,
   sitterServiceRateViewValidator,
   tripPaidResultValidator,
   visitDeleteResultValidator,

@@ -37,6 +37,7 @@ import { siteSelectionSnapshotsTable } from "./siteSelection/schema";
 import {
   sitterClientIntakeInvitesTable,
   sitterClientsTable,
+  sitterOfflineInvoicesTable,
   sitterServiceRatesTable,
   sitterTripsTable,
   sitterVisitsTable,
@@ -84,6 +85,7 @@ export default defineSchema({
   siteSelectionSnapshots: siteSelectionSnapshotsTable,
   sitterClientIntakeInvites: sitterClientIntakeInvitesTable,
   sitterClients: sitterClientsTable,
+  sitterOfflineInvoices: sitterOfflineInvoicesTable,
   sitterServiceRates: sitterServiceRatesTable,
   sitterTrips: sitterTripsTable,
   sitterVisits: sitterVisitsTable,
