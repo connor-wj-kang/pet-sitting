@@ -62,7 +62,6 @@ type SchedulePageInstance = {
   onOpenInvoiceShare: (event: {
     currentTarget: { dataset: { id?: string; kind?: string } };
   }) => void;
-  onOpenNewClient: () => void;
   onOpenRates: () => void;
   onOpenReportShare: (event: {
     currentTarget: { dataset: { id?: string } };
@@ -496,6 +495,9 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
     page.onOpenSearch();
     expectCupertino("/pages/v2/search/index?scope=clients");
 
+    page.onDockAdd();
+    expectCupertino("/pages/v2/client-edit/index");
+
     page.onTabChange({ detail: { tab: "billing" } });
     page.onOpenSearch();
     expectCupertino("/pages/v2/search/index?scope=billing");
@@ -504,9 +506,6 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
 
     page.onOpenClient({ currentTarget: { dataset: { id: "c1" } } });
     expectCupertino("/pages/v2/client-profile/index?id=c1");
-
-    page.onOpenNewClient();
-    expectCupertino("/pages/v2/client-edit/index");
 
     page.onDockAdd();
     expectCupertino("/pages/v2/booking/index?date=2030-06-19");
@@ -629,6 +628,8 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
       "utf8",
     );
     expect(scheduleWxml).not.toContain("client-search-bar");
+    expect(scheduleWxml).not.toContain("{{clients.length}}户");
+    expect(scheduleWxml).not.toContain("onOpenNewClient");
     expect(scheduleWxss).not.toContain(".client-search-bar");
 
     setDataCalls.length = 0;

@@ -330,19 +330,6 @@
         <view wx:elif="{{tab === 'clients'}}" class="sched-col">
           <view class="between sched-section-head">
             <text class="sched-title">客户</text>
-            <view class="row gap-8">
-              <text class="sched-meta tabular">{{clients.length}}户</text>
-              <view
-                wx:if="{{clients.length > 0}}"
-                class="quick-pill"
-                hover-class="press-dim"
-                hover-start-time="{{20}}"
-                hover-stay-time="{{70}}"
-                bindtap="onOpenNewClient"
-              >
-                <text class="quick-pill-text">+ 新建</text>
-              </view>
-            </view>
           </view>
 
           <v2-empty
