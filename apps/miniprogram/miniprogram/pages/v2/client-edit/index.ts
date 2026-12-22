@@ -12,6 +12,7 @@ import {
   uploadSchedulePhoto,
 } from "../../../utils/v2/api.js";
 import {
+  applyClientCreated,
   applyClientDeleted,
   applyClientSaved,
   bindModalShell,
@@ -41,6 +42,8 @@ type EInst = { data: EData; setData: (p: Partial<EData>) => void };
 type Rt = {
   cid: string;
   nested: boolean;
+  pick: boolean;
+  prefillOwner: string;
   sh: null | ReturnType<typeof bindModalShell>;
 };
 
@@ -71,7 +74,13 @@ const getRt = (o: object): Rt => {
     return hit;
   }
 
-  const nx: Rt = { cid: "", nested: false, sh: null };
+  const nx: Rt = {
+    cid: "",
+    nested: false,
+    pick: false,
+    prefillOwner: "",
+    sh: null,
+  };
   rts.set(o, nx);
 
   return nx;
@@ -82,7 +91,7 @@ const okS = (o: string, pts: readonly DPet[]) =>
   o.trim().length > 0 && pts.some((p) => p.n.trim().length > 0);
 const dirty = (p: EInst, on: boolean) => getRt(p).sh?.setExitAlert(on, EXIT);
 const toast = (p: EInst, m: string) => getRt(p).sh?.showToast(m);
-const mkEdit = (c: null | SitterClient = null) => {
+const mkEdit = (c: null | SitterClient = null, prefillOwner = "") => {
   const pts: DPet[] =
     c && c.pets.length > 0
       ? c.pets.map((p, i) => ({
@@ -93,6 +102,7 @@ const mkEdit = (c: null | SitterClient = null) => {
           s: p.species,
         }))
       : [{ b: "", k: `n_${String(Date.now())}`, n: "", s: "cat" }];
+  const ow = c?.owner ?? prefillOwner;
 
   return {
     ...CLR,
@@ -110,8 +120,9 @@ const mkEdit = (c: null | SitterClient = null) => {
     ie: Boolean(c),
     lat: c ? c.latitude : null,
     lng: c ? c.longitude : null,
-    ok: c ? okS(c.owner, pts) : false,
-    ow: c?.owner ?? "",
+    ok: okS(ow, pts),
+    ow,
+    pk: false,
     pp: c?.photoPath ?? "",
     pts,
     pu: c?.photoUrl ?? "",
@@ -133,13 +144,20 @@ const setPts = (p: EInst, pts: DPet[]) => {
   });
 };
 const initForm = (p: EInst) => {
-  const cid = getRt(p).cid;
+  const rt = getRt(p);
+  const cid = rt.cid;
   dirty(p, false);
   const c = cid ? getClientById(cid) : null;
   p.setData(
     !cid || c
-      ? { ...mkEdit(c), err: "", loading: false, notFound: false }
-      : { err: "", ie: true, loading: false, notFound: true },
+      ? {
+          ...mkEdit(c, cid ? "" : rt.prefillOwner),
+          err: "",
+          loading: false,
+          notFound: false,
+          pk: rt.pick,
+        }
+      : { err: "", ie: true, loading: false, notFound: true, pk: false },
   );
 };
 const boot = (p: EInst) => {
@@ -359,13 +377,15 @@ Page({
     const rt = getRt(this);
     rt.cid = safeDecodeParam(opts.id);
     rt.nested = opts.nested === "1";
+    rt.pick = !rt.cid && opts.pick === "1";
+    rt.prefillOwner = rt.cid ? "" : safeDecodeParam(opts.owner);
     rt.sh?.unbind();
     rt.sh = bindModalShell(this);
 
     if (!rt.cid || getScheduleSnapshot().loaded) {
       initForm(this);
     } else {
-      this.setData({ ie: true });
+      this.setData({ ie: true, pk: false });
       boot(this);
     }
   },
@@ -437,7 +457,7 @@ Page({
       vet: d.vet.trim(),
     };
 
-    const nested = getRt(this).nested;
+    const { nested, pick } = getRt(this);
     tapFeedback();
     this.setData({ sv: true });
 
@@ -458,12 +478,16 @@ Page({
         this.setData({ dir: false, sv: false });
       }
 
-      applyClientSaved({
-        client: res.client,
-        isEdit,
-        showProfileToast: isEdit && nested,
-        updatedVisitIds: res.updatedVisitIds,
-      });
+      if (!isEdit && pick) {
+        applyClientCreated(res.client, { selectForBooking: true });
+      } else {
+        applyClientSaved({
+          client: res.client,
+          isEdit,
+          showProfileToast: isEdit && nested,
+          updatedVisitIds: res.updatedVisitIds,
+        });
+      }
 
       if (rts.has(this)) {
         navigateBackModal(1);

@@ -46,7 +46,7 @@
         <view class="v2-sec-hd v2-sec-first">
           <text class="v2-sec-t">客户与宠物</text>
           <view
-            wx:if="{{rc.length > 0 || qa || sq}}"
+            wx:if="{{rc.length > 0 || sq}}"
             class="v2-sec-a"
             hover-class="v2-tap-hv"
             hover-start-time="{{20}}"
@@ -55,23 +55,23 @@
             bindtap="onAct"
             aria-role="button"
           >
-            <text>{{qa ? '收起新建' : '+ 快速新建'}}</text>
+            <text>+ 新建客户</text>
           </view>
         </view>
 
-        <view wx:if="{{rc.length === 0 && !qa && !sq}}" class="v2-group">
+        <view wx:if="{{rc.length === 0 && !sq}}" class="v2-group">
           <v2-empty
             spacing="inline"
             icon="paw"
             title="暂无客户"
-            action-label="快速建档"
+            action-label="新建客户"
             secondary-label="转发给客户填"
             bind:action="onEmptyQa"
             bind:secondary="onEmptyShare"
           />
         </view>
 
-        <view wx:elif="{{rc.length > 0 || sq || hc}}" class="v2-group">
+        <view wx:else class="v2-group">
           <view wx:if="{{rc.length > 0}}" class="bk-rscr-wrap">
             <scroll-view
               class="bk-rscr"
@@ -196,7 +196,7 @@
               aria-role="button"
             >
               <text class="bk-dd-add" overflow="ellipsis" max-lines="{{1}}"
-                >+ 快速新建「{{sq}}」</text
+                >+ 新建客户「{{sq}}」</text
               >
             </view>
           </block>
@@ -249,116 +249,6 @@
               </view>
             </view>
           </block>
-        </view>
-
-        <view
-          wx:if="{{qa}}"
-          class="v2-group {{rc.length > 0 || sq || hc ? 'v2-group-gap' : ''}}"
-        >
-          <view class="v2-row">
-            <text class="bk-qa-title">快速建档</text>
-            <view
-              class="v2-link v2-link-sm"
-              hover-class="v2-tap-hv"
-              hover-start-time="{{20}}"
-              hover-stay-time="{{70}}"
-              data-a="qash"
-              bindtap="onAct"
-              aria-role="button"
-            >
-              <text>转发给客户填</text>
-            </view>
-          </view>
-          <view class="v2-sep" />
-          <view class="v2-field">
-            <text class="v2-flb">家长称呼</text>
-            <input
-              class="v2-inp"
-              value="{{qao}}"
-              placeholder="如：王女士"
-              placeholder-style="{{ph}}"
-              data-f="o"
-              bindinput="onInp"
-            />
-          </view>
-          <view class="v2-sep" />
-          <view class="v2-field">
-            <text class="v2-flb">微信 / 手机</text>
-            <input
-              class="v2-inp"
-              value="{{qap}}"
-              placeholder="手机号或微信号"
-              placeholder-style="{{ph}}"
-              data-f="p"
-              bindinput="onInp"
-            />
-          </view>
-          <view class="v2-sep" />
-          <view class="v2-field">
-            <text class="v2-flb">小区 / 门牌</text>
-            <input
-              class="v2-inp"
-              value="{{qaa}}"
-              placeholder="如：绿城桂花城 3栋502"
-              placeholder-style="{{ph}}"
-              data-f="a"
-              bindinput="onInp"
-            />
-          </view>
-          <view class="v2-sep" />
-          <view class="v2-field">
-            <text class="v2-flb">宠物名字</text>
-            <input
-              class="v2-inp"
-              value="{{qapt}}"
-              placeholder="如：汤圆"
-              placeholder-style="{{ph}}"
-              data-f="pt"
-              bindinput="onInp"
-            />
-          </view>
-          <view class="v2-sep" />
-          <view class="v2-row">
-            <text class="v2-rlb">宠物类型</text>
-            <view class="v2-seg bk-seg-sm">
-              <view
-                class="v2-seg-b {{qasp === 'cat' ? 'v2-seg-on' : ''}}"
-                hover-class="{{qasp === 'cat' ? 'none' : 'v2-tap-hv'}}"
-                hover-start-time="{{20}}"
-                hover-stay-time="{{70}}"
-                data-a="qasp:cat"
-                bindtap="onAct"
-                aria-role="button"
-              >
-                <text>猫咪</text>
-              </view>
-              <view
-                class="v2-seg-b {{qasp === 'dog' ? 'v2-seg-on' : ''}}"
-                hover-class="{{qasp === 'dog' ? 'none' : 'v2-tap-hv'}}"
-                hover-start-time="{{20}}"
-                hover-stay-time="{{70}}"
-                data-a="qasp:dog"
-                bindtap="onAct"
-                aria-role="button"
-              >
-                <text>狗狗</text>
-              </view>
-            </view>
-          </view>
-          <view class="v2-sep" />
-          <view class="bk-qa-foot">
-            <view
-              class="v2-cta-inv {{qas ? 'bk-busy' : ''}}"
-              hover-class="{{qas ? 'none' : 'v2-btn-hv'}}"
-              hover-start-time="{{20}}"
-              hover-stay-time="{{70}}"
-              data-a="qasv"
-              bindtap="onAct"
-              aria-role="button"
-            >
-              <text>{{qas ? '保存中...' : '保存并选中客户'}}</text>
-            </view>
-          </view>
         </view>
 
         <view class="v2-sec-hd">

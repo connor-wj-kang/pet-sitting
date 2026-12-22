@@ -23,6 +23,7 @@ type ClientEditPage = BasePage<{
   notFound: boolean;
   ok: boolean;
   ow: string;
+  pk: boolean;
   pts: Array<{ b: string; id?: string; k: string; n: string; s: PetSpecies }>;
   pu: string;
   sc: boolean;
@@ -374,8 +375,9 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
     });
 
     const edit = await harness.loadEditPage();
-    edit.onLoad({ id: "c1", nested: "1" });
+    edit.onLoad({ id: "c1", nested: "1", owner: "忽略", pick: "1" });
     expect(edit.data.ie).toBe(true);
+    expect(edit.data.pk).toBe(false);
     expect(edit.data.ow).toBe("林薇");
     expect(harness.enableAlertBeforeUnload).not.toHaveBeenCalled();
 

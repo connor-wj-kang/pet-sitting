@@ -17,6 +17,7 @@ import {
   bindModalShell,
   buildModalNavigateOption,
   computeModalHeaderLayout,
+  consumePendingBookingClientId,
   consumePendingModalToast,
   consumeScheduleIntents,
   createModalPageData,
@@ -899,11 +900,29 @@ describe("miniprogram utils/v2/modal-route", () => {
       "c2",
       "c1",
     ]);
+    expect(consumePendingBookingClientId()).toBe("");
     expect(consumeScheduleIntents()).toEqual([]);
 
-    applyClientCreated({ ...c2, owner: "周先生（更新）" });
+    applyClientCreated(
+      { ...c2, owner: "周先生（更新）" },
+      { selectForBooking: true },
+    );
     expect(getClientById("c2")?.owner).toBe("周先生（更新）");
     expect(getScheduleSnapshot().clients).toHaveLength(2);
+    expect(consumePendingBookingClientId()).toBe("c2");
+    expect(consumePendingBookingClientId()).toBe("");
+    expect(consumeScheduleIntents()).toEqual([]);
+
+    applyClientCreated(c2, { selectForBooking: true });
+    resetScheduleStore();
+    expect(consumePendingBookingClientId()).toBe("");
+    syncScheduleSnapshot({
+      clients: [c2, c1],
+      loaded: true,
+      services: [mkService("s1", "上门喂猫", 6800)],
+      trips: [],
+      visits: [],
+    });
 
     const v1 = mkVisit("v1", "c1", {
       batchId: "b1",

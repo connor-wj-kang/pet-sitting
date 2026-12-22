@@ -9,10 +9,7 @@ import type {
 } from "../../../utils/v2/types.js";
 
 import { getErrorMessage } from "../../../utils/api.js";
-import {
-  createScheduleClient,
-  createVisitBatch,
-} from "../../../utils/v2/api.js";
+import { createVisitBatch } from "../../../utils/v2/api.js";
 import {
   addDays,
   buildTwoWeekGrid,
@@ -28,8 +25,8 @@ import {
 } from "../../../utils/v2/calendar.js";
 import {
   applyBookingCreated,
-  applyClientCreated,
   bindModalShell,
+  consumePendingBookingClientId,
   createModalPageData,
   getScheduleSnapshot,
   navigateBackModal,
@@ -39,7 +36,6 @@ import {
 } from "../../../utils/v2/modal-route.js";
 import {
   formatYuan,
-  validateClientInput,
   validateVisitBatchInput,
   yuanToFen,
 } from "../../../utils/v2/schedule-helpers.js";
@@ -90,27 +86,11 @@ type WChip = { h: string; id: VisitWindowId; l: string; s: boolean };
 
 const EXIT_MSG = "放弃当前未保存的排单草稿？";
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const QA_KEYS: Record<string, "qaa" | "qao" | "qap" | "qapt"> = {
-  a: "qaa",
-  o: "qao",
-  p: "qap",
-  pt: "qapt",
-};
 const defFr = (): BookingFrequency => "once";
-const defSp = (): PetSpecies => "cat";
 const defWins = (): VisitWindowId[] => ["morning"];
 const isWin = (v: string): v is VisitWindowId =>
   v === "morning" || v === "midday" || v === "afternoon" || v === "evening";
 const list = <T>(): T[] => [];
-const QA_RST = {
-  qa: false,
-  qaa: "",
-  qao: "",
-  qap: "",
-  qapt: "",
-  qas: false,
-  qasp: defSp(),
-};
 const tog = <T>(a: readonly T[], v: T, min = 0): T[] =>
   a.includes(v)
     ? a.length > min
@@ -144,7 +124,6 @@ const mkDraft = (
   svc = "上门喂猫",
   drf = 6800,
 ) => ({
-  ...QA_RST,
   bd,
   cid: c ? c.id : "",
   cs: bd ? startOfWeek(bd) : "",
@@ -167,13 +146,6 @@ const mkDraft = (
   svc,
   wins: defWins(),
 });
-
-const hasQaDraft = (d: Pick<BData, "qaa" | "qao" | "qap" | "qapt">): boolean =>
-  Boolean(d.qao.trim() || d.qap.trim() || d.qaa.trim() || d.qapt.trim());
-
-const isDraftDirty = (
-  d: Pick<BData, "dir" | "qaa" | "qao" | "qap" | "qapt">,
-): boolean => d.dir || hasQaDraft(d);
 
 const dirty = (p: BInst, on: boolean) =>
   getRt(p).sh?.setExitAlert(on, EXIT_MSG);
@@ -357,7 +329,7 @@ const applyPatch = (p: BInst, patch: Partial<BData>, syncAlert = true) => {
   const derived = buildDerived(next, getScheduleSnapshot(), getTodayIso());
 
   if (syncAlert) {
-    dirty(p, isDraftDirty(next));
+    dirty(p, next.dir);
   }
 
   p.setData({ ...patch, ...derived });
@@ -371,16 +343,14 @@ const mark = (p: BInst, patch: Partial<BData>) => {
   applyPatch(p, { ...patch, dir: true });
 };
 
-const pickClient = (p: BInst, c: SitterClient, extra: Partial<BData> = {}) => {
+const pickClient = (p: BInst, c: SitterClient) => {
   const snap = getScheduleSnapshot();
   const svc = pickSvc(c, snap.services);
   const drf = rateFor(c, svc, snap.services);
   mark(p, {
-    ...extra,
     cid: c.id,
     drf,
     pids: c.pets.map((pt) => pt.id),
-    qa: false,
     ...(!p.data.ro ? { ry: formatYuan(drf) } : {}),
     sq: "",
     svc,
@@ -407,66 +377,22 @@ const boot = (p: BInst) => {
   void getRt(p).sh?.runBoot("加载排单数据失败，请重试", () => initDraft(p));
 };
 
-const openIntakeShare = () => {
-  navigateToModalPage("/pages/v2/share/index?kind=intake&nested=1", {
+const openClientAdd = (prefillOwner = "") => {
+  const qs = ["nested=1", "pick=1"];
+
+  if (prefillOwner) {
+    qs.push(`owner=${encodeURIComponent(prefillOwner)}`);
+  }
+
+  navigateToModalPage(`/pages/v2/client-edit/index?${qs.join("&")}`, {
     nested: true,
   });
 };
 
-const saveQa = async (p: BInst) => {
-  const d = p.data;
-
-  if (d.qas) {
-    return;
-  }
-
-  const snap = getScheduleSnapshot();
-  const owner = d.qao.trim();
-  const pn = d.qapt.trim();
-  const sp = d.qasp;
-  const cat = sp === "cat";
-  const svc = cat ? "上门喂猫" : "上门遛狗";
-  const rateFen = rateFor(null, svc, snap.services);
-  const chk = validateClientInput({
-    defaultRateFen: rateFen,
-    owner,
-    pets: [{ name: pn, species: sp }],
-    phone: d.qap,
+const openIntakeShare = () => {
+  navigateToModalPage("/pages/v2/share/index?kind=intake&nested=1", {
+    nested: true,
   });
-
-  if (!chk.valid) {
-    toast(p, chk.error);
-    return;
-  }
-
-  p.setData({ qas: true });
-  const parts = d.qaa.trim().split(/\s+/).filter(Boolean);
-
-  try {
-    const created = await createScheduleClient({
-      compound: parts[0] ?? "",
-      defaultChecklist: cat
-        ? ["喂粮换水", "铲猫砂", "拍视频反馈"]
-        : ["遛弯30分钟", "换水擦爪", "拍视频反馈"],
-      defaultRateFen: rateFen,
-      lastService: svc,
-      owner,
-      pets: [{ name: pn, species: sp }],
-      phone: d.qap.trim(),
-      unit: parts.slice(1).join(" "),
-    });
-    applyClientCreated(created);
-
-    if (rts.has(p)) {
-      pickClient(p, created, QA_RST);
-      toast(p, `已建档并选中 ${created.owner}`);
-    }
-  } catch (err) {
-    if (rts.has(p)) {
-      p.setData({ qas: false });
-      toast(p, getErrorMessage(err, "快速建档失败，请重试"));
-    }
-  }
 };
 
 const bData: BData = {
@@ -509,17 +435,11 @@ Page({
     tapFeedback();
 
     if (a === "qa") {
-      this.setData({ qa: !d.qa });
+      openClientAdd();
     } else if (a === "mo") {
       this.setData({ mo: !d.mo });
-    } else if (a === "qash") {
-      openIntakeShare();
-    } else if (a === "qasp") {
-      this.setData({ qasp: v === "dog" ? "dog" : "cat" });
     } else if (a === "qaf") {
-      applyPatch(this, { qa: true, qao: d.sq.trim(), sq: "" });
-    } else if (a === "qasv") {
-      void saveQa(this);
+      openClientAdd(d.sq.trim());
     } else if (a === "c") {
       const c = findClient(getScheduleSnapshot().clients, v);
 
@@ -574,13 +494,13 @@ Page({
   onClose() {
     const d = this.data;
 
-    if (d.sub || d.qas) {
+    if (d.sub) {
       return;
     }
 
     tapFeedback();
 
-    if (isDraftDirty(d)) {
+    if (d.dir) {
       this.setData({ dis: true });
     } else {
       navigateBackModal(1);
@@ -592,7 +512,7 @@ Page({
 
     if (ok) {
       dirty(this, false);
-      this.setData({ ...QA_RST, dir: false, dis: false });
+      this.setData({ dir: false, dis: false });
       navigateBackModal(1);
     } else {
       this.setData({ dis: false });
@@ -600,7 +520,7 @@ Page({
   },
 
   onEmptyQa() {
-    this.setData({ qa: true });
+    openClientAdd();
   },
 
   onEmptyShare() {
@@ -608,7 +528,6 @@ Page({
   },
 
   onInp(e: { currentTarget: { dataset: Ds }; detail: { value: string } }) {
-    const d = this.data;
     const f = e.currentTarget.dataset.f ?? "";
     const v = e.detail.value;
 
@@ -621,14 +540,6 @@ Page({
     } else if (f === "e" && v) {
       tapFeedback();
       mark(this, { et: v });
-    } else {
-      const key = QA_KEYS[f];
-
-      if (key) {
-        const next = { ...d, [key]: v };
-        dirty(this, isDraftDirty(next));
-        this.setData({ [key]: v });
-      }
     }
   },
 
@@ -638,6 +549,7 @@ Page({
     rt.prefillDate = ISO_DATE_RE.test(rawDate) ? rawDate : "";
     rt.prefillClientId = safeDecodeParam(opts.clientId);
     rt.nested = opts.nested === "1";
+    consumePendingBookingClientId();
     rt.sh?.unbind();
     rt.sh = bindModalShell(this);
     rt.unsub?.();
@@ -668,7 +580,17 @@ Page({
     rt.sh?.onShow();
 
     if (!this.data.loading && !this.data.err && getScheduleSnapshot().loaded) {
-      syncDerived(this);
+      const pickedId = consumePendingBookingClientId();
+      const picked = pickedId
+        ? findClient(getScheduleSnapshot().clients, pickedId)
+        : null;
+
+      if (picked) {
+        pickClient(this, picked);
+        toast(this, `已新建并选中 ${picked.owner}`);
+      } else {
+        syncDerived(this);
+      }
     }
   },
 
@@ -742,6 +664,7 @@ Page({
     const rt = rts.get(this);
 
     if (rt) {
+      consumePendingBookingClientId();
       rt.sh?.unbind();
       rt.unsub?.();
       rts.delete(this);
