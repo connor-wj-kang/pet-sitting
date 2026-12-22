@@ -43,6 +43,7 @@ import {
   normalizeClientPets,
   normalizeCoordinates,
   normalizeDefaultChecklist,
+  sanitizePublicNote,
   validateMaxLength,
 } from "./helpers";
 
@@ -334,7 +335,11 @@ export const getPublicInvoiceQuery = async (
     .withIndex("by_invoice_share_code", (q) => q.eq("invoiceShareCode", code))
     .unique();
 
-  if (trip !== null && trip.deletedAt === null) {
+  if (trip !== null) {
+    if (trip.deletedAt !== null) {
+      throw createAppError("NOT_FOUND", "账单不存在");
+    }
+
     const sitter = await ctx.db.get("users", trip.sitterId);
 
     if (sitter === null || sitter.accountStatus !== "ACTIVE") {
@@ -385,11 +390,55 @@ export const getPublicInvoiceQuery = async (
     .withIndex("by_invoice_share_code", (q) => q.eq("invoiceShareCode", code))
     .unique();
 
-  if (visit === null || visit.deletedAt !== null) {
+  if (visit !== null) {
+    if (visit.deletedAt !== null) {
+      throw createAppError("NOT_FOUND", "账单不存在");
+    }
+
+    const sitter = await ctx.db.get("users", visit.sitterId);
+
+    if (sitter === null || sitter.accountStatus !== "ACTIVE") {
+      throw createAppError("NOT_FOUND", "账单不存在");
+    }
+
+    const sitterAvatar = await resolveMediaUrl(
+      ctx,
+      sitter.avatarStorageId,
+      sitter.avatarUrl,
+    );
+
+    return {
+      items: [
+        {
+          date: visit.date,
+          durationMinutes: visit.durationMinutes,
+          rateFen: visit.rateFen,
+          start: visit.start,
+          status: visit.status,
+        },
+      ],
+      kind: "visit",
+      ownerName: visit.owner,
+      paid: visit.paid,
+      petNames: visit.pet,
+      service: visit.service,
+      shareCode: visit.invoiceShareCode,
+      sitterAvatar,
+      sitterName: sitter.name,
+      totalFen: visit.rateFen,
+    };
+  }
+
+  const offlineInvoice = await ctx.db
+    .query("sitterOfflineInvoices")
+    .withIndex("by_invoice_share_code", (q) => q.eq("invoiceShareCode", code))
+    .unique();
+
+  if (offlineInvoice === null || offlineInvoice.deletedAt !== null) {
     throw createAppError("NOT_FOUND", "账单不存在");
   }
 
-  const sitter = await ctx.db.get("users", visit.sitterId);
+  const sitter = await ctx.db.get("users", offlineInvoice.sitterId);
 
   if (sitter === null || sitter.accountStatus !== "ACTIVE") {
     throw createAppError("NOT_FOUND", "账单不存在");
@@ -402,23 +451,24 @@ export const getPublicInvoiceQuery = async (
   );
 
   return {
-    items: [
-      {
-        date: visit.date,
-        durationMinutes: visit.durationMinutes,
-        rateFen: visit.rateFen,
-        start: visit.start,
-        status: visit.status,
-      },
-    ],
-    kind: "visit",
-    ownerName: visit.owner,
-    paid: visit.paid,
-    petNames: visit.pet,
-    service: visit.service,
-    shareCode: visit.invoiceShareCode,
+    endDate: offlineInvoice.endDate,
+    items: [],
+    kind: "offline",
+    lineItems: offlineInvoice.items.map((item) => ({
+      amountFen: item.quantity * item.unitRateFen,
+      name: item.name,
+      quantity: item.quantity,
+      unitRateFen: item.unitRateFen,
+    })),
+    note: sanitizePublicNote(offlineInvoice.note),
+    ownerName: offlineInvoice.owner,
+    paid: offlineInvoice.paid,
+    petNames: offlineInvoice.pet,
+    service: offlineInvoice.service,
+    serviceDate: offlineInvoice.serviceDate,
+    shareCode: offlineInvoice.invoiceShareCode,
     sitterAvatar,
     sitterName: sitter.name,
-    totalFen: visit.rateFen,
+    totalFen: offlineInvoice.totalFen,
   };
 };

@@ -254,6 +254,9 @@ describe("createConvexReadOnlyClient", () => {
     await expect(
       client.readTableData({ tableName: "sitterClientIntakeInvites" }),
     ).rejects.toThrow(/sensitive PII or credentials/);
+    await expect(
+      client.readTableData({ tableName: "sitterOfflineInvoices" }),
+    ).rejects.toThrow(/sensitive PII or credentials/);
 
     const data = await client.readTableData({
       cursor: "c1",

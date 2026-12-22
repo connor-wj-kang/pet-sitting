@@ -7,6 +7,7 @@ import {
   sitterChecklistItemValidator,
   sitterClientPetValidator,
   sitterIntakeStatusValidator,
+  sitterOfflineInvoiceItemValidator,
   sitterPetSpeciesValidator,
   sitterVisitStatusValidator,
 } from "../schema";
@@ -23,9 +24,18 @@ export type ClientUpdateResult = Infer<typeof clientUpdateResultValidator>;
 export type IntakeInviteCreateResult = Infer<
   typeof intakeInviteCreateResultValidator
 >;
+export type OfflineInvoiceDeleteResult = Infer<
+  typeof offlineInvoiceDeleteResultValidator
+>;
+export type OfflineInvoiceItemInput = Infer<
+  typeof offlineInvoiceItemInputValidator
+>;
 export type PublicIntakeInfoView = Infer<typeof publicIntakeInfoViewValidator>;
 export type PublicIntakeSubmitResult = Infer<
   typeof publicIntakeSubmitResultValidator
+>;
+export type PublicInvoiceLineItem = Infer<
+  typeof publicInvoiceLineItemValidator
 >;
 export type PublicInvoiceView = Infer<typeof publicInvoiceViewValidator>;
 export type ScheduleBootstrapView = Infer<
@@ -36,6 +46,12 @@ export type SitterChecklistItem = Infer<typeof sitterChecklistItemValidator>;
 export type SitterClientPet = Infer<typeof sitterClientPetValidator>;
 export type SitterClientView = Infer<typeof sitterClientViewValidator>;
 export type SitterIntakeStatus = Infer<typeof sitterIntakeStatusValidator>;
+export type SitterOfflineInvoiceItem = Infer<
+  typeof sitterOfflineInvoiceItemValidator
+>;
+export type SitterOfflineInvoiceView = Infer<
+  typeof sitterOfflineInvoiceViewValidator
+>;
 export type SitterPetSpecies = Infer<typeof sitterPetSpeciesValidator>;
 export type SitterScheduleProfileView = Infer<
   typeof sitterScheduleProfileValidator
@@ -69,6 +85,13 @@ export const clientPetInputValidator = v.object({
 
 export const visitSlotInputValidator = v.object({
   start: v.string(),
+});
+
+export const offlineInvoiceItemInputValidator = v.object({
+  id: v.optional(v.string()),
+  name: v.string(),
+  quantity: v.number(),
+  unitRateFen: v.number(),
 });
 
 export const sitterScheduleProfileValidator = v.object({
@@ -159,8 +182,28 @@ export const sitterVisitViewValidator = v.object({
   vet: v.string(),
 });
 
+export const sitterOfflineInvoiceViewValidator = v.object({
+  clientId: v.id("sitterClients"),
+  createdAt: v.number(),
+  endDate: v.nullable(v.string()),
+  id: v.id("sitterOfflineInvoices"),
+  invoiceShareCode: v.string(),
+  items: v.array(sitterOfflineInvoiceItemValidator),
+  note: v.string(),
+  owner: v.string(),
+  paid: v.boolean(),
+  paidAt: v.nullable(v.number()),
+  pet: v.string(),
+  petIds: v.array(v.string()),
+  service: v.string(),
+  serviceDate: v.string(),
+  totalFen: v.number(),
+  updatedAt: v.number(),
+});
+
 export const scheduleBootstrapViewValidator = v.object({
   clients: v.array(sitterClientViewValidator),
+  offlineInvoices: v.array(sitterOfflineInvoiceViewValidator),
   services: v.array(sitterServiceRateViewValidator),
   sitter: sitterScheduleProfileValidator,
   trips: v.array(sitterTripViewValidator),
@@ -215,6 +258,10 @@ export const tripPaidResultValidator = v.object({
   visitIds: v.array(v.id("sitterVisits")),
 });
 
+export const offlineInvoiceDeleteResultValidator = v.object({
+  deletedInvoiceId: v.id("sitterOfflineInvoices"),
+});
+
 export const visitReportResultValidator = v.object({
   reportId: v.id("standaloneVisitReports"),
   shareCode: v.string(),
@@ -246,13 +293,24 @@ export const publicInvoiceItemValidator = v.object({
   status: sitterVisitStatusValidator,
 });
 
+export const publicInvoiceLineItemValidator = v.object({
+  amountFen: v.number(),
+  name: v.string(),
+  quantity: v.number(),
+  unitRateFen: v.number(),
+});
+
 export const publicInvoiceViewValidator = v.object({
+  endDate: v.optional(v.nullable(v.string())),
   items: v.array(publicInvoiceItemValidator),
-  kind: literals("trip", "visit"),
+  kind: literals("offline", "trip", "visit"),
+  lineItems: v.optional(v.array(publicInvoiceLineItemValidator)),
+  note: v.optional(v.string()),
   ownerName: v.string(),
   paid: v.boolean(),
   petNames: v.string(),
   service: v.string(),
+  serviceDate: v.optional(v.string()),
   shareCode: v.string(),
   sitterAvatar: v.string(),
   sitterName: v.string(),

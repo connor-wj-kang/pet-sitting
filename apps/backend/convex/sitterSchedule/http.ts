@@ -122,6 +122,43 @@ const setTripPaidRequestSchema = z
   })
   .strict();
 
+const offlineInvoiceItemInputSchema = z
+  .object({
+    id: z.string().optional(),
+    name: z.string(),
+    quantity: z.number(),
+    unitRateFen: z.number(),
+  })
+  .strict();
+
+const createOfflineInvoiceRequestSchema = z
+  .object({
+    clientId: z.string(),
+    endDate: z.string().nullable().optional(),
+    items: z
+      .array(offlineInvoiceItemInputSchema)
+      .min(1, "请至少添加一项账单明细"),
+    note: z.string().optional(),
+    paid: z.boolean().optional(),
+    petIds: z.array(z.string()).min(1, "请至少选择一只宠物").optional(),
+    serviceDate: z.string(),
+  })
+  .strict();
+
+const updateOfflineInvoiceRequestSchema = z
+  .object({
+    endDate: z.string().nullable().optional(),
+    items: z
+      .array(offlineInvoiceItemInputSchema)
+      .min(1, "请至少添加一项账单明细")
+      .optional(),
+    note: z.string().optional(),
+    paid: z.boolean().optional(),
+    petIds: z.array(z.string()).min(1, "请至少选择一只宠物").optional(),
+    serviceDate: z.string().optional(),
+  })
+  .strict();
+
 const submitPublicIntakeRequestSchema = z
   .object({
     accessCode: z.string().optional(),
@@ -473,6 +510,108 @@ sitterScheduleHttp.post(
     );
 
     return okData(c, result, 200);
+  },
+);
+
+sitterScheduleHttp.post(
+  "/sitter/schedule/offline-invoices",
+  requireUserMiddleware,
+  async (c) => {
+    const user = c.var.currentUser;
+    const body = await parseJsonBody(c, createOfflineInvoiceRequestSchema);
+    const invoice = await c.env.runMutation(
+      internal.sitterSchedule.ops.createOfflineInvoice,
+      {
+        clientId: body.clientId,
+        ...(body.endDate !== undefined ? { endDate: body.endDate } : {}),
+        items: body.items.map((item) => ({
+          ...(item.id !== undefined ? { id: item.id } : {}),
+          name: item.name,
+          quantity: item.quantity,
+          unitRateFen: item.unitRateFen,
+        })),
+        ...(body.note !== undefined ? { note: body.note } : {}),
+        now: Date.now(),
+        ...(body.paid !== undefined ? { paid: body.paid } : {}),
+        ...(body.petIds !== undefined ? { petIds: body.petIds } : {}),
+        serviceDate: body.serviceDate,
+        sitterId: user._id,
+      },
+    );
+
+    return okData(c, invoice, 201);
+  },
+);
+
+sitterScheduleHttp.post(
+  "/sitter/schedule/offline-invoices/:id/update",
+  requireUserMiddleware,
+  async (c) => {
+    const user = c.var.currentUser;
+    const body = await parseJsonBody(c, updateOfflineInvoiceRequestSchema);
+    const invoice = await c.env.runMutation(
+      internal.sitterSchedule.ops.updateOfflineInvoice,
+      {
+        ...(body.endDate !== undefined ? { endDate: body.endDate } : {}),
+        ...(body.items !== undefined
+          ? {
+              items: body.items.map((item) => ({
+                ...(item.id !== undefined ? { id: item.id } : {}),
+                name: item.name,
+                quantity: item.quantity,
+                unitRateFen: item.unitRateFen,
+              })),
+            }
+          : {}),
+        ...(body.note !== undefined ? { note: body.note } : {}),
+        now: Date.now(),
+        ...(body.paid !== undefined ? { paid: body.paid } : {}),
+        ...(body.petIds !== undefined ? { petIds: body.petIds } : {}),
+        rawInvoiceId: c.req.param("id"),
+        ...(body.serviceDate !== undefined
+          ? { serviceDate: body.serviceDate }
+          : {}),
+        sitterId: user._id,
+      },
+    );
+
+    return okData(c, invoice, 200);
+  },
+);
+
+sitterScheduleHttp.post(
+  "/sitter/schedule/offline-invoices/:id/delete",
+  requireUserMiddleware,
+  async (c) => {
+    const user = c.var.currentUser;
+    const result = await c.env.runMutation(
+      internal.sitterSchedule.ops.deleteOfflineInvoice,
+      {
+        now: Date.now(),
+        rawInvoiceId: c.req.param("id"),
+        sitterId: user._id,
+      },
+    );
+
+    return okData(c, result, 200);
+  },
+);
+
+sitterScheduleHttp.post(
+  "/sitter/schedule/offline-invoices/:id/restore",
+  requireUserMiddleware,
+  async (c) => {
+    const user = c.var.currentUser;
+    const invoice = await c.env.runMutation(
+      internal.sitterSchedule.ops.restoreOfflineInvoice,
+      {
+        now: Date.now(),
+        rawInvoiceId: c.req.param("id"),
+        sitterId: user._id,
+      },
+    );
+
+    return okData(c, invoice, 200);
   },
 );
 

@@ -13,6 +13,7 @@ import { getActiveUserOrThrow, getUserOrThrow } from "../../users/model";
 import {
   DEFAULT_SERVICE_RATES,
   MAX_CLIENTS_TAKE,
+  MAX_OFFLINE_INVOICES_TAKE,
   MAX_SERVICE_NAME_CHARS,
   MAX_SERVICES_PER_SITTER,
   MAX_TRIPS_TAKE,
@@ -20,6 +21,7 @@ import {
 } from "./constants";
 import {
   buildClientView,
+  buildOfflineInvoiceView,
   buildServiceRateView,
   buildTripView,
   buildVisitView,
@@ -33,41 +35,57 @@ export const getScheduleBootstrapQuery = async (
   ctx: QueryCtx,
   sitterId: Id<"users">,
 ): Promise<ScheduleBootstrapView> => {
-  const [sitter, piiKeys, serviceDocs, clientDocs, visitDocs, tripDocs] =
-    await Promise.all([
-      getUserOrThrow(ctx, sitterId),
-      getConfiguredPiiKeySet(),
-      ctx.db
-        .query("sitterServiceRates")
-        .withIndex("by_sitter_id_and_sort_order", (q) =>
-          q.eq("sitterId", sitterId),
-        )
-        .take(MAX_SERVICES_PER_SITTER),
-      ctx.db
-        .query("sitterClients")
-        .withIndex("by_sitter_id_and_deleted_at", (q) =>
-          q.eq("sitterId", sitterId).eq("deletedAt", null),
-        )
-        .take(MAX_CLIENTS_TAKE),
-      ctx.db
-        .query("sitterVisits")
-        .withIndex("by_sitter_id_and_deleted_at", (q) =>
-          q.eq("sitterId", sitterId).eq("deletedAt", null),
-        )
-        .take(MAX_VISITS_TAKE),
-      ctx.db
-        .query("sitterTrips")
-        .withIndex("by_sitter_id_and_deleted_at", (q) =>
-          q.eq("sitterId", sitterId).eq("deletedAt", null),
-        )
-        .take(MAX_TRIPS_TAKE),
-    ]);
+  const [
+    sitter,
+    piiKeys,
+    serviceDocs,
+    clientDocs,
+    visitDocs,
+    tripDocs,
+    offlineInvoiceDocs,
+  ] = await Promise.all([
+    getUserOrThrow(ctx, sitterId),
+    getConfiguredPiiKeySet(),
+    ctx.db
+      .query("sitterServiceRates")
+      .withIndex("by_sitter_id_and_sort_order", (q) =>
+        q.eq("sitterId", sitterId),
+      )
+      .take(MAX_SERVICES_PER_SITTER),
+    ctx.db
+      .query("sitterClients")
+      .withIndex("by_sitter_id_and_deleted_at", (q) =>
+        q.eq("sitterId", sitterId).eq("deletedAt", null),
+      )
+      .take(MAX_CLIENTS_TAKE),
+    ctx.db
+      .query("sitterVisits")
+      .withIndex("by_sitter_id_and_deleted_at", (q) =>
+        q.eq("sitterId", sitterId).eq("deletedAt", null),
+      )
+      .take(MAX_VISITS_TAKE),
+    ctx.db
+      .query("sitterTrips")
+      .withIndex("by_sitter_id_and_deleted_at", (q) =>
+        q.eq("sitterId", sitterId).eq("deletedAt", null),
+      )
+      .take(MAX_TRIPS_TAKE),
+    ctx.db
+      .query("sitterOfflineInvoices")
+      .withIndex("by_sitter_id_and_deleted_at", (q) =>
+        q.eq("sitterId", sitterId).eq("deletedAt", null),
+      )
+      .take(MAX_OFFLINE_INVOICES_TAKE),
+  ]);
 
   const sortedClients = [...clientDocs].sort(
     (left, right) => right.updatedAt - left.updatedAt,
   );
   const sortedVisits = [...visitDocs].sort(compareVisitsChronologically);
   const sortedTrips = [...tripDocs].sort(
+    (left, right) => right.createdAt - left.createdAt,
+  );
+  const sortedOfflineInvoices = [...offlineInvoiceDocs].sort(
     (left, right) => right.createdAt - left.createdAt,
   );
 
@@ -103,9 +121,11 @@ export const getScheduleBootstrapQuery = async (
   const trips = sortedTrips.map((trip) =>
     buildTripView(trip, visitIdsByTrip.get(trip._id) ?? []),
   );
+  const offlineInvoices = sortedOfflineInvoices.map(buildOfflineInvoiceView);
 
   return {
     clients,
+    offlineInvoices,
     services,
     sitter: {
       avatar,

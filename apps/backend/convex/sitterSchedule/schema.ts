@@ -24,6 +24,13 @@ export const sitterChecklistItemValidator = v.object({
   text: v.string(),
 });
 
+export const sitterOfflineInvoiceItemValidator = v.object({
+  id: v.string(),
+  name: v.string(),
+  quantity: v.number(),
+  unitRateFen: v.number(),
+});
+
 export const sitterServiceRatesTable = defineTable({
   createdAt: v.number(),
   durationMinutes: v.number(),
@@ -130,3 +137,26 @@ export const sitterClientIntakeInvitesTable = defineTable({
 })
   .index("by_code", ["code"])
   .index("by_sitter_id", ["sitterId"]);
+
+export const sitterOfflineInvoicesTable = defineTable({
+  clientId: v.id("sitterClients"),
+  createdAt: v.number(),
+  deletedAt: v.nullable(v.number()),
+  endDate: v.nullable(v.string()),
+  invoiceShareCode: v.string(),
+  items: v.array(sitterOfflineInvoiceItemValidator),
+  note: v.string(),
+  owner: v.string(),
+  paid: v.boolean(),
+  paidAt: v.nullable(v.number()),
+  pet: v.string(),
+  petIds: v.array(v.string()),
+  service: v.string(),
+  serviceDate: v.string(),
+  sitterId: v.id("users"),
+  totalFen: v.number(),
+  updatedAt: v.number(),
+})
+  .index("by_client_id_and_deleted_at", ["clientId", "deletedAt"])
+  .index("by_invoice_share_code", ["invoiceShareCode"])
+  .index("by_sitter_id_and_deleted_at", ["sitterId", "deletedAt"]);

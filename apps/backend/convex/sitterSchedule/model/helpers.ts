@@ -3,9 +3,12 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { PiiKeySet } from "../../lib/piiCrypto";
 import type {
   ClientPetInput,
+  OfflineInvoiceItemInput,
   SitterChecklistItem,
   SitterClientPet,
   SitterClientView,
+  SitterOfflineInvoiceItem,
+  SitterOfflineInvoiceView,
   SitterPetSpecies,
   SitterServiceRateView,
   SitterTripView,
@@ -16,15 +19,21 @@ import { createAppError } from "../../lib/errors";
 import { isValidCoord } from "../../lib/geo";
 import { STORAGE_REF_PREFIX } from "../../lib/media";
 import { decryptPii } from "../../lib/piiCrypto";
-import { charLength, normalizeTrimmed } from "../../lib/text";
+import { charLength, normalizeTrimmed, truncateChars } from "../../lib/text";
 import { parseShanghaiDateStartMs } from "../../lib/time";
 import { resolveMediaUrl, resolveMediaUrls } from "../../uploads/model";
 import {
   DEFAULT_CAT_CHECKLIST,
   DEFAULT_DOG_CHECKLIST,
+  DOOR_PASSWORD_PATTERN,
   MAX_CHECKLIST_ITEM_CHARS,
   MAX_CHECKLIST_ITEMS,
   MAX_DURATION_MINUTES,
+  MAX_NOTE_CHARS,
+  MAX_OFFLINE_INVOICE_ITEM_NAME_CHARS,
+  MAX_OFFLINE_INVOICE_ITEM_QUANTITY,
+  MAX_OFFLINE_INVOICE_ITEMS,
+  MAX_OFFLINE_INVOICE_TOTAL_FEN,
   MAX_PET_BREED_CHARS,
   MAX_PET_NAME_CHARS,
   MAX_PETS_PER_CLIENT,
@@ -32,6 +41,7 @@ import {
   MAX_VISITS_TAKE,
   MEDS_TAG_PATTERN,
   MIN_DURATION_MINUTES,
+  MIN_OFFLINE_INVOICE_ITEM_QUANTITY,
   MIN_RATE_FEN,
   PII_SCOPE_CLIENT_ACCESS_HINT,
   PII_SCOPE_CLIENT_PHONE,
@@ -43,6 +53,7 @@ import {
   START_TIME_PATTERN,
 } from "./constants";
 
+const INVOICE_ITEM_ID_SUFFIX_LENGTH = 8;
 const PET_ID_SUFFIX_LENGTH = 8;
 
 export const generateRandomCode = (length = SHARE_CODE_LENGTH): string => {
@@ -62,22 +73,33 @@ export const generateUniqueInvoiceShareCode = async (
 ): Promise<string> => {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const candidate = generateRandomCode();
-    const [tripCollision, visitCollision] = await Promise.all([
-      ctx.db
-        .query("sitterTrips")
-        .withIndex("by_invoice_share_code", (q) =>
-          q.eq("invoiceShareCode", candidate),
-        )
-        .unique(),
-      ctx.db
-        .query("sitterVisits")
-        .withIndex("by_invoice_share_code", (q) =>
-          q.eq("invoiceShareCode", candidate),
-        )
-        .unique(),
-    ]);
+    const [tripCollision, visitCollision, offlineInvoiceCollision] =
+      await Promise.all([
+        ctx.db
+          .query("sitterTrips")
+          .withIndex("by_invoice_share_code", (q) =>
+            q.eq("invoiceShareCode", candidate),
+          )
+          .unique(),
+        ctx.db
+          .query("sitterVisits")
+          .withIndex("by_invoice_share_code", (q) =>
+            q.eq("invoiceShareCode", candidate),
+          )
+          .unique(),
+        ctx.db
+          .query("sitterOfflineInvoices")
+          .withIndex("by_invoice_share_code", (q) =>
+            q.eq("invoiceShareCode", candidate),
+          )
+          .unique(),
+      ]);
 
-    if (tripCollision === null && visitCollision === null) {
+    if (
+      tripCollision === null &&
+      visitCollision === null &&
+      offlineInvoiceCollision === null
+    ) {
       return candidate;
     }
   }
@@ -338,6 +360,129 @@ export const normalizeVisitChecklist = (
   return items;
 };
 
+export const sanitizePublicNote = (note: string): string => {
+  const sanitized = note
+    .trim()
+    .replace(DOOR_PASSWORD_PATTERN, "[门禁信息已隐藏]");
+
+  return truncateChars(sanitized, MAX_NOTE_CHARS);
+};
+
+export const summarizeOfflineInvoiceService = (
+  items: readonly SitterOfflineInvoiceItem[],
+): string => {
+  const first = items[0];
+
+  if (first === undefined) {
+    return "";
+  }
+
+  return items.length > 1
+    ? `${first.name} 等${String(items.length)}项`
+    : first.name;
+};
+
+export const normalizeOfflineInvoiceItems = (
+  rawItems: readonly OfflineInvoiceItemInput[],
+): {
+  items: SitterOfflineInvoiceItem[];
+  service: string;
+  totalFen: number;
+} => {
+  if (rawItems.length === 0) {
+    throw createAppError("VALIDATION_ERROR", "请至少添加一项账单明细");
+  }
+
+  if (rawItems.length > MAX_OFFLINE_INVOICE_ITEMS) {
+    throw createAppError(
+      "VALIDATION_ERROR",
+      `单张账单最多添加 ${String(MAX_OFFLINE_INVOICE_ITEMS)} 项明细`,
+    );
+  }
+
+  const seenIds = new Set<string>();
+  const items: SitterOfflineInvoiceItem[] = [];
+  let totalFen = 0;
+
+  for (const rawItem of rawItems) {
+    const name = validateMaxLength(
+      rawItem.name,
+      MAX_OFFLINE_INVOICE_ITEM_NAME_CHARS,
+      "项目名称",
+    );
+
+    if (name.length === 0) {
+      throw createAppError("VALIDATION_ERROR", "项目名称不能为空");
+    }
+
+    if (
+      !Number.isInteger(rawItem.quantity) ||
+      rawItem.quantity < MIN_OFFLINE_INVOICE_ITEM_QUANTITY ||
+      rawItem.quantity > MAX_OFFLINE_INVOICE_ITEM_QUANTITY
+    ) {
+      throw createAppError(
+        "VALIDATION_ERROR",
+        `数量需为 ${String(MIN_OFFLINE_INVOICE_ITEM_QUANTITY)}–${String(MAX_OFFLINE_INVOICE_ITEM_QUANTITY)} 之间的整数`,
+      );
+    }
+
+    const unitRateFen = validateRateFen(rawItem.unitRateFen, "项目单价");
+    const requestedId = normalizeTrimmed(rawItem.id);
+    const id =
+      requestedId.length > 0 && !seenIds.has(requestedId)
+        ? requestedId
+        : `item_${generateRandomCode(INVOICE_ITEM_ID_SUFFIX_LENGTH)}`;
+
+    seenIds.add(id);
+    items.push({
+      id,
+      name,
+      quantity: rawItem.quantity,
+      unitRateFen,
+    });
+    totalFen += rawItem.quantity * unitRateFen;
+  }
+
+  if (totalFen > MAX_OFFLINE_INVOICE_TOTAL_FEN) {
+    throw createAppError(
+      "VALIDATION_ERROR",
+      `账单合计不能超过 ${String(MAX_OFFLINE_INVOICE_TOTAL_FEN / 100)} 元`,
+    );
+  }
+
+  return {
+    items,
+    service: summarizeOfflineInvoiceService(items),
+    totalFen,
+  };
+};
+
+export const normalizeOfflineInvoiceDateRange = (
+  rawServiceDate: string,
+  rawEndDate: null | string | undefined,
+): { endDate: null | string; serviceDate: string } => {
+  const serviceDate = validateDateIso(rawServiceDate);
+
+  if (
+    rawEndDate === null ||
+    rawEndDate === undefined ||
+    rawEndDate.trim().length === 0
+  ) {
+    return { endDate: null, serviceDate };
+  }
+
+  const endDate = validateDateIso(rawEndDate);
+
+  if (endDate < serviceDate) {
+    throw createAppError("VALIDATION_ERROR", "结束日期不能早于服务日期");
+  }
+
+  return {
+    endDate: endDate === serviceDate ? null : endDate,
+    serviceDate,
+  };
+};
+
 export const compareVisitsChronologically = (
   left: Pick<Doc<"sitterVisits">, "createdAt" | "date" | "start">,
   right: Pick<Doc<"sitterVisits">, "createdAt" | "date" | "start">,
@@ -467,6 +612,29 @@ export const buildTripView = (
   };
 };
 
+export const buildOfflineInvoiceView = (
+  doc: Doc<"sitterOfflineInvoices">,
+): SitterOfflineInvoiceView => {
+  return {
+    clientId: doc.clientId,
+    createdAt: doc.createdAt,
+    endDate: doc.endDate,
+    id: doc._id,
+    invoiceShareCode: doc.invoiceShareCode,
+    items: doc.items,
+    note: doc.note,
+    owner: doc.owner,
+    paid: doc.paid,
+    paidAt: doc.paidAt,
+    pet: doc.pet,
+    petIds: doc.petIds,
+    service: doc.service,
+    serviceDate: doc.serviceDate,
+    totalFen: doc.totalFen,
+    updatedAt: doc.updatedAt,
+  };
+};
+
 export const loadOwnedClientOrThrow = async (
   ctx: Pick<QueryCtx, "db">,
   rawClientId: string,
@@ -550,6 +718,38 @@ export const loadOwnedTripOrThrow = async (
   }
 
   return trip;
+};
+
+export const loadOwnedOfflineInvoiceOrThrow = async (
+  ctx: Pick<QueryCtx, "db">,
+  rawInvoiceId: string,
+  sitterId: Id<"users">,
+  options?: { includeDeleted?: boolean },
+): Promise<Doc<"sitterOfflineInvoices">> => {
+  const invoiceId = ctx.db.normalizeId(
+    "sitterOfflineInvoices",
+    rawInvoiceId.trim(),
+  );
+
+  if (invoiceId === null) {
+    throw createAppError("NOT_FOUND", "线下账单不存在");
+  }
+
+  const invoice = await ctx.db.get("sitterOfflineInvoices", invoiceId);
+
+  if (invoice === null) {
+    throw createAppError("NOT_FOUND", "线下账单不存在");
+  }
+
+  if (invoice.sitterId !== sitterId) {
+    throw createAppError("FORBIDDEN", "无权访问他人线下账单");
+  }
+
+  if (options?.includeDeleted !== true && invoice.deletedAt !== null) {
+    throw createAppError("NOT_FOUND", "线下账单不存在");
+  }
+
+  return invoice;
 };
 
 export const recalculateTripTx = async (

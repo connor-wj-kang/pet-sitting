@@ -13,18 +13,23 @@ import {
   createBatchVisitsTx,
   createClientTx,
   createIntakeInviteTx,
+  createOfflineInvoiceTx,
   createVisitReportTx,
   deleteClientTx,
+  deleteOfflineInvoiceTx,
   deleteVisitTx,
   ensureDefaultServicesTx,
   getPublicIntakeQuery,
   getPublicInvoiceQuery,
   getScheduleBootstrapQuery,
   intakeInviteCreateResultValidator,
+  offlineInvoiceDeleteResultValidator,
+  offlineInvoiceItemInputValidator,
   publicIntakeInfoViewValidator,
   publicIntakeSubmitResultValidator,
   publicInvoiceViewValidator,
   restoreClientTx,
+  restoreOfflineInvoiceTx,
   revealClientAccessQuery,
   revealVisitAccessQuery,
   saveServiceRatesTx,
@@ -32,11 +37,13 @@ import {
   serviceRateInputValidator,
   setTripPaidTx,
   sitterClientViewValidator,
+  sitterOfflineInvoiceViewValidator,
   sitterServiceRateViewValidator,
   submitPublicIntakeTx,
   tripPaidResultValidator,
   undoBatchTx,
   updateClientTx,
+  updateOfflineInvoiceTx,
   updateVisitTx,
   visitDeleteResultValidator,
   visitReportResultValidator,
@@ -254,6 +261,66 @@ export const setTripPaid = internalMutation({
     return await setTripPaidTx(ctx, args);
   },
   returns: tripPaidResultValidator,
+});
+
+export const createOfflineInvoice = internalMutation({
+  args: {
+    clientId: v.string(),
+    endDate: v.optional(v.nullable(v.string())),
+    items: v.array(offlineInvoiceItemInputValidator),
+    note: v.optional(v.string()),
+    now: v.number(),
+    paid: v.optional(v.boolean()),
+    petIds: v.optional(v.array(v.string())),
+    serviceDate: v.string(),
+    sitterId: v.id("users"),
+  },
+  handler: async (ctx, args) => {
+    return await createOfflineInvoiceTx(ctx, args);
+  },
+  returns: sitterOfflineInvoiceViewValidator,
+});
+
+export const updateOfflineInvoice = internalMutation({
+  args: {
+    endDate: v.optional(v.nullable(v.string())),
+    items: v.optional(v.array(offlineInvoiceItemInputValidator)),
+    note: v.optional(v.string()),
+    now: v.number(),
+    paid: v.optional(v.boolean()),
+    petIds: v.optional(v.array(v.string())),
+    rawInvoiceId: v.string(),
+    serviceDate: v.optional(v.string()),
+    sitterId: v.id("users"),
+  },
+  handler: async (ctx, args) => {
+    return await updateOfflineInvoiceTx(ctx, args);
+  },
+  returns: sitterOfflineInvoiceViewValidator,
+});
+
+export const deleteOfflineInvoice = internalMutation({
+  args: {
+    now: v.number(),
+    rawInvoiceId: v.string(),
+    sitterId: v.id("users"),
+  },
+  handler: async (ctx, args) => {
+    return await deleteOfflineInvoiceTx(ctx, args);
+  },
+  returns: offlineInvoiceDeleteResultValidator,
+});
+
+export const restoreOfflineInvoice = internalMutation({
+  args: {
+    now: v.number(),
+    rawInvoiceId: v.string(),
+    sitterId: v.id("users"),
+  },
+  handler: async (ctx, args) => {
+    return await restoreOfflineInvoiceTx(ctx, args);
+  },
+  returns: sitterOfflineInvoiceViewValidator,
 });
 
 export const createVisitReport = internalMutation({

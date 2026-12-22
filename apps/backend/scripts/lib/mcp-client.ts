@@ -113,6 +113,7 @@ export const SENSITIVE_PII_TABLE_NAMES = [
   "ownerAddresses",
   "sitterClientIntakeInvites",
   "sitterClients",
+  "sitterOfflineInvoices",
   "sitterVisits",
   "studentVerifications",
   "users",

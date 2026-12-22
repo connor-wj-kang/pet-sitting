@@ -73,6 +73,7 @@ const ALL_TABLES_BY_NAME: { [K in TableNames]: K } = {
   siteSelectionSnapshots: "siteSelectionSnapshots",
   sitterClientIntakeInvites: "sitterClientIntakeInvites",
   sitterClients: "sitterClients",
+  sitterOfflineInvoices: "sitterOfflineInvoices",
   sitterServiceRates: "sitterServiceRates",
   sitterTrips: "sitterTrips",
   sitterVisits: "sitterVisits",

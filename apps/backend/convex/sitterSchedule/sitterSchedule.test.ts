@@ -1641,6 +1641,17 @@ describe("sitterSchedule domain", () => {
     ).data;
     const visitId = batch.visits[0]?.id ?? "";
 
+    const invoiceRes = await http.post("/v1/sitter/schedule/offline-invoices", {
+      body: {
+        clientId: client.id,
+        items: [{ name: "上门喂猫", quantity: 2, unitRateFen: 6800 }],
+        serviceDate: d1,
+      },
+      token: sitterA.token,
+    });
+    expect(invoiceRes.status).toBe(201);
+    const invoiceId = (invoiceRes.json as { data: { id: string } }).data.id;
+
     expect(
       (
         await http.post(`/v1/sitter/schedule/clients/${client.id}/update`, {
@@ -1728,6 +1739,49 @@ describe("sitterSchedule domain", () => {
         await http.post(`/v1/sitter/schedule/visits/${visitId}/report`, {
           token: sitterB.token,
         })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await http.post("/v1/sitter/schedule/offline-invoices", {
+          body: {
+            clientId: client.id,
+            items: [{ name: "代购猫砂", quantity: 1, unitRateFen: 4500 }],
+            serviceDate: d1,
+          },
+          token: sitterB.token,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await http.post(
+          `/v1/sitter/schedule/offline-invoices/${invoiceId}/update`,
+          {
+            body: { paid: true },
+            token: sitterB.token,
+          },
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await http.post(
+          `/v1/sitter/schedule/offline-invoices/${invoiceId}/delete`,
+          {
+            token: sitterB.token,
+          },
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await http.post(
+          `/v1/sitter/schedule/offline-invoices/${invoiceId}/restore`,
+          {
+            token: sitterB.token,
+          },
+        )
       ).status,
     ).toBe(403);
   });
@@ -2238,5 +2292,595 @@ describe("sitterSchedule domain", () => {
         code: "   ",
       }),
     ).rejects.toThrow();
+  });
+
+  test("manages offline invoices lifecycle, validation, soft-deleted client edits, restore, and privacy-scrubbed public share", async () => {
+    const t = createTestConvex();
+    const http = createTestHttpClient(t);
+    const sitter = await createTestUserSession(t, {
+      user: { name: "周宠护师" },
+    });
+
+    const d1 = getShanghaiDateString(Date.now());
+    const d2 = getShanghaiDateString(Date.now() + DAY_MS);
+    const d3 = getShanghaiDateString(Date.now() + 2 * DAY_MS);
+
+    expect(
+      (
+        await http.post("/v1/sitter/schedule/offline-invoices", {
+          body: {
+            clientId: "any",
+            items: [{ name: "上门喂猫", quantity: 1, unitRateFen: 6800 }],
+            serviceDate: d1,
+          },
+        })
+      ).status,
+    ).toBe(401);
+
+    const clientRes = await http.post("/v1/sitter/schedule/clients", {
+      body: {
+        accessCode: "8899#",
+        accessHint: "鞋柜抽屉备用钥匙",
+        compound: "锦绣华城",
+        lastService: "上门喂猫",
+        owner: "陈女士",
+        pets: [
+          { breed: "英短", name: "汤圆", species: "cat" },
+          { breed: "柯基", name: "元宝", species: "dog" },
+        ],
+        phone: "138-1234-5678",
+        unit: "5栋1202",
+        vet: "瑞鹏宠物医院",
+      },
+      token: sitter.token,
+    });
+    expect(clientRes.status).toBe(201);
+    const client = (
+      clientRes.json as {
+        data: { id: string; pets: Array<{ id: string; name: string }> };
+      }
+    ).data;
+    const pet1Id = client.pets[0]?.id ?? "";
+    const pet2Id = client.pets[1]?.id ?? "";
+
+    const singleCreateRes = await http.post(
+      "/v1/sitter/schedule/offline-invoices",
+      {
+        body: {
+          clientId: client.id,
+          endDate: d1,
+          items: [{ name: "上门喂猫", quantity: 3, unitRateFen: 6800 }],
+          note: "微信转账，门锁密码: 889912",
+          serviceDate: d1,
+        },
+        token: sitter.token,
+      },
+    );
+    expect(singleCreateRes.status).toBe(201);
+    const firstInvoice = (
+      singleCreateRes.json as {
+        data: {
+          clientId: string;
+          createdAt: number;
+          endDate: null | string;
+          id: string;
+          invoiceShareCode: string;
+          items: Array<{
+            id: string;
+            name: string;
+            quantity: number;
+            unitRateFen: number;
+          }>;
+          note: string;
+          owner: string;
+          paid: boolean;
+          paidAt: null | number;
+          pet: string;
+          petIds: string[];
+          service: string;
+          serviceDate: string;
+          totalFen: number;
+          updatedAt: number;
+        };
+      }
+    ).data;
+    expect(firstInvoice.clientId).toBe(client.id);
+    expect(firstInvoice.owner).toBe("陈女士");
+    expect(firstInvoice.pet).toBe("汤圆 & 元宝");
+    expect(firstInvoice.petIds).toEqual([pet1Id, pet2Id]);
+    expect(firstInvoice.service).toBe("上门喂猫");
+    expect(firstInvoice.serviceDate).toBe(d1);
+    expect(firstInvoice.endDate).toBeNull();
+    expect(firstInvoice.totalFen).toBe(20400);
+    expect(firstInvoice.paid).toBe(false);
+    expect(firstInvoice.paidAt).toBeNull();
+    expect(firstInvoice.items).toHaveLength(1);
+    expect(firstInvoice.items[0]?.id).toMatch(/^item_/);
+    expect(firstInvoice.invoiceShareCode.length).toBeGreaterThanOrEqual(12);
+
+    vi.setSystemTime(Date.now() + 1000);
+    const multiCreateRes = await http.post(
+      "/v1/sitter/schedule/offline-invoices",
+      {
+        body: {
+          clientId: client.id,
+          endDate: d3,
+          items: [
+            { id: "line_a", name: "节日特护", quantity: 2, unitRateFen: 15800 },
+            { id: "line_a", name: "代购猫砂", quantity: 1, unitRateFen: 4500 },
+          ],
+          note: "已现金结清",
+          paid: true,
+          petIds: [pet1Id, pet1Id],
+          serviceDate: d1,
+        },
+        token: sitter.token,
+      },
+    );
+    expect(multiCreateRes.status).toBe(201);
+    const secondInvoice = (
+      multiCreateRes.json as {
+        data: {
+          createdAt: number;
+          endDate: null | string;
+          id: string;
+          invoiceShareCode: string;
+          items: Array<{ id: string; name: string }>;
+          paid: boolean;
+          paidAt: null | number;
+          pet: string;
+          petIds: string[];
+          service: string;
+          totalFen: number;
+        };
+      }
+    ).data;
+    expect(secondInvoice.pet).toBe("汤圆");
+    expect(secondInvoice.petIds).toEqual([pet1Id]);
+    expect(secondInvoice.service).toBe("节日特护 等2项");
+    expect(secondInvoice.endDate).toBe(d3);
+    expect(secondInvoice.totalFen).toBe(36100);
+    expect(secondInvoice.paid).toBe(true);
+    expect(secondInvoice.paidAt).toBe(secondInvoice.createdAt);
+    expect(secondInvoice.items[0]?.id).toBe("line_a");
+    expect(secondInvoice.items[1]?.id).not.toBe("line_a");
+    expect(secondInvoice.invoiceShareCode).not.toBe(
+      firstInvoice.invoiceShareCode,
+    );
+
+    const bootRes = await http.get("/v1/sitter/schedule/bootstrap", {
+      token: sitter.token,
+    });
+    expect(bootRes.status).toBe(200);
+    const boot = (
+      bootRes.json as {
+        data: {
+          clients: Array<{ id: string; lastService: string }>;
+          offlineInvoices: Array<{ id: string }>;
+          trips: unknown[];
+          visits: unknown[];
+        };
+      }
+    ).data;
+    expect(boot.offlineInvoices.map((inv) => inv.id)).toEqual([
+      secondInvoice.id,
+      firstInvoice.id,
+    ]);
+    expect(boot.visits).toEqual([]);
+    expect(boot.trips).toEqual([]);
+    expect(boot.clients[0]?.lastService).toBe("上门喂猫");
+
+    vi.setSystemTime(Date.now() + 1000);
+    const noopRes = await http.post(
+      `/v1/sitter/schedule/offline-invoices/${firstInvoice.id}/update`,
+      {
+        body: {
+          note: firstInvoice.note,
+          paid: false,
+        },
+        token: sitter.token,
+      },
+    );
+    expect(noopRes.status).toBe(200);
+    expect(
+      (noopRes.json as { data: { updatedAt: number } }).data.updatedAt,
+    ).toBe(firstInvoice.updatedAt);
+
+    vi.setSystemTime(Date.now() + 1000);
+    const markPaidRes = await http.post(
+      `/v1/sitter/schedule/offline-invoices/${firstInvoice.id}/update`,
+      {
+        body: { paid: true },
+        token: sitter.token,
+      },
+    );
+    expect(markPaidRes.status).toBe(200);
+    const paidView = (
+      markPaidRes.json as {
+        data: { paid: boolean; paidAt: null | number; updatedAt: number };
+      }
+    ).data;
+    expect(paidView.paid).toBe(true);
+    expect(paidView.paidAt).toBe(paidView.updatedAt);
+
+    vi.setSystemTime(Date.now() + 1000);
+    const markUnpaidRes = await http.post(
+      `/v1/sitter/schedule/offline-invoices/${firstInvoice.id}/update`,
+      {
+        body: { paid: false },
+        token: sitter.token,
+      },
+    );
+    expect(markUnpaidRes.status).toBe(200);
+    expect(
+      (markUnpaidRes.json as { data: { paid: boolean; paidAt: null | number } })
+        .data,
+    ).toMatchObject({ paid: false, paidAt: null });
+
+    vi.setSystemTime(Date.now() + 1000);
+    const clearEndDateRes = await http.post(
+      `/v1/sitter/schedule/offline-invoices/${secondInvoice.id}/update`,
+      {
+        body: {
+          endDate: null,
+          items: [
+            { id: "line_a", name: "上门遛狗", quantity: 1, unitRateFen: 8800 },
+          ],
+          petIds: [pet2Id],
+        },
+        token: sitter.token,
+      },
+    );
+    expect(clearEndDateRes.status).toBe(200);
+    expect(
+      (
+        clearEndDateRes.json as {
+          data: {
+            endDate: null | string;
+            pet: string;
+            petIds: string[];
+            service: string;
+            totalFen: number;
+          };
+        }
+      ).data,
+    ).toMatchObject({
+      endDate: null,
+      pet: "元宝",
+      petIds: [pet2Id],
+      service: "上门遛狗",
+      totalFen: 8800,
+    });
+
+    const publicRes = await http.get(
+      `/v1/public/invoices/${firstInvoice.invoiceShareCode.toUpperCase()}`,
+    );
+    expect(publicRes.status).toBe(200);
+    expect(publicRes.headers["cache-control"]).toBe("no-store");
+    const publicOffline = (
+      publicRes.json as {
+        data: {
+          endDate: null | string;
+          items: unknown[];
+          kind: string;
+          lineItems: Array<{
+            amountFen: number;
+            name: string;
+            quantity: number;
+            unitRateFen: number;
+          }>;
+          note: string;
+          ownerName: string;
+          paid: boolean;
+          petNames: string;
+          service: string;
+          serviceDate: string;
+          shareCode: string;
+          sitterName: string;
+          totalFen: number;
+        };
+      }
+    ).data;
+    expect(publicOffline.kind).toBe("offline");
+    expect(publicOffline.items).toEqual([]);
+    expect(publicOffline.ownerName).toBe("陈女士");
+    expect(publicOffline.petNames).toBe("汤圆 & 元宝");
+    expect(publicOffline.service).toBe("上门喂猫");
+    expect(publicOffline.serviceDate).toBe(d1);
+    expect(publicOffline.endDate).toBeNull();
+    expect(publicOffline.totalFen).toBe(20400);
+    expect(publicOffline.paid).toBe(false);
+    expect(publicOffline.sitterName).toBe("周宠护师");
+    expect(publicOffline.lineItems).toEqual([
+      {
+        amountFen: 20400,
+        name: "上门喂猫",
+        quantity: 3,
+        unitRateFen: 6800,
+      },
+    ]);
+    expect(publicOffline.note).toContain("[门禁信息已隐藏]");
+    expect(publicOffline.note).not.toContain("889912");
+    expect(JSON.stringify(publicOffline)).not.toContain("138-1234-5678");
+    expect(JSON.stringify(publicOffline)).not.toContain("5栋1202");
+    expect(JSON.stringify(publicOffline)).not.toContain("锦绣华城");
+    expect(JSON.stringify(publicOffline)).not.toContain("8899#");
+    expect(JSON.stringify(publicOffline)).not.toContain("瑞鹏");
+
+    expect(
+      (
+        await http.post(`/v1/sitter/schedule/clients/${client.id}/delete`, {
+          token: sitter.token,
+        })
+      ).status,
+    ).toBe(200);
+
+    expect(
+      (
+        await http.post("/v1/sitter/schedule/offline-invoices", {
+          body: {
+            clientId: client.id,
+            items: [{ name: "上门喂猫", quantity: 1, unitRateFen: 6800 }],
+            serviceDate: d1,
+          },
+          token: sitter.token,
+        })
+      ).status,
+    ).toBe(404);
+
+    vi.setSystemTime(Date.now() + 1000);
+    const editAfterClientDeleteRes = await http.post(
+      `/v1/sitter/schedule/offline-invoices/${firstInvoice.id}/update`,
+      {
+        body: {
+          endDate: d2,
+          items: [
+            { name: "上门喂猫", quantity: 2, unitRateFen: 7000 },
+            { name: "加急费", quantity: 1, unitRateFen: 2000 },
+          ],
+          note: "已确认转账",
+          paid: true,
+          serviceDate: d1,
+        },
+        token: sitter.token,
+      },
+    );
+    expect(editAfterClientDeleteRes.status).toBe(200);
+    expect(
+      (
+        editAfterClientDeleteRes.json as {
+          data: {
+            endDate: null | string;
+            owner: string;
+            paid: boolean;
+            pet: string;
+            petIds: string[];
+            service: string;
+            totalFen: number;
+          };
+        }
+      ).data,
+    ).toMatchObject({
+      endDate: d2,
+      owner: "陈女士",
+      paid: true,
+      pet: "汤圆 & 元宝",
+      petIds: [pet1Id, pet2Id],
+      service: "上门喂猫 等2项",
+      totalFen: 16000,
+    });
+
+    const bootAfterClientDelete = (
+      (
+        await http.get("/v1/sitter/schedule/bootstrap", {
+          token: sitter.token,
+        })
+      ).json as { data: { offlineInvoices: Array<{ id: string }> } }
+    ).data;
+    expect(bootAfterClientDelete.offlineInvoices).toHaveLength(2);
+
+    expect(
+      (
+        await http.post(
+          `/v1/sitter/schedule/offline-invoices/${firstInvoice.id}/restore`,
+          { token: sitter.token },
+        )
+      ).status,
+    ).toBe(409);
+
+    const deleteRes = await http.post(
+      `/v1/sitter/schedule/offline-invoices/${firstInvoice.id}/delete`,
+      { token: sitter.token },
+    );
+    expect(deleteRes.status).toBe(200);
+    expect(deleteRes.json).toEqual({
+      data: { deletedInvoiceId: firstInvoice.id },
+    });
+    expect(
+      (await http.get(`/v1/public/invoices/${firstInvoice.invoiceShareCode}`))
+        .status,
+    ).toBe(404);
+    expect(
+      (
+        await http.post(
+          `/v1/sitter/schedule/offline-invoices/${firstInvoice.id}/update`,
+          { body: { paid: false }, token: sitter.token },
+        )
+      ).status,
+    ).toBe(404);
+
+    const restoreRes = await http.post(
+      `/v1/sitter/schedule/offline-invoices/${firstInvoice.id}/restore`,
+      { token: sitter.token },
+    );
+    expect(restoreRes.status).toBe(200);
+    expect((restoreRes.json as { data: { id: string } }).data.id).toBe(
+      firstInvoice.id,
+    );
+    expect(
+      (await http.get(`/v1/public/invoices/${firstInvoice.invoiceShareCode}`))
+        .status,
+    ).toBe(200);
+
+    expect(
+      (
+        await http.post(`/v1/sitter/schedule/clients/${client.id}/restore`, {
+          token: sitter.token,
+        })
+      ).status,
+    ).toBe(200);
+
+    expect(
+      (
+        await http.post("/v1/sitter/schedule/offline-invoices", {
+          body: {
+            clientId: client.id,
+            items: [],
+            serviceDate: d1,
+          },
+          token: sitter.token,
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await http.post("/v1/sitter/schedule/offline-invoices", {
+          body: {
+            clientId: client.id,
+            items: Array.from({ length: 21 }, (_, idx) => ({
+              name: `项目${String(idx)}`,
+              quantity: 1,
+              unitRateFen: 1000,
+            })),
+            serviceDate: d1,
+          },
+          token: sitter.token,
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await http.post("/v1/sitter/schedule/offline-invoices", {
+          body: {
+            clientId: client.id,
+            items: [{ name: "   ", quantity: 1, unitRateFen: 1000 }],
+            serviceDate: d1,
+          },
+          token: sitter.token,
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await http.post("/v1/sitter/schedule/offline-invoices", {
+          body: {
+            clientId: client.id,
+            items: [{ name: "上门喂猫", quantity: 0, unitRateFen: 1000 }],
+            serviceDate: d1,
+          },
+          token: sitter.token,
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await http.post("/v1/sitter/schedule/offline-invoices", {
+          body: {
+            clientId: client.id,
+            items: [{ name: "上门喂猫", quantity: 100, unitRateFen: 1000 }],
+            serviceDate: d1,
+          },
+          token: sitter.token,
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await http.post("/v1/sitter/schedule/offline-invoices", {
+          body: {
+            clientId: client.id,
+            items: [{ name: "上门喂猫", quantity: 1, unitRateFen: 50 }],
+            serviceDate: d1,
+          },
+          token: sitter.token,
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await http.post("/v1/sitter/schedule/offline-invoices", {
+          body: {
+            clientId: client.id,
+            items: [{ name: "天价项目", quantity: 15, unitRateFen: 2_000_000 }],
+            serviceDate: d1,
+          },
+          token: sitter.token,
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await http.post("/v1/sitter/schedule/offline-invoices", {
+          body: {
+            clientId: client.id,
+            endDate: d1,
+            items: [{ name: "上门喂猫", quantity: 1, unitRateFen: 6800 }],
+            serviceDate: d2,
+          },
+          token: sitter.token,
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await http.post("/v1/sitter/schedule/offline-invoices", {
+          body: {
+            clientId: client.id,
+            items: [{ name: "上门喂猫", quantity: 1, unitRateFen: 6800 }],
+            petIds: ["pet_foreign"],
+            serviceDate: d1,
+          },
+          token: sitter.token,
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await http.post("/v1/sitter/schedule/offline-invoices", {
+          body: {
+            clientId: "not_a_valid_id",
+            items: [{ name: "上门喂猫", quantity: 1, unitRateFen: 6800 }],
+            serviceDate: d1,
+          },
+          token: sitter.token,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await http.post(
+          `/v1/sitter/schedule/offline-invoices/${firstInvoice.id}/update`,
+          {
+            body: { serviceDate: d3 },
+            token: sitter.token,
+          },
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await http.post("/v1/sitter/schedule/offline-invoices/bad_id/delete", {
+          token: sitter.token,
+        })
+      ).status,
+    ).toBe(404);
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch("users", sitter.userId, { accountStatus: "DISABLED" });
+    });
+    expect(
+      (await http.get(`/v1/public/invoices/${firstInvoice.invoiceShareCode}`))
+        .status,
+    ).toBe(404);
   });
 });
