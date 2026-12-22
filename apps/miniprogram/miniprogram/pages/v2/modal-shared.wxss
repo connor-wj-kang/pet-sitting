@@ -339,7 +339,6 @@ button::after {
   min-height: 52px;
   padding: 8px 16px;
   box-sizing: border-box;
-  transition: background-color 0.08s ease-out;
 }
 
 .v2-row-sm {
@@ -868,7 +867,6 @@ button.v2-cta.btn-disabled,
   font-weight: 600;
   color: var(--v2-danger);
   box-sizing: border-box;
-  transition: background-color 0.08s ease-out;
 }
 
 .v2-row-hv {

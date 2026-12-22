@@ -849,4 +849,49 @@ describe("scripts/validate-miniprogram.ts", () => {
     );
     expect(runValidator(validHoverDir)).toContain("Mini program checks OK:");
   });
+
+  it("rejects Skyline color transitions from omitted or transparent bases", () => {
+    const invalidColorTransitions: Array<[string, string]> = [
+      [
+        ".row { transition: background-color 0.08s ease-out; }",
+        "transitions background color from an omitted or transparent base",
+      ],
+      [
+        ".row { background: transparent; transition: background-color 0.08s ease-out; }",
+        "transitions background color from an omitted or transparent base",
+      ],
+      [
+        ".row { transition-property: background-color; }",
+        "transitions background color from an omitted or transparent base",
+      ],
+      [
+        ".row { transition: 0.12s ease; }",
+        "transitions background color from an omitted or transparent base",
+      ],
+      [
+        ".ring { border: 1.5px solid transparent; transition: border-color 0.2s ease-out; }",
+        "transitions border color from an omitted or transparent base",
+      ],
+    ];
+
+    for (const [css, expectedFragment] of invalidColorTransitions) {
+      const dir = makeMinimalFixture();
+      fs.writeFileSync(path.join(dir, "app.wxss"), `${css}\n`);
+      expect(() => runValidator(dir)).toThrow(expectedFragment);
+    }
+
+    const validColorTransitionDir = makeMinimalFixture();
+    fs.writeFileSync(
+      path.join(validColorTransitionDir, "app.wxss"),
+      [
+        ".chip { background: var(--bg-well); border: 1px solid transparent; transition: transform 0.12s var(--ease-out), background-color 0.14s var(--ease-out); }",
+        ".btn { transition: transform 0.08s ease-out, opacity 0.08s ease-out; }",
+        ".field { border: 1px solid #d46939; transition: border-color 0.12s ease-out; }",
+        ".none-tr { transition: none; }",
+      ].join("\n"),
+    );
+    expect(runValidator(validColorTransitionDir)).toContain(
+      "Mini program checks OK:",
+    );
+  });
 });

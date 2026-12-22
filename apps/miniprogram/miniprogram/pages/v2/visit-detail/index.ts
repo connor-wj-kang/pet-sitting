@@ -37,6 +37,7 @@ type Rt = {
   unsub: (() => void) | null;
   vid: string;
 };
+type SvAct = "" | "done" | "sched";
 type VData = ReturnType<typeof createModalPageData> & {
   ac: string;
   ah: string;
@@ -56,6 +57,7 @@ type VData = ReturnType<typeof createModalPageData> & {
   rt: string;
   se: boolean;
   sv: boolean;
+  sva: SvAct;
   trip: null | SitterTrip;
   ts: string;
   up: boolean;
@@ -219,14 +221,15 @@ const patchV = async (
   input: Parameters<typeof updateScheduleVisit>[1],
   toastMessage: string,
   extra?: Partial<VData>,
+  act: SvAct = "",
 ): Promise<void> => {
-  p.setData({ sv: true });
+  p.setData({ sv: true, sva: act });
 
   try {
     const res = await updateScheduleVisit(id, input);
 
     if (rts.has(p)) {
-      p.setData({ ...extra, sv: false });
+      p.setData({ ...extra, sv: false, sva: "" });
     }
 
     applyVisitUpdated({ trip: res.trip, visit: res.visit });
@@ -240,7 +243,7 @@ const patchV = async (
     }
   } catch (err) {
     if (rts.has(p)) {
-      p.setData({ sv: false });
+      p.setData({ sv: false, sva: "" });
       toast(p, getErrorMessage(err, "更新上门记录失败"));
     }
   }
@@ -303,6 +306,7 @@ const vData: VData = {
   rt: "¥0",
   se: false,
   sv: false,
+  sva: "",
   trip: null,
   ts: "",
   up: false,
@@ -395,6 +399,7 @@ Page({
         { date, note: d.en.trim(), start },
         "已更新上门时间与备注",
         { se: false },
+        "sched",
       );
     } else if (a === "chk" && !d.sv && okIdx(i, v.checklist.length)) {
       void patchV(
@@ -567,6 +572,8 @@ Page({
       v.id,
       { status: done ? "done" : "upcoming" },
       `${v.pet}${done ? " 已完成" : " 已重开"}`,
+      undefined,
+      "done",
     );
   },
 

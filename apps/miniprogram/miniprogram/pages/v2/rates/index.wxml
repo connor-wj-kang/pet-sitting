@@ -1,5 +1,5 @@
 <view class="skyline-page v2-mp {{skyline.viewportClass}}">
-  <v2-modal-bar ml="{{ml}}" title="服务与价格" title-align="center" left-close="{{true}}" left-label="取消" right-type="check" right-tone="accent" right-label="保存价目表" right-disabled="{{sv || dr.length === 0 || loading || err !== ''}}" right-loading="{{sv}}" bind:lefttap="onClose" bind:righttap="onSave" />
+  <v2-modal-bar ml="{{ml}}" title="服务与价格" title-align="center" left-close="{{true}}" left-label="取消" right-type="check" right-tone="accent" right-label="保存价目表" right-disabled="{{dr.length === 0 || loading || err !== ''}}" right-loading="{{sv}}" bind:lefttap="onClose" bind:righttap="onSave" />
   <scroll-view class="skyline-scroll" type="list" scroll-y enhanced show-scrollbar="{{false}}" associative-container="pop-gesture">
     <view class="v2-mp-body" style="{{ml.bodyStyle}}">
       <block wx:if="{{loading}}">

@@ -129,7 +129,6 @@
   min-height: 56px;
   padding: 12px 16px;
   box-sizing: border-box;
-  transition: background-color 0.08s ease-out;
 }
 
 .cp-vr-t {

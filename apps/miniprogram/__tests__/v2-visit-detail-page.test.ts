@@ -28,6 +28,7 @@ type VisitDetailPage = BasePage<{
   rt: string;
   se: boolean;
   sv: boolean;
+  sva: "" | "done" | "sched";
   trip: null | SitterTrip;
   ts: string;
   tst: { msg: string; vis: boolean };
@@ -816,5 +817,73 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
     );
     expect(harness.store.consumeScheduleIntents()).toEqual([]);
     expect(harness.navigateBack).not.toHaveBeenCalled();
+  });
+
+  it("scopes sva loading state strictly to onDone and schedule save so checklist toggles do not flash the header button", async () => {
+    const pendingUpdates: WxRequestOptions[] = [];
+    let currentVisit: SitterVisit = structuredClone(sampleVisit);
+    const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
+      if (opts.url.endsWith("/v1/sitter/schedule/visits/v1/update")) {
+        pendingUpdates.push(opts);
+      }
+    });
+
+    const harness = await installPageHarness({ wxRequest });
+    harness.store.syncScheduleSnapshot({
+      loaded: true,
+      loadedAt: Date.now(),
+      trips: [sampleTrip],
+      visits: [sampleVisit],
+    });
+
+    const page = await harness.loadVisitDetailPage();
+    page.onLoad({ id: "v1" });
+
+    page.onAct({ currentTarget: { dataset: { a: "chk", i: 0 } } });
+    await flushMicrotasks();
+    expect(page.data.sv).toBe(true);
+    expect(page.data.sva).toBe("");
+
+    const chkReq = pendingUpdates.shift();
+    currentVisit = {
+      ...currentVisit,
+      ...(chkReq?.data as Partial<SitterVisit>),
+    };
+    chkReq?.success?.({
+      data: { data: { trip: sampleTrip, visit: currentVisit } },
+      statusCode: 200,
+    });
+    await flushMicrotasks();
+    expect(page.data.sv).toBe(false);
+    expect(page.data.sva).toBe("");
+
+    page.onAct({ currentTarget: { dataset: { a: "se" } } });
+    page.onAct({ currentTarget: { dataset: { a: "svs" } } });
+    await flushMicrotasks();
+    expect(page.data.sv).toBe(true);
+    expect(page.data.sva).toBe("sched");
+
+    const schedReq = pendingUpdates.shift();
+    schedReq?.fail?.({ errMsg: "request:fail timeout" });
+    await flushMicrotasks();
+    expect(page.data.sv).toBe(false);
+    expect(page.data.sva).toBe("");
+
+    const donePromise = page.onDone();
+    await flushMicrotasks();
+    expect(page.data.sv).toBe(true);
+    expect(page.data.sva).toBe("done");
+
+    const doneReq = pendingUpdates.shift();
+    currentVisit = { ...currentVisit, status: "done" };
+    doneReq?.success?.({
+      data: { data: { trip: sampleTrip, visit: currentVisit } },
+      statusCode: 200,
+    });
+    await donePromise;
+    expect(page.data.sv).toBe(false);
+    expect(page.data.sva).toBe("");
+
+    page.onUnload();
   });
 });

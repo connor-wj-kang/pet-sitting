@@ -8,7 +8,7 @@
     right-type="check"
     right-tone="accent"
     right-label="保存客户"
-    right-disabled="{{!ok || sv || up || loading || notFound}}"
+    right-disabled="{{!ok || up || loading || notFound}}"
     right-loading="{{sv}}"
     bind:lefttap="onClose"
     bind:righttap="onSave"
