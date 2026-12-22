@@ -399,8 +399,8 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
     expect(harness.navigateTo).toHaveBeenCalledWith({
       routeConfig: {
         barrierColor: "rgba(20,17,15,0.88)",
-        fullscreenDrag: true,
-        popGestureDirection: "vertical",
+        fullscreenDrag: false,
+        popGestureDirection: "multi",
       },
       routeType: "wx://cupertino-modal",
       url: "/pages/v2/client-profile/index?id=c1",
@@ -418,8 +418,8 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
     profile.onEdit();
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
-        fullscreenDrag: true,
-        popGestureDirection: "vertical",
+        fullscreenDrag: false,
+        popGestureDirection: "multi",
       },
       routeType: "wx://cupertino-modal-inside",
       url: "/pages/v2/client-edit/index?id=c1&nested=1",
@@ -542,8 +542,8 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
     expect(harness.navigateTo).toHaveBeenCalledWith({
       routeConfig: {
         barrierColor: "rgba(20,17,15,0.88)",
-        fullscreenDrag: true,
-        popGestureDirection: "vertical",
+        fullscreenDrag: false,
+        popGestureDirection: "multi",
       },
       routeType: "wx://cupertino-modal",
       url: "/pages/v2/client-edit/index",
@@ -564,8 +564,8 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
     edit.onShareIntake();
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
-        fullscreenDrag: true,
-        popGestureDirection: "vertical",
+        fullscreenDrag: false,
+        popGestureDirection: "multi",
       },
       routeType: "wx://cupertino-modal-inside",
       url: "/pages/v2/share/index?kind=intake&nested=1",
@@ -726,8 +726,8 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
     profile.onQuickBook();
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
-        fullscreenDrag: true,
-        popGestureDirection: "vertical",
+        fullscreenDrag: false,
+        popGestureDirection: "multi",
       },
       routeType: "wx://cupertino-modal-inside",
       url: "/pages/v2/booking/index?clientId=c1&nested=1",
@@ -736,8 +736,8 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
     profile.onOpenVisit({ currentTarget: { dataset: { id: "v1" } } });
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
-        fullscreenDrag: true,
-        popGestureDirection: "vertical",
+        fullscreenDrag: false,
+        popGestureDirection: "multi",
       },
       routeType: "wx://cupertino-modal-inside",
       url: "/pages/v2/visit-detail/index?id=v1&nested=1",

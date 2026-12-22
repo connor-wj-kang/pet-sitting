@@ -478,8 +478,8 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
     const expectCupertino = (url: string) => {
       expect(navigateTo).toHaveBeenLastCalledWith({
         routeConfig: {
-          fullscreenDrag: true,
-          popGestureDirection: "vertical",
+          fullscreenDrag: false,
+          popGestureDirection: "multi",
         },
         routeType: "wx://cupertino-modal",
         url,
