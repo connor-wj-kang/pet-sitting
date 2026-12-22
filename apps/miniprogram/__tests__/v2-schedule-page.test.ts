@@ -1,4 +1,7 @@
 import type {
+  BillingFilter,
+  ClientListItem,
+  MonthlyBillingSummary,
   SitterClient,
   SitterServiceRate,
   SitterTrip,
@@ -11,59 +14,86 @@ import type {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 type SchedulePageData = {
-  busyV: string;
+  billingFilter: BillingFilter;
+  billingMonth: string;
+  billingSummary: MonthlyBillingSummary;
+  busyVisitId: string;
+  clientQuery: string;
+  clientRows: ClientListItem[];
   clients: SitterClient[];
-  dows: WeekHeaderColumn[];
-  hd: {
-    back: boolean;
-    dateLbl: string;
-    mon: string;
-    mono: string;
-    title: string;
+  header: {
+    dayTitle: string;
+    monthLabel: string;
+    selectedDateLabel: string;
+    showBackToToday: boolean;
+    sitterMonogram: string;
   };
+  highlightedClientId: string;
   loaded: boolean;
-  mAn: string;
-  sel: string;
+  monthAnimClass: string;
+  selectedDate: string;
   services: SitterServiceRate[];
   tab: "billing" | "clients" | "today";
-  tAn: string;
+  timelineAnimClass: string;
+  toast: { actionText: string; message: string; visible: boolean };
   today: string;
   trips: SitterTrip[];
-  tst: { act: string; msg: string; vis: boolean };
   visits: SitterVisit[];
-  wkIdx: WeekSlotIndex;
-  wkP: WeekCarouselPane[];
-  wkStart: string;
+  weekHeaders: WeekHeaderColumn[];
+  weekPanes: WeekCarouselPane[];
+  weekSlotIndex: WeekSlotIndex;
+  weekStartDate: string;
 };
 
 type SchedulePageInstance = {
   data: SchedulePageData;
-  onAct: (event: {
-    currentTarget: {
-      dataset: {
-        a?: string;
-        count?: number;
-        d?: number;
-        date?: string;
-        id?: string;
-        kind?: string;
-      };
-    };
-  }) => void;
+  onClearClientQuery: () => void;
+  onClientSearch: (event: { detail: { value: string } }) => void;
   onDockAdd: () => void;
+  onJumpToday: () => void;
   onLoad: () => void;
+  onNavigateToVisit: (event: {
+    currentTarget: { dataset: { id?: string } };
+  }) => void;
+  onOpenClient: (event: {
+    currentTarget: { dataset: { id?: string } };
+  }) => void;
+  onOpenIntakeShare: () => void;
+  onOpenInvoiceShare: (event: {
+    currentTarget: { dataset: { id?: string; kind?: string } };
+  }) => void;
+  onOpenNewClient: () => void;
+  onOpenRates: () => void;
+  onOpenReportShare: (event: {
+    currentTarget: { dataset: { id?: string } };
+  }) => void;
+  onOpenSearch: () => void;
+  onOpenVisit: (event: { currentTarget: { dataset: { id?: string } } }) => void;
+  onSelectBillingFilter: (event: {
+    currentTarget: { dataset: { filter?: string } };
+  }) => void;
+  onSelectDay: (event: {
+    currentTarget: { dataset: { count?: number; date?: string } };
+  }) => void;
   onShareAppMessage: () => { path: string; title: string };
+  onShiftBillingMonth: (event: {
+    currentTarget: { dataset: { delta?: number } };
+  }) => void;
+  onShiftWeek: (event: {
+    currentTarget: { dataset: { delta?: number } };
+  }) => void;
   onShow: () => void;
   onTabChange: (event: { detail: { tab?: string } }) => void;
   onToastAction: () => Promise<void>;
+  onToastDismiss: () => void;
   onUnload: () => void;
   onVisitStatus: (event: {
     currentTarget: { dataset: { id?: string; mode?: string } };
   }) => Promise<void>;
-  onWkChg: (event: {
+  onWeekSwiperAnimationFinish: (event: {
     detail: { current: number; currentItemId: string; source: "" | "touch" };
   }) => void;
-  onWkFin: (event: {
+  onWeekSwiperChange: (event: {
     detail: { current: number; currentItemId: string; source: "" | "touch" };
   }) => void;
   setData: (patch: Partial<SchedulePageData>, callback?: () => void) => void;
@@ -150,6 +180,8 @@ const setupSchedulePage = async (options?: {
   vi.resetModules();
 
   const navigateTo = vi.fn();
+  const openLocation = vi.fn();
+  const setClipboardData = vi.fn();
   const vibrateShort = vi.fn();
   const wxRequest = vi.fn<(req: WxRequestOptions) => void>((req) => {
     if (options?.onRequest?.(req)) {
@@ -217,7 +249,9 @@ const setupSchedulePage = async (options?: {
       onMenuButtonBoundingClientRectWeightChange: vi.fn(),
       onThemeChange: vi.fn(),
       onWindowResize: vi.fn(),
+      openLocation,
       request: wxRequest,
+      setClipboardData,
       setNavigationBarColor: vi.fn(),
       vibrateShort,
     },
@@ -233,7 +267,9 @@ const setupSchedulePage = async (options?: {
 
   return {
     navigateTo,
+    openLocation,
     page: registered.page,
+    setClipboardData,
     setDataCalls,
     store,
     vibrateShort,
@@ -258,71 +294,71 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
     await Promise.resolve();
 
     expect(page.data.today).toBe("2030-06-19");
-    expect(page.data.wkStart).toBe("2030-06-17");
-    expect(page.data.wkIdx).toBe(1);
-    expect(page.data.wkP.map((pane) => pane.weekStart)).toEqual([
+    expect(page.data.weekStartDate).toBe("2030-06-17");
+    expect(page.data.weekSlotIndex).toBe(1);
+    expect(page.data.weekPanes.map((pane) => pane.weekStart)).toEqual([
       "2030-06-10",
       "2030-06-17",
       "2030-06-24",
     ]);
-    expect(page.data.dows[2]?.isToday).toBe(true);
+    expect(page.data.weekHeaders[2]?.isToday).toBe(true);
 
     setDataCalls.length = 0;
 
-    page.onWkChg({
+    page.onWeekSwiperChange({
       detail: { current: 2, currentItemId: "", source: "touch" },
     });
 
     expect(vibrateShort).toHaveBeenCalledTimes(1);
-    expect(page.data.wkStart).toBe("2030-06-24");
-    expect(page.data.sel).toBe("2030-06-26");
-    expect(page.data.wkIdx).toBe(1);
-    expect(setDataCalls.at(-1)?.wkIdx).toBeUndefined();
-    expect(page.data.tAn).toBe("s-l1");
-    expect(page.data.dows.every((col) => !col.isToday)).toBe(true);
-    expect(page.data.wkP.map((pane) => pane.weekStart)).toEqual([
+    expect(page.data.weekStartDate).toBe("2030-06-24");
+    expect(page.data.selectedDate).toBe("2030-06-26");
+    expect(page.data.weekSlotIndex).toBe(1);
+    expect(setDataCalls.at(-1)?.weekSlotIndex).toBeUndefined();
+    expect(page.data.timelineAnimClass).toBe("slide-left-b");
+    expect(page.data.weekHeaders.every((col) => !col.isToday)).toBe(true);
+    expect(page.data.weekPanes.map((pane) => pane.weekStart)).toEqual([
       "2030-07-01",
       "2030-06-17",
       "2030-06-24",
     ]);
 
-    page.onWkChg({
+    page.onWeekSwiperChange({
       detail: { current: 0, currentItemId: "", source: "touch" },
     });
-    expect(page.data.wkStart).toBe("2030-07-01");
-    expect(page.data.sel).toBe("2030-07-03");
-    expect(page.data.hd.mon).toBe("2030年7月");
-    expect(page.data.mAn).toBe("s-l0");
-    expect(page.data.tAn).toBe("s-l0");
-    expect(page.data.wkP.map((pane) => pane.weekStart)).toEqual([
+    expect(page.data.weekStartDate).toBe("2030-07-01");
+    expect(page.data.selectedDate).toBe("2030-07-03");
+    expect(page.data.header.monthLabel).toBe("2030年7月");
+    expect(page.data.monthAnimClass).toBe("slide-left-a");
+    expect(page.data.timelineAnimClass).toBe("slide-left-a");
+    expect(page.data.weekPanes.map((pane) => pane.weekStart)).toEqual([
       "2030-07-01",
       "2030-07-08",
       "2030-06-24",
     ]);
 
-    page.onWkFin({
+    page.onWeekSwiperAnimationFinish({
       detail: { current: 2, currentItemId: "", source: "touch" },
     });
-    expect(page.data.wkIdx).toBe(1);
+    expect(page.data.weekSlotIndex).toBe(1);
 
-    page.onWkFin({
+    page.onWeekSwiperAnimationFinish({
       detail: { current: 0, currentItemId: "", source: "touch" },
     });
-    expect(page.data.wkIdx).toBe(0);
+    expect(page.data.weekSlotIndex).toBe(0);
 
-    page.onWkChg({
+    page.onWeekSwiperChange({
       detail: { current: 2, currentItemId: "", source: "touch" },
     });
-    expect(page.data.wkStart).toBe("2030-06-24");
-    expect(page.data.sel).toBe("2030-06-26");
-    expect(page.data.hd.mon).toBe("2030年6月");
-    expect(page.data.mAn).toBe("s-r1");
-    expect(page.data.tAn).toBe("s-r1");
+    expect(page.data.weekStartDate).toBe("2030-06-24");
+    expect(page.data.selectedDate).toBe("2030-06-26");
+    expect(page.data.header.monthLabel).toBe("2030年6月");
+    expect(page.data.monthAnimClass).toBe("slide-right-b");
+    expect(page.data.timelineAnimClass).toBe("slide-right-b");
 
-    page.onWkChg({
+    page.onWeekSwiperChange({
       detail: { current: 1, currentItemId: "", source: "" },
     });
-    expect(page.data.wkStart).toBe("2030-06-24");
+    expect(page.data.weekStartDate).toBe("2030-06-24");
 
     page.onUnload();
   });
@@ -335,53 +371,53 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
     page.onLoad();
     await Promise.resolve();
 
-    page.onWkChg({
+    page.onWeekSwiperChange({
       detail: { current: 2, currentItemId: "", source: "touch" },
     });
-    expect(page.data.wkIdx).toBe(1);
-    expect(page.data.wkStart).toBe("2030-06-24");
+    expect(page.data.weekSlotIndex).toBe(1);
+    expect(page.data.weekStartDate).toBe("2030-06-24");
 
     setDataCalls.length = 0;
-    page.onAct({
-      currentTarget: { dataset: { a: "wk", d: -7 } },
+    page.onShiftWeek({
+      currentTarget: { dataset: { delta: -7 } },
     });
-    expect(setDataCalls.map((call) => call.wkIdx)).toEqual([2, 1]);
-    expect(page.data.wkIdx).toBe(1);
-    expect(page.data.wkStart).toBe("2030-06-17");
+    expect(setDataCalls.map((call) => call.weekSlotIndex)).toEqual([2, 1]);
+    expect(page.data.weekSlotIndex).toBe(1);
+    expect(page.data.weekStartDate).toBe("2030-06-17");
 
-    page.onAct({ currentTarget: { dataset: { a: "wk", d: 7 } } });
-    page.onAct({ currentTarget: { dataset: { a: "wk", d: 7 } } });
-    page.onAct({ currentTarget: { dataset: { a: "wk", d: 7 } } });
-    expect(page.data.wkStart).toBe("2030-07-08");
-    expect(page.data.wkIdx).toBe(1);
+    page.onShiftWeek({ currentTarget: { dataset: { delta: 7 } } });
+    page.onShiftWeek({ currentTarget: { dataset: { delta: 7 } } });
+    page.onShiftWeek({ currentTarget: { dataset: { delta: 7 } } });
+    expect(page.data.weekStartDate).toBe("2030-07-08");
+    expect(page.data.weekSlotIndex).toBe(1);
 
-    page.onAct({ currentTarget: { dataset: { a: "today" } } });
-    expect(page.data.wkStart).toBe("2030-06-17");
-    expect(page.data.sel).toBe("2030-06-19");
-    expect(page.data.wkIdx).toBe(0);
-    expect(page.data.wkP.map((pane) => pane.weekStart)).toEqual([
+    page.onJumpToday();
+    expect(page.data.weekStartDate).toBe("2030-06-17");
+    expect(page.data.selectedDate).toBe("2030-06-19");
+    expect(page.data.weekSlotIndex).toBe(0);
+    expect(page.data.weekPanes.map((pane) => pane.weekStart)).toEqual([
       "2030-06-17",
       "2030-07-08",
       "2030-06-10",
     ]);
 
-    page.onWkFin({
+    page.onWeekSwiperAnimationFinish({
       detail: { current: 0, currentItemId: "", source: "" },
     });
-    expect(page.data.wkP.map((pane) => pane.weekStart)).toEqual([
+    expect(page.data.weekPanes.map((pane) => pane.weekStart)).toEqual([
       "2030-06-17",
       "2030-06-24",
       "2030-06-10",
     ]);
 
-    page.onAct({ currentTarget: { dataset: { a: "wk", d: 7 } } });
-    page.onAct({ currentTarget: { dataset: { a: "wk", d: 7 } } });
-    page.onAct({ currentTarget: { dataset: { a: "today" } } });
-    expect(page.data.wkIdx).toBe(1);
-    expect(page.data.wkP[2]?.weekStart).toBe("2030-07-01");
+    page.onShiftWeek({ currentTarget: { dataset: { delta: 7 } } });
+    page.onShiftWeek({ currentTarget: { dataset: { delta: 7 } } });
+    page.onJumpToday();
+    expect(page.data.weekSlotIndex).toBe(1);
+    expect(page.data.weekPanes[2]?.weekStart).toBe("2030-07-01");
 
     vi.advanceTimersByTime(400);
-    expect(page.data.wkP.map((pane) => pane.weekStart)).toEqual([
+    expect(page.data.weekPanes.map((pane) => pane.weekStart)).toEqual([
       "2030-06-10",
       "2030-06-17",
       "2030-06-24",
@@ -404,7 +440,7 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
       id: "v_no_code",
       invoiceShareCode: "",
     };
-    const { navigateTo, page, store } = await setupSchedulePage({
+    const { navigateTo, openLocation, page, store } = await setupSchedulePage({
       bootstrap: {
         clients: [sampleClient],
         services: [sampleService],
@@ -450,42 +486,59 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
       });
     };
 
-    page.onAct({ currentTarget: { dataset: { a: "rates" } } });
+    page.onOpenRates();
     expectCupertino("/pages/v2/rates/index");
 
-    page.onAct({ currentTarget: { dataset: { a: "search" } } });
+    page.onOpenSearch();
     expectCupertino("/pages/v2/search/index");
+
+    page.onOpenClient({ currentTarget: { dataset: { id: "c1" } } });
+    expectCupertino("/pages/v2/client-profile/index?id=c1");
+
+    page.onOpenNewClient();
+    expectCupertino("/pages/v2/client-edit/index");
 
     page.onDockAdd();
     expectCupertino("/pages/v2/booking/index?date=2030-06-19");
 
-    page.onAct({
-      currentTarget: { dataset: { a: "day", count: 0, date: "2030-06-19" } },
+    page.onSelectDay({
+      currentTarget: { dataset: { count: 0, date: "2030-06-19" } },
     });
     expectCupertino("/pages/v2/booking/index?date=2030-06-19");
 
-    page.onAct({ currentTarget: { dataset: { a: "visit", id: "v1" } } });
+    page.onOpenVisit({ currentTarget: { dataset: { id: "v1" } } });
     expectCupertino("/pages/v2/visit-detail/index?id=v1");
 
-    page.onAct({ currentTarget: { dataset: { a: "intake" } } });
+    page.onNavigateToVisit({ currentTarget: { dataset: { id: "v1" } } });
+    expect(openLocation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: "桂花城 3栋502",
+        latitude: 30.28,
+        longitude: 120.12,
+        name: "桂花城",
+        scale: 16,
+      }),
+    );
+
+    page.onOpenIntakeShare();
     expectCupertino("/pages/v2/share/index?kind=intake");
 
-    page.onAct({ currentTarget: { dataset: { a: "report", id: "v1" } } });
+    page.onOpenReportShare({ currentTarget: { dataset: { id: "v1" } } });
     expectCupertino("/pages/v2/share/index?kind=report&id=v1");
 
-    page.onAct({
-      currentTarget: { dataset: { a: "invoice", id: "v1", kind: "visit" } },
+    page.onOpenInvoiceShare({
+      currentTarget: { dataset: { id: "v1", kind: "visit" } },
     });
     expectCupertino("/pages/v2/share/index?kind=invoice&id=v1&billKind=visit");
 
     const callsBeforeBlocked = navigateTo.mock.calls.length;
-    page.onAct({
+    page.onOpenInvoiceShare({
       currentTarget: {
-        dataset: { a: "invoice", id: "v_no_code", kind: "visit" },
+        dataset: { id: "v_no_code", kind: "visit" },
       },
     });
     expect(navigateTo).toHaveBeenCalledTimes(callsBeforeBlocked);
-    expect(page.data.tst.msg).toBe("该账单暂不可转发");
+    expect(page.data.toast.message).toBe("该账单暂不可转发");
 
     const updatedServices: SitterServiceRate[] = [
       { ...sampleService, rateFen: 8800 },
@@ -493,9 +546,9 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
     store.applyServicesSaved(updatedServices);
     page.onShow();
     expect(page.data.services).toEqual(updatedServices);
-    expect(page.data.tst.msg).toBe("已更新标准价目表");
+    expect(page.data.toast.message).toBe("已更新标准价目表");
 
-    page.onAct({ currentTarget: { dataset: { a: "rates" } } });
+    page.onOpenRates();
     expect(store.getScheduleSnapshot().services).toEqual(updatedServices);
 
     const newVisit: SitterVisit = {
@@ -512,16 +565,77 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
     page.onTabChange({ detail: { tab: "clients" } });
     page.onShow();
     expect(page.data.tab).toBe("today");
-    expect(page.data.sel).toBe("2030-06-25");
-    expect(page.data.tst).toEqual({
-      act: "撤销",
-      msg: "已添加至 6月25日",
-      vis: true,
+    expect(page.data.selectedDate).toBe("2030-06-25");
+    expect(page.data.toast).toEqual({
+      actionText: "撤销",
+      message: "已添加至 6月25日",
+      visible: true,
     });
 
     await page.onToastAction();
     expect(page.data.visits.some((v) => v.id === "v_new_1")).toBe(false);
-    expect(page.data.tst.msg).toBe("已撤销此次排单");
+    expect(page.data.toast.message).toBe("已撤销此次排单");
+
+    page.onUnload();
+  });
+
+  it("updates client search and billing filters with targeted setData patches", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2030-06-19T02:00:00.000Z"));
+
+    const paidVisit: SitterVisit = {
+      ...sampleVisit,
+      id: "v_paid",
+      paid: true,
+    };
+    const { page, setDataCalls } = await setupSchedulePage({
+      bootstrap: {
+        clients: [sampleClient],
+        visits: [sampleVisit, paidVisit],
+      },
+    });
+
+    page.onLoad();
+    for (let i = 0; i < 6; i += 1) {
+      await Promise.resolve();
+    }
+
+    setDataCalls.length = 0;
+    page.onClientSearch({ detail: { value: "年糕" } });
+    expect(page.data.clientQuery).toBe("年糕");
+    expect(page.data.clientRows).toHaveLength(1);
+    expect(Object.keys(setDataCalls.at(-1) ?? {}).sort()).toEqual([
+      "clientQuery",
+      "clientRows",
+    ]);
+
+    page.onClearClientQuery();
+    expect(page.data.clientQuery).toBe("");
+    expect(Object.keys(setDataCalls.at(-1) ?? {}).sort()).toEqual([
+      "clientQuery",
+      "clientRows",
+    ]);
+
+    page.onSelectBillingFilter({
+      currentTarget: { dataset: { filter: "paid" } },
+    });
+    expect(page.data.billingFilter).toBe("paid");
+    expect(page.data.billingSummary.items.map((item) => item.id)).toEqual([
+      "v_paid",
+    ]);
+    expect(Object.keys(setDataCalls.at(-1) ?? {}).sort()).toEqual([
+      "billingFilter",
+      "billingMonth",
+      "billingSummary",
+    ]);
+
+    page.onShiftBillingMonth({ currentTarget: { dataset: { delta: 1 } } });
+    expect(page.data.billingMonth).toBe("2030-07");
+    expect(Object.keys(setDataCalls.at(-1) ?? {}).sort()).toEqual([
+      "billingFilter",
+      "billingMonth",
+      "billingSummary",
+    ]);
 
     page.onUnload();
   });
@@ -563,7 +677,7 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
     });
     await flushMicrotasks();
 
-    expect(page.data.busyV).toBe("v1");
+    expect(page.data.busyVisitId).toBe("v1");
     expect(statusPatchCalls).toBe(1);
 
     await page.onVisitStatus({
@@ -582,7 +696,7 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
     });
     await firstTap;
 
-    expect(page.data.busyV).toBe("");
+    expect(page.data.busyVisitId).toBe("");
     expect(page.data.visits[0]?.status).toBe("live");
 
     page.onUnload();
