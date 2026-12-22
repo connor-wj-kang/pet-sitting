@@ -33,8 +33,11 @@ type InvoicePageData = {
   code: string;
   dateSpanLabel: string;
   invoice: null | PublicInvoice;
+  isOffline: boolean;
+  lineRows: OfflineInvoiceLineRow[];
   loadError: string;
   loading: boolean;
+  noteText: string;
   rows: InvoiceVisitRow[];
   sitterAvatarError: boolean;
   sitterMonogram: string;
@@ -58,6 +61,13 @@ type InvoiceVisitRow = {
   statusLabel: string;
 };
 
+type OfflineInvoiceLineRow = {
+  amountYuanText: string;
+  id: string;
+  metaLabel: string;
+  name: string;
+};
+
 const runtime = createModalPageRuntime<InvoiceRuntime>(() => ({
   requestId: 0,
   unbindSkyline: null,
@@ -72,8 +82,11 @@ Page<InvoicePageData, InvoicePageCustom>({
     code: "",
     dateSpanLabel: "",
     invoice: null,
+    isOffline: false,
+    lineRows: [],
     loadError: "",
     loading: true,
+    noteText: "",
     rows: [],
     sitterAvatarError: false,
     sitterMonogram: "宠",
@@ -104,25 +117,51 @@ Page<InvoicePageData, InvoicePageCustom>({
         return;
       }
 
+      const isOffline = invoice.kind === "offline";
+      const lineRows: OfflineInvoiceLineRow[] = isOffline
+        ? (invoice.lineItems ?? []).map((item, index) => ({
+            amountYuanText: formatYuan(item.amountFen),
+            id: `${item.name}_${String(index)}`,
+            metaLabel: `¥${formatYuan(item.unitRateFen)} × ${String(item.quantity)}`,
+            name: item.name,
+          }))
+        : [];
+      const offlineDates = isOffline
+        ? [
+            ...(invoice.serviceDate ? [invoice.serviceDate] : []),
+            ...(invoice.endDate && invoice.endDate !== invoice.serviceDate
+              ? [invoice.endDate]
+              : []),
+          ]
+        : [];
+
       this.setData({
-        dateSpanLabel: formatDateSpan(invoice.items.map((item) => item.date)),
+        dateSpanLabel: isOffline
+          ? formatDateSpan(offlineDates)
+          : formatDateSpan(invoice.items.map((item) => item.date)),
         invoice,
+        isOffline,
+        lineRows,
         loadError: "",
         loading: false,
-        rows: invoice.items.map((item, index) => ({
-          dateLabel: formatCnDate(item.date),
-          durationLabel: `${String(item.durationMinutes)}分钟`,
-          id: `${item.date}_${item.start}_${String(index)}`,
-          rateYuanText: formatYuan(item.rateFen),
-          startTime: item.start,
-          status: item.status,
-          statusLabel: formatVisitStatusLabel(item.status),
-        })),
+        noteText: isOffline ? (invoice.note ?? "").trim() : "",
+        rows: isOffline
+          ? []
+          : invoice.items.map((item, index) => ({
+              dateLabel: formatCnDate(item.date),
+              durationLabel: `${String(item.durationMinutes)}分钟`,
+              id: `${item.date}_${item.start}_${String(index)}`,
+              rateYuanText: formatYuan(item.rateFen),
+              startTime: item.start,
+              status: item.status,
+              statusLabel: formatVisitStatusLabel(item.status),
+            })),
         sitterAvatarError: false,
         sitterMonogram: getSitterMonogram(invoice.sitterName),
         totalYuanText: formatYuan(invoice.totalFen),
-        visitCountLabel:
-          invoice.items.length > 1
+        visitCountLabel: isOffline
+          ? `共 ${String(lineRows.length)} 项`
+          : invoice.items.length > 1
             ? `共 ${String(invoice.items.length)} 次上门`
             : "单次上门",
       });
@@ -149,17 +188,33 @@ Page<InvoicePageData, InvoicePageCustom>({
     }
 
     tapFeedback();
+    const lines = this.data.isOffline
+      ? [
+          `【线下服务账单】${invoice.ownerName} · ${invoice.petNames}`,
+          `宠托师：${invoice.sitterName || "宠托师"}`,
+          ...(this.data.dateSpanLabel
+            ? [`服务日期：${this.data.dateSpanLabel}`]
+            : []),
+          `服务项目：${invoice.service}（${this.data.visitCountLabel}）`,
+          ...this.data.lineRows.map(
+            (row) => `- ${row.name}（${row.metaLabel}）¥${row.amountYuanText}`,
+          ),
+          ...(this.data.noteText ? [`备注：${this.data.noteText}`] : []),
+          `合计金额：¥${this.data.totalYuanText}（${invoice.paid ? "已收款" : "待收款"}）`,
+        ]
+      : [
+          `【上门服务账单】${invoice.ownerName} · ${invoice.petNames}`,
+          `宠托师：${invoice.sitterName || "宠托师"}`,
+          `服务项目：${invoice.service}（${this.data.visitCountLabel}）`,
+          ...this.data.rows.map(
+            (row) =>
+              `- ${row.dateLabel} ${row.startTime}（${row.durationLabel} · ${row.statusLabel}）¥${row.rateYuanText}`,
+          ),
+          `合计金额：¥${this.data.totalYuanText}（${invoice.paid ? "已收款" : "待收款"}）`,
+        ];
+
     wx.setClipboardData({
-      data: [
-        `【上门服务账单】${invoice.ownerName} · ${invoice.petNames}`,
-        `宠托师：${invoice.sitterName || "宠托师"}`,
-        `服务项目：${invoice.service}（${this.data.visitCountLabel}）`,
-        ...this.data.rows.map(
-          (row) =>
-            `- ${row.dateLabel} ${row.startTime}（${row.durationLabel} · ${row.statusLabel}）¥${row.rateYuanText}`,
-        ),
-        `合计金额：¥${this.data.totalYuanText}（${invoice.paid ? "已收款" : "待收款"}）`,
-      ].join("\n"),
+      data: lines.join("\n"),
       success: () => {
         void wx.showToast({ icon: "success", title: "已复制账单明细" });
       },
@@ -188,7 +243,7 @@ Page<InvoicePageData, InvoicePageCustom>({
     return {
       path: `/pages/v2/invoice/index?code=${encodeURIComponent(invoice?.shareCode || this.data.code)}`,
       title: invoice
-        ? `${invoice.ownerName} · ${invoice.petNames} 的上门服务账单 ¥${this.data.totalYuanText}`
+        ? `${invoice.ownerName} · ${invoice.petNames} 的${invoice.kind === "offline" ? "线下" : "上门"}服务账单 ¥${this.data.totalYuanText}`
         : "上门宠物照护服务账单",
     };
   },

@@ -1,5 +1,6 @@
 import type {
   SitterClient,
+  SitterOfflineInvoice,
   SitterTrip,
   SitterVisit,
 } from "@miniprogram/utils/v2/types.js";
@@ -17,7 +18,9 @@ import {
   formatYuanLabel,
   getSitterMonogram,
   stepYuanText,
+  summarizeOfflineInvoiceService,
   validateClientInput,
+  validateOfflineInvoiceInput,
   validatePhoneInput,
   validateServiceRateInput,
   validateVisitBatchInput,
@@ -689,5 +692,149 @@ describe("miniprogram utils/v2/schedule-helpers", () => {
     expect(tallCapsule.topPadding + tallCapsule.barHeight / 2).toBe(
       48 + 46 / 2,
     );
+  });
+
+  it("merges offline invoices into billing summaries and validates offline invoice inputs", () => {
+    const offlineInvoices: SitterOfflineInvoice[] = [
+      {
+        clientId: "c1",
+        endDate: "2030-06-22",
+        id: "oi_unpaid",
+        invoiceShareCode: "inv_oi_1",
+        items: [
+          { id: "i1", name: "上门喂猫", quantity: 2, unitRateFen: 6800 },
+          { id: "i2", name: "代购猫砂", quantity: 1, unitRateFen: 4500 },
+        ],
+        note: "",
+        owner: "林薇",
+        paid: false,
+        paidAt: null,
+        pet: "年糕",
+        petIds: ["p1"],
+        service: "",
+        serviceDate: "2030-06-20",
+        totalFen: 18100,
+      },
+      {
+        clientId: "c2",
+        endDate: null,
+        id: "oi_paid",
+        invoiceShareCode: "inv_oi_2",
+        items: [
+          { id: "i3", name: "节假日加收", quantity: 1, unitRateFen: 5000 },
+        ],
+        note: "微信已收",
+        owner: "陈明",
+        paid: true,
+        paidAt: 1000,
+        pet: "豆包",
+        petIds: ["p2"],
+        service: "节假日加收",
+        serviceDate: "2030-06-18",
+        totalFen: 5000,
+      },
+    ];
+
+    const summary = buildMonthlyBilling(
+      [],
+      [],
+      "2030-06",
+      "all",
+      offlineInvoices,
+    );
+    expect(summary.allCount).toBe(2);
+    expect(summary.unpaidCount).toBe(1);
+    expect(summary.paidCount).toBe(1);
+    expect(summary.totalFen).toBe(23100);
+    expect(summary.items[0]?.id).toBe("oi_unpaid");
+    expect(summary.items[0]?.kind).toBe("offline");
+    expect(summary.items[0]?.dateSpan).toBe("6月20–22日");
+    expect(summary.items[0]?.service).toBe("上门喂猫 等2项");
+    expect(countUnpaidBillingItems([], [], "2030-06", offlineInvoices)).toBe(1);
+
+    expect(summarizeOfflineInvoiceService([])).toBe("");
+    expect(summarizeOfflineInvoiceService([{ name: "上门喂猫" }])).toBe(
+      "上门喂猫",
+    );
+    expect(
+      summarizeOfflineInvoiceService([
+        { name: "上门喂猫" },
+        { name: "代购猫砂" },
+      ]),
+    ).toBe("上门喂猫 等2项");
+
+    const base = {
+      clientId: "c1",
+      endDate: "2030-06-22",
+      items: [{ name: "上门喂猫", quantity: 2, unitRateFen: 6800 }],
+      note: "备注",
+      petIds: ["p1"],
+      serviceDate: "2030-06-20",
+    };
+    expect(validateOfflineInvoiceInput(base).valid).toBe(true);
+    expect(validateOfflineInvoiceInput({ ...base, clientId: "" }).valid).toBe(
+      false,
+    );
+    expect(validateOfflineInvoiceInput({ ...base, petIds: [] }).valid).toBe(
+      false,
+    );
+    expect(
+      validateOfflineInvoiceInput({ ...base, serviceDate: "bad" }).valid,
+    ).toBe(false);
+    expect(validateOfflineInvoiceInput({ ...base, endDate: "bad" }).valid).toBe(
+      false,
+    );
+    expect(
+      validateOfflineInvoiceInput({ ...base, endDate: "2030-06-19" }).valid,
+    ).toBe(false);
+    expect(validateOfflineInvoiceInput({ ...base, items: [] }).valid).toBe(
+      false,
+    );
+    expect(
+      validateOfflineInvoiceInput({
+        ...base,
+        items: Array.from({ length: 21 }, (_, idx) => ({
+          name: `项${String(idx)}`,
+          quantity: 1,
+          unitRateFen: 1000,
+        })),
+      }).valid,
+    ).toBe(false);
+    expect(
+      validateOfflineInvoiceInput({
+        ...base,
+        items: [{ name: " ", quantity: 1, unitRateFen: 1000 }],
+      }).valid,
+    ).toBe(false);
+    expect(
+      validateOfflineInvoiceInput({
+        ...base,
+        items: [{ name: "a".repeat(33), quantity: 1, unitRateFen: 1000 }],
+      }).valid,
+    ).toBe(false);
+    expect(
+      validateOfflineInvoiceInput({
+        ...base,
+        items: [{ name: "喂猫", quantity: 0, unitRateFen: 1000 }],
+      }).valid,
+    ).toBe(false);
+    expect(
+      validateOfflineInvoiceInput({
+        ...base,
+        items: [{ name: "喂猫", quantity: 1, unitRateFen: 50 }],
+      }).valid,
+    ).toBe(false);
+    expect(
+      validateOfflineInvoiceInput({
+        ...base,
+        items: [{ name: "高额项", quantity: 20, unitRateFen: 1_500_000 }],
+      }).valid,
+    ).toBe(false);
+    expect(
+      validateOfflineInvoiceInput({
+        ...base,
+        note: "a".repeat(501),
+      }).valid,
+    ).toBe(false);
   });
 });

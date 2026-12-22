@@ -4,6 +4,7 @@ import type { AppTheme, ViewportMetrics } from "../wx-compat.js";
 import type {
   BillingItem,
   SitterClient,
+  SitterOfflineInvoice,
   SitterServiceRate,
   SitterSummary,
   SitterTrip,
@@ -99,12 +100,22 @@ export type V2ScheduleIntent =
       owner: string;
       type: "client-deleted";
     }
+  | {
+      deletedInvoiceId: string;
+      owner: string;
+      type: "offline-invoice-deleted";
+    }
+  | {
+      invoice: SitterOfflineInvoice;
+      type: "offline-invoice-created";
+    }
   | { message: string; type: "toast" };
 
 export type V2ScheduleSnapshot = {
   clients: SitterClient[];
   loaded: boolean;
   loadedAt: number;
+  offlineInvoices: SitterOfflineInvoice[];
   services: SitterServiceRate[];
   sitter: null | SitterSummary;
   trips: SitterTrip[];
@@ -125,6 +136,7 @@ const createEmptySnapshot = (): V2ScheduleSnapshot => ({
   clients: [],
   loaded: false,
   loadedAt: 0,
+  offlineInvoices: [],
   services: [],
   sitter: null,
   trips: [],
@@ -415,18 +427,28 @@ export const getTripForVisit = (
   visit: null | SitterVisit,
 ): null | SitterTrip => (visit?.tripId ? getTripById(visit.tripId) : null);
 
+export const getOfflineInvoiceById = (
+  id: string,
+): null | SitterOfflineInvoice =>
+  id
+    ? (scheduleSnapshot.offlineInvoices.find((invoice) => invoice.id === id) ??
+      null)
+    : null;
+
 export const getBillingItemById = (
   id: string,
-  kind: "" | "trip" | "visit" = "",
+  kind: "" | "offline" | "trip" | "visit" = "",
 ): BillingItem | null => {
   if (!id) {
     return null;
   }
 
   return (
-    buildAllBillingItems(scheduleSnapshot.visits, scheduleSnapshot.trips).find(
-      (item) => item.id === id && (!kind || item.kind === kind),
-    ) ?? null
+    buildAllBillingItems(
+      scheduleSnapshot.visits,
+      scheduleSnapshot.trips,
+      scheduleSnapshot.offlineInvoices,
+    ).find((item) => item.id === id && (!kind || item.kind === kind)) ?? null
   );
 };
 
@@ -604,6 +626,9 @@ export const consumePendingBookingClientId = (): string => {
   return consumed;
 };
 
+export const consumePendingPickedClientId = (): string =>
+  consumePendingBookingClientId();
+
 export const applyClientSaved = (params: {
   client: SitterClient;
   isEdit: boolean;
@@ -768,6 +793,69 @@ export const applyServicesSaved = (
   queueScheduleIntent({ message: "已更新标准价目表", type: "toast" });
 
   return syncScheduleSnapshot({ loaded: true, services });
+};
+
+export const applyOfflineInvoiceCreated = (
+  invoice: SitterOfflineInvoice,
+): V2ScheduleSnapshot => {
+  queueScheduleIntent({ invoice, type: "offline-invoice-created" });
+
+  return syncScheduleSnapshot({
+    loaded: true,
+    offlineInvoices: upsertById(
+      scheduleSnapshot.offlineInvoices,
+      invoice,
+      true,
+    ),
+  });
+};
+
+export const applyOfflineInvoiceUpdated = (
+  invoice: SitterOfflineInvoice,
+  options?: { nested?: boolean; toastMessage?: string },
+): V2ScheduleSnapshot => {
+  const message = options?.toastMessage?.trim() ?? "";
+
+  if (message) {
+    if (options?.nested) {
+      pendingModalToast = message;
+    } else {
+      queueScheduleIntent({ message, type: "toast" });
+    }
+  }
+
+  return syncScheduleSnapshot({
+    loaded: true,
+    offlineInvoices: upsertById(
+      scheduleSnapshot.offlineInvoices,
+      invoice,
+      true,
+    ),
+  });
+};
+
+export const applyOfflineInvoiceDeleted = (params: {
+  deletedInvoiceId: string;
+  nested?: boolean;
+  owner: string;
+}): V2ScheduleSnapshot => {
+  const owner = params.owner.trim() || "客户";
+
+  if (params.nested) {
+    pendingModalToast = `已删除 ${owner} 的线下账单`;
+  } else {
+    queueScheduleIntent({
+      deletedInvoiceId: params.deletedInvoiceId,
+      owner,
+      type: "offline-invoice-deleted",
+    });
+  }
+
+  return syncScheduleSnapshot({
+    offlineInvoices: scheduleSnapshot.offlineInvoices.filter(
+      (invoice) => invoice.id !== params.deletedInvoiceId,
+    ),
+  });
 };
 
 export const resetScheduleStore = (): void => {

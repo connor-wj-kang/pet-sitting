@@ -8,6 +8,8 @@ import type {
   MonthlyBillingSummary,
   PetSpecies,
   SitterClient,
+  SitterOfflineInvoice,
+  SitterOfflineInvoiceItemInput,
   SitterTrip,
   SitterVisit,
   TimelineItem,
@@ -26,6 +28,25 @@ import {
 const PHONE_NUMERIC_ONLY_PATTERN = /^[\d+\-\s()]+$/;
 const DATE_ISO_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_HHMM_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const MAX_OFFLINE_INVOICE_ITEMS = 20;
+const MAX_OFFLINE_INVOICE_ITEM_NAME_CHARS = 32;
+const MAX_OFFLINE_INVOICE_ITEM_QUANTITY = 99;
+const MAX_OFFLINE_INVOICE_ITEM_RATE_FEN = 2_000_000;
+const MAX_OFFLINE_INVOICE_TOTAL_FEN = 20_000_000;
+const MAX_OFFLINE_INVOICE_NOTE_CHARS = 500;
+
+const summarizeOfflineInvoiceService = (
+  items: ReadonlyArray<{ name: string }>,
+): string => {
+  const names = items.map((item) => item.name.trim()).filter(Boolean);
+  const first = names[0] ?? "";
+
+  if (!first) {
+    return "";
+  }
+
+  return names.length > 1 ? `${first} 等${String(names.length)}项` : first;
+};
 
 const formatYuan = (fen: number): string => {
   const safeFen = Number.isFinite(fen) ? Math.round(fen) : 0;
@@ -220,6 +241,7 @@ const buildDayTimeline = (
 const buildAllBillingItems = (
   visits: readonly SitterVisit[],
   trips: readonly SitterTrip[],
+  offlineInvoices: readonly SitterOfflineInvoice[] = [],
 ): BillingItem[] => {
   const visitsByTrip = new Map<string, SitterVisit[]>();
   const tripIds = new Set(trips.map((trip) => trip.id));
@@ -299,6 +321,32 @@ const buildAllBillingItems = (
     });
   }
 
+  for (const invoice of offlineInvoices) {
+    const spanDates =
+      invoice.endDate && invoice.endDate !== invoice.serviceDate
+        ? [invoice.serviceDate, invoice.endDate]
+        : [invoice.serviceDate];
+    const itemCount = Math.max(1, invoice.items.length);
+
+    items.push({
+      dateSpan: formatDateSpan(spanDates),
+      doneCount: itemCount,
+      id: invoice.id,
+      invoiceShareCode: invoice.invoiceShareCode,
+      kind: "offline",
+      monthKey: getMonthKey(invoice.serviceDate),
+      owner: invoice.owner,
+      paid: invoice.paid,
+      pet: invoice.pet,
+      primaryDate: invoice.serviceDate,
+      service: invoice.service || summarizeOfflineInvoiceService(invoice.items),
+      totalCount: itemCount,
+      totalFen: invoice.totalFen,
+      totalYuanText: formatYuan(invoice.totalFen),
+      visitIds: [],
+    });
+  }
+
   return items.sort((left, right) => {
     if (left.paid !== right.paid) {
       return left.paid ? 1 : -1;
@@ -319,10 +367,13 @@ const buildMonthlyBilling = (
   trips: readonly SitterTrip[],
   monthKey: string,
   filter: BillingFilter = "all",
+  offlineInvoices: readonly SitterOfflineInvoice[] = [],
 ): MonthlyBillingSummary => {
-  const monthItems = buildAllBillingItems(visits, trips).filter(
-    (item) => item.monthKey === monthKey,
-  );
+  const monthItems = buildAllBillingItems(
+    visits,
+    trips,
+    offlineInvoices,
+  ).filter((item) => item.monthKey === monthKey);
   const totalFen = monthItems.reduce((sum, item) => sum + item.totalFen, 0);
   const paidItems = monthItems.filter((item) => item.paid);
   const unpaidItems = monthItems.filter((item) => !item.paid);
@@ -356,8 +407,9 @@ const countUnpaidBillingItems = (
   visits: readonly SitterVisit[],
   trips: readonly SitterTrip[],
   monthKey?: string,
+  offlineInvoices: readonly SitterOfflineInvoice[] = [],
 ): number => {
-  const all = buildAllBillingItems(visits, trips);
+  const all = buildAllBillingItems(visits, trips, offlineInvoices);
 
   return all.filter(
     (item) => !item.paid && (!monthKey || item.monthKey === monthKey),
@@ -550,6 +602,105 @@ const validateVisitBatchInput = (input: {
   return { error: "", valid: true };
 };
 
+const validateOfflineInvoiceInput = (input: {
+  clientId?: string;
+  endDate?: null | string;
+  items: readonly SitterOfflineInvoiceItemInput[];
+  note?: string;
+  petIds?: readonly string[];
+  requireClient?: boolean;
+  requirePets?: boolean;
+  serviceDate: string;
+}): ValidationResult => {
+  if (input.requireClient !== false && !(input.clientId ?? "").trim()) {
+    return { error: "请先选择客户", valid: false };
+  }
+
+  if (input.requirePets !== false && (input.petIds ?? []).length === 0) {
+    return { error: "请至少选择一只宠物", valid: false };
+  }
+
+  const serviceDate = input.serviceDate.trim();
+
+  if (!DATE_ISO_PATTERN.test(serviceDate)) {
+    return { error: "请选择有效的服务日期", valid: false };
+  }
+
+  const endDate = (input.endDate ?? "").trim();
+
+  if (endDate) {
+    if (!DATE_ISO_PATTERN.test(endDate)) {
+      return { error: "结束日期格式不正确", valid: false };
+    }
+
+    if (endDate < serviceDate) {
+      return { error: "结束日期不能早于服务日期", valid: false };
+    }
+  }
+
+  if (input.items.length === 0) {
+    return { error: "请至少添加一项收费项目", valid: false };
+  }
+
+  if (input.items.length > MAX_OFFLINE_INVOICE_ITEMS) {
+    return {
+      error: `最多添加 ${String(MAX_OFFLINE_INVOICE_ITEMS)} 项收费项目`,
+      valid: false,
+    };
+  }
+
+  let totalFen = 0;
+
+  for (const item of input.items) {
+    const trimmedName = item.name.trim();
+
+    if (!trimmedName) {
+      return { error: "请填写收费项目名称", valid: false };
+    }
+
+    if (trimmedName.length > MAX_OFFLINE_INVOICE_ITEM_NAME_CHARS) {
+      return {
+        error: `项目名称不能超过 ${String(MAX_OFFLINE_INVOICE_ITEM_NAME_CHARS)} 个字`,
+        valid: false,
+      };
+    }
+
+    if (
+      !Number.isInteger(item.quantity) ||
+      item.quantity < 1 ||
+      item.quantity > MAX_OFFLINE_INVOICE_ITEM_QUANTITY
+    ) {
+      return {
+        error: `项目数量需在 1 至 ${String(MAX_OFFLINE_INVOICE_ITEM_QUANTITY)} 之间`,
+        valid: false,
+      };
+    }
+
+    if (
+      !Number.isInteger(item.unitRateFen) ||
+      item.unitRateFen < 100 ||
+      item.unitRateFen > MAX_OFFLINE_INVOICE_ITEM_RATE_FEN
+    ) {
+      return { error: "单价需在 1 至 20000 元之间", valid: false };
+    }
+
+    totalFen += item.quantity * item.unitRateFen;
+  }
+
+  if (totalFen > MAX_OFFLINE_INVOICE_TOTAL_FEN) {
+    return { error: "账单总额不能超过 200000 元", valid: false };
+  }
+
+  if ((input.note ?? "").trim().length > MAX_OFFLINE_INVOICE_NOTE_CHARS) {
+    return {
+      error: `备注不能超过 ${String(MAX_OFFLINE_INVOICE_NOTE_CHARS)} 个字`,
+      valid: false,
+    };
+  }
+
+  return { error: "", valid: true };
+};
+
 const validateServiceRateInput = (input: {
   durationMinutes: number;
   name: string;
@@ -650,9 +801,13 @@ export {
   formatYuan,
   formatYuanLabel,
   getSitterMonogram,
+  MAX_OFFLINE_INVOICE_ITEM_QUANTITY,
+  MAX_OFFLINE_INVOICE_ITEMS,
   sortVisitsChronologically,
   stepYuanText,
+  summarizeOfflineInvoiceService,
   validateClientInput,
+  validateOfflineInvoiceInput,
   validatePhoneInput,
   validateServiceRateInput,
   validateVisitBatchInput,

@@ -374,6 +374,10 @@
   box-sizing: border-box;
 }
 
+.invoice-card-head-tap {
+  transition: opacity 0.08s ease-out;
+}
+
 .invoice-head-left {
   gap: 4px;
 }

@@ -14,7 +14,7 @@ export type BillingItem = {
   doneCount: number;
   id: string;
   invoiceShareCode: string;
-  kind: "trip" | "visit";
+  kind: "offline" | "trip" | "visit";
   monthKey: string;
   owner: string;
   paid: boolean;
@@ -60,6 +60,16 @@ export type CreateClientInput = {
   photoPath?: null | string;
   unit?: string;
   vet?: string;
+};
+
+export type CreateOfflineInvoiceInput = {
+  clientId: string;
+  endDate?: null | string;
+  items: SitterOfflineInvoiceItemInput[];
+  note?: string;
+  paid?: boolean;
+  petIds?: string[];
+  serviceDate: string;
 };
 
 export type CreateVisitBatchInput = {
@@ -108,6 +118,10 @@ export type DeleteClientResponse = {
   removedVisitIds: string[];
 };
 
+export type DeleteOfflineInvoiceResponse = {
+  deletedInvoiceId: string;
+};
+
 export type DeleteVisitResponse = {
   deletedVisitId: string;
   trip: null | SitterTrip;
@@ -146,12 +160,16 @@ export type PublicIntakeInfo = {
 };
 
 export type PublicInvoice = {
+  endDate?: null | string;
   items: PublicInvoiceItem[];
-  kind: "trip" | "visit";
+  kind: "offline" | "trip" | "visit";
+  lineItems?: PublicInvoiceLineItem[];
+  note?: string;
   ownerName: string;
   paid: boolean;
   petNames: string;
   service: string;
+  serviceDate?: string;
   shareCode: string;
   sitterAvatar: string;
   sitterName: string;
@@ -166,6 +184,13 @@ export type PublicInvoiceItem = {
   status: VisitStatus;
 };
 
+export type PublicInvoiceLineItem = {
+  amountFen: number;
+  name: string;
+  quantity: number;
+  unitRateFen: number;
+};
+
 export type RestoreClientResponse = {
   client: SitterClient;
   restoredTripIds: string[];
@@ -178,6 +203,7 @@ export type SaveServicesResponse = {
 
 export type ScheduleBootstrap = {
   clients: SitterClient[];
+  offlineInvoices: SitterOfflineInvoice[];
   services: SitterServiceRate[];
   sitter: SitterSummary;
   trips: SitterTrip[];
@@ -212,6 +238,39 @@ export type SitterClientPet = {
   id: string;
   name: string;
   species: PetSpecies;
+};
+
+export type SitterOfflineInvoice = {
+  clientId: string;
+  createdAt?: number;
+  endDate: null | string;
+  id: string;
+  invoiceShareCode: string;
+  items: SitterOfflineInvoiceItem[];
+  note: string;
+  owner: string;
+  paid: boolean;
+  paidAt: null | number;
+  pet: string;
+  petIds: string[];
+  service: string;
+  serviceDate: string;
+  totalFen: number;
+  updatedAt?: number;
+};
+
+export type SitterOfflineInvoiceItem = {
+  id: string;
+  name: string;
+  quantity: number;
+  unitRateFen: number;
+};
+
+export type SitterOfflineInvoiceItemInput = {
+  id?: string;
+  name: string;
+  quantity: number;
+  unitRateFen: number;
 };
 
 export type SitterServiceRate = {
@@ -342,6 +401,15 @@ export type UpdateClientInput = Partial<CreateClientInput>;
 export type UpdateClientResponse = {
   client: SitterClient;
   updatedVisitIds: string[];
+};
+
+export type UpdateOfflineInvoiceInput = {
+  endDate?: null | string;
+  items?: SitterOfflineInvoiceItemInput[];
+  note?: string;
+  paid?: boolean;
+  petIds?: string[];
+  serviceDate?: string;
 };
 
 export type UpdateTripPaidResponse = {

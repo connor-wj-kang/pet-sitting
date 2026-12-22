@@ -1,5 +1,6 @@
 import type {
   SitterClient,
+  SitterOfflineInvoice,
   SitterServiceRate,
   SitterTrip,
   SitterVisit,
@@ -132,6 +133,9 @@ type SearchPage = BasePage<{
   onOpenClient: (e: { currentTarget: { dataset: { id?: string } } }) => void;
   onOpenInvoiceShare: (e: {
     currentTarget: { dataset: { id?: string; kind?: string } };
+  }) => void;
+  onOpenOfflineInvoice: (e: {
+    currentTarget: { dataset: { id?: string } };
   }) => void;
   onOpenVisit: (e: { currentTarget: { dataset: { id?: string } } }) => void;
   onReady: () => void;
@@ -736,6 +740,76 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
 
       page.onUnload();
     });
+
+    it("supports offline invoices inside billing search with inline paid toggle and nested edit navigation", async () => {
+      const sampleOffline: SitterOfflineInvoice = {
+        clientId: "c1",
+        endDate: "2030-06-21",
+        id: "oi_search_1",
+        invoiceShareCode: "inv_oi_s1",
+        items: [{ id: "i1", name: "代购猫砂", quantity: 1, unitRateFen: 4500 }],
+        note: "线下结清",
+        owner: "林薇",
+        paid: false,
+        paidAt: null,
+        pet: "年糕",
+        petIds: ["p1"],
+        service: "代购猫砂",
+        serviceDate: "2030-06-20",
+        totalFen: 4500,
+      };
+      const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
+        if (
+          opts.url.endsWith(
+            "/v1/sitter/schedule/offline-invoices/oi_search_1/update",
+          )
+        ) {
+          opts.success?.({
+            data: { data: { ...sampleOffline, paid: true, paidAt: 1000 } },
+            statusCode: 200,
+          });
+        }
+      });
+
+      const harness = await installHarness({ wxRequest });
+      harness.store.syncScheduleSnapshot({
+        clients: [sampleClient],
+        loaded: true,
+        loadedAt: Date.now(),
+        offlineInvoices: [sampleOffline],
+        services: sampleServices,
+        sitter: { avatar: "", id: "st1", name: "林暖", verified: true },
+        trips: [],
+        visits: [],
+      });
+
+      const page = await harness.loadSearchPage();
+      page.onLoad({ scope: "billing" });
+      expect(page.data.billingRows.map((row) => row.id)).toEqual([
+        "oi_search_1",
+      ]);
+
+      page.onOpenOfflineInvoice({
+        currentTarget: { dataset: { id: "oi_search_1" } },
+      });
+      expect(harness.navigateTo).toHaveBeenLastCalledWith({
+        routeConfig: {
+          fullscreenDrag: false,
+          popGestureDirection: "multi",
+        },
+        routeType: "wx://cupertino-modal-inside",
+        url: "/pages/v2/offline-invoice/index?id=oi_search_1&nested=1",
+      });
+
+      await page.onTogglePaid({
+        currentTarget: { dataset: { id: "oi_search_1", kind: "offline" } },
+      });
+      expect(page.data.billingRows[0]?.paid).toBe(true);
+      expect(harness.store.getOfflineInvoiceById("oi_search_1")?.paid).toBe(
+        true,
+      );
+      page.onUnload();
+    });
   });
 
   describe("pages/v2/rates", () => {
@@ -1169,6 +1243,48 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
         "/pages/v2/invoice/index?code=inv_v1",
       );
       visitInvoicePage.onUnload();
+
+      harness.store.syncScheduleSnapshot({
+        offlineInvoices: [
+          {
+            clientId: "c1",
+            endDate: "2030-06-21",
+            id: "oi_share_1",
+            invoiceShareCode: "inv_oi_share_1",
+            items: [
+              { id: "i1", name: "上门喂猫", quantity: 2, unitRateFen: 6800 },
+            ],
+            note: "",
+            owner: "林薇",
+            paid: false,
+            paidAt: null,
+            pet: "年糕",
+            petIds: ["p1"],
+            service: "上门喂猫",
+            serviceDate: "2030-06-20",
+            totalFen: 13600,
+          },
+        ],
+      });
+      const offlineSharePage = await harness.loadSharePage();
+      offlineSharePage.onLoad({
+        billKind: "offline",
+        id: "oi_share_1",
+        kind: "invoice",
+      });
+      expect(offlineSharePage.data.loading).toBe(false);
+      expect(offlineSharePage.data.title).toBe("转发线下账单");
+      expect(offlineSharePage.data.rows).toEqual([
+        { label: "服务项目", value: "上门喂猫" },
+        { label: "服务日期", value: "6月20–21日" },
+        { accent: true, label: "合计金额", value: "¥136" },
+        { label: "当前状态", value: "待微信转账" },
+      ]);
+      expect(offlineSharePage.onShareAppMessage()).toEqual({
+        path: "/pages/v2/invoice/index?code=inv_oi_share_1",
+        title: "林薇 · 年糕 的线下服务账单 ¥136",
+      });
+      offlineSharePage.onUnload();
 
       const invalidPage = await harness.loadSharePage();
       invalidPage.onLoad({});

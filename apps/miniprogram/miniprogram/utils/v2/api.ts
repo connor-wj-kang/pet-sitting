@@ -1,10 +1,12 @@
 import type {
   AccessSecret,
   CreateClientInput,
+  CreateOfflineInvoiceInput,
   CreateVisitBatchInput,
   CreateVisitBatchResponse,
   CreateVisitReportResponse,
   DeleteClientResponse,
+  DeleteOfflineInvoiceResponse,
   DeleteVisitResponse,
   IntakeInvite,
   IntakeInviteStatus,
@@ -12,11 +14,14 @@ import type {
   PublicIntakeInfo,
   PublicInvoice,
   PublicInvoiceItem,
+  PublicInvoiceLineItem,
   RestoreClientResponse,
   SaveServicesResponse,
   ScheduleBootstrap,
   SitterClient,
   SitterClientPet,
+  SitterOfflineInvoice,
+  SitterOfflineInvoiceItem,
   SitterServiceRate,
   SitterServiceRateInput,
   SitterSummary,
@@ -27,6 +32,7 @@ import type {
   UndoVisitBatchResponse,
   UpdateClientInput,
   UpdateClientResponse,
+  UpdateOfflineInvoiceInput,
   UpdateTripPaidResponse,
   UpdateVisitInput,
   UpdateVisitResponse,
@@ -253,11 +259,66 @@ const parseTrip = (value: unknown): SitterTrip => {
 const parseNullableTrip = (value: unknown): null | SitterTrip =>
   value === null || value === undefined ? null : parseTrip(value);
 
+const parseOfflineInvoiceItem = (value: unknown): SitterOfflineInvoiceItem => {
+  const record = expectRecord(value, "线下账单项目格式不正确");
+
+  return {
+    id: readString(record.id),
+    name: readString(record.name),
+    quantity: Math.max(1, Math.round(readNumber(record.quantity, 1))),
+    unitRateFen: readNumber(record.unitRateFen, 0),
+  };
+};
+
+const parseOfflineInvoice = (value: unknown): SitterOfflineInvoice => {
+  const record = expectRecord(value, "线下账单格式不正确");
+  const rawItems = Array.isArray(record.items) ? record.items : [];
+
+  return {
+    clientId: readString(record.clientId),
+    ...(typeof record.createdAt === "number"
+      ? { createdAt: record.createdAt }
+      : {}),
+    endDate: readOptionalString(record.endDate),
+    id: readEntityId(record),
+    invoiceShareCode: readString(record.invoiceShareCode),
+    items: rawItems.map(parseOfflineInvoiceItem),
+    note: readString(record.note),
+    owner: readString(record.owner),
+    paid: readBoolean(record.paid),
+    paidAt: readNullableNumber(record.paidAt),
+    pet: readString(record.pet),
+    petIds: readStringArray(record.petIds),
+    service: readString(record.service),
+    serviceDate: readString(record.serviceDate),
+    totalFen: readNumber(record.totalFen, 0),
+    ...(typeof record.updatedAt === "number"
+      ? { updatedAt: record.updatedAt }
+      : {}),
+  };
+};
+
+const parseDeleteOfflineInvoiceResponse = (
+  value: unknown,
+): DeleteOfflineInvoiceResponse => {
+  const record = expectRecord(value, "线下账单删除结果格式不正确");
+
+  return {
+    deletedInvoiceId: readString(record.deletedInvoiceId),
+  };
+};
+
 const parseBootstrap = (value: unknown): ScheduleBootstrap => {
   const record = expectRecord(value, "日程初始化数据格式不正确");
 
   return {
     clients: expectArray(record.clients, "客户列表格式不正确").map(parseClient),
+    offlineInvoices:
+      record.offlineInvoices !== undefined
+        ? expectArray(record.offlineInvoices, "线下账单列表格式不正确").map(
+            parseOfflineInvoice,
+          )
+        : [],
     services: expectArray(record.services, "服务价目表格式不正确").map(
       parseServiceRate,
     ),
@@ -422,18 +483,52 @@ const parsePublicInvoiceItem = (value: unknown): PublicInvoiceItem => {
   };
 };
 
-const parsePublicInvoice = (value: unknown): PublicInvoice => {
-  const record = expectRecord(value, "账单数据格式不正确");
+const parsePublicInvoiceLineItem = (value: unknown): PublicInvoiceLineItem => {
+  const record = expectRecord(value, "线下账单明细格式不正确");
+  const quantity = Math.max(1, Math.round(readNumber(record.quantity, 1)));
+  const unitRateFen = readNumber(record.unitRateFen, 0);
 
   return {
+    amountFen: readNumber(record.amountFen, quantity * unitRateFen),
+    name: readString(record.name),
+    quantity,
+    unitRateFen,
+  };
+};
+
+const parsePublicInvoice = (value: unknown): PublicInvoice => {
+  const record = expectRecord(value, "账单数据格式不正确");
+  const kind =
+    record.kind === "offline"
+      ? "offline"
+      : record.kind === "trip"
+        ? "trip"
+        : "visit";
+
+  return {
+    ...(record.endDate !== undefined
+      ? { endDate: readOptionalString(record.endDate) }
+      : {}),
     items: expectArray(record.items, "账单明细列表格式不正确").map(
       parsePublicInvoiceItem,
     ),
-    kind: record.kind === "trip" ? "trip" : "visit",
+    kind,
+    ...(record.lineItems !== undefined
+      ? {
+          lineItems: expectArray(
+            record.lineItems,
+            "线下账单明细列表格式不正确",
+          ).map(parsePublicInvoiceLineItem),
+        }
+      : {}),
+    ...(typeof record.note === "string" ? { note: record.note } : {}),
     ownerName: readString(record.ownerName),
     paid: readBoolean(record.paid),
     petNames: readString(record.petNames),
     service: readString(record.service),
+    ...(typeof record.serviceDate === "string"
+      ? { serviceDate: record.serviceDate }
+      : {}),
     shareCode: readString(record.shareCode),
     sitterAvatar: mediaUrl(readString(record.sitterAvatar)),
     sitterName: readString(record.sitterName),
@@ -571,6 +666,49 @@ const updateTripPaid = (
     },
   );
 
+const createOfflineInvoice = (
+  input: CreateOfflineInvoiceInput,
+): Promise<SitterOfflineInvoice> =>
+  requestData("/v1/sitter/schedule/offline-invoices", parseOfflineInvoice, {
+    data: input,
+    method: "POST",
+  });
+
+const updateOfflineInvoice = (
+  invoiceId: string,
+  input: UpdateOfflineInvoiceInput,
+): Promise<SitterOfflineInvoice> =>
+  requestData(
+    `/v1/sitter/schedule/offline-invoices/${encodeURIComponent(invoiceId)}/update`,
+    parseOfflineInvoice,
+    {
+      data: input,
+      method: "POST",
+    },
+  );
+
+const deleteOfflineInvoice = (
+  invoiceId: string,
+): Promise<DeleteOfflineInvoiceResponse> =>
+  requestData(
+    `/v1/sitter/schedule/offline-invoices/${encodeURIComponent(invoiceId)}/delete`,
+    parseDeleteOfflineInvoiceResponse,
+    {
+      method: "POST",
+    },
+  );
+
+const restoreOfflineInvoice = (
+  invoiceId: string,
+): Promise<SitterOfflineInvoice> =>
+  requestData(
+    `/v1/sitter/schedule/offline-invoices/${encodeURIComponent(invoiceId)}/restore`,
+    parseOfflineInvoice,
+    {
+      method: "POST",
+    },
+  );
+
 const createVisitReport = (
   visitId: string,
 ): Promise<CreateVisitReportResponse> =>
@@ -637,9 +775,11 @@ const uploadSchedulePhoto = async (
 
 export {
   createIntakeInvite,
+  createOfflineInvoice,
   createScheduleClient,
   createVisitBatch,
   createVisitReport,
+  deleteOfflineInvoice,
   deleteScheduleClient,
   deleteScheduleVisit,
   fetchClientAccess,
@@ -647,10 +787,12 @@ export {
   fetchPublicInvoice,
   fetchScheduleBootstrap,
   fetchVisitAccess,
+  restoreOfflineInvoice,
   restoreScheduleClient,
   saveServiceRates,
   submitPublicIntake,
   undoVisitBatch,
+  updateOfflineInvoice,
   updateScheduleClient,
   updateScheduleVisit,
   updateTripPaid,

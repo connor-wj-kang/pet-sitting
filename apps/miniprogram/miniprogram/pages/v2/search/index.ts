@@ -10,7 +10,11 @@ import type {
 } from "../../../utils/v2/search-helpers.js";
 
 import { getErrorMessage } from "../../../utils/api.js";
-import { updateScheduleVisit, updateTripPaid } from "../../../utils/v2/api.js";
+import {
+  updateOfflineInvoice,
+  updateScheduleVisit,
+  updateTripPaid,
+} from "../../../utils/v2/api.js";
 import { getTodayIso } from "../../../utils/v2/calendar.js";
 import {
   bindModalShell,
@@ -169,8 +173,12 @@ const computeDerivedPatch = (
       snapshot.trips,
       query,
       activeFilter,
+      snapshot.offlineInvoices,
     );
-    const totalSourceCount = snapshot.visits.length + snapshot.trips.length;
+    const totalSourceCount =
+      snapshot.visits.length +
+      snapshot.trips.length +
+      snapshot.offlineInvoices.length;
 
     return {
       activeFilter,
@@ -491,6 +499,19 @@ Page({
     }
   },
 
+  onOpenOfflineInvoice(event: IdTapEvent) {
+    const invoiceId = event.currentTarget.dataset.id;
+
+    if (invoiceId) {
+      tapFeedback();
+      commitCurrentQueryToRecents(this);
+      navigateToModalPage(
+        `/pages/v2/offline-invoice/index?id=${encodeURIComponent(invoiceId)}&nested=1`,
+        { nested: true },
+      );
+    }
+  },
+
   onOpenVisit(event: IdTapEvent) {
     const visitId = event.currentTarget.dataset.id;
 
@@ -587,7 +608,13 @@ Page({
     try {
       const snapshot = getScheduleSnapshot();
 
-      if (item.kind === "trip") {
+      if (item.kind === "offline") {
+        const updated = await updateOfflineInvoice(item.id, { paid: nextPaid });
+        syncScheduleSnapshot({
+          loaded: true,
+          offlineInvoices: upsertById(snapshot.offlineInvoices, updated, true),
+        });
+      } else if (item.kind === "trip") {
         const result = await updateTripPaid(item.id, nextPaid);
         const updatedVisitIds = new Set(result.visitIds);
         syncScheduleSnapshot({

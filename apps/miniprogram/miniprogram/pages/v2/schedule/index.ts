@@ -11,6 +11,7 @@ import type {
   MonthlyBillingSummary,
   ScheduleTab,
   SitterClient,
+  SitterOfflineInvoice,
   SitterServiceRate,
   SitterSummary,
   SitterTrip,
@@ -28,8 +29,10 @@ import {
 } from "../../../utils/skyline.js";
 import {
   fetchScheduleBootstrap,
+  restoreOfflineInvoice,
   restoreScheduleClient,
   undoVisitBatch,
+  updateOfflineInvoice,
   updateScheduleVisit,
   updateTripPaid,
 } from "../../../utils/v2/api.js";
@@ -62,6 +65,7 @@ import {
   buildDayTimeline,
   buildMonthlyBilling,
   computeScheduleNavLayout,
+  formatYuan,
   getSitterMonogram,
 } from "../../../utils/v2/schedule-helpers.js";
 import {
@@ -100,6 +104,7 @@ type ScheduleData = {
   loading: boolean;
   monthAnimClass: string;
   navLayout: ScheduleNavLayout;
+  offlineInvoices: SitterOfflineInvoice[];
   refreshing: boolean;
   scrollTop: number;
   selectedDate: string;
@@ -152,6 +157,7 @@ type ScheduleSyncPatch = Partial<
     | "billingFilter"
     | "billingMonth"
     | "clients"
+    | "offlineInvoices"
     | "selectedDate"
     | "sitter"
     | "today"
@@ -182,7 +188,14 @@ type TimelineAndWeekPatch = {
 type ToastAction =
   | { batchId: string; label: string; type: "undo-batch" }
   | { clientId: string; label: string; owner: string; type: "restore-client" }
-  | { clientId: string; label: string; type: "book-client" };
+  | { clientId: string; label: string; type: "book-client" }
+  | {
+      invoiceId: string;
+      label: string;
+      owner: string;
+      type: "restore-offline-invoice";
+    }
+  | { invoiceId: string; label: string; type: "share-offline-invoice" };
 
 const INITIAL_TODAY = getTodayIso();
 const INITIAL_WEEK_START = startOfWeek(INITIAL_TODAY);
@@ -269,6 +282,7 @@ const syncStoreFromPage = (page: SchedulePage): void => {
     clients: page.data.clients,
     loaded: page.data.loaded,
     loadedAt: runtime.loadedAt,
+    offlineInvoices: page.data.offlineInvoices,
     services: page.data.services,
     sitter: page.data.sitter,
     trips: page.data.trips,
@@ -314,6 +328,26 @@ const openClientModal = (page: SchedulePage, clientId?: string): void => {
   );
 };
 
+const openOfflineInvoiceModal = (
+  page: SchedulePage,
+  options?: { id?: string; month?: string },
+): void => {
+  const queryParts: string[] = [];
+
+  if (options?.id) {
+    queryParts.push(`id=${encodeURIComponent(options.id)}`);
+  } else if (options?.month) {
+    queryParts.push(`month=${encodeURIComponent(options.month)}`);
+  }
+
+  openModal(
+    page,
+    queryParts.length > 0
+      ? `/pages/v2/offline-invoice/index?${queryParts.join("&")}`
+      : "/pages/v2/offline-invoice/index",
+  );
+};
+
 const openShareModal = (
   page: SchedulePage,
   kind: "intake" | "invoice" | "report",
@@ -349,7 +383,11 @@ const openShareModal = (
 
   const resolvedKind =
     billingItem?.kind ??
-    (billingKind === "trip" || billingKind === "visit" ? billingKind : "");
+    (billingKind === "offline" ||
+    billingKind === "trip" ||
+    billingKind === "visit"
+      ? billingKind
+      : "");
   const suffix = resolvedKind
     ? `&billKind=${encodeURIComponent(resolvedKind)}`
     : "";
@@ -552,6 +590,7 @@ const syncBillingView = (
       current.trips,
       billingMonth,
       billingFilter,
+      current.offlineInvoices,
     ),
   });
 };
@@ -584,6 +623,7 @@ const syncDerivedViews = (
   const billingFilter = patch.billingFilter ?? current.billingFilter;
   const billingMonth = patch.billingMonth ?? current.billingMonth;
   const clients = patch.clients ?? current.clients;
+  const offlineInvoices = patch.offlineInvoices ?? current.offlineInvoices;
   const sitter = patch.sitter !== undefined ? patch.sitter : current.sitter;
   const today = patch.today ?? current.today;
   const trips = patch.trips ?? current.trips;
@@ -603,6 +643,7 @@ const syncDerivedViews = (
   const nextPatch: Partial<ScheduleData> = {
     ...dataPatch,
     ...(patch.clients !== undefined ? { clients } : {}),
+    ...(patch.offlineInvoices !== undefined ? { offlineInvoices } : {}),
     ...(patch.sitter !== undefined ? { sitter } : {}),
     ...(patch.trips !== undefined ? { trips } : {}),
     ...(patch.visits !== undefined ? { visits } : {}),
@@ -611,6 +652,7 @@ const syncDerivedViews = (
   if (
     patch.billingFilter !== undefined ||
     patch.billingMonth !== undefined ||
+    patch.offlineInvoices !== undefined ||
     patch.trips !== undefined ||
     patch.visits !== undefined
   ) {
@@ -621,6 +663,7 @@ const syncDerivedViews = (
       trips,
       billingMonth,
       billingFilter,
+      offlineInvoices,
     );
   }
 
@@ -672,6 +715,7 @@ const loadBootstrap = async (
       billingMonth: wasLoaded ? page.data.billingMonth : getMonthKey(today),
       clients: bootstrap.clients,
       nowMinutes: getNowMinutes(),
+      offlineInvoices: bootstrap.offlineInvoices,
       selectedDate: wasLoaded ? page.data.selectedDate : today,
       sitter: bootstrap.sitter,
       today,
@@ -727,6 +771,7 @@ const initialData: ScheduleData = {
       safeAreaRight: 0,
     },
   ),
+  offlineInvoices: [],
   refreshing: false,
   scrollTop: 0,
   selectedDate: INITIAL_TODAY,
@@ -759,6 +804,8 @@ Page({
   onDockAdd() {
     if (this.data.tab === "clients") {
       openClientModal(this);
+    } else if (this.data.tab === "billing") {
+      openOfflineInvoiceModal(this, { month: this.data.billingMonth });
     } else {
       openBookingModal(this, this.data.selectedDate);
     }
@@ -844,6 +891,17 @@ Page({
       billingId,
       event.currentTarget.dataset.kind ?? "",
     );
+  },
+
+  onOpenOfflineInvoice(event: TapEventWithDataset<{ id?: string }>) {
+    const invoiceId = event.currentTarget.dataset.id ?? "";
+
+    if (!invoiceId) {
+      return;
+    }
+
+    tapFeedback();
+    openOfflineInvoiceModal(this, { id: invoiceId });
   },
 
   onOpenRates() {
@@ -1014,6 +1072,7 @@ Page({
       syncDerivedViews(this, {
         clients: snapshot.clients,
         nowMinutes: getNowMinutes(),
+        offlineInvoices: snapshot.offlineInvoices,
         sitter: snapshot.sitter,
         skipStore: true,
         today: getTodayIso(),
@@ -1079,6 +1138,41 @@ Page({
         } else if (intent.updatedVisitIds.length > 0) {
           void loadBootstrap(this, true);
         }
+      } else if (intent.type === "offline-invoice-created") {
+        const targetMonth =
+          getMonthKey(intent.invoice.serviceDate) || this.data.billingMonth;
+        const currentFilter = this.data.billingFilter;
+        const nextFilter: BillingFilter =
+          (currentFilter === "paid" && !intent.invoice.paid) ||
+          (currentFilter === "unpaid" && intent.invoice.paid)
+            ? "all"
+            : currentFilter;
+        this.setData({ dockMinimized: false, tab: "billing" });
+        syncDerivedViews(this, {
+          billingFilter: nextFilter,
+          billingMonth: targetMonth,
+          skipStore: true,
+        });
+        showToast(
+          this,
+          `已添加 ${intent.invoice.owner} 的线下账单 ¥${formatYuan(intent.invoice.totalFen)}`,
+          intent.invoice.invoiceShareCode
+            ? {
+                invoiceId: intent.invoice.id,
+                label: "发账单",
+                type: "share-offline-invoice",
+              }
+            : null,
+        );
+      } else if (intent.type === "offline-invoice-deleted") {
+        if (intent.deletedInvoiceId) {
+          showToast(this, `已删除 ${intent.owner} 的线下账单`, {
+            invoiceId: intent.deletedInvoiceId,
+            label: "撤销",
+            owner: intent.owner,
+            type: "restore-offline-invoice",
+          });
+        }
       } else {
         showToast(this, intent.message);
       }
@@ -1123,6 +1217,11 @@ Page({
       return;
     }
 
+    if (action.type === "share-offline-invoice") {
+      openShareModal(this, "invoice", action.invoiceId, "offline");
+      return;
+    }
+
     try {
       if (action.type === "undo-batch") {
         const result = await undoVisitBatch(action.batchId);
@@ -1136,6 +1235,16 @@ Page({
           ),
         });
         showToast(this, "已撤销此次排单");
+      } else if (action.type === "restore-offline-invoice") {
+        const restored = await restoreOfflineInvoice(action.invoiceId);
+        syncDerivedViews(this, {
+          offlineInvoices: upsertById(
+            this.data.offlineInvoices,
+            restored,
+            true,
+          ),
+        });
+        showToast(this, `已恢复 ${action.owner} 的线下账单`);
       } else {
         await restoreScheduleClient(action.clientId);
         await loadBootstrap(this, true);
@@ -1168,7 +1277,12 @@ Page({
     this.setData({ busyBillingId: billingId });
 
     try {
-      if (item.kind === "trip") {
+      if (item.kind === "offline") {
+        const updated = await updateOfflineInvoice(item.id, { paid: nextPaid });
+        syncDerivedViews(this, {
+          offlineInvoices: upsertById(this.data.offlineInvoices, updated, true),
+        });
+      } else if (item.kind === "trip") {
         const result = await updateTripPaid(item.id, nextPaid);
         const updatedVisitIds = new Set(result.visitIds);
         syncDerivedViews(this, {

@@ -38,7 +38,7 @@
               </view>
               <view class="grow invoice-col invoice-gap-2">
                 <text class="invoice-sitter-name">{{invoice.sitterName || '宠托师'}}</text>
-                <text class="tiny tertiary">上门照护服务账单</text>
+                <text class="tiny tertiary">{{isOffline ? '线下照护服务账单' : '上门照护服务账单'}}</text>
               </view>
             </view>
             <view class="invoice-status-pill {{invoice.paid ? 'invoice-status-pill-paid' : ''}}">
@@ -52,25 +52,49 @@
             <text class="small muted">{{invoice.service}} · {{visitCountLabel}}{{dateSpanLabel ? (' · ' + dateSpanLabel) : ''}}</text>
           </view>
 
-          <text class="invoice-section-kicker">上门明细（{{rows.length}}次）</text>
-          <view class="invoice-col">
-            <view
-              wx:for="{{rows}}"
-              wx:key="id"
-              class="between invoice-visit-row {{index === rows.length - 1 ? 'invoice-visit-row-last' : ''}}"
-            >
-              <view class="invoice-col invoice-gap-4">
-                <text class="invoice-visit-time tabular">{{item.dateLabel}} {{item.startTime}}</text>
-                <view class="row invoice-gap-6">
-                  <text class="tiny tertiary">{{item.durationLabel}}</text>
-                  <view class="invoice-visit-tag invoice-visit-tag-{{item.status}}">
-                    <text class="invoice-visit-tag-text invoice-visit-tag-text-{{item.status}}">{{item.statusLabel}}</text>
+          <block wx:if="{{isOffline}}">
+            <text class="invoice-section-kicker">账单明细（{{lineRows.length}}项）</text>
+            <view class="invoice-col">
+              <view
+                wx:for="{{lineRows}}"
+                wx:key="id"
+                class="between invoice-visit-row {{index === lineRows.length - 1 ? 'invoice-visit-row-last' : ''}}"
+              >
+                <view class="invoice-col invoice-gap-4 grow">
+                  <text class="invoice-visit-time">{{item.name}}</text>
+                  <text class="tiny tertiary tabular">{{item.metaLabel}}</text>
+                </view>
+                <text class="invoice-visit-price tabular">¥{{item.amountYuanText}}</text>
+              </view>
+            </view>
+
+            <view wx:if="{{noteText}}" class="invoice-note-box">
+              <text class="invoice-section-kicker">账单备注</text>
+              <text class="invoice-note-text">{{noteText}}</text>
+            </view>
+          </block>
+
+          <block wx:else>
+            <text class="invoice-section-kicker">上门明细（{{rows.length}}次）</text>
+            <view class="invoice-col">
+              <view
+                wx:for="{{rows}}"
+                wx:key="id"
+                class="between invoice-visit-row {{index === rows.length - 1 ? 'invoice-visit-row-last' : ''}}"
+              >
+                <view class="invoice-col invoice-gap-4">
+                  <text class="invoice-visit-time tabular">{{item.dateLabel}} {{item.startTime}}</text>
+                  <view class="row invoice-gap-6">
+                    <text class="tiny tertiary">{{item.durationLabel}}</text>
+                    <view class="invoice-visit-tag invoice-visit-tag-{{item.status}}">
+                      <text class="invoice-visit-tag-text invoice-visit-tag-text-{{item.status}}">{{item.statusLabel}}</text>
+                    </view>
                   </view>
                 </view>
+                <text class="invoice-visit-price tabular">¥{{item.rateYuanText}}</text>
               </view>
-              <text class="invoice-visit-price tabular">¥{{item.rateYuanText}}</text>
             </view>
-          </view>
+          </block>
         </view>
 
         <text class="invoice-privacy-note">此账单已做隐私脱敏，仅包含服务时间与费用明细，不含门牌号及门禁信息。</text>

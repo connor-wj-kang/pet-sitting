@@ -3,6 +3,7 @@ import type {
   ClientListItem,
   MonthlyBillingSummary,
   SitterClient,
+  SitterOfflineInvoice,
   SitterServiceRate,
   SitterTrip,
   SitterVisit,
@@ -33,6 +34,7 @@ type SchedulePageData = {
   highlightedClientId: string;
   loaded: boolean;
   monthAnimClass: string;
+  offlineInvoices: SitterOfflineInvoice[];
   selectedDate: string;
   services: SitterServiceRate[];
   tab: "billing" | "clients" | "today";
@@ -62,6 +64,9 @@ type SchedulePageInstance = {
   onOpenInvoiceShare: (event: {
     currentTarget: { dataset: { id?: string; kind?: string } };
   }) => void;
+  onOpenOfflineInvoice: (event: {
+    currentTarget: { dataset: { id?: string } };
+  }) => void;
   onOpenRates: () => void;
   onOpenReportShare: (event: {
     currentTarget: { dataset: { id?: string } };
@@ -85,6 +90,9 @@ type SchedulePageInstance = {
   onTabChange: (event: { detail: { tab?: string } }) => void;
   onToastAction: () => Promise<void>;
   onToastDismiss: () => void;
+  onTogglePaid: (event: {
+    currentTarget: { dataset: { id?: string; kind?: string } };
+  }) => Promise<void>;
   onUnload: () => void;
   onVisitStatus: (event: {
     currentTarget: { dataset: { id?: string; mode?: string } };
@@ -170,6 +178,7 @@ const sampleService: SitterServiceRate = {
 const setupSchedulePage = async (options?: {
   bootstrap?: {
     clients?: SitterClient[];
+    offlineInvoices?: SitterOfflineInvoice[];
     services?: SitterServiceRate[];
     trips?: SitterTrip[];
     visits?: SitterVisit[];
@@ -191,6 +200,7 @@ const setupSchedulePage = async (options?: {
       data: {
         data: {
           clients: options?.bootstrap?.clients ?? [],
+          offlineInvoices: options?.bootstrap?.offlineInvoices ?? [],
           services: options?.bootstrap?.services ?? [],
           sitter: { avatar: "", id: "s1", name: "林小橘", verified: true },
           trips: options?.bootstrap?.trips ?? [],
@@ -502,6 +512,12 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
     page.onOpenSearch();
     expectCupertino("/pages/v2/search/index?scope=billing");
 
+    page.onDockAdd();
+    expectCupertino("/pages/v2/offline-invoice/index?month=2030-06");
+
+    page.onOpenOfflineInvoice({ currentTarget: { dataset: { id: "oi1" } } });
+    expectCupertino("/pages/v2/offline-invoice/index?id=oi1");
+
     page.onTabChange({ detail: { tab: "today" } });
 
     page.onOpenClient({ currentTarget: { dataset: { id: "c1" } } });
@@ -715,6 +731,121 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
 
     expect(page.data.busyVisitId).toBe("");
     expect(page.data.visits[0]?.status).toBe("live");
+
+    page.onUnload();
+  });
+
+  it("handles offline invoice creation, paid toggle, share toast action, and delete undo on billing tab", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2030-06-19T02:00:00.000Z"));
+
+    const offlineInvoice: SitterOfflineInvoice = {
+      clientId: "c1",
+      endDate: null,
+      id: "oi_1",
+      invoiceShareCode: "inv_oi_1",
+      items: [
+        { id: "item1", name: "上门喂猫", quantity: 2, unitRateFen: 6800 },
+      ],
+      note: "",
+      owner: "林薇",
+      paid: false,
+      paidAt: null,
+      pet: "年糕",
+      petIds: ["p1"],
+      service: "上门喂猫",
+      serviceDate: "2030-07-05",
+      totalFen: 13600,
+    };
+
+    const { navigateTo, page, store } = await setupSchedulePage({
+      bootstrap: {
+        clients: [sampleClient],
+        offlineInvoices: [],
+        services: [sampleService],
+        visits: [],
+      },
+      onRequest: (req) => {
+        if (
+          req.url.endsWith("/v1/sitter/schedule/offline-invoices/oi_1/update")
+        ) {
+          req.success?.({
+            data: {
+              data: { ...offlineInvoice, paid: true, paidAt: Date.now() },
+            },
+            statusCode: 200,
+          });
+          return true;
+        }
+
+        if (
+          req.url.endsWith("/v1/sitter/schedule/offline-invoices/oi_1/restore")
+        ) {
+          req.success?.({
+            data: { data: offlineInvoice },
+            statusCode: 200,
+          });
+          return true;
+        }
+
+        return false;
+      },
+    });
+
+    page.onLoad();
+    for (let i = 0; i < 6; i += 1) {
+      await Promise.resolve();
+    }
+
+    page.onTabChange({ detail: { tab: "billing" } });
+    page.onSelectBillingFilter({
+      currentTarget: { dataset: { filter: "paid" } },
+    });
+
+    store.applyOfflineInvoiceCreated(offlineInvoice);
+    page.onShow();
+
+    expect(page.data.tab).toBe("billing");
+    expect(page.data.billingMonth).toBe("2030-07");
+    expect(page.data.billingFilter).toBe("all");
+    expect(page.data.billingSummary.items.map((item) => item.id)).toEqual([
+      "oi_1",
+    ]);
+    expect(page.data.toast).toEqual({
+      actionText: "发账单",
+      message: "已添加 林薇 的线下账单 ¥136",
+      visible: true,
+    });
+
+    await page.onToastAction();
+    expect(navigateTo).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        routeType: "wx://cupertino-modal",
+        url: "/pages/v2/share/index?kind=invoice&id=oi_1&billKind=offline",
+      }),
+    );
+
+    await page.onTogglePaid({
+      currentTarget: { dataset: { id: "oi_1", kind: "offline" } },
+    });
+    expect(page.data.offlineInvoices[0]?.paid).toBe(true);
+    expect(page.data.billingSummary.paidCount).toBe(1);
+
+    store.applyOfflineInvoiceDeleted({
+      deletedInvoiceId: "oi_1",
+      owner: "林薇",
+    });
+    page.onShow();
+    expect(page.data.offlineInvoices).toHaveLength(0);
+    expect(page.data.toast).toEqual({
+      actionText: "撤销",
+      message: "已删除 林薇 的线下账单",
+      visible: true,
+    });
+
+    await page.onToastAction();
+    expect(page.data.offlineInvoices.map((inv) => inv.id)).toEqual(["oi_1"]);
+    expect(page.data.toast.message).toBe("已恢复 林薇 的线下账单");
 
     page.onUnload();
   });

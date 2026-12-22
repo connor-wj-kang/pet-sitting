@@ -1,5 +1,6 @@
 import type {
   SitterClient,
+  SitterOfflineInvoice,
   SitterServiceRate,
   SitterTrip,
   SitterVisit,
@@ -10,6 +11,9 @@ import {
   applyClientCreated,
   applyClientDeleted,
   applyClientSaved,
+  applyOfflineInvoiceCreated,
+  applyOfflineInvoiceDeleted,
+  applyOfflineInvoiceUpdated,
   applyServicesSaved,
   applyVisitDeleted,
   applyVisitReportShared,
@@ -20,6 +24,7 @@ import {
   computeModalHeaderLayout,
   consumePendingBookingClientId,
   consumePendingModalToast,
+  consumePendingPickedClientId,
   consumeScheduleIntents,
   createModalPageData,
   createModalPageRuntime,
@@ -27,6 +32,7 @@ import {
   getBillingItemById,
   getClientById,
   getModalHeaderLayout,
+  getOfflineInvoiceById,
   getScheduleSnapshot,
   getTripById,
   getTripForVisit,
@@ -1202,5 +1208,74 @@ describe("miniprogram utils/v2/modal-route", () => {
     );
     chooseLocationPoi({ onError, onSelect });
     expect(onError).toHaveBeenCalledWith("选择位置失败，请检查定位权限");
+  });
+
+  it("manages offline invoice store mutations, lookups, intents, and picked-client handoff", () => {
+    const c1 = mkClient("c1", "林薇");
+    applyClientCreated(c1, { selectForBooking: true });
+    expect(consumePendingPickedClientId()).toBe("c1");
+    expect(consumePendingPickedClientId()).toBe("");
+
+    const invoice: SitterOfflineInvoice = {
+      clientId: "c1",
+      endDate: null,
+      id: "oi1",
+      invoiceShareCode: "inv_oi1",
+      items: [{ id: "i1", name: "上门喂猫", quantity: 1, unitRateFen: 6800 }],
+      note: "",
+      owner: "林薇",
+      paid: false,
+      paidAt: null,
+      pet: "年糕",
+      petIds: ["p_c1"],
+      service: "上门喂猫",
+      serviceDate: "2030-06-20",
+      totalFen: 6800,
+    };
+
+    expect(getOfflineInvoiceById("")).toBeNull();
+    applyOfflineInvoiceCreated(invoice);
+    expect(getOfflineInvoiceById("oi1")?.id).toBe("oi1");
+    expect(getBillingItemById("oi1", "offline")?.kind).toBe("offline");
+    expect(consumeScheduleIntents()).toEqual([
+      { invoice, type: "offline-invoice-created" },
+    ]);
+
+    applyOfflineInvoiceUpdated(
+      { ...invoice, paid: true },
+      { nested: true, toastMessage: "已保存线下账单" },
+    );
+    expect(getOfflineInvoiceById("oi1")?.paid).toBe(true);
+    expect(consumePendingModalToast()).toBe("已保存线下账单");
+
+    applyOfflineInvoiceUpdated(
+      { ...invoice, note: "备注" },
+      { toastMessage: "已更新" },
+    );
+    expect(consumeScheduleIntents()).toEqual([
+      { message: "已更新", type: "toast" },
+    ]);
+
+    applyOfflineInvoiceDeleted({
+      deletedInvoiceId: "oi1",
+      nested: true,
+      owner: "林薇",
+    });
+    expect(getOfflineInvoiceById("oi1")).toBeNull();
+    expect(consumePendingModalToast()).toBe("已删除 林薇 的线下账单");
+
+    applyOfflineInvoiceCreated(invoice);
+    consumeScheduleIntents();
+    applyOfflineInvoiceDeleted({
+      deletedInvoiceId: "oi1",
+      owner: " ",
+    });
+    expect(consumeScheduleIntents()).toEqual([
+      {
+        deletedInvoiceId: "oi1",
+        owner: "客户",
+        type: "offline-invoice-deleted",
+      },
+    ]);
   });
 });

@@ -398,7 +398,7 @@
           </view>
 
           <view class="billing-hero-card">
-            <text class="row-subtitle">{{billingSummary.monthLabel}}预计上门收入</text>
+            <text class="row-subtitle">{{billingSummary.monthLabel}}账单合计</text>
             <text class="billing-total-amount tabular">¥{{billingSummary.totalYuanText}}</text>
             <view class="row billing-summary-cols">
               <view class="grow sched-col gap-2">
@@ -452,7 +452,14 @@
           </view>
 
           <block wx:if="{{billingSummary.items.length === 0}}">
-            <v2-empty wx:if="{{billingSummary.allCount === 0}}" icon="card" title="本月暂无账单" spacing="compact" />
+            <v2-empty
+              wx:if="{{billingSummary.allCount === 0}}"
+              icon="card"
+              title="本月暂无账单"
+              action-label="新建线下账单"
+              spacing="compact"
+              bind:action="onDockAdd"
+            />
             <v2-empty
               wx:elif="{{billingFilter === 'unpaid' && billingSummary.paidCount > 0}}"
               icon="check"
@@ -475,7 +482,37 @@
 
           <view wx:else class="sched-col gap-10">
             <view wx:for="{{billingSummary.items}}" wx:key="id" class="billing-card">
-              <view class="billing-card-head">
+              <view
+                wx:if="{{item.kind === 'offline'}}"
+                class="billing-card-head billing-card-head-tap"
+                hover-class="press-dim"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
+                data-id="{{item.id}}"
+                bindtap="onOpenOfflineInvoice"
+                aria-role="button"
+                aria-label="编辑线下账单"
+              >
+                <view class="grow sched-col gap-2">
+                  <view class="row billing-title-row">
+                    <text class="row-title" overflow="ellipsis" max-lines="{{1}}">{{item.owner}} · {{item.pet}}</text>
+                    <view class="offline-tag">
+                      <text class="offline-tag-text">线下</text>
+                    </view>
+                    <view class="paid-tag {{item.paid ? 'paid-tag-paid' : ''}}">
+                      <text class="paid-tag-text {{item.paid ? 'paid-tag-text-paid' : ''}}">{{item.paid ? '已收款' : '待收款'}}</text>
+                    </view>
+                  </view>
+                  <text class="row-subtitle" overflow="ellipsis" max-lines="{{1}}">{{item.dateSpan}} · {{item.service}} · 共{{item.totalCount}}项</text>
+                </view>
+                <view class="row billing-amount-wrap">
+                  <text class="billing-amount tabular">¥{{item.totalYuanText}}</text>
+                  <image class="sched-icon-14 icon-light" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" />
+                  <image class="sched-icon-14 icon-dark" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" />
+                </view>
+              </view>
+
+              <view wx:else class="billing-card-head">
                 <view class="grow sched-col gap-2">
                   <view class="row billing-title-row">
                     <text class="row-title" overflow="ellipsis" max-lines="{{1}}">{{item.owner}} · {{item.pet}}</text>

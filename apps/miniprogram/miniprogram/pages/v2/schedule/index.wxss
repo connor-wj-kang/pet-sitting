@@ -763,9 +763,32 @@
   gap: 10px;
 }
 
+.billing-card-head-tap {
+  transition: opacity 0.08s ease-out;
+}
+
 .billing-title-row {
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.offline-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-well);
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.offline-tag-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.billing-amount-wrap {
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .paid-tag {
