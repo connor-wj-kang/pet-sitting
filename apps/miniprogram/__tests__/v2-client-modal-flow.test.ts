@@ -346,6 +346,7 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
     });
     expect(harness.navigateTo).toHaveBeenCalledWith({
       routeConfig: {
+        barrierColor: "rgba(20,17,15,0.88)",
         fullscreenDrag: true,
         popGestureDirection: "vertical",
       },
@@ -486,6 +487,7 @@ describe("v2 schedule -> client-profile -> client-edit Skyline modal route flow"
     schedule.onDockAdd();
     expect(harness.navigateTo).toHaveBeenCalledWith({
       routeConfig: {
+        barrierColor: "rgba(20,17,15,0.88)",
         fullscreenDrag: true,
         popGestureDirection: "vertical",
       },

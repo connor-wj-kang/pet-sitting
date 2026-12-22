@@ -1,3 +1,12 @@
+:host {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 120;
+  pointer-events: none;
+}
 @keyframes aM {
   from {
     opacity: 0;
@@ -30,7 +39,7 @@
   box-sizing: border-box;
 }
 .s {
-  position: fixed;
+  position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
@@ -38,8 +47,9 @@
   z-index: 120;
   align-items: center;
   justify-content: flex-end;
-  padding-top: 12px;
+  padding-top: 16px;
   background: rgba(46, 38, 34, 0.44);
+  pointer-events: auto;
   animation: aM 0.18s ease;
 }
 .k {
@@ -59,7 +69,7 @@
   box-sizing: border-box;
 }
 .m {
-  padding: 14px 16px;
+  padding: 16px;
   border-bottom: 1px solid rgba(92, 80, 72, 0.1);
 }
 .mt {

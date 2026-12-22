@@ -144,11 +144,26 @@ describe("miniprogram utils/v2/modal-route", () => {
     expect(safeDecodeParam("%E0%A4%A")).toBe("%E0%A4%A");
   });
 
-  it("builds cupertino-modal and cupertino-modal-inside navigate options with vertical pop gesture", () => {
+  it("builds cupertino-modal and cupertino-modal-inside navigate options with vertical pop gesture and iOS dark top barrier", () => {
     expect(
       buildModalNavigateOption("/pages/v2/client-profile/index?id=c1"),
     ).toEqual({
       routeConfig: {
+        fullscreenDrag: true,
+        popGestureDirection: "vertical",
+      },
+      routeType: "wx://cupertino-modal",
+      url: "/pages/v2/client-profile/index?id=c1",
+    });
+
+    Object.assign(globalThis, {
+      wx: { getDeviceInfo: () => ({ platform: "ios" }) },
+    });
+    expect(
+      buildModalNavigateOption("/pages/v2/client-profile/index?id=c1"),
+    ).toEqual({
+      routeConfig: {
+        barrierColor: "rgba(20,17,15,0.88)",
         fullscreenDrag: true,
         popGestureDirection: "vertical",
       },
@@ -169,6 +184,20 @@ describe("miniprogram utils/v2/modal-route", () => {
       },
       routeType: "wx://cupertino-modal-inside",
       url: "/pages/v2/client-edit/index?id=c1&nested=1",
+    });
+
+    Object.assign(globalThis, {
+      wx: { getDeviceInfo: () => ({ platform: "android" }) },
+    });
+    expect(
+      buildModalNavigateOption("/pages/v2/client-profile/index?id=c1"),
+    ).toEqual({
+      routeConfig: {
+        fullscreenDrag: true,
+        popGestureDirection: "vertical",
+      },
+      routeType: "wx://cupertino-modal",
+      url: "/pages/v2/client-profile/index?id=c1",
     });
   });
 
@@ -345,78 +374,80 @@ describe("miniprogram utils/v2/modal-route", () => {
     const menuListeners: Array<() => void> = [];
     let shouldFailBoot = false;
 
+    const wxMock: Record<string, unknown> = {
+      disableAlertBeforeUnload,
+      enableAlertBeforeUnload,
+      getAppBaseInfo: () => ({ theme: "light" }),
+      getMenuButtonBoundingClientRect: () => ({
+        bottom: 84,
+        height: 32,
+        left: 294,
+        right: 381,
+        top: 52,
+        width: 87,
+      }),
+      getSkylineInfoSync: () => ({
+        isSupported: true,
+        reason: "",
+        version: "1.4.15",
+      }),
+      getStorageSync: () => "",
+      getWindowInfo: () => ({
+        safeArea: { bottom: 818, left: 0, right: 393, top: 47 },
+        screenHeight: 852,
+        screenWidth: 393,
+        statusBarHeight: 47,
+        windowHeight: 852,
+        windowWidth: 393,
+      }),
+      offMenuButtonBoundingClientRectWeightChange: vi.fn(),
+      offThemeChange: vi.fn(),
+      offWindowResize: vi.fn(),
+      onMenuButtonBoundingClientRectWeightChange: (fn: () => void) => {
+        menuListeners.push(fn);
+      },
+      onThemeChange: (fn: (res: { theme: "dark" | "light" }) => void) => {
+        themeListeners.push(fn);
+      },
+      onWindowResize: (
+        fn: (res: {
+          size: { windowHeight: number; windowWidth: number };
+        }) => void,
+      ) => {
+        resizeListeners.push(fn);
+      },
+      request: (opts: {
+        fail?: (err: { errMsg: string }) => void;
+        success?: (res: { data: unknown; statusCode: number }) => void;
+      }) => {
+        if (shouldFailBoot) {
+          opts.fail?.({ errMsg: "network timeout" });
+          return;
+        }
+
+        opts.success?.({
+          data: {
+            data: {
+              clients: [mkClient("c1", "林薇")],
+              services: [],
+              sitter: { avatar: "", id: "s1", name: "小橘", verified: true },
+              trips: [],
+              visits: [mkVisit("v1", "c1")],
+            },
+          },
+          statusCode: 200,
+        });
+      },
+      setNavigationBarColor,
+    };
+
     Object.assign(globalThis, {
       getApp: () => ({
         clearSession: vi.fn(),
         ensureAuth: vi.fn().mockResolvedValue("token-1"),
         globalData: { apiBase: "https://site.homepet.cn" },
       }),
-      wx: {
-        disableAlertBeforeUnload,
-        enableAlertBeforeUnload,
-        getAppBaseInfo: () => ({ theme: "light" }),
-        getMenuButtonBoundingClientRect: () => ({
-          bottom: 84,
-          height: 32,
-          left: 294,
-          right: 381,
-          top: 52,
-          width: 87,
-        }),
-        getSkylineInfoSync: () => ({
-          isSupported: true,
-          reason: "",
-          version: "1.4.15",
-        }),
-        getStorageSync: () => "",
-        getWindowInfo: () => ({
-          safeArea: { bottom: 818, left: 0, right: 393, top: 47 },
-          screenHeight: 852,
-          screenWidth: 393,
-          statusBarHeight: 47,
-          windowHeight: 852,
-          windowWidth: 393,
-        }),
-        offMenuButtonBoundingClientRectWeightChange: vi.fn(),
-        offThemeChange: vi.fn(),
-        offWindowResize: vi.fn(),
-        onMenuButtonBoundingClientRectWeightChange: (fn: () => void) => {
-          menuListeners.push(fn);
-        },
-        onThemeChange: (fn: (res: { theme: "dark" | "light" }) => void) => {
-          themeListeners.push(fn);
-        },
-        onWindowResize: (
-          fn: (res: {
-            size: { windowHeight: number; windowWidth: number };
-          }) => void,
-        ) => {
-          resizeListeners.push(fn);
-        },
-        request: (opts: {
-          fail?: (err: { errMsg: string }) => void;
-          success?: (res: { data: unknown; statusCode: number }) => void;
-        }) => {
-          if (shouldFailBoot) {
-            opts.fail?.({ errMsg: "network timeout" });
-            return;
-          }
-
-          opts.success?.({
-            data: {
-              data: {
-                clients: [mkClient("c1", "林薇")],
-                services: [],
-                sitter: { avatar: "", id: "s1", name: "小橘", verified: true },
-                trips: [],
-                visits: [mkVisit("v1", "c1")],
-              },
-            },
-            statusCode: 200,
-          });
-        },
-        setNavigationBarColor,
-      },
+      wx: wxMock,
     });
 
     expect(getModalHeaderLayout(true, 700, 900).isWide).toBe(true);
@@ -448,6 +479,35 @@ describe("miniprogram utils/v2/modal-route", () => {
 
     shell.onShow();
     expect(setNavigationBarColor).toHaveBeenCalled();
+
+    wxMock.getDeviceInfo = () => ({ platform: "ios" });
+    shell.sync();
+    expect(setNavigationBarColor).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        backgroundColor: "#14110F",
+        frontColor: "#ffffff",
+        verticalBarColor: "#FAF6F0",
+        verticalBarFrontColor: "#000000",
+      }),
+    );
+
+    const webviewData = createModalPageData();
+    const webviewShell = bindModalShell({
+      data: webviewData,
+      renderer: "webview",
+      setData(patch: Partial<typeof webviewData>) {
+        Object.assign(webviewData, patch);
+      },
+    });
+    expect(setNavigationBarColor).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        backgroundColor: "#FAF6F0",
+        frontColor: "#000000",
+        verticalBarColor: "#FAF6F0",
+        verticalBarFrontColor: "#000000",
+      }),
+    );
+    webviewShell.unbind();
 
     shell.showToast("第一条提示");
     expect(data.tst).toEqual({ msg: "第一条提示", vis: true });

@@ -1,5 +1,4 @@
-<root-portal wx:if="{{open}}">
-<view class="s" style="{{scrimPaddingStyle}}" bindtap="onCancelTap" aria-role="dialog" aria-modal="true">
+<view wx:if="{{open}}" class="s" style="{{scrimPaddingStyle}}" bindtap="onCancelTap" catchtouchmove="noop" aria-role="dialog" aria-modal="true">
 <view class="k {{isWide ? 'kw' : ''}}" catchtap="noop">
 <view class="g">
 <view wx:if="{{message}}" class="m"><text class="mt">{{message}}</text></view>
@@ -10,4 +9,3 @@
 </view>
 </view>
 </view>
-</root-portal>

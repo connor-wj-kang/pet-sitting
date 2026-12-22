@@ -70,6 +70,9 @@ describe("miniprogram utils/wx-compat.ts", () => {
 
     setWx({});
     expect(getPlatform()).toBe("");
+
+    Reflect.deleteProperty(globalThis, "wx");
+    expect(getPlatform()).toBe("");
   });
 
   it("prefers wx.getWindowInfo over wx.getSystemInfoSync for status bar height", () => {
@@ -855,6 +858,16 @@ describe("miniprogram utils/wx-compat.ts", () => {
         frontColor: "#ffffff",
         verticalBarColor: "#14110F",
         verticalBarFrontColor: "#ffffff",
+      }),
+    );
+
+    syncVerticalBarTheme("light", { forceLightStatusBar: true });
+    expect(setNavigationBarColor).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        backgroundColor: "#14110F",
+        frontColor: "#ffffff",
+        verticalBarColor: "#FAF6F0",
+        verticalBarFrontColor: "#000000",
       }),
     );
 
