@@ -1,4 +1,4 @@
-import type { SitterTrip, SitterVisit } from "../../../utils/v2/types.js";
+import type { SitterVisit } from "../../../utils/v2/types.js";
 
 import { getErrorMessage } from "../../../utils/api.js";
 import {
@@ -13,508 +13,459 @@ import {
   applyVisitUpdated,
   bindModalShell,
   createModalPageData,
+  createModalPageRuntime,
   getScheduleSnapshot,
   getTripForVisit,
   getVisitById,
   navigateBackModal,
   navigateToModalPage,
+  openLocationOrCopyAddress,
   safeDecodeParam,
   subscribeScheduleStore,
 } from "../../../utils/v2/modal-route.js";
-import { formatYuan, yuanToFen } from "../../../utils/v2/schedule-helpers.js";
+import {
+  formatYuan,
+  stepYuanText,
+  yuanToFen,
+} from "../../../utils/v2/schedule-helpers.js";
 import {
   chooseCompressedImages,
   tapFeedback,
 } from "../../../utils/wx-compat.js";
 
-type CMode = "" | "delete" | "discard";
-type Ds = { a?: string; f?: string; i?: number | string };
-type Rt = {
-  nested: boolean;
-  req: number;
-  sh: null | ReturnType<typeof bindModalShell>;
-  syncedId: string;
-  unsub: (() => void) | null;
-  vid: string;
-};
-type SvAct = "" | "done" | "sched";
-type VData = ReturnType<typeof createModalPageData> & {
-  ac: string;
-  ah: string;
-  al: boolean;
-  ar: boolean;
-  cm: CMode;
-  cmsg: string;
-  ct: string;
-  dc: number;
-  dl: string;
-  ed: string;
-  en: string;
-  es: string;
-  idn: boolean;
-  rd: string;
-  re: boolean;
-  rt: string;
-  se: boolean;
-  sv: boolean;
-  sva: SvAct;
-  trip: null | SitterTrip;
-  ts: string;
-  up: boolean;
+type ConfirmActionMode = "" | "delete" | "discard";
+type IndexDataset = { index?: number | string };
+type SavingAction = "" | "done" | "schedule";
+type ScheduleFieldDataset = { field?: string };
+type StepDataset = { delta?: number | string };
+type VisitDetailPageData = ReturnType<typeof createModalPageData> & {
+  accessCode: string;
+  accessHint: string;
+  accessLoading: boolean;
+  accessRevealed: boolean;
+  confirmLabel: string;
+  confirmMessage: string;
+  confirmMode: ConfirmActionMode;
+  dateLabel: string;
+  doneChecklistCount: number;
+  editDate: string;
+  editNote: string;
+  editStartTime: string;
+  isDone: boolean;
+  rateDraftYuanText: string;
+  rateEditorOpen: boolean;
+  rateLabel: string;
+  saving: boolean;
+  savingAction: SavingAction;
+  scheduleEditorOpen: boolean;
+  tripSummary: string;
+  uploadingPhotos: boolean;
   visit: null | SitterVisit;
 };
-type VInst = { data: VData; setData: (p: Partial<VData>) => void };
-
-const CLR: { cm: CMode; cmsg: string; ct: string } = {
-  cm: "",
-  cmsg: "",
-  ct: "",
+type VisitDetailPageInstance = {
+  data: VisitDetailPageData;
+  setData: (patch: Partial<VisitDetailPageData>) => void;
 };
-const EXIT = "当前有未保存的上门信息修改，确定离开吗？";
-const MAX_PH = 6;
-const RST_ACC = { ac: "", al: false, ar: false };
-const VAL_KEYS: Record<string, "ed" | "en" | "es" | "rd"> = {
-  d: "ed",
-  n: "en",
-  r: "rd",
-  t: "es",
-};
-const rts = new WeakMap<object, Rt>();
-
-const getRt = (o: object): Rt => {
-  const hit = rts.get(o);
-
-  if (hit) {
-    return hit;
-  }
-
-  const nx: Rt = {
-    nested: false,
-    req: 0,
-    sh: null,
-    syncedId: "",
-    unsub: null,
-    vid: "",
-  };
-  rts.set(o, nx);
-
-  return nx;
+type VisitDetailRuntime = {
+  accessRequestId: number;
+  nested: boolean;
+  shell: null | ReturnType<typeof bindModalShell>;
+  syncedVisitId: string;
+  unsubscribeStore: (() => void) | null;
+  visitId: string;
 };
 
-const bump = (o: object): number => {
-  const rt = getRt(o);
-  rt.req += 1;
-
-  return rt.req;
+const EMPTY_CONFIRM_SHEET: {
+  confirmLabel: string;
+  confirmMessage: string;
+  confirmMode: ConfirmActionMode;
+} = {
+  confirmLabel: "",
+  confirmMessage: "",
+  confirmMode: "",
+};
+const UNSAVED_EXIT_MESSAGE = "当前有未保存的上门信息修改，确定离开吗？";
+const MAX_VISIT_PHOTOS = 6;
+const INITIAL_ACCESS_STATE = {
+  accessCode: "",
+  accessLoading: false,
+  accessRevealed: false,
+};
+const SCHEDULE_FIELD_KEYS: Record<
+  string,
+  "editDate" | "editNote" | "editStartTime"
+> = {
+  date: "editDate",
+  note: "editNote",
+  startTime: "editStartTime",
 };
 
-const okIdx = (i: number, len: number): boolean =>
-  Number.isInteger(i) && i >= 0 && i < len;
+const runtime = createModalPageRuntime<VisitDetailRuntime>(() => ({
+  accessRequestId: 0,
+  nested: false,
+  shell: null,
+  syncedVisitId: "",
+  unsubscribeStore: null,
+  visitId: "",
+}));
 
-const toast = (p: VInst, msg: string): void => {
-  getRt(p).sh?.showToast(msg);
+const nextAccessRequestId = (page: object): number => {
+  const current = runtime.get(page);
+  current.accessRequestId += 1;
+
+  return current.accessRequestId;
 };
 
-const isDirty = (
-  d: Pick<VData, "ed" | "en" | "es" | "rd" | "re" | "se" | "visit">,
+const isValidIndex = (index: number, length: number): boolean =>
+  Number.isInteger(index) && index >= 0 && index < length;
+
+const showToast = (page: VisitDetailPageInstance, message: string): void => {
+  runtime.peek(page)?.shell?.showToast(message);
+};
+
+const hasUnsavedChanges = (
+  data: Pick<
+    VisitDetailPageData,
+    | "editDate"
+    | "editNote"
+    | "editStartTime"
+    | "rateDraftYuanText"
+    | "rateEditorOpen"
+    | "scheduleEditorOpen"
+    | "visit"
+  >,
 ): boolean => {
-  const v = d.visit;
+  const visit = data.visit;
 
-  if (!v) {
+  if (!visit) {
     return false;
   }
 
-  const schedDirty =
-    d.se && (d.ed !== v.date || d.es !== v.start || d.en !== v.note);
-  const rateDirty =
-    d.re && v.status !== "done" && d.rd !== formatYuan(v.rateFen);
+  const isScheduleDirty =
+    data.scheduleEditorOpen &&
+    (data.editDate !== visit.date ||
+      data.editStartTime !== visit.start ||
+      data.editNote !== visit.note);
+  const isRateDirty =
+    data.rateEditorOpen &&
+    visit.status !== "done" &&
+    data.rateDraftYuanText !== formatYuan(visit.rateFen);
 
-  return schedDirty || rateDirty;
+  return isScheduleDirty || isRateDirty;
 };
 
-const syncDirty = (p: VInst): void => {
-  getRt(p).sh?.setExitAlert(isDirty(p.data), EXIT);
+const setExitAlert = (
+  page: VisitDetailPageInstance,
+  enabled: boolean,
+): void => {
+  runtime.peek(page)?.shell?.setExitAlert(enabled, UNSAVED_EXIT_MESSAGE);
 };
 
-const setDirtyAlert = (p: VInst, on: boolean): void => {
-  getRt(p).sh?.setExitAlert(on, EXIT);
+const syncExitAlert = (page: VisitDetailPageInstance): void => {
+  setExitAlert(page, hasUnsavedChanges(page.data));
 };
 
-const copyAd = (p: VInst, data: string): void => {
-  if (!data) {
-    toast(p, "该上门记录暂无地址");
-    return;
-  }
+const syncVisitDetail = (
+  page: VisitDetailPageInstance,
+  resetDrafts: boolean,
+): void => {
+  const pageRuntime = runtime.get(page);
+  const visit = getVisitById(pageRuntime.visitId);
 
-  void wx.setClipboardData({
-    data,
-    fail: () => {
-      toast(p, "复制地址失败");
-    },
-    success: () => {
-      toast(p, "已复制地址，可粘贴到地图导航");
-    },
-  });
-};
-
-const syncV = (p: VInst, rst: boolean): void => {
-  const rt = getRt(p);
-  const v = getVisitById(rt.vid);
-
-  if (!v) {
-    rt.syncedId = "";
-    bump(p);
-    setDirtyAlert(p, false);
-    p.setData({
-      ...CLR,
-      ...RST_ACC,
-      ah: "",
-      dc: 0,
-      dl: "",
-      idn: false,
-      re: false,
-      rt: "¥0",
-      se: false,
-      trip: null,
-      ts: "",
+  if (!visit) {
+    pageRuntime.syncedVisitId = "";
+    nextAccessRequestId(page);
+    setExitAlert(page, false);
+    page.setData({
+      ...EMPTY_CONFIRM_SHEET,
+      ...INITIAL_ACCESS_STATE,
+      accessHint: "",
+      dateLabel: "",
+      doneChecklistCount: 0,
+      isDone: false,
+      rateEditorOpen: false,
+      rateLabel: "¥0",
+      scheduleEditorOpen: false,
+      tripSummary: "",
       visit: null,
     });
     return;
   }
 
-  const trip = getTripForVisit(v);
-  const sw = rst || rt.syncedId !== v.id;
+  const linkedTrip = getTripForVisit(visit);
+  const isSwitchingVisit =
+    resetDrafts || pageRuntime.syncedVisitId !== visit.id;
 
-  if (sw) {
-    rt.syncedId = v.id;
-    bump(p);
+  if (isSwitchingVisit) {
+    pageRuntime.syncedVisitId = visit.id;
+    nextAccessRequestId(page);
   }
 
-  const y = formatYuan(v.rateFen);
-  const idn = v.status === "done";
-  const keepSchedDraft = !sw && p.data.se;
-  const keepRateDraft = !sw && p.data.re && !idn;
+  const yuanText = formatYuan(visit.rateFen);
+  const isDone = visit.status === "done";
+  const keepScheduleDraft = !isSwitchingVisit && page.data.scheduleEditorOpen;
+  const keepRateDraft =
+    !isSwitchingVisit && page.data.rateEditorOpen && !isDone;
 
-  p.setData({
-    ...(sw ? { ...CLR, ...RST_ACC, re: false, se: false } : {}),
-    ...(keepSchedDraft ? {} : { ed: v.date, en: v.note, es: v.start }),
-    ...(keepRateDraft ? {} : { rd: y, ...(idn ? { re: false } : {}) }),
-    ah:
-      v.accessHint ||
-      (!sw && p.data.ar && p.data.ah ? p.data.ah : "入户方式待补充"),
-    dc: v.checklist.filter((c) => c.done).length,
-    dl: formatCnDate(v.date),
-    idn,
-    rt: `¥${y}`,
-    trip,
-    ts: trip
-      ? `共${String(trip.visitIds.length)}次 · 合计¥${formatYuan(trip.totalFen)}`
+  page.setData({
+    ...(isSwitchingVisit
+      ? {
+          ...EMPTY_CONFIRM_SHEET,
+          ...INITIAL_ACCESS_STATE,
+          rateEditorOpen: false,
+          scheduleEditorOpen: false,
+        }
+      : {}),
+    ...(keepScheduleDraft
+      ? {}
+      : {
+          editDate: visit.date,
+          editNote: visit.note,
+          editStartTime: visit.start,
+        }),
+    ...(keepRateDraft
+      ? {}
+      : {
+          rateDraftYuanText: yuanText,
+          ...(isDone ? { rateEditorOpen: false } : {}),
+        }),
+    accessHint:
+      visit.accessHint ||
+      (!isSwitchingVisit && page.data.accessRevealed && page.data.accessHint
+        ? page.data.accessHint
+        : "入户方式待补充"),
+    dateLabel: formatCnDate(visit.date),
+    doneChecklistCount: visit.checklist.filter((item) => item.done).length,
+    isDone,
+    rateLabel: `¥${yuanText}`,
+    tripSummary: linkedTrip
+      ? `共${String(linkedTrip.visitIds.length)}次 · 合计¥${formatYuan(linkedTrip.totalFen)}`
       : "",
-    visit: v,
+    visit,
   });
-  syncDirty(p);
+  syncExitAlert(page);
 };
 
-const patchV = async (
-  p: VInst,
-  id: string,
+const patchVisit = async (
+  page: VisitDetailPageInstance,
+  visitId: string,
   input: Parameters<typeof updateScheduleVisit>[1],
   toastMessage: string,
-  extra?: Partial<VData>,
-  act: SvAct = "",
+  extraPatch?: Partial<VisitDetailPageData>,
+  action: SavingAction = "",
 ): Promise<void> => {
-  p.setData({ sv: true, sva: act });
+  page.setData({ saving: true, savingAction: action });
 
   try {
-    const res = await updateScheduleVisit(id, input);
+    const result = await updateScheduleVisit(visitId, input);
 
-    if (rts.has(p)) {
-      p.setData({ ...extra, sv: false, sva: "" });
+    if (runtime.peek(page)) {
+      page.setData({ ...extraPatch, saving: false, savingAction: "" });
     }
 
-    applyVisitUpdated({ trip: res.trip, visit: res.visit });
+    applyVisitUpdated({ trip: result.trip, visit: result.visit });
 
-    if (rts.has(p)) {
+    if (runtime.peek(page)) {
       if (toastMessage) {
-        toast(p, toastMessage);
+        showToast(page, toastMessage);
       }
 
-      syncDirty(p);
+      syncExitAlert(page);
     }
-  } catch (err) {
-    if (rts.has(p)) {
-      p.setData({ sv: false, sva: "" });
-      toast(p, getErrorMessage(err, "更新上门记录失败"));
+  } catch (error) {
+    if (runtime.peek(page)) {
+      page.setData({ saving: false, savingAction: "" });
+      showToast(page, getErrorMessage(error, "更新上门记录失败"));
     }
   }
 };
 
-const togAcc = async (p: VInst, visitId: string): Promise<void> => {
-  const d = p.data;
+const toggleAccessCode = async (
+  page: VisitDetailPageInstance,
+  visitId: string,
+): Promise<void> => {
+  const data = page.data;
 
-  if (d.al) {
+  if (data.accessLoading) {
     return;
   }
 
-  if (d.ar) {
-    bump(p);
-    p.setData({ ac: "", ar: false });
+  if (data.accessRevealed) {
+    nextAccessRequestId(page);
+    page.setData({ accessCode: "", accessRevealed: false });
     return;
   }
 
-  const req = bump(p);
-  p.setData({ al: true });
+  const requestId = nextAccessRequestId(page);
+  page.setData({ accessLoading: true });
 
   try {
-    const s = await fetchVisitAccess(visitId);
+    const secret = await fetchVisitAccess(visitId);
+    const currentRuntime = runtime.peek(page);
 
-    if (rts.has(p) && getRt(p).req === req) {
-      p.setData({
-        ac: s.accessCode,
-        ah: s.accessHint || d.ah,
-        al: false,
-        ar: true,
+    if (currentRuntime && currentRuntime.accessRequestId === requestId) {
+      page.setData({
+        accessCode: secret.accessCode,
+        accessHint: secret.accessHint || data.accessHint,
+        accessLoading: false,
+        accessRevealed: true,
       });
     }
-  } catch (err) {
-    if (rts.has(p) && getRt(p).req === req) {
-      p.setData({ al: false });
-      toast(p, getErrorMessage(err, "读取门禁信息失败"));
+  } catch (error) {
+    const currentRuntime = runtime.peek(page);
+
+    if (currentRuntime && currentRuntime.accessRequestId === requestId) {
+      page.setData({ accessLoading: false });
+      showToast(page, getErrorMessage(error, "读取门禁信息失败"));
     }
   }
 };
 
-const boot = (p: VInst): void => {
-  void getRt(p).sh?.runBoot("加载上门详情失败，请重试", () => {
-    syncV(p, true);
+const bootVisitDetail = (page: VisitDetailPageInstance): void => {
+  void runtime.get(page).shell?.runBoot("加载上门详情失败，请重试", () => {
+    syncVisitDetail(page, true);
   });
 };
 
-const vData: VData = {
+const initialVisitDetailData: VisitDetailPageData = {
   ...createModalPageData(),
-  ...CLR,
-  ...RST_ACC,
-  ah: "",
-  dc: 0,
-  dl: "",
-  ed: "",
-  en: "",
-  es: "",
-  idn: false,
-  rd: "",
-  re: false,
-  rt: "¥0",
-  se: false,
-  sv: false,
-  sva: "",
-  trip: null,
-  ts: "",
-  up: false,
+  ...EMPTY_CONFIRM_SHEET,
+  ...INITIAL_ACCESS_STATE,
+  accessHint: "",
+  dateLabel: "",
+  doneChecklistCount: 0,
+  editDate: "",
+  editNote: "",
+  editStartTime: "",
+  isDone: false,
+  rateDraftYuanText: "",
+  rateEditorOpen: false,
+  rateLabel: "¥0",
+  saving: false,
+  savingAction: "",
+  scheduleEditorOpen: false,
+  tripSummary: "",
+  uploadingPhotos: false,
   visit: null,
 };
 
 Page({
-  data: vData,
+  data: initialVisitDetailData,
 
-  onAct(e: { currentTarget: { dataset: Ds } }) {
-    const d = this.data;
-    const v = d.visit;
+  onAddPhotos() {
+    const data = this.data;
+    const visit = data.visit;
 
-    if (!v) {
+    if (!visit || data.uploadingPhotos || data.saving) {
       return;
     }
 
-    const ds = e.currentTarget.dataset;
-    const parts = (ds.a ?? "").split(":");
-    const a = parts[0] ?? "";
-    const p = parts[1] ?? "";
-    const i = Number(ds.i);
-    tapFeedback();
+    const remainingSlots = MAX_VISIT_PHOTOS - visit.photoPaths.length;
 
-    if (a === "nav") {
-      const ad = (v.address || v.area).trim();
-      const cp = () => {
-        copyAd(this, ad);
-      };
-
-      if (typeof v.latitude === "number" && typeof v.longitude === "number") {
-        void wx.openLocation({
-          address: ad || v.area,
-          fail: cp,
-          latitude: v.latitude,
-          longitude: v.longitude,
-          name: v.area || v.owner,
-        });
-      } else {
-        cp();
-      }
-    } else if (a === "se") {
-      const next = !d.se;
-      this.setData({
-        ...(next ? { ed: v.date, en: v.note, es: v.start } : {}),
-        se: next,
-      });
-      syncDirty(this);
-    } else if (a === "pd" && !d.sv) {
-      void patchV(
-        this,
-        v.id,
-        { paid: !v.paid },
-        !v.paid ? "已标记为已收款" : "已改回待收款",
-      );
-    } else if (a === "re" && v.status !== "done") {
-      this.setData({ rd: formatYuan(v.rateFen), re: !d.re });
-      syncDirty(this);
-    } else if (a === "st" && Number.isFinite(Number(p))) {
-      const cur = Math.round(yuanToFen(d.rd) / 100) || 1;
-      this.setData({ rd: String(Math.max(1, cur + Number(p))) });
-      syncDirty(this);
-    } else if (a === "svr" && !d.sv && v.status !== "done") {
-      const rateFen = yuanToFen(d.rd);
-
-      if (rateFen < 100) {
-        toast(this, "单次价格需不低于 1 元");
-        return;
-      }
-
-      void patchV(
-        this,
-        v.id,
-        { rateFen },
-        `已调整 ${v.pet} 单价为 ¥${formatYuan(rateFen)}`,
-        { re: false },
-      );
-    } else if (a === "svs" && !d.sv) {
-      const date = d.ed.trim();
-      const start = d.es.trim();
-
-      if (!date || !start) {
-        toast(this, "请选择上门日期与时间");
-        return;
-      }
-
-      void patchV(
-        this,
-        v.id,
-        { date, note: d.en.trim(), start },
-        "已更新上门时间与备注",
-        { se: false },
-        "sched",
-      );
-    } else if (a === "chk" && !d.sv && okIdx(i, v.checklist.length)) {
-      void patchV(
-        this,
-        v.id,
-        {
-          checklist: v.checklist.map((x, k) =>
-            k === i ? { ...x, done: !x.done } : x,
-          ),
-        },
-        "",
-      );
-    } else if (a === "aph" && !d.up && !d.sv) {
-      const left = MAX_PH - v.photoPaths.length;
-
-      if (left <= 0) {
-        toast(this, `最多上传 ${String(MAX_PH)} 张打卡照片`);
-        return;
-      }
-
-      chooseCompressedImages({
-        count: left,
-        onSelect: (paths) => {
-          if (paths.length === 0) {
-            return;
-          }
-
-          void (async () => {
-            this.setData({ up: true });
-
-            try {
-              const added: string[] = [];
-
-              for (const fp of paths) {
-                added.push((await uploadSchedulePhoto(fp)).path);
-              }
-
-              if (!rts.has(this)) {
-                return;
-              }
-
-              this.setData({ up: false });
-              const basePaths = this.data.visit?.photoPaths ?? v.photoPaths;
-              await patchV(
-                this,
-                v.id,
-                { photoPaths: [...basePaths, ...added].slice(0, MAX_PH) },
-                `已添加 ${String(added.length)} 张现场照片`,
-              );
-            } catch (err) {
-              if (rts.has(this)) {
-                this.setData({ up: false });
-                toast(this, getErrorMessage(err, "上传照片失败，请重试"));
-              }
-            }
-          })();
-        },
-        onUnsupported: () => {
-          toast(this, "当前环境暂不支持选择照片");
-        },
-        sourceType: ["camera", "album"],
-      });
-    } else if (a === "prv") {
-      const current = v.photoUrls[i];
-
-      if (current) {
-        void wx.previewImage({ current, urls: v.photoUrls });
-      }
-    } else if (a === "rmp" && !d.sv && okIdx(i, v.photoPaths.length)) {
-      void patchV(
-        this,
-        v.id,
-        { photoPaths: v.photoPaths.filter((_, k) => k !== i) },
-        "已移除照片",
-      );
-    } else if (a === "acc") {
-      void togAcc(this, v.id);
-    } else if (a === "rep") {
-      navigateToModalPage(
-        `/pages/v2/share/index?kind=report&id=${encodeURIComponent(v.id)}&nested=1`,
-        { nested: true },
-      );
-    } else if (a === "del" && !d.sv && !d.up) {
-      this.setData({
-        cm: "delete",
-        cmsg: `确定删除「${v.pet}」${formatCnDate(v.date)} ${v.start} 的上门安排？`,
-        ct: "删除此次上门",
-      });
+    if (remainingSlots <= 0) {
+      showToast(this, `最多上传 ${String(MAX_VISIT_PHOTOS)} 张打卡照片`);
+      return;
     }
+
+    tapFeedback();
+    chooseCompressedImages({
+      count: remainingSlots,
+      onSelect: (paths) => {
+        if (paths.length === 0) {
+          return;
+        }
+
+        void (async () => {
+          this.setData({ uploadingPhotos: true });
+
+          try {
+            const addedPaths: string[] = [];
+
+            for (const filePath of paths) {
+              addedPaths.push((await uploadSchedulePhoto(filePath)).path);
+            }
+
+            if (!runtime.peek(this)) {
+              return;
+            }
+
+            this.setData({ uploadingPhotos: false });
+            const basePaths = this.data.visit?.photoPaths ?? visit.photoPaths;
+            await patchVisit(
+              this,
+              visit.id,
+              {
+                photoPaths: [...basePaths, ...addedPaths].slice(
+                  0,
+                  MAX_VISIT_PHOTOS,
+                ),
+              },
+              `已添加 ${String(addedPaths.length)} 张现场照片`,
+            );
+          } catch (error) {
+            if (runtime.peek(this)) {
+              this.setData({ uploadingPhotos: false });
+              showToast(this, getErrorMessage(error, "上传照片失败，请重试"));
+            }
+          }
+        })();
+      },
+      onUnsupported: () => {
+        showToast(this, "当前环境暂不支持选择照片");
+      },
+      sourceType: ["camera", "album"],
+    });
+  },
+
+  onApplyRate() {
+    const data = this.data;
+    const visit = data.visit;
+
+    if (!visit || data.saving || visit.status === "done") {
+      return;
+    }
+
+    const rateFen = yuanToFen(data.rateDraftYuanText);
+
+    if (rateFen < 100) {
+      showToast(this, "单次价格需不低于 1 元");
+      return;
+    }
+
+    tapFeedback();
+    void patchVisit(
+      this,
+      visit.id,
+      { rateFen },
+      `已调整 ${visit.pet} 单价为 ¥${formatYuan(rateFen)}`,
+      { rateEditorOpen: false },
+    );
   },
 
   onClose() {
-    if (this.data.sv || this.data.up) {
+    if (this.data.saving || this.data.uploadingPhotos) {
       return;
     }
 
     tapFeedback();
 
-    if (isDirty(this.data)) {
+    if (hasUnsavedChanges(this.data)) {
       this.setData({
-        cm: "discard",
-        cmsg: "放弃未保存的时间、备注或改价修改？",
-        ct: "放弃修改",
+        confirmLabel: "放弃修改",
+        confirmMessage: "放弃未保存的时间、备注或改价修改？",
+        confirmMode: "discard",
       });
     } else {
-      setDirtyAlert(this, false);
+      setExitAlert(this, false);
       navigateBackModal(1);
     }
   },
 
   async onConfirm(e: { type: string }) {
-    const d = this.data;
-    const mode = d.cm;
-    const v = d.visit;
-    this.setData(CLR);
+    const data = this.data;
+    const mode = data.confirmMode;
+    const visit = data.visit;
+    this.setData(EMPTY_CONFIRM_SHEET);
 
     if (e.type !== "confirm") {
       return;
@@ -522,121 +473,358 @@ Page({
 
     if (mode === "discard") {
       tapFeedback();
-      setDirtyAlert(this, false);
-      this.setData({ re: false, se: false });
+      setExitAlert(this, false);
+      this.setData({ rateEditorOpen: false, scheduleEditorOpen: false });
       navigateBackModal(1);
-    } else if (mode === "delete" && v && !d.sv && !d.up) {
-      const nested = getRt(this).nested;
+    } else if (
+      mode === "delete" &&
+      visit &&
+      !data.saving &&
+      !data.uploadingPhotos
+    ) {
+      const nested = runtime.get(this).nested;
       tapFeedback();
-      this.setData({ sv: true });
+      this.setData({ saving: true });
 
       try {
-        const res = await deleteScheduleVisit(v.id);
+        const result = await deleteScheduleVisit(visit.id);
 
-        if (rts.has(this)) {
-          setDirtyAlert(this, false);
-          this.setData({ re: false, se: false, sv: false });
+        if (runtime.peek(this)) {
+          setExitAlert(this, false);
+          this.setData({
+            rateEditorOpen: false,
+            saving: false,
+            scheduleEditorOpen: false,
+          });
         }
 
         applyVisitDeleted({
-          deletedVisitId: res.deletedVisitId || v.id,
+          deletedVisitId: result.deletedVisitId || visit.id,
           nested,
-          toastMessage: `已删除 ${v.pet} 的上门安排`,
-          trip: res.trip,
+          toastMessage: `已删除 ${visit.pet} 的上门安排`,
+          trip: result.trip,
         });
 
-        if (rts.has(this)) {
+        if (runtime.peek(this)) {
           navigateBackModal(1);
         }
-      } catch (err) {
-        if (rts.has(this)) {
-          this.setData({ sv: false });
-          toast(this, getErrorMessage(err, "删除上门安排失败"));
+      } catch (error) {
+        if (runtime.peek(this)) {
+          this.setData({ saving: false });
+          showToast(this, getErrorMessage(error, "删除上门安排失败"));
         }
       }
     }
   },
 
-  async onDone() {
-    const d = this.data;
-    const v = d.visit;
+  onLoad(options) {
+    const pageRuntime = runtime.get(this);
+    pageRuntime.visitId = safeDecodeParam(options.id);
+    pageRuntime.nested = options.nested === "1";
+    pageRuntime.syncedVisitId = "";
+    pageRuntime.shell?.unbind();
+    pageRuntime.shell = bindModalShell(this);
+    pageRuntime.unsubscribeStore?.();
+    pageRuntime.unsubscribeStore = subscribeScheduleStore(() => {
+      if (!this.data.loading) {
+        syncVisitDetail(this, false);
+      }
+    });
 
-    if (!v || d.sv || d.up || d.loading) {
+    if (getScheduleSnapshot().loaded) {
+      syncVisitDetail(this, true);
+    } else if (pageRuntime.visitId) {
+      bootVisitDetail(this);
+    }
+  },
+
+  onNavigateLocation() {
+    const visit = this.data.visit;
+
+    if (!visit) {
       return;
     }
 
     tapFeedback();
-    const done = v.status !== "done";
-    await patchV(
+    openLocationOrCopyAddress({
+      address: (visit.address || visit.area).trim(),
+      emptyMessage: "该上门记录暂无地址",
+      latitude: visit.latitude,
+      longitude: visit.longitude,
+      name: visit.area || visit.owner,
+      onToast: (message) => {
+        showToast(this, message);
+      },
+    });
+  },
+
+  onOpenReportShare() {
+    const visit = this.data.visit;
+
+    if (!visit) {
+      return;
+    }
+
+    tapFeedback();
+    navigateToModalPage(
+      `/pages/v2/share/index?kind=report&id=${encodeURIComponent(visit.id)}&nested=1`,
+      { nested: true },
+    );
+  },
+
+  onPreviewPhoto(e: { currentTarget: { dataset: IndexDataset } }) {
+    const visit = this.data.visit;
+    const index = Number(e.currentTarget.dataset.index);
+
+    if (!visit || !isValidIndex(index, visit.photoUrls.length)) {
+      return;
+    }
+
+    const current = visit.photoUrls[index];
+
+    if (current) {
+      tapFeedback();
+      void wx.previewImage({ current, urls: visit.photoUrls });
+    }
+  },
+
+  onRateInput(e: { detail: { value: string } }) {
+    this.setData({ rateDraftYuanText: e.detail.value });
+    syncExitAlert(this);
+  },
+
+  onReady() {
+    runtime.peek(this)?.shell?.sync();
+  },
+
+  onRemovePhoto(e: { currentTarget: { dataset: IndexDataset } }) {
+    const data = this.data;
+    const visit = data.visit;
+    const index = Number(e.currentTarget.dataset.index);
+
+    if (
+      !visit ||
+      data.saving ||
+      !isValidIndex(index, visit.photoPaths.length)
+    ) {
+      return;
+    }
+
+    tapFeedback();
+    void patchVisit(
       this,
-      v.id,
-      { status: done ? "done" : "upcoming" },
-      `${v.pet}${done ? " 已完成" : " 已重开"}`,
+      visit.id,
+      {
+        photoPaths: visit.photoPaths.filter(
+          (_, photoIndex) => photoIndex !== index,
+        ),
+      },
+      "已移除照片",
+    );
+  },
+
+  onRequestDelete() {
+    const data = this.data;
+    const visit = data.visit;
+
+    if (!visit || data.saving || data.uploadingPhotos) {
+      return;
+    }
+
+    tapFeedback();
+    this.setData({
+      confirmLabel: "删除此次上门",
+      confirmMessage: `确定删除「${visit.pet}」${formatCnDate(visit.date)} ${visit.start} 的上门安排？`,
+      confirmMode: "delete",
+    });
+  },
+
+  onRetry() {
+    tapFeedback();
+    bootVisitDetail(this);
+  },
+
+  onSaveSchedule() {
+    const data = this.data;
+    const visit = data.visit;
+
+    if (!visit || data.saving) {
+      return;
+    }
+
+    const date = data.editDate.trim();
+    const start = data.editStartTime.trim();
+
+    if (!date || !start) {
+      showToast(this, "请选择上门日期与时间");
+      return;
+    }
+
+    tapFeedback();
+    void patchVisit(
+      this,
+      visit.id,
+      { date, note: data.editNote.trim(), start },
+      "已更新上门时间与备注",
+      { scheduleEditorOpen: false },
+      "schedule",
+    );
+  },
+
+  onScheduleFieldChange(e: {
+    currentTarget: { dataset: ScheduleFieldDataset };
+    detail: { value: string };
+  }) {
+    const key = SCHEDULE_FIELD_KEYS[e.currentTarget.dataset.field ?? ""];
+
+    if (key) {
+      this.setData({ [key]: e.detail.value });
+      syncExitAlert(this);
+    }
+  },
+
+  onShow() {
+    const pageRuntime = runtime.peek(this);
+    pageRuntime?.shell?.onShow();
+
+    if (!this.data.loading && getScheduleSnapshot().loaded) {
+      syncVisitDetail(this, false);
+    }
+  },
+
+  onStepRate(e: { currentTarget: { dataset: StepDataset } }) {
+    const delta = Number(e.currentTarget.dataset.delta);
+
+    if (!this.data.visit || !Number.isFinite(delta)) {
+      return;
+    }
+
+    tapFeedback();
+    this.setData({
+      rateDraftYuanText: stepYuanText(this.data.rateDraftYuanText, delta),
+    });
+    syncExitAlert(this);
+  },
+
+  onToastDismiss() {
+    runtime.peek(this)?.shell?.dismissToast();
+  },
+
+  onToggleAccessCode() {
+    const visit = this.data.visit;
+
+    if (!visit || this.data.accessLoading) {
+      return;
+    }
+
+    tapFeedback();
+    void toggleAccessCode(this, visit.id);
+  },
+
+  onToggleChecklistItem(e: { currentTarget: { dataset: IndexDataset } }) {
+    const data = this.data;
+    const visit = data.visit;
+    const index = Number(e.currentTarget.dataset.index);
+
+    if (!visit || data.saving || !isValidIndex(index, visit.checklist.length)) {
+      return;
+    }
+
+    tapFeedback();
+    void patchVisit(
+      this,
+      visit.id,
+      {
+        checklist: visit.checklist.map((item, itemIndex) =>
+          itemIndex === index ? { ...item, done: !item.done } : item,
+        ),
+      },
+      "",
+    );
+  },
+
+  async onToggleDone() {
+    const data = this.data;
+    const visit = data.visit;
+
+    if (!visit || data.saving || data.uploadingPhotos || data.loading) {
+      return;
+    }
+
+    tapFeedback();
+    const nextDone = visit.status !== "done";
+    await patchVisit(
+      this,
+      visit.id,
+      { status: nextDone ? "done" : "upcoming" },
+      `${visit.pet}${nextDone ? " 已完成" : " 已重开"}`,
       undefined,
       "done",
     );
   },
 
-  onLoad(opts) {
-    const rt = getRt(this);
-    rt.vid = safeDecodeParam(opts.id);
-    rt.nested = opts.nested === "1";
-    rt.syncedId = "";
-    rt.sh?.unbind();
-    rt.sh = bindModalShell(this);
-    rt.unsub?.();
-    rt.unsub = subscribeScheduleStore(() => {
-      if (!this.data.loading) {
-        syncV(this, false);
-      }
-    });
+  onTogglePaid() {
+    const data = this.data;
+    const visit = data.visit;
 
-    if (getScheduleSnapshot().loaded) {
-      syncV(this, true);
-    } else if (rt.vid) {
-      boot(this);
+    if (!visit || data.saving) {
+      return;
     }
-  },
 
-  onReady() {
-    getRt(this).sh?.sync();
-  },
-
-  onRetry() {
     tapFeedback();
-    boot(this);
+    void patchVisit(
+      this,
+      visit.id,
+      { paid: !visit.paid },
+      !visit.paid ? "已标记为已收款" : "已改回待收款",
+    );
   },
 
-  onShow() {
-    const rt = getRt(this);
-    rt.sh?.onShow();
+  onToggleRateEditor() {
+    const visit = this.data.visit;
 
-    if (!this.data.loading && getScheduleSnapshot().loaded) {
-      syncV(this, false);
+    if (!visit || visit.status === "done") {
+      return;
     }
+
+    tapFeedback();
+    this.setData({
+      rateDraftYuanText: formatYuan(visit.rateFen),
+      rateEditorOpen: !this.data.rateEditorOpen,
+    });
+    syncExitAlert(this);
   },
 
-  onToastDismiss() {
-    getRt(this).sh?.dismissToast();
+  onToggleScheduleEditor() {
+    const visit = this.data.visit;
+
+    if (!visit) {
+      return;
+    }
+
+    tapFeedback();
+    const nextOpen = !this.data.scheduleEditorOpen;
+    this.setData({
+      ...(nextOpen
+        ? {
+            editDate: visit.date,
+            editNote: visit.note,
+            editStartTime: visit.start,
+          }
+        : {}),
+      scheduleEditorOpen: nextOpen,
+    });
+    syncExitAlert(this);
   },
 
   onUnload() {
-    const rt = rts.get(this);
+    const pageRuntime = runtime.peek(this);
 
-    if (rt) {
-      rt.req += 1;
-      rt.sh?.unbind();
-      rt.unsub?.();
-      rts.delete(this);
-    }
-  },
-
-  onVal(e: { currentTarget: { dataset: Ds }; detail: { value: string } }) {
-    const key = VAL_KEYS[e.currentTarget.dataset.f ?? ""];
-
-    if (key) {
-      this.setData({ [key]: e.detail.value });
-      syncDirty(this);
+    if (pageRuntime) {
+      pageRuntime.accessRequestId += 1;
+      pageRuntime.shell?.unbind();
+      pageRuntime.unsubscribeStore?.();
+      runtime.delete(this);
     }
   },
 });

@@ -1,73 +1,134 @@
-<view class="skyline-page v2-mp {{skyline.viewportClass}}">
-  <v2-modal-bar ml="{{ml}}" title="搜索日程" title-align="center" left-close="{{true}}" right-type="none" bind:lefttap="onClose" />
-  <view class="sr-bar-wrap" style="{{ml.headerRowStyle}}">
-    <view class="sr-bar-in">
+<view class="skyline-page v2-modal-page {{skyline.viewportClass}}">
+  <v2-modal-bar
+    modal-layout="{{modalLayout}}"
+    title="搜索日程"
+    title-align="center"
+    left-close="{{true}}"
+    right-type="none"
+    bind:lefttap="onClose"
+  />
+  <view class="search-bar-wrap" style="{{modalLayout.headerRowStyle}}">
+    <view class="search-bar-inner">
       <view class="v2-search">
-        <image class="v2-ic-18 v2-il" src="/assets/icons/v2-search-muted.svg" mode="aspectFit" />
-        <image class="v2-ic-18 v2-id" src="/assets/icons/v2-search-muted-dark.svg" mode="aspectFit" />
-        <input class="v2-sinp" confirm-type="search" value="{{q}}" placeholder="搜索宠物、家长或小区" placeholder-style="{{ph}}" bindinput="onInput" />
-        <view wx:if="{{q}}" class="v2-sclr-hit" hover-class="v2-tap-hv" hover-start-time="{{10}}" hover-stay-time="{{70}}" bindtap="onClear" aria-role="button" aria-label="清空搜索">
-          <view class="v2-sclr">
-            <image class="v2-sclr-ic v2-il" src="/assets/icons/v2-close.svg" mode="aspectFit" />
-            <image class="v2-sclr-ic v2-id" src="/assets/icons/v2-close-dark.svg" mode="aspectFit" />
+        <image class="v2-icon-18 v2-icon-light" src="/assets/icons/v2-search-muted.svg" mode="aspectFit" />
+        <image class="v2-icon-18 v2-icon-dark" src="/assets/icons/v2-search-muted-dark.svg" mode="aspectFit" />
+        <input
+          class="v2-search-input"
+          confirm-type="search"
+          value="{{query}}"
+          placeholder="搜索宠物、家长或小区"
+          placeholder-style="{{skyline.placeholderStyle}}"
+          bindinput="onInput"
+        />
+        <view
+          wx:if="{{query}}"
+          class="v2-search-clear-hit"
+          hover-class="v2-tap-hover"
+          hover-start-time="{{10}}"
+          hover-stay-time="{{70}}"
+          bindtap="onClear"
+          aria-role="button"
+          aria-label="清空搜索"
+        >
+          <view class="v2-search-clear">
+            <image class="v2-search-clear-icon v2-icon-light" src="/assets/icons/v2-close.svg" mode="aspectFit" />
+            <image class="v2-search-clear-icon v2-icon-dark" src="/assets/icons/v2-close-dark.svg" mode="aspectFit" />
           </view>
         </view>
       </view>
     </view>
   </view>
-  <scroll-view class="skyline-scroll" type="list" scroll-y enhanced show-scrollbar="{{false}}" associative-container="pop-gesture">
-    <view class="v2-mp-body" style="{{ml.bodyStyle}}">
+  <scroll-view
+    class="skyline-scroll"
+    type="list"
+    scroll-y
+    enhanced
+    show-scrollbar="{{false}}"
+    associative-container="pop-gesture"
+  >
+    <view class="v2-modal-body" style="{{modalLayout.bodyStyle}}">
       <block wx:if="{{loading}}">
-        <view class="v2-sec-hd v2-sec-first">
-          <text class="v2-sec-t">近期日程</text>
+        <view class="v2-section-header v2-section-first">
+          <text class="v2-section-title">近期日程</text>
         </view>
-        <view class="v2-skel-card">
-          <view class="v2-flex-row v2-g-3">
-            <view class="sr-sk-av" />
-            <view class="v2-flex-col v2-grow v2-g-2">
-              <view class="v2-skel-bar v2-skel-bar-sm" />
-              <view class="v2-skel-bar v2-skel-bar-md" />
+        <view class="v2-skeleton-card">
+          <view class="v2-flex-row v2-gap-md">
+            <view class="v2-skeleton-circle v2-skeleton-circle-sm" />
+            <view class="v2-flex-col v2-grow v2-gap-sm">
+              <view class="v2-skeleton-bar v2-skeleton-bar-sm" />
+              <view class="v2-skeleton-bar v2-skeleton-bar-md" />
             </view>
           </view>
-          <view class="v2-sep-full" />
-          <view class="v2-flex-row v2-g-3">
-            <view class="sr-sk-av" />
-            <view class="v2-flex-col v2-grow v2-g-2">
-              <view class="v2-skel-bar v2-skel-bar-sm" />
-              <view class="v2-skel-bar v2-skel-bar-md" />
+          <view class="v2-separator-full" />
+          <view class="v2-flex-row v2-gap-md">
+            <view class="v2-skeleton-circle v2-skeleton-circle-sm" />
+            <view class="v2-flex-col v2-grow v2-gap-sm">
+              <view class="v2-skeleton-bar v2-skeleton-bar-sm" />
+              <view class="v2-skeleton-bar v2-skeleton-bar-md" />
             </view>
           </view>
         </view>
       </block>
-      <v2-empty wx:elif="{{err}}" spacing="page" icon="alert" title="暂时无法加载日程" description="{{err}}" action-label="重新加载" bind:action="onRetry" />
-      <block wx:elif="{{rows.length > 0}}">
-        <view class="v2-sec-hd v2-sec-first">
-          <text class="v2-sec-t">{{q ? '匹配结果' : '近期日程'}}</text>
-          <text class="v2-sec-meta">{{rows.length}} 条</text>
+
+      <v2-empty
+        wx:elif="{{loadError}}"
+        spacing="page"
+        icon="alert"
+        title="暂时无法加载日程"
+        description="{{loadError}}"
+        action-label="重新加载"
+        bind:action="onRetry"
+      />
+
+      <block wx:elif="{{visitRows.length > 0}}">
+        <view class="v2-section-header v2-section-first">
+          <text class="v2-section-title">{{query ? '匹配结果' : '近期日程'}}</text>
+          <text class="v2-section-meta">{{visitRows.length}} 条</text>
         </view>
         <view class="v2-group">
-          <block wx:for="{{rows}}" wx:key="id">
-            <view class="sr-row" hover-class="v2-row-hv" hover-start-time="{{20}}" hover-stay-time="{{70}}" data-id="{{item.id}}" bindtap="onTap" aria-role="button">
-              <v2-avatar photo-url="{{item.pu}}" species="{{item.sp}}" size="md" muted="{{item.dn}}" />
-              <view class="v2-flex-col v2-grow sr-main">
-                <text class="sr-pet {{item.dn ? 'sr-done' : ''}}" overflow="ellipsis" max-lines="{{1}}">{{item.pt}}</text>
-                <text class="sr-sub" overflow="ellipsis" max-lines="{{1}}">{{item.sv}} · {{item.ow}}{{item.ar ? ' · ' + item.ar : ''}}</text>
+          <block wx:for="{{visitRows}}" wx:key="id">
+            <view
+              class="search-row"
+              hover-class="v2-row-hover"
+              hover-start-time="{{20}}"
+              hover-stay-time="{{70}}"
+              data-id="{{item.id}}"
+              bindtap="onOpenVisit"
+              aria-role="button"
+            >
+              <v2-avatar photo-url="{{item.photoUrl}}" species="{{item.species}}" size="md" muted="{{item.isDone}}" />
+              <view class="v2-flex-col v2-grow search-main">
+                <text class="search-pet {{item.isDone ? 'search-done' : ''}}" overflow="ellipsis" max-lines="{{1}}">{{item.pet}}</text>
+                <text class="search-sub" overflow="ellipsis" max-lines="{{1}}">{{item.service}} · {{item.owner}}{{item.area ? ' · ' + item.area : ''}}</text>
               </view>
-              <view class="v2-flex-row v2-g-2 v2-shrink-0">
-                <view class="v2-flex-col sr-time">
-                  <text class="sr-date {{item.dn ? 'sr-date-done' : ''}}">{{item.dl}}</text>
-                  <text class="sr-hour">{{item.st}}</text>
+              <view class="v2-flex-row v2-gap-sm v2-shrink-0">
+                <view class="v2-flex-col search-time">
+                  <text class="search-date {{item.isDone ? 'search-date-done' : ''}}">{{item.dateLabel}}</text>
+                  <text class="search-hour">{{item.startTime}}</text>
                 </view>
-                <image class="v2-chev v2-il" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" />
-                <image class="v2-chev v2-id" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" />
+                <image class="v2-chevron v2-icon-light" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" />
+                <image class="v2-chevron v2-icon-dark" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" />
               </view>
             </view>
-            <view wx:if="{{index < rows.length - 1}}" class="v2-sep-av" />
+            <view wx:if="{{index < visitRows.length - 1}}" class="v2-separator-inset-avatar" />
           </block>
         </view>
       </block>
-      <v2-empty wx:else spacing="page" icon="{{q ? 'search' : 'calendar'}}" title="{{q ? '未找到匹配日程' : '暂无日程'}}" description="{{q ? ('未找到包含「' + q + '」的记录') : '新增排单后可在此快速检索'}}" secondary-label="{{q ? '清空搜索' : ''}}" bind:secondary="onClear" />
+
+      <v2-empty
+        wx:else
+        spacing="page"
+        icon="{{query ? 'search' : 'calendar'}}"
+        title="{{query ? '未找到匹配日程' : '暂无日程'}}"
+        description="{{query ? ('未找到包含「' + query + '」的记录') : '新增排单后可在此快速检索'}}"
+        secondary-label="{{query ? '清空搜索' : ''}}"
+        bind:secondary="onClear"
+      />
     </view>
   </scroll-view>
-  <v2-toast visible="{{tst.vis}}" message="{{tst.msg}}" bind:dismiss="onToastDismiss" />
+  <v2-toast
+    visible="{{toast.visible}}"
+    message="{{toast.message}}"
+    bind:dismiss="onToastDismiss"
+  />
 </view>

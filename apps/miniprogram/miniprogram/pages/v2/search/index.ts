@@ -5,6 +5,7 @@ import {
   bindModalShell,
   consumePendingModalToast,
   createModalPageData,
+  createModalPageRuntime,
   getScheduleSnapshot,
   navigateBackModal,
   navigateToModalPage,
@@ -13,77 +14,88 @@ import {
 import { filterVisitsByQuery } from "../../../utils/v2/schedule-helpers.js";
 import { tapFeedback } from "../../../utils/wx-compat.js";
 
-type Row = {
-  ar: string;
-  dl: string;
-  dn: boolean;
+type SearchPageData = ReturnType<typeof createModalPageData> & {
+  query: string;
+  visitRows: VisitSearchRow[];
+};
+type SearchPageInstance = {
+  data: SearchPageData;
+  setData: (patch: Partial<SearchPageData>) => void;
+};
+type SearchRuntime = {
+  shell: null | ReturnType<typeof bindModalShell>;
+  unsubscribeStore: (() => void) | null;
+};
+type VisitSearchRow = {
+  area: string;
+  dateLabel: string;
   id: string;
-  ow: string;
-  pt: string;
-  pu: string;
-  sp: PetSpecies;
-  st: string;
-  sv: string;
+  isDone: boolean;
+  owner: string;
+  pet: string;
+  photoUrl: string;
+  service: string;
+  species: PetSpecies;
+  startTime: string;
 };
-type Rt = {
-  sh: null | ReturnType<typeof bindModalShell>;
-  unsub: (() => void) | null;
-};
-type SData = ReturnType<typeof createModalPageData> & {
-  q: string;
-  rows: Row[];
-};
-type SInst = { data: SData; setData: (p: Partial<SData>) => void };
-type Tap = WechatMiniprogram.TouchEvent<object, object, { id?: string }>;
+type VisitTapEvent = WechatMiniprogram.TouchEvent<
+  object,
+  object,
+  { id?: string }
+>;
 
-const rts = new WeakMap<object, Rt>();
-const getRt = (o: object): Rt => {
-  const hit = rts.get(o);
+const runtime = createModalPageRuntime<SearchRuntime>(() => ({
+  shell: null,
+  unsubscribeStore: null,
+}));
 
-  if (hit) {
-    return hit;
-  }
-
-  const nx: Rt = { sh: null, unsub: null };
-  rts.set(o, nx);
-
-  return nx;
-};
-
-const mapRows = (xs: readonly SitterVisit[], q: string): Row[] =>
-  filterVisitsByQuery(xs, q).map((v) => ({
-    ar: v.area,
-    dl: formatCnDate(v.date),
-    dn: v.status === "done",
-    id: v.id,
-    ow: v.owner,
-    pt: v.pet,
-    pu: v.photoUrl,
-    sp: v.species,
-    st: v.start,
-    sv: v.service,
+const mapVisitRows = (
+  visits: readonly SitterVisit[],
+  query: string,
+): VisitSearchRow[] =>
+  filterVisitsByQuery(visits, query).map((visit) => ({
+    area: visit.area,
+    dateLabel: formatCnDate(visit.date),
+    id: visit.id,
+    isDone: visit.status === "done",
+    owner: visit.owner,
+    pet: visit.pet,
+    photoUrl: visit.photoUrl,
+    service: visit.service,
+    species: visit.species,
+    startTime: visit.start,
   }));
 
-const syncRows = (p: SInst, query = p.data.q): void => {
-  p.setData({ rows: mapRows(getScheduleSnapshot().visits, query) });
+const syncVisitRows = (
+  page: SearchPageInstance,
+  query = page.data.query,
+): void => {
+  page.setData({
+    visitRows: mapVisitRows(getScheduleSnapshot().visits, query),
+  });
 };
 
-const boot = (p: SInst): void => {
-  void getRt(p).sh?.runBoot("加载日程数据失败，请重试", () => syncRows(p));
+const bootSearch = (page: SearchPageInstance): void => {
+  void runtime.get(page).shell?.runBoot("加载日程数据失败，请重试", () => {
+    syncVisitRows(page);
+  });
 };
 
-const sData: SData = {
+const initialSearchData: SearchPageData = {
   ...createModalPageData(),
-  q: "",
-  rows: [],
+  query: "",
+  visitRows: [],
 };
 
 Page({
-  data: sData,
+  data: initialSearchData,
 
   onClear() {
     tapFeedback();
-    this.setData({ q: "", rows: mapRows(getScheduleSnapshot().visits, "") });
+    this.setData({
+      query: "",
+      visitRows: mapVisitRows(getScheduleSnapshot().visits, ""),
+    });
   },
 
   onClose() {
@@ -92,53 +104,32 @@ Page({
   },
 
   onInput(e: WechatMiniprogram.Input) {
-    const q = e.detail.value;
-    this.setData({ q, rows: mapRows(getScheduleSnapshot().visits, q) });
+    const query = e.detail.value;
+    this.setData({
+      query,
+      visitRows: mapVisitRows(getScheduleSnapshot().visits, query),
+    });
   },
 
   onLoad() {
-    const rt = getRt(this);
-    rt.sh?.unbind();
-    rt.sh = bindModalShell(this);
-    rt.unsub?.();
-    rt.unsub = subscribeScheduleStore(() => {
+    const pageRuntime = runtime.get(this);
+    pageRuntime.shell?.unbind();
+    pageRuntime.shell = bindModalShell(this);
+    pageRuntime.unsubscribeStore?.();
+    pageRuntime.unsubscribeStore = subscribeScheduleStore(() => {
       if (!this.data.loading) {
-        syncRows(this);
+        syncVisitRows(this);
       }
     });
 
     if (getScheduleSnapshot().loaded) {
-      syncRows(this, this.data.q);
+      syncVisitRows(this, this.data.query);
     } else {
-      boot(this);
+      bootSearch(this);
     }
   },
 
-  onReady() {
-    getRt(this).sh?.sync();
-  },
-
-  onRetry() {
-    tapFeedback();
-    boot(this);
-  },
-
-  onShow() {
-    const rt = getRt(this);
-    rt.sh?.onShow();
-
-    if (!this.data.loading && getScheduleSnapshot().loaded) {
-      syncRows(this);
-    }
-
-    const msg = consumePendingModalToast();
-
-    if (msg) {
-      rt.sh?.showToast(msg);
-    }
-  },
-
-  onTap(e: Tap) {
+  onOpenVisit(e: VisitTapEvent) {
     const visitId = e.currentTarget.dataset.id;
 
     if (visitId) {
@@ -150,17 +141,41 @@ Page({
     }
   },
 
+  onReady() {
+    runtime.peek(this)?.shell?.sync();
+  },
+
+  onRetry() {
+    tapFeedback();
+    bootSearch(this);
+  },
+
+  onShow() {
+    const pageRuntime = runtime.peek(this);
+    pageRuntime?.shell?.onShow();
+
+    if (!this.data.loading && getScheduleSnapshot().loaded) {
+      syncVisitRows(this);
+    }
+
+    const toastMessage = consumePendingModalToast();
+
+    if (toastMessage) {
+      pageRuntime?.shell?.showToast(toastMessage);
+    }
+  },
+
   onToastDismiss() {
-    getRt(this).sh?.dismissToast();
+    runtime.peek(this)?.shell?.dismissToast();
   },
 
   onUnload() {
-    const rt = rts.get(this);
+    const pageRuntime = runtime.peek(this);
 
-    if (rt) {
-      rt.sh?.unbind();
-      rt.unsub?.();
-      rts.delete(this);
+    if (pageRuntime) {
+      pageRuntime.shell?.unbind();
+      pageRuntime.unsubscribeStore?.();
+      runtime.delete(this);
     }
   },
 });

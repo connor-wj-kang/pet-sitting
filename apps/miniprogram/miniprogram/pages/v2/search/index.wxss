@@ -1,6 +1,6 @@
 @import "../modal-shared.wxss";
 
-.sr-bar-wrap {
+.search-bar-wrap {
   flex-shrink: 0;
   width: 100%;
   padding-bottom: 12px;
@@ -8,21 +8,14 @@
   box-sizing: border-box;
 }
 
-.sr-bar-in {
+.search-bar-inner {
   width: 100%;
   max-width: 600px;
   margin: 0 auto;
   box-sizing: border-box;
 }
 
-.v2-sinp {
-  height: 44px;
-  min-height: 44px;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-.sr-row {
+.search-row {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -32,34 +25,34 @@
   box-sizing: border-box;
 }
 
-.sr-main {
+.search-main {
   gap: 4px;
 }
 
-.sr-pet {
+.search-pet {
   font-size: 16px;
   line-height: 22px;
   font-weight: 600;
   color: var(--v2-ink-1);
 }
 
-.sr-done {
+.search-done {
   font-weight: 500;
   color: var(--v2-ink-2);
 }
 
-.sr-sub {
+.search-sub {
   font-size: 13px;
   line-height: 18px;
   color: var(--v2-ink-2);
 }
 
-.sr-time {
+.search-time {
   align-items: flex-end;
   gap: 4px;
 }
 
-.sr-date {
+.search-date {
   font-size: 13px;
   line-height: 18px;
   font-weight: 600;
@@ -68,24 +61,15 @@
   text-align: right;
 }
 
-.sr-date-done {
+.search-date-done {
   font-weight: 500;
   color: var(--v2-ink-3);
 }
 
-.sr-hour {
+.search-hour {
   font-size: 12px;
   line-height: 16px;
   color: var(--v2-ink-3);
   font-variant-numeric: tabular-nums;
   text-align: right;
-}
-
-.sr-sk-av {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--v2-well);
-  flex-shrink: 0;
-  animation: skeletonShimmer 1.4s ease-in-out infinite;
 }

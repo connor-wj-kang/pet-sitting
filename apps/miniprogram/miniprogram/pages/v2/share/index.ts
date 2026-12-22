@@ -11,6 +11,7 @@ import {
   applyVisitReportShared,
   bindModalShell,
   createModalPageData,
+  createModalPageRuntime,
   ensureScheduleLoaded,
   getBillingItemById,
   getScheduleSnapshot,
@@ -21,31 +22,28 @@ import {
 import { tapFeedback } from "../../../utils/wx-compat.js";
 
 type BillKind = "" | "trip" | "visit";
-type Rt = {
-  billKind: BillKind;
-  id: string;
-  kind: ShareKind;
-  req: number;
-  sh: null | ReturnType<typeof bindModalShell>;
-  shPay: null | SharePayload;
-};
-type ShareData = ReturnType<typeof createModalPageData> & {
+type PhotoTapEvent = WechatMiniprogram.TouchEvent<
+  object,
+  object,
+  { url?: string }
+>;
+type ShareKind = "" | "intake" | "invoice" | "report";
+type SharePageData = ReturnType<typeof createModalPageData> & {
   checklistLines: string[];
   ctaLabel: string;
   description: string;
-  errFatal: boolean;
   headline: string;
+  isFatalError: boolean;
   kicker: string;
-  pics: string[];
+  photoUrls: string[];
   previewPath: string;
   rows: ShareRow[];
   title: string;
 };
-type ShareInst = {
-  data: ShareData;
-  setData: (p: Partial<ShareData>) => void;
+type SharePageInstance = {
+  data: SharePageData;
+  setData: (patch: Partial<SharePageData>) => void;
 };
-type ShareKind = "" | "intake" | "invoice" | "report";
 type SharePayload = {
   imageUrl: string;
   path: string;
@@ -56,76 +54,80 @@ type ShareRow = {
   label: string;
   value: string;
 };
-type Tap = WechatMiniprogram.TouchEvent<object, object, { url?: string }>;
+type ShareRuntime = {
+  billKind: BillKind;
+  id: string;
+  kind: ShareKind;
+  requestId: number;
+  sharePayload: null | SharePayload;
+  shell: null | ReturnType<typeof bindModalShell>;
+};
 
-const emptyCard = (): {
+const createEmptyCardState = (): {
   checklistLines: string[];
   ctaLabel: string;
   description: string;
-  errFatal: boolean;
   headline: string;
+  isFatalError: boolean;
   kicker: string;
-  pics: string[];
+  photoUrls: string[];
   previewPath: string;
   rows: ShareRow[];
 } => ({
   checklistLines: [],
   ctaLabel: "转发到微信",
   description: "",
-  errFatal: false,
   headline: "",
+  isFatalError: false,
   kicker: "",
-  pics: [],
+  photoUrls: [],
   previewPath: "",
   rows: [],
 });
+
 const FALLBACK_SHARE = {
   path: "/pages/v2/schedule/index",
   title: "宠托师日程 · 专业上门喂宠排单助手",
 };
-const rts = new WeakMap<object, Rt>();
 
-const getRt = (o: object): Rt => {
-  const hit = rts.get(o);
+const runtime = createModalPageRuntime<ShareRuntime>(() => ({
+  billKind: "",
+  id: "",
+  kind: "",
+  requestId: 0,
+  sharePayload: null,
+  shell: null,
+}));
 
-  if (hit) {
-    return hit;
-  }
+const isActiveRequest = (page: object, requestId: number): boolean => {
+  const currentRuntime = runtime.peek(page);
 
-  const nx: Rt = {
-    billKind: "",
-    id: "",
-    kind: "",
-    req: 0,
-    sh: null,
-    shPay: null,
-  };
-  rts.set(o, nx);
-
-  return nx;
+  return currentRuntime !== undefined && currentRuntime.requestId === requestId;
 };
 
-const parseKind = (raw?: string): ShareKind => {
-  const val = safeDecodeParam(raw);
+const parseShareKind = (raw?: string): ShareKind => {
+  const value = safeDecodeParam(raw);
 
-  return val === "intake" || val === "invoice" || val === "report" ? val : "";
+  return value === "intake" || value === "invoice" || value === "report"
+    ? value
+    : "";
 };
 
 const parseBillKind = (raw?: string): BillKind => {
-  const val = safeDecodeParam(raw);
+  const value = safeDecodeParam(raw);
 
-  return val === "trip" || val === "visit" ? val : "";
+  return value === "trip" || value === "visit" ? value : "";
 };
 
 const applyInvoiceCard = (
-  p: ShareInst,
-  rt: Rt,
+  page: SharePageInstance,
+  pageRuntime: ShareRuntime,
   item: BillingItem | null,
 ): void => {
   if (!item?.invoiceShareCode) {
-    p.setData({
-      ...emptyCard(),
-      err: "该账单暂不可转发",
+    page.setData({
+      ...createEmptyCardState(),
+      loadError: "该账单暂不可转发",
       loading: false,
       title: "转发账单",
     });
@@ -133,17 +135,17 @@ const applyInvoiceCard = (
   }
 
   const path = `/pages/v2/invoice/index?code=${encodeURIComponent(item.invoiceShareCode)}`;
-  rt.shPay = {
+  pageRuntime.sharePayload = {
     imageUrl: "",
     path,
     title: `${item.owner} · ${item.pet} 的上门服务账单 ¥${item.totalYuanText}`,
   };
-  p.setData({
-    ...emptyCard(),
+  page.setData({
+    ...createEmptyCardState(),
     ctaLabel: `转发账单卡片给 ${item.owner}`,
-    err: "",
     headline: `${item.owner} · ${item.pet}（${item.dateSpan}）`,
     kicker: "账单明细 · 微信小程序",
+    loadError: "",
     loading: false,
     previewPath: path,
     rows: [
@@ -158,29 +160,29 @@ const applyInvoiceCard = (
   });
 };
 
-const loadShare = async (p: ShareInst): Promise<void> => {
-  const rt = getRt(p);
-  const req = rt.req + 1;
-  rt.req = req;
-  rt.shPay = null;
+const loadShare = async (page: SharePageInstance): Promise<void> => {
+  const pageRuntime = runtime.get(page);
+  const requestId = pageRuntime.requestId + 1;
+  pageRuntime.requestId = requestId;
+  pageRuntime.sharePayload = null;
 
-  if (!rt.kind) {
-    p.setData({
-      ...emptyCard(),
-      err: "缺少分享参数，请返回重试",
-      errFatal: true,
+  if (!pageRuntime.kind) {
+    page.setData({
+      ...createEmptyCardState(),
+      isFatalError: true,
+      loadError: "缺少分享参数，请返回重试",
       loading: false,
       title: "转发到微信",
     });
     return;
   }
 
-  if (rt.kind === "invoice") {
-    if (!rt.id) {
-      p.setData({
-        ...emptyCard(),
-        err: "未指定账单记录，请返回重试",
-        errFatal: true,
+  if (pageRuntime.kind === "invoice") {
+    if (!pageRuntime.id) {
+      page.setData({
+        ...createEmptyCardState(),
+        isFatalError: true,
+        loadError: "未指定账单记录，请返回重试",
         loading: false,
         title: "转发账单",
       });
@@ -188,17 +190,17 @@ const loadShare = async (p: ShareInst): Promise<void> => {
     }
 
     const cached = getScheduleSnapshot().loaded
-      ? getBillingItemById(rt.id, rt.billKind)
+      ? getBillingItemById(pageRuntime.id, pageRuntime.billKind)
       : null;
 
     if (cached?.invoiceShareCode) {
-      applyInvoiceCard(p, rt, cached);
+      applyInvoiceCard(page, pageRuntime, cached);
       return;
     }
 
-    p.setData({
-      ...emptyCard(),
-      err: "",
+    page.setData({
+      ...createEmptyCardState(),
+      loadError: "",
       loading: true,
       title: "转发账单",
     });
@@ -206,16 +208,20 @@ const loadShare = async (p: ShareInst): Promise<void> => {
     try {
       await ensureScheduleLoaded();
 
-      if (rt.req !== req) {
+      if (!isActiveRequest(page, requestId)) {
         return;
       }
 
-      applyInvoiceCard(p, rt, getBillingItemById(rt.id, rt.billKind));
+      applyInvoiceCard(
+        page,
+        pageRuntime,
+        getBillingItemById(pageRuntime.id, pageRuntime.billKind),
+      );
     } catch (error) {
-      if (rt.req === req) {
-        p.setData({
-          ...emptyCard(),
-          err: getErrorMessage(error, "加载账单数据失败，请重试"),
+      if (isActiveRequest(page, requestId)) {
+        page.setData({
+          ...createEmptyCardState(),
+          loadError: getErrorMessage(error, "加载账单数据失败，请重试"),
           loading: false,
           title: "转发账单",
         });
@@ -225,10 +231,10 @@ const loadShare = async (p: ShareInst): Promise<void> => {
     return;
   }
 
-  if (rt.kind === "intake") {
-    p.setData({
-      ...emptyCard(),
-      err: "",
+  if (pageRuntime.kind === "intake") {
+    page.setData({
+      ...createEmptyCardState(),
+      loadError: "",
       loading: true,
       title: "转发建档卡片",
     });
@@ -236,41 +242,41 @@ const loadShare = async (p: ShareInst): Promise<void> => {
     try {
       await getApp<AppInstance>().ensureAuth();
 
-      if (rt.req !== req) {
+      if (!isActiveRequest(page, requestId)) {
         return;
       }
 
-      const inv = await createIntakeInvite();
+      const invite = await createIntakeInvite();
 
-      if (rt.req !== req) {
+      if (!isActiveRequest(page, requestId)) {
         return;
       }
 
-      const path = `/pages/v2/intake/index?code=${encodeURIComponent(inv.code)}`;
+      const path = `/pages/v2/intake/index?code=${encodeURIComponent(invite.code)}`;
       const sitterName =
-        inv.sitterName || getScheduleSnapshot().sitter?.name || "宠托师";
-      rt.shPay = {
+        invite.sitterName || getScheduleSnapshot().sitter?.name || "宠托师";
+      pageRuntime.sharePayload = {
         imageUrl: "",
         path,
         title: `${sitterName} 邀请你填写宠物档案`,
       };
-      p.setData({
-        ...emptyCard(),
+      page.setData({
+        ...createEmptyCardState(),
         ctaLabel: "转发建档卡片给家长",
         description:
           "转发给微信聊天中的家长，约 30 秒完成填写，提交后自动同步至客户档案（7 天内有效，仅限提交一次）。",
-        err: "",
         headline: "请填写毛孩子与门禁信息",
         kicker: "宠托师日程 · 微信小程序卡片",
+        loadError: "",
         loading: false,
         previewPath: path,
         title: "转发建档卡片",
       });
     } catch (error) {
-      if (rt.req === req) {
-        p.setData({
-          ...emptyCard(),
-          err: getErrorMessage(error, "生成建档链接失败，请重试"),
+      if (isActiveRequest(page, requestId)) {
+        page.setData({
+          ...createEmptyCardState(),
+          loadError: getErrorMessage(error, "生成建档链接失败，请重试"),
           loading: false,
           title: "转发建档卡片",
         });
@@ -280,83 +286,89 @@ const loadShare = async (p: ShareInst): Promise<void> => {
     return;
   }
 
-  if (!rt.id) {
-    p.setData({
-      ...emptyCard(),
-      err: "未指定上门记录，请返回重试",
-      errFatal: true,
+  if (!pageRuntime.id) {
+    page.setData({
+      ...createEmptyCardState(),
+      isFatalError: true,
+      loadError: "未指定上门记录，请返回重试",
       loading: false,
       title: "转发喂养报告",
     });
     return;
   }
 
-  p.setData({
-    ...emptyCard(),
-    err: "",
+  page.setData({
+    ...createEmptyCardState(),
+    loadError: "",
     loading: true,
     title: "转发喂养报告",
   });
 
   try {
-    if (!getScheduleSnapshot().loaded || !getVisitById(rt.id)) {
+    if (!getScheduleSnapshot().loaded || !getVisitById(pageRuntime.id)) {
       await ensureScheduleLoaded();
 
-      if (rt.req !== req) {
+      if (!isActiveRequest(page, requestId)) {
         return;
       }
     }
 
-    const v = getVisitById(rt.id);
+    const visit = getVisitById(pageRuntime.id);
 
-    if (!v) {
-      p.setData({
-        ...emptyCard(),
-        err: "未找到对应的上门记录，可能已被删除",
+    if (!visit) {
+      page.setData({
+        ...createEmptyCardState(),
+        loadError: "未找到对应的上门记录，可能已被删除",
         loading: false,
         title: "转发喂养报告",
       });
       return;
     }
 
-    const rep = await createVisitReport(rt.id);
+    const report = await createVisitReport(pageRuntime.id);
 
-    if (rt.req !== req) {
+    if (!isActiveRequest(page, requestId)) {
       return;
     }
 
-    applyVisitReportShared(rt.id, rep.shareCode);
-    const path = `/pages/report/index?code=${encodeURIComponent(rep.shareCode)}`;
-    const cleanPhotos = v.photoUrls.filter(Boolean).slice(0, 3);
-    const pics =
-      cleanPhotos.length > 0 ? cleanPhotos : v.photoUrl ? [v.photoUrl] : [];
-    const done = v.checklist.filter((c) => c.done).length;
-    rt.shPay = {
-      imageUrl: pics[0] ?? "",
+    applyVisitReportShared(pageRuntime.id, report.shareCode);
+    const path = `/pages/report/index?code=${encodeURIComponent(report.shareCode)}`;
+    const cleanPhotos = visit.photoUrls.filter(Boolean).slice(0, 3);
+    const photoUrls =
+      cleanPhotos.length > 0
+        ? cleanPhotos
+        : visit.photoUrl
+          ? [visit.photoUrl]
+          : [];
+    const doneCount = visit.checklist.filter((item) => item.done).length;
+    pageRuntime.sharePayload = {
+      imageUrl: photoUrls[0] ?? "",
       path,
-      title: `${v.pet} 的上门喂养报告 · ${formatCnDate(v.date)}`,
+      title: `${visit.pet} 的上门喂养报告 · ${formatCnDate(visit.date)}`,
     };
-    p.setData({
-      ...emptyCard(),
-      checklistLines: v.checklist.map((c) => `${c.done ? "✓" : "○"} ${c.text}`),
-      ctaLabel: `发送给 ${v.owner} 的微信聊天`,
-      description: v.note || "",
-      err: "",
+    page.setData({
+      ...createEmptyCardState(),
+      checklistLines: visit.checklist.map(
+        (item) => `${item.done ? "✓" : "○"} ${item.text}`,
+      ),
+      ctaLabel: `发送给 ${visit.owner} 的微信聊天`,
+      description: visit.note || "",
       headline:
-        v.checklist.length > 0
-          ? `${v.pet} 状态良好（已完成 ${String(done)}/${String(v.checklist.length)} 项）`
-          : `${v.pet} 今日上门照护反馈`,
-      kicker: `今日上门反馈 · ${formatCnDate(v.date)} ${v.start}`,
+        visit.checklist.length > 0
+          ? `${visit.pet} 状态良好（已完成 ${String(doneCount)}/${String(visit.checklist.length)} 项）`
+          : `${visit.pet} 今日上门照护反馈`,
+      kicker: `今日上门反馈 · ${formatCnDate(visit.date)} ${visit.start}`,
+      loadError: "",
       loading: false,
-      pics,
+      photoUrls,
       previewPath: path,
       title: "转发喂养报告",
     });
   } catch (error) {
-    if (rt.req === req) {
-      p.setData({
-        ...emptyCard(),
-        err: getErrorMessage(error, "生成喂养报告失败，请重试"),
+    if (isActiveRequest(page, requestId)) {
+      page.setData({
+        ...createEmptyCardState(),
+        loadError: getErrorMessage(error, "生成喂养报告失败，请重试"),
         loading: false,
         title: "转发喂养报告",
       });
@@ -364,46 +376,38 @@ const loadShare = async (p: ShareInst): Promise<void> => {
   }
 };
 
-const shData: ShareData = {
+const initialShareData: SharePageData = {
   ...createModalPageData(),
-  ...emptyCard(),
+  ...createEmptyCardState(),
   title: "转发到微信",
 };
 
 Page({
-  data: shData,
+  data: initialShareData,
 
   onClose() {
     tapFeedback();
     navigateBackModal(1);
   },
 
-  onErrAction() {
+  onErrorAction() {
     tapFeedback();
 
-    if (this.data.errFatal) {
+    if (this.data.isFatalError) {
       navigateBackModal(1);
     } else {
       void loadShare(this);
     }
   },
 
-  onLoad(opts) {
-    const rt = getRt(this);
-    rt.kind = parseKind(opts.kind);
-    rt.id = safeDecodeParam(opts.id);
-    rt.billKind = parseBillKind(opts.billKind);
-    rt.sh?.unbind();
-    rt.sh = bindModalShell(this);
+  onLoad(options) {
+    const pageRuntime = runtime.get(this);
+    pageRuntime.kind = parseShareKind(options.kind);
+    pageRuntime.id = safeDecodeParam(options.id);
+    pageRuntime.billKind = parseBillKind(options.billKind);
+    pageRuntime.shell?.unbind();
+    pageRuntime.shell = bindModalShell(this);
     void loadShare(this);
-  },
-
-  onPhoto(e: Tap) {
-    const current = e.currentTarget.dataset.url;
-
-    if (current && this.data.pics.length > 0) {
-      void wx.previewImage({ current, urls: this.data.pics });
-    }
   },
 
   onPreview() {
@@ -415,18 +419,26 @@ Page({
     }
   },
 
+  onPreviewPhoto(e: PhotoTapEvent) {
+    const current = e.currentTarget.dataset.url;
+
+    if (current && this.data.photoUrls.length > 0) {
+      void wx.previewImage({ current, urls: this.data.photoUrls });
+    }
+  },
+
   onReady() {
-    getRt(this).sh?.sync();
+    runtime.peek(this)?.shell?.sync();
   },
 
   onShareAppMessage() {
-    const pay = getRt(this).shPay;
+    const sharePayload = runtime.peek(this)?.sharePayload ?? null;
 
-    if (!this.data.loading && !this.data.err && pay) {
+    if (!this.data.loading && !this.data.loadError && sharePayload) {
       return {
-        ...(pay.imageUrl ? { imageUrl: pay.imageUrl } : {}),
-        path: pay.path,
-        title: pay.title,
+        ...(sharePayload.imageUrl ? { imageUrl: sharePayload.imageUrl } : {}),
+        path: sharePayload.path,
+        title: sharePayload.title,
       };
     }
 
@@ -434,16 +446,16 @@ Page({
   },
 
   onShow() {
-    getRt(this).sh?.onShow();
+    runtime.peek(this)?.shell?.onShow();
   },
 
   onUnload() {
-    const rt = rts.get(this);
+    const pageRuntime = runtime.peek(this);
 
-    if (rt) {
-      rt.req += 1;
-      rt.sh?.unbind();
-      rts.delete(this);
+    if (pageRuntime) {
+      pageRuntime.requestId += 1;
+      pageRuntime.shell?.unbind();
+      runtime.delete(this);
     }
   },
 });

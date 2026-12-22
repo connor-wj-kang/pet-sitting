@@ -1,40 +1,94 @@
-<view class="skyline-page vp {{skyline.viewportClass}}">
-<nav-bar title="服务账单" back="{{back}}" />
-<scroll-view class="skyline-scroll" type="list" scroll-y>
-<view class="v-body" style="{{skyline.pagePaddingStyle}}">
-<view wx:if="{{loading}}" class="skeleton-card"><view class="skeleton-line skeleton-line-lg" /><view class="skeleton-line skeleton-line-md" /><view class="skeleton-line skeleton-line-sm" /></view>
-<v2-empty wx:elif="{{err || !inv}}" icon="card" title="无法查看账单" description="{{err || '该账单不存在或已被移除'}}" action-label="{{code ? '重新加载' : ''}}" spacing="page" bind:action="onRetry" />
-<view wx:else class="v-col v-g12">
-<view class="v-card">
-<view class="between v-g10">
-<view class="row grow v-g10">
-<view class="v-av"><image wx:if="{{inv.sitterAvatar && !avErr}}" class="v-avimg" src="{{inv.sitterAvatar}}" mode="aspectFill" binderror="onSitterErr" /><text wx:else class="v-avm">{{mono}}</text></view>
-<view class="grow v-col v-g2"><text class="v-sn">{{inv.sitterName || '宠托师'}}</text><text class="tiny tertiary">上门照护服务账单</text></view>
-</view>
-<view class="v-pill {{inv.paid ? 'v-pp' : ''}}"><text class="v-pt {{inv.paid ? 'v-ptp' : ''}}">{{inv.paid ? '已收款' : '待收款'}}</text></view>
-</view>
-<view class="v-amt">
-<text class="v-own">{{inv.ownerName}} · {{inv.petNames}}</text>
-<text class="v-tot tabular">¥{{tot}}</text>
-<text class="small muted">{{inv.service}} · {{cnt}}{{span ? (' · ' + span) : ''}}</text>
-</view>
-<text class="v-k">上门明细（{{rows.length}}次）</text>
-<view class="v-col">
-<view wx:for="{{rows}}" wx:key="id" class="between v-row {{index === rows.length - 1 ? 'v-last' : ''}}">
-<view class="v-col v-g4">
-<text class="v-rt tabular">{{item.d}} {{item.s}}</text>
-<view class="row v-g6"><text class="tiny tertiary">{{item.dur}}</text><view class="v-tag v-t-{{item.t}}"><text class="v-tt v-tt-{{item.t}}">{{item.st}}</text></view></view>
-</view>
-<text class="v-pr tabular">¥{{item.p}}</text>
-</view>
-</view>
-</view>
-<text class="v-priv">此账单已做隐私脱敏，仅包含服务时间与费用明细，不含门牌号及门禁信息。</text>
-</view>
-<view class="safe-bottom" />
-</view>
-</scroll-view>
-<view wx:if="{{!loading && inv}}" class="skyline-bottom-bar" style="{{skyline.bottomBarPaddingStyle}}">
-<view class="skyline-bottom-bar-inner"><button class="v-btn" hover-class="v-bh" bindtap="onCopy">复制账单明细</button></view>
-</view>
+<view class="skyline-page invoice-page {{skyline.viewportClass}}">
+  <nav-bar
+    title="服务账单"
+    back="{{canGoBack}}"
+    fallback-url="/pages/v2/schedule/index"
+  />
+  <scroll-view class="skyline-scroll" type="list" scroll-y>
+    <view class="invoice-body" style="{{skyline.pagePaddingStyle}}">
+      <view wx:if="{{loading}}" class="skeleton-card">
+        <view class="skeleton-line skeleton-line-lg" />
+        <view class="skeleton-line skeleton-line-md" />
+        <view class="skeleton-line skeleton-line-sm" />
+      </view>
+
+      <v2-empty
+        wx:elif="{{loadError || !invoice}}"
+        icon="card"
+        title="无法查看账单"
+        description="{{loadError || '该账单不存在或已被移除'}}"
+        action-label="{{code ? '重新加载' : ''}}"
+        spacing="page"
+        bind:action="onRetry"
+      />
+
+      <view wx:else class="invoice-col invoice-gap-12">
+        <view class="invoice-card">
+          <view class="between invoice-gap-10">
+            <view class="row grow invoice-gap-10">
+              <view class="invoice-sitter-avatar">
+                <image
+                  wx:if="{{invoice.sitterAvatar && !sitterAvatarError}}"
+                  class="invoice-sitter-avatar-img"
+                  src="{{invoice.sitterAvatar}}"
+                  mode="aspectFill"
+                  binderror="onSitterAvatarError"
+                />
+                <text wx:else class="invoice-sitter-monogram">{{sitterMonogram}}</text>
+              </view>
+              <view class="grow invoice-col invoice-gap-2">
+                <text class="invoice-sitter-name">{{invoice.sitterName || '宠托师'}}</text>
+                <text class="tiny tertiary">上门照护服务账单</text>
+              </view>
+            </view>
+            <view class="invoice-status-pill {{invoice.paid ? 'invoice-status-pill-paid' : ''}}">
+              <text class="invoice-status-pill-text {{invoice.paid ? 'invoice-status-pill-text-paid' : ''}}">{{invoice.paid ? '已收款' : '待收款'}}</text>
+            </view>
+          </view>
+
+          <view class="invoice-amount-box">
+            <text class="invoice-owner">{{invoice.ownerName}} · {{invoice.petNames}}</text>
+            <text class="invoice-total tabular">¥{{totalYuanText}}</text>
+            <text class="small muted">{{invoice.service}} · {{visitCountLabel}}{{dateSpanLabel ? (' · ' + dateSpanLabel) : ''}}</text>
+          </view>
+
+          <text class="invoice-section-kicker">上门明细（{{rows.length}}次）</text>
+          <view class="invoice-col">
+            <view
+              wx:for="{{rows}}"
+              wx:key="id"
+              class="between invoice-visit-row {{index === rows.length - 1 ? 'invoice-visit-row-last' : ''}}"
+            >
+              <view class="invoice-col invoice-gap-4">
+                <text class="invoice-visit-time tabular">{{item.dateLabel}} {{item.startTime}}</text>
+                <view class="row invoice-gap-6">
+                  <text class="tiny tertiary">{{item.durationLabel}}</text>
+                  <view class="invoice-visit-tag invoice-visit-tag-{{item.status}}">
+                    <text class="invoice-visit-tag-text invoice-visit-tag-text-{{item.status}}">{{item.statusLabel}}</text>
+                  </view>
+                </view>
+              </view>
+              <text class="invoice-visit-price tabular">¥{{item.rateYuanText}}</text>
+            </view>
+          </view>
+        </view>
+
+        <text class="invoice-privacy-note">此账单已做隐私脱敏，仅包含服务时间与费用明细，不含门牌号及门禁信息。</text>
+      </view>
+
+      <view class="safe-bottom" />
+    </view>
+  </scroll-view>
+
+  <view
+    wx:if="{{!loading && invoice}}"
+    class="skyline-bottom-bar"
+    style="{{skyline.bottomBarPaddingStyle}}"
+  >
+    <view class="skyline-bottom-bar-inner">
+      <button class="invoice-copy-btn" hover-class="invoice-btn-hover" bindtap="onCopy">
+        复制账单明细
+      </button>
+    </view>
+  </view>
 </view>

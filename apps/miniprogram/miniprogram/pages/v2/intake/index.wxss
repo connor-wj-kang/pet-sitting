@@ -1,8 +1,9 @@
-.ip {
+.intake-page {
   background: var(--bg-canvas);
   color: var(--ink-primary);
 }
-.i-body {
+
+.intake-body {
   width: 100%;
   max-width: 640px;
   margin: 0 auto;
@@ -10,47 +11,56 @@
   padding-bottom: 20px;
   box-sizing: border-box;
 }
-.i-col {
+
+.intake-col {
   display: flex;
   flex-direction: column;
 }
-.i-g3 {
+
+.intake-gap-3 {
   gap: 3px;
 }
-.i-g6 {
+
+.intake-gap-6 {
   gap: 6px;
 }
-.i-g8 {
+
+.intake-gap-8 {
   gap: 8px;
 }
-.i-g12 {
+
+.intake-gap-12 {
   gap: 12px;
 }
-.i-hero,
-.i-card,
-.i-pet,
-.i-err {
+
+.intake-hero,
+.intake-card,
+.intake-pet,
+.intake-error {
   border: 1px solid var(--border-subtle);
   box-sizing: border-box;
 }
-.i-hero {
+
+.intake-hero {
   gap: 12px;
   padding: 16px;
   border-radius: 20px;
   background: var(--bg-well);
 }
-.i-av,
-.i-sb,
-.i-vis,
-.i-pbtn,
-.i-pclr {
+
+.intake-sitter-avatar,
+.intake-segment-btn,
+.intake-visibility-btn,
+.intake-photo-btn,
+.intake-photo-clear {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
 }
-.i-av {
+
+.intake-sitter-avatar {
   width: 44px;
   height: 44px;
   border-radius: 50%;
@@ -58,21 +68,25 @@
   overflow: hidden;
   flex-shrink: 0;
 }
-.i-avimg {
+
+.intake-sitter-avatar-img {
   width: 44px;
   height: 44px;
 }
-.i-avm {
+
+.intake-sitter-monogram {
   font-size: 16px;
   font-weight: 700;
   color: var(--brand-warm-dark);
 }
-.i-ht {
+
+.intake-hero-title {
   font-size: 16px;
   line-height: 22px;
   font-weight: 700;
 }
-.i-card {
+
+.intake-card {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -80,18 +94,21 @@
   border-radius: 20px;
   background: var(--bg-surface-elevated);
 }
-.i-k {
+
+.intake-section-kicker {
   font-size: 12px;
   font-weight: 600;
   color: var(--ink-secondary);
 }
-.i-l {
+
+.intake-field-label {
   font-size: 13px;
   font-weight: 600;
   color: var(--ink-secondary);
 }
-.i-in,
-.i-ta {
+
+.intake-input,
+.intake-textarea {
   width: 100%;
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
@@ -99,40 +116,48 @@
   color: var(--ink-primary);
   box-sizing: border-box;
 }
-.i-in {
+
+.intake-input {
   height: 44px;
   min-height: 44px;
   padding: 0 12px;
   font-size: 15px;
   line-height: 44px;
 }
-.i-ta {
+
+.intake-textarea {
   height: 92px;
   min-height: 92px;
   padding: 10px 12px;
   font-size: 14px;
   line-height: 21px;
 }
-.i-lk {
+
+.intake-link {
   gap: 4px;
   min-height: 44px;
   padding: 0 4px;
+  box-sizing: border-box;
 }
-.i-i14 {
+
+.intake-icon-14 {
   width: 14px;
   height: 14px;
 }
-.i-lkt {
+
+.intake-link-text {
   font-size: 13px;
   font-weight: 600;
   color: var(--brand-warm-dark);
 }
-.i-dlk {
+
+.intake-danger-link {
   font-size: 13px;
   font-weight: 600;
   color: var(--danger);
 }
-.i-pbox {
+
+.intake-photo-box {
   gap: 12px;
   padding: 10px 12px;
   border: 1px solid var(--border-subtle);
@@ -140,7 +165,8 @@
   background: var(--bg-well);
   box-sizing: border-box;
 }
-.i-pbtn {
+
+.intake-photo-btn {
   min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--border-subtle);
@@ -148,18 +174,21 @@
   background: var(--bg-surface-elevated);
   flex-shrink: 0;
 }
-.i-pbtnt {
+
+.intake-photo-btn-text {
   font-size: 13px;
   font-weight: 600;
   color: var(--ink-primary);
   white-space: nowrap;
 }
-.i-pclr {
+
+.intake-photo-clear {
   min-height: 44px;
   padding: 0 8px;
   flex-shrink: 0;
 }
-.i-pet {
+
+.intake-pet {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -167,49 +196,60 @@
   border-radius: 14px;
   background: var(--bg-well);
 }
-.i-seg {
+
+.intake-segment {
   gap: 4px;
   padding: 3px;
   border-radius: 12px;
   background: var(--border-subtle);
   box-sizing: border-box;
 }
-.i-sb {
+
+.intake-segment-btn {
   flex: 1;
   min-height: 44px;
   border-radius: 9px;
 }
-.i-sbon {
+
+.intake-segment-btn-active {
   background: var(--bg-surface-elevated);
   box-shadow: var(--shadow-xs);
 }
-.i-st2 {
+
+.intake-segment-text {
   font-size: 13px;
   font-weight: 600;
   color: var(--ink-secondary);
 }
-.i-st2on {
+
+.intake-segment-text-active {
   color: var(--ink-primary);
 }
-.i-add {
+
+.intake-add-pet {
   min-height: 44px;
 }
-.i-addt {
+
+.intake-add-pet-text {
   font-size: 14px;
   font-weight: 600;
   color: var(--brand-sage);
 }
-.i-disc {
+
+.intake-disclosure {
   min-height: 44px;
 }
-.i-dbody {
+
+.intake-disclosure-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--border-subtle);
+  box-sizing: border-box;
 }
-.i-vis {
+
+.intake-visibility-btn {
   min-width: 56px;
   height: 44px;
   padding: 0 12px;
@@ -218,22 +258,26 @@
   background: var(--bg-canvas);
   flex-shrink: 0;
 }
-.i-vist {
+
+.intake-visibility-text {
   font-size: 13px;
   font-weight: 600;
 }
-.i-err {
+
+.intake-error {
   padding: 10px 14px;
   border-color: var(--border-danger);
   border-radius: 14px;
   background: var(--danger-soft);
 }
-.i-errt {
+
+.intake-error-text {
   font-size: 13px;
   font-weight: 600;
   color: var(--danger);
 }
-button.i-pb {
+
+button.intake-submit-btn {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -252,49 +296,42 @@ button.i-pb {
     transform 0.08s ease-out,
     opacity 0.08s ease-out;
 }
-button.i-pb.btn-disabled {
+
+button.intake-submit-btn.btn-disabled {
   background: var(--brand-warm-dark);
   color: var(--ink-on-accent);
   opacity: 0.45;
 }
-.i-lk,
-.i-pbtn,
-.i-pclr,
-.i-sb,
-.i-add,
-.i-disc,
-.i-vis {
+
+.intake-link,
+.intake-photo-btn,
+.intake-photo-clear,
+.intake-segment-btn,
+.intake-add-pet,
+.intake-disclosure,
+.intake-visibility-btn {
   transition: opacity 0.08s ease-out;
 }
-.i-bh {
+
+.intake-btn-hover {
   opacity: 0.86;
   transform: scale(0.98);
 }
-.i-dim {
+
+.intake-tap-hover {
   opacity: 0.65;
 }
-.i-dk {
+
+.intake-icon-dark {
   display: none;
 }
+
 @media (prefers-color-scheme: dark) {
-  .ip {
-    --bg-canvas: #171311;
-    --bg-well: #221c19;
-    --bg-surface-elevated: #2a231f;
-    --ink-primary: #f5efe6;
-    --ink-secondary: #c7b9ae;
-    --brand-warm-dark: #f09567;
-    --brand-sage: #6bb28d;
-  }
-  .i-lt {
+  .intake-icon-light {
     display: none;
   }
-  .i-dk {
+
+  .intake-icon-dark {
     display: block;
-  }
-  button.i-pb,
-  button.i-pb.btn-disabled {
-    background: #e68250;
-    color: #210e06;
   }
 }

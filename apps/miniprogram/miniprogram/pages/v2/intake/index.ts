@@ -20,6 +20,11 @@ import {
   uploadSchedulePhoto,
 } from "../../../utils/v2/api.js";
 import {
+  chooseLocationPoi,
+  createModalPageRuntime,
+  safeDecodeParam,
+} from "../../../utils/v2/modal-route.js";
+import {
   getSitterMonogram,
   validateClientInput,
   validatePhoneInput,
@@ -29,7 +34,7 @@ import {
   tapFeedback,
 } from "../../../utils/wx-compat.js";
 
-type FKey =
+type IntakeFieldKey =
   | "accessCode"
   | "accessHint"
   | "checklistText"
@@ -39,429 +44,560 @@ type FKey =
   | "unit"
   | "vet";
 
-type IntakeCustom = {
+type IntakePageCustom = {
   loadInvite: () => Promise<void>;
-  onAct: (
-    e: WechatMiniprogram.TouchEvent<
-      Record<string, never>,
-      Record<string, never>,
-      { a?: string; i?: number; s?: string }
-    >,
-  ) => void;
-  onInp: (
-    e: WechatMiniprogram.CustomEvent<
+  onAddPet: () => void;
+  onChooseLocation: () => void;
+  onClearPhoto: () => void;
+  onFieldInput: (
+    event: WechatMiniprogram.CustomEvent<
       { value: string },
       Record<string, never>,
-      { f?: string; i?: number }
+      { field?: string }
     >,
   ) => void;
-  onSitterErr: () => void;
+  onPetFieldInput: (
+    event: WechatMiniprogram.CustomEvent<
+      { value: string },
+      Record<string, never>,
+      { field?: string; index?: number }
+    >,
+  ) => void;
+  onRemovePet: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { index?: number }
+    >,
+  ) => void;
+  onRetry: () => void;
+  onSelectSpecies: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { index?: number; species?: string }
+    >,
+  ) => void;
+  onSitterAvatarError: () => void;
   onSubmit: () => Promise<void>;
+  onToggleAccessCodeVisible: () => void;
+  onToggleAccessSection: () => void;
+  onUploadPhoto: () => void;
 };
 
-type IntakeData = {
+type IntakePageData = {
   accessCode: string;
   accessHint: string;
-  accOpen: boolean;
-  avErr: boolean;
-  back: boolean;
-  canSub: boolean;
+  accessSectionOpen: boolean;
+  canGoBack: boolean;
+  canSubmit: boolean;
   checklistText: string;
   code: string;
   compound: string;
-  err: string;
-  fErr: string;
-  lat: null | number;
-  lng: null | number;
+  formError: string;
+  hasLocation: boolean;
+  inviteStatus: "" | IntakeInviteStatus;
+  loadError: string;
   loading: boolean;
-  mono: string;
   owner: string;
   pets: PetDraft[];
   phone: string;
-  photoPath: string;
   photoUrl: string;
-  sAv: string;
-  showCode: boolean;
+  showAccessCode: boolean;
+  sitterAvatar: string;
+  sitterAvatarError: boolean;
+  sitterMonogram: string;
+  sitterName: string;
   skyline: SkylineShellState;
-  sName: string;
-  st: "" | IntakeInviteStatus;
-  sub: boolean;
+  submitting: boolean;
   unit: string;
-  up: boolean;
+  uploadingPhoto: boolean;
   vet: string;
 };
 
-type IntakeRt = {
-  sky: null | SkylineShellBinding;
-  upReq: number;
+type IntakeRuntime = {
+  latitude: null | number;
+  longitude: null | number;
+  photoPath: string;
+  unbindSkyline: null | SkylineShellBinding;
+  uploadRequestId: number;
 };
 
-type PetDraft = { breed: string; k: number; name: string; species: PetSpecies };
-
-const rts = new WeakMap<object, IntakeRt>();
-let nextK = 2;
-
-const getRt = (inst: object): IntakeRt => {
-  const hit = rts.get(inst);
-
-  if (hit) {
-    return hit;
-  }
-
-  const next: IntakeRt = { sky: null, upReq: 0 };
-  rts.set(inst, next);
-
-  return next;
+type PetDraft = {
+  breed: string;
+  key: number;
+  name: string;
+  species: PetSpecies;
 };
 
-const isFKey = (v: unknown): v is FKey =>
-  v === "accessCode" ||
-  v === "accessHint" ||
-  v === "checklistText" ||
-  v === "compound" ||
-  v === "owner" ||
-  v === "phone" ||
-  v === "unit" ||
-  v === "vet";
+const runtime = createModalPageRuntime<IntakeRuntime>(() => ({
+  latitude: null,
+  longitude: null,
+  photoPath: "",
+  unbindSkyline: null,
+  uploadRequestId: 0,
+}));
 
-const canSubmit = (owner: string, phone: string, pets: readonly PetDraft[]) =>
+let nextPetKey = 2;
+
+const isIntakeFieldKey = (value: unknown): value is IntakeFieldKey =>
+  value === "accessCode" ||
+  value === "accessHint" ||
+  value === "checklistText" ||
+  value === "compound" ||
+  value === "owner" ||
+  value === "phone" ||
+  value === "unit" ||
+  value === "vet";
+
+const isValidIndex = (index: number, length: number): boolean =>
+  Number.isInteger(index) && index >= 0 && index < length;
+
+const canSubmitIntake = (
+  owner: string,
+  phone: string,
+  pets: readonly PetDraft[],
+): boolean =>
   owner.trim().length > 0 &&
   phone.trim().length > 0 &&
-  pets.some((p) => p.name.trim().length > 0);
+  pets.some((pet) => pet.name.trim().length > 0);
 
-Page<IntakeData, IntakeCustom>({
+Page<IntakePageData, IntakePageCustom>({
   data: {
     accessCode: "",
     accessHint: "",
-    accOpen: false,
-    avErr: false,
-    back: false,
-    canSub: false,
+    accessSectionOpen: false,
+    canGoBack: false,
+    canSubmit: false,
     checklistText: "",
     code: "",
     compound: "",
-    err: "",
-    fErr: "",
-    lat: null,
-    lng: null,
+    formError: "",
+    hasLocation: false,
+    inviteStatus: "",
+    loadError: "",
     loading: true,
-    mono: "宠",
     owner: "",
-    pets: [{ breed: "", k: 1, name: "", species: "cat" }],
+    pets: [{ breed: "", key: 1, name: "", species: "cat" }],
     phone: "",
-    photoPath: "",
     photoUrl: "",
-    sAv: "",
-    showCode: false,
+    showAccessCode: false,
+    sitterAvatar: "",
+    sitterAvatarError: false,
+    sitterMonogram: "宠",
+    sitterName: "",
     skyline: createSkylineShellDefaults(),
-    sName: "",
-    st: "",
-    sub: false,
+    submitting: false,
     unit: "",
-    up: false,
+    uploadingPhoto: false,
     vet: "",
   },
 
   async loadInvite() {
     if (!this.data.code) {
       this.setData({
-        err: "建档链接无效，请联系宠托师重新发送",
+        loadError: "建档链接无效，请联系宠托师重新发送",
         loading: false,
       });
       return;
     }
 
-    this.setData({ err: "", loading: true });
+    this.setData({ loadError: "", loading: true });
 
     try {
       const info = await fetchPublicIntake(this.data.code);
+
+      if (!runtime.peek(this)) {
+        return;
+      }
+
       this.setData({
-        avErr: false,
-        err: "",
+        inviteStatus: info.status,
+        loadError: "",
         loading: false,
-        mono: getSitterMonogram(info.sitterName),
-        sAv: info.sitterAvatar,
-        sName: info.sitterName || "宠托师",
-        st: info.status,
+        sitterAvatar: info.sitterAvatar,
+        sitterAvatarError: false,
+        sitterMonogram: getSitterMonogram(info.sitterName),
+        sitterName: info.sitterName || "宠托师",
       });
     } catch (error) {
+      if (!runtime.peek(this)) {
+        return;
+      }
+
       this.setData({
-        err: getErrorMessage(error, "该建档链接不可用或已失效"),
+        loadError: getErrorMessage(error, "该建档链接不可用或已失效"),
         loading: false,
       });
     }
   },
 
-  onAct(e) {
-    const ds = e.currentTarget.dataset;
-    const a = ds.a ?? "";
-    tapFeedback();
-
-    if (a === "retry") {
-      void this.loadInvite();
-    } else if (a === "acc") {
-      this.setData({ accOpen: !this.data.accOpen });
-    } else if (a === "code") {
-      this.setData({ showCode: !this.data.showCode });
-    } else if (a === "add") {
-      if (this.data.pets.length >= 10) {
-        void wx.showToast({ icon: "none", title: "最多添加 10 只宠物" });
-        return;
-      }
-
-      nextK += 1;
-      const pets: PetDraft[] = [
-        ...this.data.pets,
-        { breed: "", k: nextK, name: "", species: "cat" },
-      ];
-      this.setData({
-        canSub: canSubmit(this.data.owner, this.data.phone, pets),
-        pets,
-      });
-    } else if (a === "rem") {
-      const idx = Number(ds.i ?? -1);
-
-      if (this.data.pets.length <= 1 || idx < 0) {
-        return;
-      }
-
-      const pets = this.data.pets.filter((_, i) => i !== idx);
-      this.setData({
-        canSub: canSubmit(this.data.owner, this.data.phone, pets),
-        pets,
-      });
-    } else if (a === "sp") {
-      const idx = Number(ds.i ?? -1);
-      const species: PetSpecies = ds.s === "dog" ? "dog" : "cat";
-
-      if (idx >= 0) {
-        this.setData({
-          pets: this.data.pets.map((p, i) =>
-            i === idx ? { ...p, species } : p,
-          ),
-        });
-      }
-    } else if (a === "photo") {
-      if (this.data.up) {
-        return;
-      }
-
-      chooseCompressedImages({
-        count: 1,
-        onSelect: (paths) => {
-          const filePath = paths[0];
-
-          if (!filePath) {
-            return;
-          }
-
-          const rt = getRt(this);
-          const req = rt.upReq + 1;
-          rt.upReq = req;
-          this.setData({ fErr: "", up: true });
-          void uploadSchedulePhoto(filePath)
-            .then((uploaded) => {
-              if (rt.upReq !== req || this.data.st !== "OPEN") {
-                return;
-              }
-
-              this.setData({
-                photoPath: uploaded.path,
-                photoUrl: uploaded.url,
-                up: false,
-              });
-            })
-            .catch((error: unknown) => {
-              if (rt.upReq !== req) {
-                return;
-              }
-
-              this.setData({ up: false });
-              void wx.showToast({
-                icon: "none",
-                title: getErrorMessage(error, "照片上传失败，可跳过后提交"),
-              });
-            });
-        },
-        sourceType: ["album", "camera"],
-      });
-    } else if (a === "clrPhoto") {
-      getRt(this).upReq += 1;
-      this.setData({ photoPath: "", photoUrl: "", up: false });
-    } else if (a === "poi") {
-      wx.chooseLocation({
-        fail: (err) => {
-          if (!err.errMsg.toLowerCase().includes("cancel")) {
-            void wx.showToast({
-              icon: "none",
-              title: "未获取到定位，请直接输入小区名称",
-            });
-          }
-        },
-        success: (res) => {
-          this.setData({
-            compound: (res.name || res.address).trim() || this.data.compound,
-            lat: Number.isFinite(res.latitude) ? res.latitude : null,
-            lng: Number.isFinite(res.longitude) ? res.longitude : null,
-          });
-        },
-      });
+  onAddPet() {
+    if (this.data.pets.length >= 10) {
+      void wx.showToast({ icon: "none", title: "最多添加 10 只宠物" });
+      return;
     }
+
+    tapFeedback();
+    nextPetKey += 1;
+    const pets: PetDraft[] = [
+      ...this.data.pets,
+      { breed: "", key: nextPetKey, name: "", species: "cat" },
+    ];
+    this.setData({
+      canSubmit: canSubmitIntake(this.data.owner, this.data.phone, pets),
+      pets,
+    });
   },
 
-  onInp(e) {
-    const ds = e.currentTarget.dataset;
-    const f = ds.f;
+  onChooseLocation() {
+    tapFeedback();
+    chooseLocationPoi({
+      errorMessage: "未获取到定位，请直接输入小区名称",
+      onError: (title) => {
+        void wx.showToast({ icon: "none", title });
+      },
+      onSelect: (poi) => {
+        const pageRuntime = runtime.peek(this);
 
-    if (ds.i !== undefined) {
-      const idx = Number(ds.i);
-      const k = f === "breed" ? "breed" : "name";
-      const pets = this.data.pets.map((p, i) =>
-        i === idx ? { ...p, [k]: e.detail.value } : p,
-      );
-      this.setData({
-        canSub: canSubmit(this.data.owner, this.data.phone, pets),
-        fErr: "",
-        pets,
-      });
+        if (!pageRuntime) {
+          return;
+        }
+
+        const latitude = Number.isFinite(poi.latitude) ? poi.latitude : null;
+        const longitude = Number.isFinite(poi.longitude) ? poi.longitude : null;
+        pageRuntime.latitude = latitude;
+        pageRuntime.longitude = longitude;
+        this.setData({
+          compound: (poi.name || poi.address).trim() || this.data.compound,
+          hasLocation: latitude !== null && longitude !== null,
+        });
+      },
+    });
+  },
+
+  onClearPhoto() {
+    if (this.data.uploadingPhoto || !this.data.photoUrl) {
       return;
     }
 
-    if (!isFKey(f)) {
+    tapFeedback();
+    const pageRuntime = runtime.get(this);
+    pageRuntime.uploadRequestId += 1;
+    pageRuntime.photoPath = "";
+    this.setData({ photoUrl: "", uploadingPhoto: false });
+  },
+
+  onFieldInput(event) {
+    const field = event.currentTarget.dataset.field;
+
+    if (!isIntakeFieldKey(field)) {
       return;
     }
 
-    const v = e.detail.value;
+    const value = event.detail.value;
+
+    if (field === "compound") {
+      const pageRuntime = runtime.get(this);
+      pageRuntime.latitude = null;
+      pageRuntime.longitude = null;
+    }
+
     this.setData({
-      canSub: canSubmit(
-        f === "owner" ? v : this.data.owner,
-        f === "phone" ? v : this.data.phone,
+      canSubmit: canSubmitIntake(
+        field === "owner" ? value : this.data.owner,
+        field === "phone" ? value : this.data.phone,
         this.data.pets,
       ),
-      [f]: v,
-      fErr: "",
-      ...(f === "compound" ? { lat: null, lng: null } : {}),
+      [field]: value,
+      formError: "",
+      ...(field === "compound" ? { hasLocation: false } : {}),
     });
   },
 
   onLoad(options) {
-    const rt = getRt(this);
-    rt.sky?.();
-    rt.sky = bindSkylineShell(this);
+    const pageRuntime = runtime.get(this);
+    pageRuntime.latitude = null;
+    pageRuntime.longitude = null;
+    pageRuntime.photoPath = "";
+    pageRuntime.unbindSkyline?.();
+    pageRuntime.unbindSkyline = bindSkylineShell(this);
     this.setData({
-      back: getCurrentPages().length > 1,
-      code: options.code ? decodeURIComponent(options.code).trim() : "",
+      canGoBack: getCurrentPages().length > 1,
+      code: safeDecodeParam(options.code),
+      hasLocation: false,
     });
     void this.loadInvite();
+  },
+
+  onPetFieldInput(event) {
+    const index = Number(event.currentTarget.dataset.index);
+
+    if (!isValidIndex(index, this.data.pets.length)) {
+      return;
+    }
+
+    const field =
+      event.currentTarget.dataset.field === "breed" ? "breed" : "name";
+    const pets = this.data.pets.map((pet, itemIndex) =>
+      itemIndex === index ? { ...pet, [field]: event.detail.value } : pet,
+    );
+    this.setData({
+      canSubmit: canSubmitIntake(this.data.owner, this.data.phone, pets),
+      formError: "",
+      pets,
+    });
+  },
+
+  onRemovePet(event) {
+    const index = Number(event.currentTarget.dataset.index);
+
+    if (
+      this.data.pets.length <= 1 ||
+      !isValidIndex(index, this.data.pets.length)
+    ) {
+      return;
+    }
+
+    tapFeedback();
+    const pets = this.data.pets.filter((_, itemIndex) => itemIndex !== index);
+    this.setData({
+      canSubmit: canSubmitIntake(this.data.owner, this.data.phone, pets),
+      pets,
+    });
+  },
+
+  onRetry() {
+    tapFeedback();
+    void this.loadInvite();
+  },
+
+  onSelectSpecies(event) {
+    const index = Number(event.currentTarget.dataset.index);
+
+    if (!isValidIndex(index, this.data.pets.length)) {
+      return;
+    }
+
+    const species: PetSpecies =
+      event.currentTarget.dataset.species === "dog" ? "dog" : "cat";
+
+    if (this.data.pets[index]?.species === species) {
+      return;
+    }
+
+    tapFeedback();
+    this.setData({
+      pets: this.data.pets.map((pet, itemIndex) =>
+        itemIndex === index ? { ...pet, species } : pet,
+      ),
+    });
   },
 
   onShareAppMessage() {
     return {
       path: `/pages/v2/intake/index?code=${encodeURIComponent(this.data.code)}`,
-      title: `${this.data.sName || "宠托师"} 邀请你填写宠物档案`,
+      title: `${this.data.sitterName || "宠托师"} 邀请你填写宠物档案`,
     };
   },
 
-  onSitterErr() {
-    if (!this.data.avErr) {
-      this.setData({ avErr: true });
+  onSitterAvatarError() {
+    if (!this.data.sitterAvatarError) {
+      this.setData({ sitterAvatarError: true });
     }
   },
 
   async onSubmit() {
-    const d = this.data;
+    const data = this.data;
 
-    if (d.sub || d.up || d.st !== "OPEN") {
+    if (
+      data.submitting ||
+      data.uploadingPhoto ||
+      data.inviteStatus !== "OPEN"
+    ) {
       return;
     }
 
-    const owner = d.owner.trim();
-    const phone = d.phone.trim();
-    const err = !owner
+    const owner = data.owner.trim();
+    const phone = data.phone.trim();
+    const validationError = !owner
       ? "请填写家长称呼"
       : !phone
         ? "请填写微信或手机号"
         : !validatePhoneInput(phone).valid
           ? validatePhoneInput(phone).error
-          : validateClientInput({ owner, pets: d.pets, phone }).error;
+          : validateClientInput({ owner, pets: data.pets, phone }).error;
 
-    if (err) {
-      this.setData({ fErr: err });
+    if (validationError) {
+      this.setData({ formError: validationError });
       return;
     }
 
-    const pets: ClientPetInput[] = d.pets
-      .map((p) => ({
-        ...(p.breed.trim() ? { breed: p.breed.trim() } : {}),
-        name: p.name.trim(),
-        species: p.species,
+    const pets: ClientPetInput[] = data.pets
+      .map((pet) => ({
+        ...(pet.breed.trim() ? { breed: pet.breed.trim() } : {}),
+        name: pet.name.trim(),
+        species: pet.species,
       }))
-      .filter((p) => p.name.length > 0);
-    const list = d.checklistText
+      .filter((pet) => pet.name.length > 0);
+    const checklistLines = data.checklistText
       .split(/\r?\n/)
-      .map((s) => s.trim())
+      .map((line) => line.trim())
       .filter(Boolean);
+    const pageRuntime = runtime.get(this);
     const payload: SubmitPublicIntakeInput = {
-      ...(d.accessCode.trim() ? { accessCode: d.accessCode.trim() } : {}),
-      ...(d.accessHint.trim() ? { accessHint: d.accessHint.trim() } : {}),
-      ...(d.compound.trim() ? { compound: d.compound.trim() } : {}),
-      ...(list.length > 0 ? { defaultChecklist: list } : {}),
-      ...(d.lat !== null ? { latitude: d.lat } : {}),
-      ...(d.lng !== null ? { longitude: d.lng } : {}),
+      ...(data.accessCode.trim() ? { accessCode: data.accessCode.trim() } : {}),
+      ...(data.accessHint.trim() ? { accessHint: data.accessHint.trim() } : {}),
+      ...(data.compound.trim() ? { compound: data.compound.trim() } : {}),
+      ...(checklistLines.length > 0
+        ? { defaultChecklist: checklistLines }
+        : {}),
+      ...(pageRuntime.latitude !== null
+        ? { latitude: pageRuntime.latitude }
+        : {}),
+      ...(pageRuntime.longitude !== null
+        ? { longitude: pageRuntime.longitude }
+        : {}),
       owner,
       pets,
       phone,
-      ...(d.photoPath ? { photoPath: d.photoPath } : {}),
-      ...(d.unit.trim() ? { unit: d.unit.trim() } : {}),
-      ...(d.vet.trim() ? { vet: d.vet.trim() } : {}),
+      ...(pageRuntime.photoPath ? { photoPath: pageRuntime.photoPath } : {}),
+      ...(data.unit.trim() ? { unit: data.unit.trim() } : {}),
+      ...(data.vet.trim() ? { vet: data.vet.trim() } : {}),
     };
 
     tapFeedback();
-    this.setData({ fErr: "", sub: true });
+    this.setData({ formError: "", submitting: true });
 
     try {
-      await submitPublicIntake(d.code, payload);
-      getRt(this).upReq += 1;
+      await submitPublicIntake(data.code, payload);
+      const currentRuntime = runtime.peek(this);
+
+      if (!currentRuntime) {
+        return;
+      }
+
+      currentRuntime.uploadRequestId += 1;
+      currentRuntime.latitude = null;
+      currentRuntime.longitude = null;
+      currentRuntime.photoPath = "";
       this.setData({
         accessCode: "",
         accessHint: "",
         checklistText: "",
         compound: "",
+        hasLocation: false,
+        inviteStatus: "SUBMITTED",
         owner: "",
         pets: [],
         phone: "",
-        photoPath: "",
         photoUrl: "",
-        showCode: false,
-        st: "SUBMITTED",
-        sub: false,
+        showAccessCode: false,
+        submitting: false,
         unit: "",
-        up: false,
+        uploadingPhoto: false,
         vet: "",
       });
     } catch (error) {
+      if (!runtime.peek(this)) {
+        return;
+      }
+
       if (getErrorStatusCode(error) === 409) {
-        this.setData({ sub: false });
+        this.setData({ submitting: false });
         await this.loadInvite();
         return;
       }
 
       this.setData({
-        fErr: getErrorMessage(error, "提交失败，请检查后重试"),
-        sub: false,
+        formError: getErrorMessage(error, "提交失败，请检查后重试"),
+        submitting: false,
       });
     }
   },
 
-  onUnload() {
-    const rt = rts.get(this);
+  onToggleAccessCodeVisible() {
+    tapFeedback();
+    this.setData({ showAccessCode: !this.data.showAccessCode });
+  },
 
-    if (!rt) {
+  onToggleAccessSection() {
+    tapFeedback();
+    this.setData({ accessSectionOpen: !this.data.accessSectionOpen });
+  },
+
+  onUnload() {
+    const pageRuntime = runtime.peek(this);
+
+    if (!pageRuntime) {
       return;
     }
 
-    rt.upReq += 1;
-    rt.sky?.();
-    rts.delete(this);
+    pageRuntime.uploadRequestId += 1;
+    pageRuntime.unbindSkyline?.();
+    runtime.delete(this);
+  },
+
+  onUploadPhoto() {
+    if (this.data.uploadingPhoto) {
+      return;
+    }
+
+    tapFeedback();
+    chooseCompressedImages({
+      count: 1,
+      onSelect: (paths) => {
+        const filePath = paths[0];
+
+        if (!filePath) {
+          return;
+        }
+
+        const pageRuntime = runtime.peek(this);
+
+        if (!pageRuntime) {
+          return;
+        }
+
+        const requestId = pageRuntime.uploadRequestId + 1;
+        pageRuntime.uploadRequestId = requestId;
+        this.setData({ formError: "", uploadingPhoto: true });
+        void uploadSchedulePhoto(filePath)
+          .then((uploaded) => {
+            const currentRuntime = runtime.peek(this);
+
+            if (
+              !currentRuntime ||
+              currentRuntime.uploadRequestId !== requestId ||
+              this.data.inviteStatus !== "OPEN"
+            ) {
+              return;
+            }
+
+            currentRuntime.photoPath = uploaded.path;
+            this.setData({
+              photoUrl: uploaded.url,
+              uploadingPhoto: false,
+            });
+          })
+          .catch((error: unknown) => {
+            const currentRuntime = runtime.peek(this);
+
+            if (
+              !currentRuntime ||
+              currentRuntime.uploadRequestId !== requestId
+            ) {
+              return;
+            }
+
+            this.setData({ uploadingPhoto: false });
+            void wx.showToast({
+              icon: "none",
+              title: getErrorMessage(error, "照片上传失败，可跳过后提交"),
+            });
+          });
+      },
+      sourceType: ["album", "camera"],
+    });
   },
 });

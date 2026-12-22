@@ -8,49 +8,68 @@ type BasePage<TData extends Record<string, unknown>> = {
 };
 
 type VisitDetailPage = BasePage<{
-  ac: string;
-  ah: string;
-  al: boolean;
-  ar: boolean;
-  cm: string;
-  cmsg: string;
-  ct: string;
-  dc: number;
-  dl: string;
-  ed: string;
-  en: string;
-  err: string;
-  es: string;
-  idn: boolean;
+  accessCode: string;
+  accessHint: string;
+  accessLoading: boolean;
+  accessRevealed: boolean;
+  confirmLabel: string;
+  confirmMessage: string;
+  confirmMode: string;
+  dateLabel: string;
+  doneChecklistCount: number;
+  editDate: string;
+  editNote: string;
+  editStartTime: string;
+  isDone: boolean;
+  loadError: string;
   loading: boolean;
-  rd: string;
-  re: boolean;
-  rt: string;
-  se: boolean;
-  sv: boolean;
-  sva: "" | "done" | "sched";
-  trip: null | SitterTrip;
-  ts: string;
-  tst: { msg: string; vis: boolean };
-  up: boolean;
+  rateDraftYuanText: string;
+  rateEditorOpen: boolean;
+  rateLabel: string;
+  saving: boolean;
+  savingAction: "" | "done" | "schedule";
+  scheduleEditorOpen: boolean;
+  toast: { message: string; visible: boolean };
+  tripSummary: string;
+  uploadingPhotos: boolean;
   visit: null | SitterVisit;
 }> & {
-  onAct: (e: {
-    currentTarget: { dataset: { a?: string; i?: number | string } };
-  }) => void;
+  onAddPhotos: () => void;
+  onApplyRate: () => void;
   onClose: () => void;
   onConfirm: (e: { type: string }) => Promise<void>;
-  onDone: () => Promise<void>;
   onLoad: (options: Record<string, string | undefined>) => void;
+  onNavigateLocation: () => void;
+  onOpenReportShare: () => void;
+  onPreviewPhoto: (e: {
+    currentTarget: { dataset: { index?: number | string } };
+  }) => void;
+  onRateInput: (e: { detail: { value: string } }) => void;
   onReady: () => void;
+  onRemovePhoto: (e: {
+    currentTarget: { dataset: { index?: number | string } };
+  }) => void;
+  onRequestDelete: () => void;
   onRetry: () => void;
-  onShow: () => void;
-  onToastDismiss: () => void;
-  onUnload: () => void;
-  onVal: (e: {
-    currentTarget: { dataset: { f?: string } };
+  onSaveSchedule: () => void;
+  onScheduleFieldChange: (e: {
+    currentTarget: { dataset: { field?: string } };
     detail: { value: string };
   }) => void;
+  onShow: () => void;
+  onStepRate: (e: {
+    currentTarget: { dataset: { delta?: number | string } };
+  }) => void;
+  onToastDismiss: () => void;
+  onToggleAccessCode: () => void;
+  onToggleChecklistItem: (e: {
+    currentTarget: { dataset: { index?: number | string } };
+  }) => void;
+  onToggleDone: () => Promise<void>;
+  onTogglePaid: () => void;
+  onToggleRateEditor: () => void;
+  onToggleScheduleEditor: () => void;
+  onUnload: () => void;
 };
 
 type WxRequestOptions = {
@@ -138,6 +157,7 @@ const installPageHarness = async (options?: {
   const enableAlertBeforeUnload = vi.fn();
   const disableAlertBeforeUnload = vi.fn();
   const previewImage = vi.fn();
+  const vibrateShort = vi.fn();
   const openLocation = vi.fn(
     (opts: { fail?: () => void; success?: () => void }) => {
       if (options?.openLocationFail) {
@@ -238,7 +258,7 @@ const installPageHarness = async (options?: {
       setNavigationBarColor: vi.fn(),
       setStorageSync: vi.fn(),
       uploadFile: wxUpload,
-      vibrateShort: vi.fn(),
+      vibrateShort,
     },
   });
 
@@ -287,6 +307,7 @@ const installPageHarness = async (options?: {
       stackLen = len;
     },
     store,
+    vibrateShort,
     wxRequest,
     wxUpload,
   };
@@ -303,7 +324,7 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
     vi.restoreAllMocks();
   });
 
-  it("loads visit & linked trip from snapshot, handles not-found, and hydrates cold-start with retry", async () => {
+  it("loads visit & linked trip summary from snapshot, handles not-found, and hydrates cold-start with retry", async () => {
     let failOnce = true;
     const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
       if (opts.url.endsWith("/v1/sitter/schedule/bootstrap")) {
@@ -334,20 +355,19 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
     page.onLoad({ id: encodeURIComponent("v1") });
     await flushMicrotasks();
     expect(page.data.loading).toBe(false);
-    expect(page.data.err).toBeTruthy();
+    expect(page.data.loadError).toBeTruthy();
     expect(page.data.visit).toBeNull();
 
     page.onRetry();
     await flushMicrotasks();
     expect(page.data.loading).toBe(false);
-    expect(page.data.err).toBe("");
+    expect(page.data.loadError).toBe("");
     expect(page.data.visit?.id).toBe("v1");
-    expect(page.data.trip?.id).toBe("t1");
-    expect(page.data.dc).toBe(1);
-    expect(page.data.rt).toBe("¥68");
-    expect(page.data.ts).toBe("共2次 · 合计¥136");
-    expect(page.data.ah).toBe("入户密码锁");
-    expect(page.data.idn).toBe(false);
+    expect(page.data.doneChecklistCount).toBe(1);
+    expect(page.data.rateLabel).toBe("¥68");
+    expect(page.data.tripSummary).toBe("共2次 · 合计¥136");
+    expect(page.data.accessHint).toBe("入户密码锁");
+    expect(page.data.isDone).toBe(false);
 
     page.onClose();
     expect(harness.reLaunch).toHaveBeenCalledWith({
@@ -357,7 +377,7 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
     const missingPage = await harness.loadVisitDetailPage();
     missingPage.onLoad({ id: "missing_visit" });
     expect(missingPage.data.loading).toBe(false);
-    expect(missingPage.data.err).toBe("");
+    expect(missingPage.data.loadError).toBe("");
     expect(missingPage.data.visit).toBeNull();
 
     page.onUnload();
@@ -388,32 +408,38 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
     const page = await harness.loadVisitDetailPage();
     page.onLoad({ id: "v1" });
 
-    page.onAct({ currentTarget: { dataset: { a: "chk", i: 0 } } });
+    page.onToggleChecklistItem({ currentTarget: { dataset: { index: 0 } } });
     await flushMicrotasks();
-    expect(page.data.dc).toBe(2);
+    expect(page.data.doneChecklistCount).toBe(2);
     expect(harness.store.getVisitById("v1")?.checklist[0]?.done).toBe(true);
     expect(harness.enableAlertBeforeUnload).not.toHaveBeenCalled();
 
-    page.onAct({ currentTarget: { dataset: { a: "re" } } });
-    page.onAct({ currentTarget: { dataset: { a: "st:10" } } });
-    expect(page.data.re).toBe(true);
-    expect(page.data.rd).toBe("78");
+    page.onToggleRateEditor();
+    page.onStepRate({ currentTarget: { dataset: { delta: 10 } } });
+    expect(page.data.rateEditorOpen).toBe(true);
+    expect(page.data.rateDraftYuanText).toBe("78");
     expect(harness.enableAlertBeforeUnload).toHaveBeenCalledTimes(1);
 
-    await page.onDone();
-    expect(page.data.idn).toBe(true);
-    expect(page.data.re).toBe(false);
-    expect(page.data.tst).toEqual({ msg: "年糕 已完成", vis: true });
+    await page.onToggleDone();
+    expect(page.data.isDone).toBe(true);
+    expect(page.data.rateEditorOpen).toBe(false);
+    expect(page.data.toast).toEqual({
+      message: "年糕 已完成",
+      visible: true,
+    });
     expect(harness.disableAlertBeforeUnload).toHaveBeenCalledTimes(1);
     expect(harness.store.getVisitById("v1")?.status).toBe("done");
 
-    await page.onDone();
-    expect(page.data.idn).toBe(false);
-    expect(page.data.tst).toEqual({ msg: "年糕 已重开", vis: true });
+    await page.onToggleDone();
+    expect(page.data.isDone).toBe(false);
+    expect(page.data.toast).toEqual({
+      message: "年糕 已重开",
+      visible: true,
+    });
     expect(harness.store.getVisitById("v1")?.status).toBe("upcoming");
 
     page.onToastDismiss();
-    expect(page.data.tst.vis).toBe(false);
+    expect(page.data.toast.visible).toBe(false);
     page.onUnload();
   });
 
@@ -441,68 +467,62 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
     const page = await harness.loadVisitDetailPage();
     page.onLoad({ id: "v1" });
 
-    page.onAct({ currentTarget: { dataset: { a: "pd" } } });
+    page.onTogglePaid();
     await flushMicrotasks();
     expect(page.data.visit?.paid).toBe(true);
-    expect(page.data.tst.msg).toBe("已标记为已收款");
+    expect(page.data.toast.message).toBe("已标记为已收款");
 
-    page.onAct({ currentTarget: { dataset: { a: "re" } } });
-    page.onVal({
-      currentTarget: { dataset: { f: "r" } },
-      detail: { value: "0" },
-    });
-    page.onAct({ currentTarget: { dataset: { a: "svr" } } });
-    expect(page.data.tst.msg).toBe("单次价格需不低于 1 元");
-    expect(page.data.re).toBe(true);
+    page.onToggleRateEditor();
+    page.onRateInput({ detail: { value: "0" } });
+    page.onApplyRate();
+    expect(page.data.toast.message).toBe("单次价格需不低于 1 元");
+    expect(page.data.rateEditorOpen).toBe(true);
 
-    page.onAct({ currentTarget: { dataset: { a: "st:10" } } });
-    page.onVal({
-      currentTarget: { dataset: { f: "r" } },
-      detail: { value: "88" },
-    });
-    page.onAct({ currentTarget: { dataset: { a: "svr" } } });
+    page.onStepRate({ currentTarget: { dataset: { delta: 10 } } });
+    page.onRateInput({ detail: { value: "88" } });
+    page.onApplyRate();
     await flushMicrotasks();
-    expect(page.data.re).toBe(false);
-    expect(page.data.rt).toBe("¥88");
-    expect(page.data.tst.msg).toBe("已调整 年糕 单价为 ¥88");
+    expect(page.data.rateEditorOpen).toBe(false);
+    expect(page.data.rateLabel).toBe("¥88");
+    expect(page.data.toast.message).toBe("已调整 年糕 单价为 ¥88");
     expect(harness.store.getVisitById("v1")?.rateFen).toBe(8800);
 
-    page.onAct({ currentTarget: { dataset: { a: "se" } } });
-    expect(page.data.se).toBe(true);
-    page.onVal({
-      currentTarget: { dataset: { f: "d" } },
+    page.onToggleScheduleEditor();
+    expect(page.data.scheduleEditorOpen).toBe(true);
+    page.onScheduleFieldChange({
+      currentTarget: { dataset: { field: "date" } },
       detail: { value: "2030-06-18" },
     });
-    page.onVal({
-      currentTarget: { dataset: { f: "t" } },
+    page.onScheduleFieldChange({
+      currentTarget: { dataset: { field: "startTime" } },
       detail: { value: "10:30" },
     });
-    page.onVal({
-      currentTarget: { dataset: { f: "n" } },
+    page.onScheduleFieldChange({
+      currentTarget: { dataset: { field: "note" } },
       detail: { value: "喂完锁好阳台门" },
     });
 
     page.onClose();
-    expect(page.data.cm).toBe("discard");
+    expect(page.data.confirmMode).toBe("discard");
     await page.onConfirm({ type: "cancel" });
-    expect(page.data.cm).toBe("");
+    expect(page.data.confirmMode).toBe("");
     expect(harness.navigateBack).not.toHaveBeenCalled();
 
-    page.onAct({ currentTarget: { dataset: { a: "svs" } } });
+    page.onSaveSchedule();
     await flushMicrotasks();
-    expect(page.data.se).toBe(false);
+    expect(page.data.scheduleEditorOpen).toBe(false);
     expect(page.data.visit?.date).toBe("2030-06-18");
     expect(page.data.visit?.start).toBe("10:30");
     expect(page.data.visit?.note).toBe("喂完锁好阳台门");
-    expect(page.data.tst.msg).toBe("已更新上门时间与备注");
+    expect(page.data.toast.message).toBe("已更新上门时间与备注");
 
-    page.onAct({ currentTarget: { dataset: { a: "se" } } });
-    page.onVal({
-      currentTarget: { dataset: { f: "n" } },
+    page.onToggleScheduleEditor();
+    page.onScheduleFieldChange({
+      currentTarget: { dataset: { field: "note" } },
       detail: { value: "未保存修改" },
     });
     page.onClose();
-    expect(page.data.cm).toBe("discard");
+    expect(page.data.confirmMode).toBe("discard");
     await page.onConfirm({ type: "confirm" });
     expect(harness.disableAlertBeforeUnload).toHaveBeenCalled();
     expect(harness.navigateBack).toHaveBeenLastCalledWith({ delta: 1 });
@@ -552,7 +572,7 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
     const page = await harness.loadVisitDetailPage();
     page.onLoad({ id: "v1" });
 
-    page.onAct({ currentTarget: { dataset: { a: "nav" } } });
+    page.onNavigateLocation();
     expect(harness.openLocation).toHaveBeenCalledWith(
       expect.objectContaining({
         address: "绿城桂花城 3栋502",
@@ -562,35 +582,35 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
       }),
     );
 
-    page.onAct({ currentTarget: { dataset: { a: "prv", i: 0 } } });
+    page.onPreviewPhoto({ currentTarget: { dataset: { index: 0 } } });
     expect(harness.previewImage).toHaveBeenCalledWith({
       current: "https://api.homepet.cn/api/storage/p_1",
       urls: ["https://api.homepet.cn/api/storage/p_1"],
     });
 
-    page.onAct({ currentTarget: { dataset: { a: "aph" } } });
+    page.onAddPhotos();
     await flushMicrotasks();
     expect(harness.wxUpload).toHaveBeenCalledTimes(1);
     expect(page.data.visit?.photoPaths).toEqual([
       "storage:p_1",
       "storage:p_new",
     ]);
-    expect(page.data.tst.msg).toBe("已添加 1 张现场照片");
+    expect(page.data.toast.message).toBe("已添加 1 张现场照片");
 
-    page.onAct({ currentTarget: { dataset: { a: "rmp", i: 0 } } });
+    page.onRemovePhoto({ currentTarget: { dataset: { index: 0 } } });
     await flushMicrotasks();
     expect(page.data.visit?.photoPaths).toEqual(["storage:p_new"]);
-    expect(page.data.tst.msg).toBe("已移除照片");
+    expect(page.data.toast.message).toBe("已移除照片");
 
-    page.onAct({ currentTarget: { dataset: { a: "acc" } } });
+    page.onToggleAccessCode();
     await flushMicrotasks();
-    expect(page.data.ar).toBe(true);
-    expect(page.data.ac).toBe("246810#");
-    expect(page.data.ah).toBe("智能门锁（带#号）");
+    expect(page.data.accessRevealed).toBe(true);
+    expect(page.data.accessCode).toBe("246810#");
+    expect(page.data.accessHint).toBe("智能门锁（带#号）");
 
-    page.onAct({ currentTarget: { dataset: { a: "acc" } } });
-    expect(page.data.ar).toBe(false);
-    expect(page.data.ac).toBe("");
+    page.onToggleAccessCode();
+    expect(page.data.accessRevealed).toBe(false);
+    expect(page.data.accessCode).toBe("");
 
     page.onUnload();
 
@@ -604,11 +624,13 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
     });
     const fallbackPage = await fallbackHarness.loadVisitDetailPage();
     fallbackPage.onLoad({ id: "v1" });
-    fallbackPage.onAct({ currentTarget: { dataset: { a: "nav" } } });
+    fallbackPage.onNavigateLocation();
     expect(fallbackHarness.setClipboardData).toHaveBeenCalledWith(
       expect.objectContaining({ data: "绿城桂花城 3栋502" }),
     );
-    expect(fallbackPage.data.tst.msg).toBe("已复制地址，可粘贴到地图导航");
+    expect(fallbackPage.data.toast.message).toBe(
+      "已复制地址，可粘贴到地图导航",
+    );
     fallbackPage.onUnload();
   });
 
@@ -644,13 +666,13 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
     page.onLoad({ id: "v1", nested: "1" });
     page.onReady();
 
-    page.onAct({ currentTarget: { dataset: { a: "se" } } });
-    page.onVal({
-      currentTarget: { dataset: { f: "n" } },
+    page.onToggleScheduleEditor();
+    page.onScheduleFieldChange({
+      currentTarget: { dataset: { field: "note" } },
       detail: { value: "保留草稿备注" },
     });
 
-    page.onAct({ currentTarget: { dataset: { a: "rep" } } });
+    page.onOpenReportShare();
     expect(harness.navigateTo).toHaveBeenCalledWith({
       routeConfig: {
         fullscreenDrag: true,
@@ -662,12 +684,12 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
 
     harness.store.applyVisitReportShared("v1", "rep_code_99");
     expect(page.data.visit?.reportShareCode).toBe("rep_code_99");
-    expect(page.data.se).toBe(true);
-    expect(page.data.en).toBe("保留草稿备注");
+    expect(page.data.scheduleEditorOpen).toBe(true);
+    expect(page.data.editNote).toBe("保留草稿备注");
 
-    page.onAct({ currentTarget: { dataset: { a: "del" } } });
-    expect(page.data.cm).toBe("delete");
-    expect(page.data.ct).toBe("删除此次上门");
+    page.onRequestDelete();
+    expect(page.data.confirmMode).toBe("delete");
+    expect(page.data.confirmLabel).toBe("删除此次上门");
 
     await page.onConfirm({ type: "confirm" });
     expect(harness.disableAlertBeforeUnload).toHaveBeenCalled();
@@ -689,7 +711,7 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
     });
     const directPage = await harness.loadVisitDetailPage();
     directPage.onLoad({ id: "v1" });
-    directPage.onAct({ currentTarget: { dataset: { a: "del" } } });
+    directPage.onRequestDelete();
     await directPage.onConfirm({ type: "confirm" });
     expect(harness.store.consumeScheduleIntents()).toEqual([
       { message: "已删除 年糕 的上门安排", type: "toast" },
@@ -697,7 +719,7 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
     directPage.onUnload();
   });
 
-  it("enforces photo max limit, schedule validation, done-visit rate guard, and API error toasts", async () => {
+  it("enforces photo max limit, schedule validation, done-visit rate guard, and API error toasts without firing haptics on disabled taps", async () => {
     const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
       if (opts.url.endsWith("/v1/sitter/schedule/visits/v1/access")) {
         opts.fail?.({ errMsg: "request:fail network" });
@@ -744,37 +766,40 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
     page.onLoad({ id: "v1" });
     page.onShow();
 
-    page.onAct({ currentTarget: { dataset: { a: "re" } } });
-    expect(page.data.re).toBe(false);
+    harness.vibrateShort.mockClear();
+    page.onToggleRateEditor();
+    expect(page.data.rateEditorOpen).toBe(false);
+    expect(harness.vibrateShort).not.toHaveBeenCalled();
 
-    page.onAct({ currentTarget: { dataset: { a: "aph" } } });
-    expect(page.data.tst.msg).toBe("最多上传 6 张打卡照片");
+    page.onAddPhotos();
+    expect(page.data.toast.message).toBe("最多上传 6 张打卡照片");
+    expect(harness.vibrateShort).not.toHaveBeenCalled();
 
-    page.onAct({ currentTarget: { dataset: { a: "nav" } } });
-    expect(page.data.tst.msg).toBe("该上门记录暂无地址");
+    page.onNavigateLocation();
+    expect(page.data.toast.message).toBe("该上门记录暂无地址");
 
-    page.onAct({ currentTarget: { dataset: { a: "se" } } });
-    page.onVal({
-      currentTarget: { dataset: { f: "d" } },
+    page.onToggleScheduleEditor();
+    page.onScheduleFieldChange({
+      currentTarget: { dataset: { field: "date" } },
       detail: { value: "   " },
     });
-    page.onAct({ currentTarget: { dataset: { a: "svs" } } });
-    expect(page.data.tst.msg).toBe("请选择上门日期与时间");
+    page.onSaveSchedule();
+    expect(page.data.toast.message).toBe("请选择上门日期与时间");
 
-    page.onAct({ currentTarget: { dataset: { a: "acc" } } });
+    page.onToggleAccessCode();
     await flushMicrotasks();
-    expect(page.data.al).toBe(false);
-    expect(page.data.ar).toBe(false);
-    expect(page.data.tst.vis).toBe(true);
+    expect(page.data.accessLoading).toBe(false);
+    expect(page.data.accessRevealed).toBe(false);
+    expect(page.data.toast.visible).toBe(true);
 
-    page.onAct({ currentTarget: { dataset: { a: "pd" } } });
+    page.onTogglePaid();
     await flushMicrotasks();
-    expect(page.data.sv).toBe(false);
-    expect(page.data.tst.vis).toBe(true);
+    expect(page.data.saving).toBe(false);
+    expect(page.data.toast.visible).toBe(true);
 
-    page.onAct({ currentTarget: { dataset: { a: "del" } } });
+    page.onRequestDelete();
     await page.onConfirm({ type: "confirm" });
-    expect(page.data.sv).toBe(false);
+    expect(page.data.saving).toBe(false);
     expect(harness.navigateBack).not.toHaveBeenCalled();
 
     page.onUnload();
@@ -800,7 +825,7 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
 
     const page = await harness.loadVisitDetailPage();
     page.onLoad({ id: "v1", nested: "1" });
-    page.onAct({ currentTarget: { dataset: { a: "del" } } });
+    page.onRequestDelete();
     const confirmPromise = page.onConfirm({ type: "confirm" });
     await flushMicrotasks();
 
@@ -819,7 +844,7 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
     expect(harness.navigateBack).not.toHaveBeenCalled();
   });
 
-  it("scopes sva loading state strictly to onDone and schedule save so checklist toggles do not flash the header button", async () => {
+  it("scopes savingAction loading state strictly to onToggleDone and schedule save so checklist toggles do not flash the header button", async () => {
     const pendingUpdates: WxRequestOptions[] = [];
     let currentVisit: SitterVisit = structuredClone(sampleVisit);
     const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
@@ -839,10 +864,10 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
     const page = await harness.loadVisitDetailPage();
     page.onLoad({ id: "v1" });
 
-    page.onAct({ currentTarget: { dataset: { a: "chk", i: 0 } } });
+    page.onToggleChecklistItem({ currentTarget: { dataset: { index: 0 } } });
     await flushMicrotasks();
-    expect(page.data.sv).toBe(true);
-    expect(page.data.sva).toBe("");
+    expect(page.data.saving).toBe(true);
+    expect(page.data.savingAction).toBe("");
 
     const chkReq = pendingUpdates.shift();
     currentVisit = {
@@ -854,25 +879,25 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
       statusCode: 200,
     });
     await flushMicrotasks();
-    expect(page.data.sv).toBe(false);
-    expect(page.data.sva).toBe("");
+    expect(page.data.saving).toBe(false);
+    expect(page.data.savingAction).toBe("");
 
-    page.onAct({ currentTarget: { dataset: { a: "se" } } });
-    page.onAct({ currentTarget: { dataset: { a: "svs" } } });
+    page.onToggleScheduleEditor();
+    page.onSaveSchedule();
     await flushMicrotasks();
-    expect(page.data.sv).toBe(true);
-    expect(page.data.sva).toBe("sched");
+    expect(page.data.saving).toBe(true);
+    expect(page.data.savingAction).toBe("schedule");
 
     const schedReq = pendingUpdates.shift();
     schedReq?.fail?.({ errMsg: "request:fail timeout" });
     await flushMicrotasks();
-    expect(page.data.sv).toBe(false);
-    expect(page.data.sva).toBe("");
+    expect(page.data.saving).toBe(false);
+    expect(page.data.savingAction).toBe("");
 
-    const donePromise = page.onDone();
+    const donePromise = page.onToggleDone();
     await flushMicrotasks();
-    expect(page.data.sv).toBe(true);
-    expect(page.data.sva).toBe("done");
+    expect(page.data.saving).toBe(true);
+    expect(page.data.savingAction).toBe("done");
 
     const doneReq = pendingUpdates.shift();
     currentVisit = { ...currentVisit, status: "done" };
@@ -881,8 +906,8 @@ describe("pages/v2/visit-detail Skyline Cupertino modal page", () => {
       statusCode: 200,
     });
     await donePromise;
-    expect(page.data.sv).toBe(false);
-    expect(page.data.sva).toBe("");
+    expect(page.data.saving).toBe(false);
+    expect(page.data.savingAction).toBe("");
 
     page.onUnload();
   });
