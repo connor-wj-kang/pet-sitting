@@ -234,7 +234,7 @@
                 bindtap="onQuickAddFromSearch"
                 aria-role="button"
               >
-                <text class="oi-quick-add-text" overflow="ellipsis" max-lines="{{1}}">+ 新建客户「{{clientQuery}}」</text>
+                <text class="oi-quick-add-text v2-grow" overflow="ellipsis" max-lines="{{1}}">+ 新建客户「{{clientQuery}}」</text>
                 <image
                   class="v2-chevron v2-icon-light"
                   src="/assets/icons/v2-chevron-right.svg"
@@ -278,7 +278,7 @@
             </view>
             <view
               wx:if="{{!isEditMode}}"
-              class="v2-link"
+              class="v2-link oi-inline-link"
               hover-class="v2-tap-hover"
               hover-start-time="{{20}}"
               hover-stay-time="{{70}}"
@@ -373,7 +373,7 @@
             <view class="oi-item-head">
               <text class="oi-item-index">项目 {{index + 1}}</text>
               <view
-                class="v2-link v2-link-danger oi-item-remove"
+                class="v2-link v2-link-danger oi-item-remove oi-inline-link"
                 hover-class="v2-tap-hover"
                 hover-start-time="{{20}}"
                 hover-stay-time="{{70}}"
@@ -531,7 +531,7 @@
             <view class="v2-flex-row v2-gap-sm">
               <view
                 wx:if="{{endDate}}"
-                class="v2-link v2-link-sm"
+                class="v2-link oi-inline-link"
                 hover-class="v2-tap-hover"
                 hover-start-time="{{20}}"
                 hover-stay-time="{{70}}"

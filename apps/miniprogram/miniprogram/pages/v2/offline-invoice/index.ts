@@ -449,9 +449,7 @@ const buildDerived = (
   const submitLabel = data.submitting
     ? "保存中..."
     : !validation.valid
-      ? !isDeletedSnapshot && activePetIds.length === 0
-        ? "请至少选择一只宠物"
-        : "请完善收费项目与金额"
+      ? validation.error || "请完善收费项目与金额"
       : data.isEditMode
         ? `保存修改 · ¥${totalYuanText}`
         : `保存线下账单 · ¥${totalYuanText}`;

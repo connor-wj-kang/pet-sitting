@@ -591,10 +591,24 @@ describe("pages/v2/offline-invoice & offline invoice viewer", () => {
     page.onAddBlankItem();
     expect(page.data.itemDrafts).toHaveLength(3);
     expect(page.data.submitDisabled).toBe(true);
+    expect(page.data.submitLabel).toBe("请填写收费项目名称");
     page.onItemNameInput({
       currentTarget: { dataset: { index: 2 } },
       detail: { value: "代购猫砂" },
     });
+    page.onItemRateInput({
+      currentTarget: { dataset: { index: 2 } },
+      detail: { value: "25000" },
+    });
+    expect(page.data.submitDisabled).toBe(true);
+    expect(page.data.submitLabel).toBe("单价需在 1 至 20000 元之间");
+    page.onItemRateInput({
+      currentTarget: { dataset: { index: 2 } },
+      detail: { value: "15000" },
+    });
+    page.onStepItemQty({ currentTarget: { dataset: { delta: 19, index: 2 } } });
+    expect(page.data.submitDisabled).toBe(true);
+    expect(page.data.submitLabel).toBe("账单总额不能超过 200000 元");
     page.onItemRateInput({
       currentTarget: { dataset: { index: 2 } },
       detail: { value: "40" },
@@ -838,9 +852,13 @@ describe("pages/v2/offline-invoice & offline invoice viewer", () => {
     expect(wxml).toContain(
       "left-text=\"{{canGoBackToClientStep ? '上一步' : ''}}\"",
     );
+    expect(wxml).toContain('class="oi-quick-add-text v2-grow"');
+    expect(wxml).toContain('class="v2-link oi-inline-link"');
+    expect(wxml).not.toContain('class="v2-link v2-link-sm"');
     expect(wxml).toContain('type="digit"');
     expect(wxml).toContain("备注会展示在发给客户的账单中");
     expect(wxss).toContain('@import "../modal-shared.wxss";');
+    expect(wxss).toContain(".oi-inline-link");
     expect(wxss).toContain("@media (prefers-color-scheme: dark)");
   });
 });
