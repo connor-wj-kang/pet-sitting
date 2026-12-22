@@ -8,8 +8,8 @@
     right-type="{{visit ? 'pill' : 'none'}}"
     right-tone="{{idn ? 'surface' : 'sage'}}"
     right-text="{{idn ? '重开' : '完成'}}"
-    right-disabled="{{sv || up || loading || !visit}}"
-    right-loading="{{sv}}"
+    right-disabled="{{up || loading || !visit}}"
+    right-loading="{{sva === 'done'}}"
     bind:lefttap="onClose"
     bind:righttap="onDone"
   />
@@ -292,7 +292,7 @@
             <view class="v2-sep" />
             <view class="vd-save-wrap">
               <view
-                class="v2-cta-inv {{sv ? 'vd-busy' : ''}}"
+                class="v2-cta-inv {{sva === 'sched' ? 'vd-busy' : ''}}"
                 hover-class="{{sv ? 'none' : 'v2-btn-hv'}}"
                 hover-start-time="{{20}}"
                 hover-stay-time="{{70}}"
@@ -301,7 +301,7 @@
                 aria-role="button"
                 aria-disabled="{{sv}}"
               >
-                <text>{{sv ? '保存中...' : '保存时间与备注'}}</text>
+                <text>{{sva === 'sched' ? '保存中...' : '保存时间与备注'}}</text>
               </view>
             </view>
           </block>

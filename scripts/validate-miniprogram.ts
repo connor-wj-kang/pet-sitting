@@ -108,6 +108,16 @@ const MAX_VIEW_HOVER_STAY_MS = 100;
 const NUMERIC_MUSTACHE_PATTERN = /^\{\{\s*(\d+)\s*\}\}$/;
 const EMPTY_HOVER_CLASS_CONDITIONAL_PATTERN =
   /^\{\{[\s\S]*?(?:\?|:)\s*(?:''|"")[\s\S]*?\}\}$/;
+const TRANSITION_DURATION_PATTERN = /^\d*\.?\d+(?:m?s)$/i;
+const TRANSITION_TIMING_KEYWORDS = new Set([
+  "ease",
+  "ease-in",
+  "ease-in-out",
+  "ease-out",
+  "linear",
+  "step-end",
+  "step-start",
+]);
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 const isRecord = (value: unknown): value is Record<string, unknown> => {
@@ -768,20 +778,91 @@ const parseDeclarations = (rawBody: string): Array<[string, string]> => {
   return declarations;
 };
 
-const hasTopLevelComma = (value: string): boolean => {
+const splitTopLevelCommas = (value: string): string[] => {
+  const segments: string[] = [];
   let depth = 0;
+  let start = 0;
 
-  for (const ch of value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const ch = value[index];
+
     if (ch === "(") {
       depth += 1;
     } else if (ch === ")") {
       depth = Math.max(0, depth - 1);
     } else if (ch === "," && depth === 0) {
-      return true;
+      segments.push(value.slice(start, index).trim());
+      start = index + 1;
     }
   }
 
-  return false;
+  segments.push(value.slice(start).trim());
+
+  return segments.filter(Boolean);
+};
+
+const hasTopLevelComma = (value: string): boolean => {
+  return splitTopLevelCommas(value).length > 1;
+};
+
+const stripParenthesized = (value: string): string => {
+  let result = value;
+  let previous = "";
+
+  while (result !== previous) {
+    previous = result;
+    result = result.replace(/[a-z-]*\([^()]*\)/gi, " ");
+  }
+
+  return result;
+};
+
+const extractTransitionProperties = (
+  declarations: ReadonlyArray<[string, string]>,
+): string[] => {
+  const properties: string[] = [];
+
+  for (const [property, value] of declarations) {
+    if (property === "transition-property") {
+      for (const segment of splitTopLevelCommas(value)) {
+        const normalized = segment.toLowerCase();
+
+        if (normalized && normalized !== "none") {
+          properties.push(normalized);
+        }
+      }
+
+      continue;
+    }
+
+    if (property !== "transition") {
+      continue;
+    }
+
+    for (const segment of splitTopLevelCommas(value)) {
+      const tokens = stripParenthesized(segment)
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      const propToken = tokens.find((token) => {
+        const lower = token.toLowerCase();
+
+        return (
+          !TRANSITION_TIMING_KEYWORDS.has(lower) &&
+          !TRANSITION_DURATION_PATTERN.test(lower)
+        );
+      });
+      const normalized = propToken?.toLowerCase();
+
+      if (normalized === "none") {
+        continue;
+      }
+
+      properties.push(normalized ?? "all");
+    }
+  }
+
+  return properties;
 };
 
 const parseLengthToRpx = (rawValue: string): null | number => {
@@ -1526,6 +1607,59 @@ const validateWxssDeclarations = (
     throw new Error(
       `${filePath}: "${selector}" combines dashed/dotted "border-style" with partial-zero "border-width" (renders a 4-sided rectangle border on Skyline); use a single-side solid border or divider view instead`,
     );
+  }
+
+  const transitionProperties = extractTransitionProperties(declarations);
+  const transitionsBackground = transitionProperties.some(
+    (prop) =>
+      prop === "all" || prop === "background" || prop === "background-color",
+  );
+  const transitionsBorderColor = transitionProperties.some(
+    (prop) =>
+      prop === "all" ||
+      prop === "border" ||
+      prop === "border-color" ||
+      /^border-(?:top|right|bottom|left)(?:-color)?$/.test(prop),
+  );
+
+  if (transitionsBackground) {
+    const bgDecl = declarations
+      .filter(
+        ([property]) =>
+          property === "background-color" || property === "background",
+      )
+      .at(-1);
+
+    if (
+      !bgDecl ||
+      /\btransparent\b/i.test(bgDecl[1]) ||
+      /^none$/i.test(bgDecl[1])
+    ) {
+      throw new Error(
+        `${filePath}: "${selector}" transitions background color from an omitted or transparent base (Skyline interpolates rgba(0, 0, 0, 0) non-premultiplied, causing a dark grey flash); remove background-color from transition or declare an explicit opaque base background-color`,
+      );
+    }
+  }
+
+  if (transitionsBorderColor) {
+    const borderDecls = declarations.filter(
+      ([property]) =>
+        property === "border" ||
+        property === "border-color" ||
+        /^border-(?:top|right|bottom|left)(?:-color)?$/.test(property),
+    );
+    const hasExplicitOpaqueBorder =
+      borderDecls.length > 0 &&
+      borderDecls.every(
+        ([, value]) =>
+          !/\btransparent\b/i.test(value) && !/^(?:none|0)$/i.test(value),
+      );
+
+    if (!hasExplicitOpaqueBorder) {
+      throw new Error(
+        `${filePath}: "${selector}" transitions border color from an omitted or transparent base (Skyline interpolates rgba(0, 0, 0, 0) non-premultiplied, causing a dark flash); remove border-color from transition or declare an explicit opaque base border-color`,
+      );
+    }
   }
 };
 
