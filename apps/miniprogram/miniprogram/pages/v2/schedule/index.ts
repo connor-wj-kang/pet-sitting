@@ -846,11 +846,6 @@ Page({
     );
   },
 
-  onOpenNewClient() {
-    tapFeedback();
-    openClientModal(this);
-  },
-
   onOpenRates() {
     tapFeedback();
     openModal(this, "/pages/v2/rates/index");
