@@ -41,13 +41,6 @@ type BookingPage = BasePage<{
   pc: Array<{ c: boolean; id: string; n: string; sp: string }>;
   pd: boolean;
   pids: string[];
-  qa: boolean;
-  qaa: string;
-  qao: string;
-  qap: string;
-  qapt: string;
-  qas: boolean;
-  qasp: string;
   rc: Array<{ id: string; o: string; p: string; s: boolean }>;
   rd: number[];
   rdv: Array<{ d: number; l: string; s: boolean }>;
@@ -80,6 +73,29 @@ type BookingPage = BasePage<{
   onShow: () => void;
   onSubmit: () => Promise<void>;
   onToastDismiss: () => void;
+  onUnload: () => void;
+};
+
+type ClientEditPage = BasePage<{
+  dir: boolean;
+  ie: boolean;
+  ok: boolean;
+  ow: string;
+  pk: boolean;
+  pts: Array<{ b: string; id?: string; k: string; n: string; s: string }>;
+  ry: string;
+  sv: boolean;
+  tst: { msg: string; vis: boolean };
+}> & {
+  onAct: (e: {
+    currentTarget: { dataset: { a?: string; i?: number } };
+  }) => void;
+  onInp: (e: {
+    currentTarget: { dataset: { f?: string; i?: number } };
+    detail: { value: string };
+  }) => void;
+  onLoad: (options: Record<string, string | undefined>) => void;
+  onSave: () => Promise<void>;
   onUnload: () => void;
 };
 
@@ -238,10 +254,12 @@ const installBookingHarness = async (options?: {
     },
   });
 
-  const loadBookingPage = async (): Promise<BookingPage> => {
-    const box: { page: BookingPage | null } = { page: null };
+  const loadPage = async <T extends BasePage<Record<string, unknown>>>(
+    importer: () => Promise<unknown>,
+  ): Promise<T> => {
+    const box: { page: null | T } = { page: null };
     Object.assign(globalThis, {
-      Page: (config: BookingPage) => {
+      Page: (config: T) => {
         const data = structuredClone(config.data);
         box.page = Object.assign({}, config, {
           data,
@@ -252,10 +270,10 @@ const installBookingHarness = async (options?: {
         });
       },
     });
-    await import("@miniprogram/pages/v2/booking/index.js");
+    await importer();
 
     if (!box.page) {
-      throw new Error("Expected Page() to register booking page");
+      throw new Error("Expected Page() to register a page");
     }
 
     return box.page;
@@ -267,7 +285,14 @@ const installBookingHarness = async (options?: {
   return {
     disableAlertBeforeUnload,
     enableAlertBeforeUnload,
-    loadBookingPage,
+    loadBookingPage: () =>
+      loadPage<BookingPage>(
+        () => import("@miniprogram/pages/v2/booking/index.js"),
+      ),
+    loadClientEditPage: () =>
+      loadPage<ClientEditPage>(
+        () => import("@miniprogram/pages/v2/client-edit/index.js"),
+      ),
     navigateBack,
     navigateTo,
     reLaunch,
@@ -387,7 +412,7 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     page.onUnload();
   });
 
-  it("supports live client search, quick-add validation & creation via applyClientCreated", async () => {
+  it("supports live client search and reuses nested client-edit modal to create and auto-select a client", async () => {
     const createdClient: SitterClient = {
       accessHint: "",
       compound: "翠苑小区",
@@ -412,7 +437,10 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
       }
     });
 
-    const harness = await installBookingHarness({ wxRequest });
+    const harness = await installBookingHarness({
+      pageStackLength: 3,
+      wxRequest,
+    });
     harness.store.syncScheduleSnapshot({
       clients: [sampleClient],
       loaded: true,
@@ -423,6 +451,16 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
 
     const page = await harness.loadBookingPage();
     page.onLoad({});
+
+    page.onAct({ currentTarget: { dataset: { a: "qa" } } });
+    expect(harness.navigateTo).toHaveBeenLastCalledWith({
+      routeConfig: {
+        fullscreenDrag: true,
+        popGestureDirection: "vertical",
+      },
+      routeType: "wx://cupertino-modal-inside",
+      url: "/pages/v2/client-edit/index?nested=1&pick=1",
+    });
 
     page.onInp({
       currentTarget: { dataset: { f: "q" } },
@@ -438,36 +476,53 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     expect(page.data.dd).toHaveLength(0);
 
     page.onAct({ currentTarget: { dataset: { a: "qaf" } } });
-    expect(page.data.qa).toBe(true);
-    expect(page.data.qao).toBe("王女士");
-    expect(page.data.sq).toBe("");
-    expect(harness.enableAlertBeforeUnload).toHaveBeenCalledWith({
-      message: "放弃当前未保存的排单草稿？",
+    expect(harness.navigateTo).toHaveBeenLastCalledWith({
+      routeConfig: {
+        fullscreenDrag: true,
+        popGestureDirection: "vertical",
+      },
+      routeType: "wx://cupertino-modal-inside",
+      url: `/pages/v2/client-edit/index?nested=1&pick=1&owner=${encodeURIComponent("王女士")}`,
     });
+    expect(page.data.sq).toBe("王女士");
+    expect(harness.enableAlertBeforeUnload).not.toHaveBeenCalled();
 
-    page.onAct({ currentTarget: { dataset: { a: "qasv" } } });
-    await flushMicrotasks();
-    expect(wxRequest).not.toHaveBeenCalled();
-    expect(page.data.tst).toEqual({
-      msg: "请至少填写一只宠物名字",
-      vis: true,
+    const edit = await harness.loadClientEditPage();
+    edit.onLoad({
+      nested: "1",
+      owner: encodeURIComponent("王女士"),
+      pick: "1",
     });
+    expect(edit.data.ie).toBe(false);
+    expect(edit.data.pk).toBe(true);
+    expect(edit.data.ow).toBe("王女士");
+    expect(edit.data.ok).toBe(false);
+    expect(edit.data.dir).toBe(false);
 
-    page.onInp({
-      currentTarget: { dataset: { f: "p" } },
+    edit.onInp({
+      currentTarget: { dataset: { f: "tel" } },
       detail: { value: "13900002222" },
     });
-    page.onInp({
-      currentTarget: { dataset: { f: "a" } },
-      detail: { value: "翠苑小区 2栋101" },
+    edit.onInp({
+      currentTarget: { dataset: { f: "cmp" } },
+      detail: { value: "翠苑小区" },
     });
-    page.onInp({
-      currentTarget: { dataset: { f: "pt" } },
+    edit.onInp({
+      currentTarget: { dataset: { f: "un" } },
+      detail: { value: "2栋101" },
+    });
+    edit.onInp({
+      currentTarget: { dataset: { f: "pn", i: 0 } },
       detail: { value: "旺财" },
     });
-    page.onAct({ currentTarget: { dataset: { a: "qasp:dog" } } });
-    page.onAct({ currentTarget: { dataset: { a: "qasv" } } });
-    await flushMicrotasks();
+    edit.onAct({ currentTarget: { dataset: { a: "sp:dog", i: 0 } } });
+    edit.onInp({
+      currentTarget: { dataset: { f: "ry" } },
+      detail: { value: "88" },
+    });
+    expect(edit.data.ok).toBe(true);
+
+    await edit.onSave();
 
     expect(wxRequest).toHaveBeenCalledTimes(1);
     const reqArg = wxRequest.mock.calls[0]?.[0];
@@ -480,17 +535,30 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
       phone: "13900002222",
       unit: "2栋101",
     });
-    expect(page.data.qa).toBe(false);
-    expect(page.data.cid).toBe("c_new");
-    expect(page.data.svc).toBe("上门遛狗");
-    expect(page.data.ry).toBe("88");
-    expect(page.data.tst).toEqual({
-      msg: "已建档并选中 王女士",
-      vis: true,
-    });
+    expect(harness.navigateBack).toHaveBeenCalledWith({ delta: 1 });
     expect(harness.store.getScheduleSnapshot().clients[0]?.id).toBe("c_new");
     expect(harness.store.consumeScheduleIntents()).toEqual([]);
 
+    page.onShow();
+    expect(page.data.cid).toBe("c_new");
+    expect(page.data.sq).toBe("");
+    expect(page.data.svc).toBe("上门遛狗");
+    expect(page.data.ry).toBe("88");
+    expect(page.data.dir).toBe(true);
+    expect(page.data.tst).toEqual({
+      msg: "已新建并选中 王女士",
+      vis: true,
+    });
+    expect(harness.enableAlertBeforeUnload).toHaveBeenLastCalledWith({
+      message: "放弃当前未保存的排单草稿？",
+    });
+
+    harness.store.applyClientCreated(sampleClient, { selectForBooking: true });
+    page.onLoad({});
+    expect(harness.store.consumePendingBookingClientId()).toBe("");
+    expect(page.data.cid).toBe("");
+
+    edit.onUnload();
     page.onUnload();
   });
 
@@ -739,7 +807,7 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     page.onUnload();
   });
 
-  it("opens nested share intake modal from empty state and quick-add card", async () => {
+  it("opens nested client-edit and share intake modals from empty state", async () => {
     const harness = await installBookingHarness();
     harness.store.syncScheduleSnapshot({
       clients: [],
@@ -763,9 +831,6 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     });
 
     page.onEmptyQa();
-    expect(page.data.qa).toBe(true);
-
-    page.onAct({ currentTarget: { dataset: { a: "qash" } } });
     expect(harness.navigateTo).toHaveBeenCalledTimes(2);
     expect(harness.navigateTo).toHaveBeenLastCalledWith({
       routeConfig: {
@@ -773,7 +838,7 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
         popGestureDirection: "vertical",
       },
       routeType: "wx://cupertino-modal-inside",
-      url: "/pages/v2/share/index?kind=intake&nested=1",
+      url: "/pages/v2/client-edit/index?nested=1&pick=1",
     });
 
     page.onUnload();
@@ -798,23 +863,15 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
 
     harness.navigateBack.mockClear();
     page.onAct({ currentTarget: { dataset: { a: "qa" } } });
-    page.onInp({
-      currentTarget: { dataset: { f: "o" } },
-      detail: { value: "张先生" },
-    });
-    expect(harness.enableAlertBeforeUnload).toHaveBeenCalledWith({
-      message: "放弃当前未保存的排单草稿？",
-    });
-
-    page.onInp({
-      currentTarget: { dataset: { f: "o" } },
-      detail: { value: "" },
-    });
-    expect(harness.disableAlertBeforeUnload).toHaveBeenCalledTimes(1);
+    expect(page.data.dir).toBe(false);
+    expect(harness.enableAlertBeforeUnload).not.toHaveBeenCalled();
 
     page.onAct({ currentTarget: { dataset: { a: "c:c1" } } });
     expect(page.data.dir).toBe(true);
-    expect(harness.enableAlertBeforeUnload).toHaveBeenCalledTimes(2);
+    expect(harness.enableAlertBeforeUnload).toHaveBeenCalledTimes(1);
+    expect(harness.enableAlertBeforeUnload).toHaveBeenCalledWith({
+      message: "放弃当前未保存的排单草稿？",
+    });
 
     page.onClose();
     expect(page.data.dis).toBe(true);
@@ -829,13 +886,13 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     page.onDiscard({ type: "confirm" });
     expect(page.data.dis).toBe(false);
     expect(page.data.dir).toBe(false);
-    expect(harness.disableAlertBeforeUnload).toHaveBeenCalledTimes(2);
+    expect(harness.disableAlertBeforeUnload).toHaveBeenCalledTimes(1);
     expect(harness.navigateBack).toHaveBeenCalledWith({ delta: 1 });
 
     page.onUnload();
   });
 
-  it("handles invalid rate validation, submit/quick-add failures, busy close guard, calendar shift, and >6 client selection", async () => {
+  it("handles invalid rate validation, submit failures, busy close guard, calendar shift, and >6 client selection", async () => {
     const today = getTodayIso();
     const extraClients: SitterClient[] = Array.from({ length: 7 }, (_, i) => ({
       ...sampleClient,
@@ -846,14 +903,6 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
       if (opts.url.endsWith("/v1/sitter/schedule/visits/batch")) {
         opts.success?.({
           data: { error: { code: "ERR", message: "时段冲突" } },
-          statusCode: 500,
-        });
-        return;
-      }
-
-      if (opts.url.endsWith("/v1/sitter/schedule/clients")) {
-        opts.success?.({
-          data: { error: { code: "ERR", message: "建档失败" } },
           statusCode: 500,
         });
       }
@@ -915,20 +964,6 @@ describe("pages/v2/booking Skyline Cupertino modal page", () => {
     expect(page.data.dis).toBe(false);
     expect(harness.navigateBack).not.toHaveBeenCalled();
     page.setData({ sub: false });
-
-    page.onAct({ currentTarget: { dataset: { a: "qa" } } });
-    page.onInp({
-      currentTarget: { dataset: { f: "o" } },
-      detail: { value: "陈女士" },
-    });
-    page.onInp({
-      currentTarget: { dataset: { f: "pt" } },
-      detail: { value: "豆豆" },
-    });
-    page.onAct({ currentTarget: { dataset: { a: "qasv" } } });
-    await flushMicrotasks();
-    expect(page.data.qas).toBe(false);
-    expect(page.data.tst).toEqual({ msg: "建档失败", vis: true });
 
     page.onUnload();
   });

@@ -7,7 +7,7 @@
     left-label="取消"
     right-type="check"
     right-tone="accent"
-    right-label="保存客户"
+    right-label="{{pk ? '保存并选中客户' : '保存客户'}}"
     right-disabled="{{!ok || up || loading || notFound}}"
     right-loading="{{sv}}"
     bind:lefttap="onClose"

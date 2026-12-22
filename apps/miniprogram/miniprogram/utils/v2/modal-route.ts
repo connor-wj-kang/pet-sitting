@@ -102,6 +102,7 @@ const emptySnap = (): V2ScheduleSnapshot => ({
 let snap = emptySnap();
 let intents: V2ScheduleIntent[] = [];
 let modalToast = "";
+let pendingBookingClientId = "";
 const subs = new Set<(s: V2ScheduleSnapshot) => void>();
 const rd = Math.round;
 const mx = Math.max;
@@ -435,6 +436,13 @@ export const consumePendingModalToast = (): string => {
   return out;
 };
 
+export const consumePendingBookingClientId = (): string => {
+  const out = pendingBookingClientId;
+  pendingBookingClientId = "";
+
+  return out;
+};
+
 export const applyClientSaved = (p: {
   client: SitterClient;
   isEdit: boolean;
@@ -457,11 +465,19 @@ export const applyClientSaved = (p: {
   return syncScheduleSnapshot({ clients, loaded: true });
 };
 
-export const applyClientCreated = (client: SitterClient): V2ScheduleSnapshot =>
-  syncScheduleSnapshot({
+export const applyClientCreated = (
+  client: SitterClient,
+  opts?: { selectForBooking?: boolean },
+): V2ScheduleSnapshot => {
+  if (opts?.selectForBooking) {
+    pendingBookingClientId = client.id;
+  }
+
+  return syncScheduleSnapshot({
     clients: upsertById(snap.clients, client, true),
     loaded: true,
   });
+};
 
 export const applyClientDeleted = (p: {
   deletedClientId: string;
@@ -580,5 +596,6 @@ export const resetScheduleStore = (): void => {
   snap = emptySnap();
   intents = [];
   modalToast = "";
+  pendingBookingClientId = "";
   subs.clear();
 };

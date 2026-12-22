@@ -1,12 +1,5 @@
 @import "../modal-shared.wxss";
 
-.v2-inp {
-  height: 36px;
-  min-height: 36px;
-  padding: 0;
-  box-sizing: border-box;
-}
-
 .v2-sinp {
   height: 44px;
   min-height: 44px;
@@ -189,22 +182,6 @@
   font-size: 13px;
   line-height: 18px;
   color: var(--v2-ink-2);
-}
-
-.bk-qa-title {
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 600;
-  color: var(--v2-ink-1);
-}
-
-.bk-qa-foot {
-  padding: 12px 16px 16px;
-  box-sizing: border-box;
-}
-
-.bk-busy {
-  opacity: 0.65;
 }
 
 .bk-seg-sm {
