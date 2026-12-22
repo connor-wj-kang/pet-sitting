@@ -16,9 +16,9 @@ import type {
   SitterTrip,
   SitterVisit,
   TimelineItem,
-  WeekHeaderColumn as WkH,
-  WeekCarouselPane as WkP,
-  WeekSlotIndex as WkSlot,
+  WeekCarouselPane,
+  WeekHeaderColumn,
+  WeekSlotIndex,
 } from "../../../utils/v2/types.js";
 
 import { getErrorMessage } from "../../../utils/api.js";
@@ -35,24 +35,27 @@ import {
 } from "../../../utils/v2/api.js";
 import {
   addDays,
+  buildWeekCarouselPanes,
+  buildWeekHeaderColumns,
   formatCnDate,
   formatMonthLabel,
   getMonthKey,
   getNowMinutes,
   getTodayIso,
-  buildWeekHeaderColumns as mkDows,
-  buildWeekCarouselPanes as mkWkP,
-  normalizeWeekSlotIndex as normSlot,
-  planWeekCarouselJump as planJump,
+  normalizeWeekSlotIndex,
+  planWeekCarouselJump,
+  resolveCircularWeekDelta,
   shiftMonth,
   startOfWeek,
-  resolveCircularWeekDelta as wkDelta,
 } from "../../../utils/v2/calendar.js";
 import {
   consumeScheduleIntents,
+  createModalPageRuntime,
   getScheduleSnapshot,
   navigateToModalPage,
+  openLocationOrCopyAddress,
   syncScheduleSnapshot,
+  upsertById,
 } from "../../../utils/v2/modal-route.js";
 import {
   buildClientList,
@@ -71,495 +74,666 @@ import {
   tapFeedback,
 } from "../../../utils/wx-compat.js";
 
-type CRow = ClientListItem & { id: string };
-type Evt<D extends Record<string, unknown>> = WechatMiniprogram.CustomEvent<D>;
-type Rt = {
-  flip: boolean;
-  hlT: null | ReturnType<typeof setTimeout>;
-  loadedAt: number;
-  loading: boolean;
-  scAt: number;
-  scTop: number;
-  sky: null | SkylineShellBinding;
-  storeVer: number;
-  tAct: null | ToastAct;
-  tT: null | ReturnType<typeof setTimeout>;
-  unsub: Array<() => void>;
-  wkIdx: WkSlot;
-  wkRef: boolean;
-  wkT: null | ReturnType<typeof setTimeout>;
-};
+type CustomEventWithDetail<D extends Record<string, unknown>> =
+  WechatMiniprogram.CustomEvent<D>;
 
 type ScheduleData = {
-  avErr: boolean;
-  bFilt: BillingFilter;
-  bill: MonthlyBillingSummary;
-  bMon: string;
-  busyB: string;
-  busyV: string;
-  cl: CRow[];
+  avatarLoadFailed: boolean;
+  billingFilter: BillingFilter;
+  billingMonth: string;
+  billingSummary: MonthlyBillingSummary;
+  busyBillingId: string;
+  busyVisitId: string;
+  clientQuery: string;
+  clientRows: ClientListItem[];
   clients: SitterClient[];
-  cQ: string;
-  dockMin: boolean;
-  dows: WkH[];
-  err: string;
-  hd: {
-    back: boolean;
-    dateLbl: string;
-    mon: string;
-    mono: string;
-    title: string;
+  dockMinimized: boolean;
+  header: {
+    dayTitle: string;
+    monthLabel: string;
+    selectedDateLabel: string;
+    showBackToToday: boolean;
+    sitterMonogram: string;
   };
-  hlId: string;
+  highlightedClientId: string;
   loaded: boolean;
+  loadError: string;
   loading: boolean;
-  mAn: string;
-  nav: ScheduleNavLayout;
-  ref: boolean;
-  scTop: number;
-  sel: string;
+  monthAnimClass: string;
+  navLayout: ScheduleNavLayout;
+  refreshing: boolean;
+  scrollTop: number;
+  selectedDate: string;
   services: SitterServiceRate[];
   sitter: null | SitterSummary;
   skyline: SkylineShellState;
   tab: ScheduleTab;
-  tAn: string;
-  tl: DayTimelineSummary;
-  tli: TRow[];
+  timeline: DayTimelineSummary;
+  timelineAnimClass: string;
+  timelineItems: TimelineItem[];
+  toast: {
+    actionText: string;
+    message: string;
+    visible: boolean;
+  };
   today: string;
   trips: SitterTrip[];
-  tst: { act: string; msg: string; vis: boolean };
   visits: SitterVisit[];
-  wkIdx: WkSlot;
-  wkP: WkP[];
-  wkStart: string;
+  weekHeaders: WeekHeaderColumn[];
+  weekPanes: WeekCarouselPane[];
+  weekSlotIndex: WeekSlotIndex;
+  weekStartDate: string;
 };
 
 type SchedulePage = {
   data: ScheduleData;
-  setData: (p: Partial<ScheduleData>, cb?: () => void) => void;
+  setData: (patch: Partial<ScheduleData>, callback?: () => void) => void;
 };
 
-type Tap<D extends Record<string, unknown>> = WechatMiniprogram.TouchEvent<
-  Record<string, never>,
-  Record<string, never>,
-  D
->;
+type ScheduleRuntime = {
+  activeWeekSlot: WeekSlotIndex;
+  cleanups: Array<() => void>;
+  highlightTimer: null | ReturnType<typeof setTimeout>;
+  lastScrollTime: number;
+  lastScrollTop: number;
+  loadedAt: number;
+  loading: boolean;
+  needsWeekPaneRefresh: boolean;
+  slideAnimToggle: boolean;
+  syncedStoreVersion: number;
+  toastAction: null | ToastAction;
+  toastTimer: null | ReturnType<typeof setTimeout>;
+  unbindSkyline: null | SkylineShellBinding;
+  weekRefreshTimer: null | ReturnType<typeof setTimeout>;
+};
 
-type ToastAct =
-  | { batchId: string; label: string; type: "undo-batch" }
-  | { clientId: string; label: string; owner: string; type: "restore-client" }
-  | { clientId: string; label: string; type: "book-client" };
-
-type TRow = TimelineItem & { id: string };
-
-type ViewPatch = Partial<
+type ScheduleSyncPatch = Partial<
   Pick<
     ScheduleData,
-    | "bFilt"
-    | "bMon"
+    | "billingFilter"
+    | "billingMonth"
+    | "clientQuery"
     | "clients"
-    | "cQ"
-    | "sel"
+    | "selectedDate"
     | "sitter"
     | "today"
     | "trips"
     | "visits"
-    | "wkStart"
+    | "weekStartDate"
   >
-> & { now?: number; skipStore?: boolean; wkT?: boolean };
+> & {
+  fromTouchSwipe?: boolean;
+  nowMinutes?: number;
+  skipStore?: boolean;
+};
 
-const T0 = getTodayIso();
-const W0 = startOfWeek(T0);
-const M0 = getMonthKey(T0);
-const WK0: WkSlot = 1;
-const rts = new WeakMap<object, Rt>();
+type TapEventWithDataset<D extends Record<string, unknown>> =
+  WechatMiniprogram.TouchEvent<Record<string, never>, Record<string, never>, D>;
 
-const clrWkT = (rt: Rt): void => {
-  if (rt.wkT !== null) {
-    clearTimeout(rt.wkT);
-    rt.wkT = null;
+type TimelineAndWeekPatch = {
+  fromTouchSwipe?: boolean;
+  nowMinutes?: number;
+  selectedDate?: string;
+  sitter?: null | SitterSummary;
+  today?: string;
+  trips?: SitterTrip[];
+  visits?: SitterVisit[];
+  weekStartDate?: string;
+};
+
+type ToastAction =
+  | { batchId: string; label: string; type: "undo-batch" }
+  | { clientId: string; label: string; owner: string; type: "restore-client" }
+  | { clientId: string; label: string; type: "book-client" };
+
+const INITIAL_TODAY = getTodayIso();
+const INITIAL_WEEK_START = startOfWeek(INITIAL_TODAY);
+const INITIAL_MONTH_KEY = getMonthKey(INITIAL_TODAY);
+const INITIAL_WEEK_SLOT: WeekSlotIndex = 1;
+
+const runtimeStore = createModalPageRuntime<ScheduleRuntime>(() => ({
+  activeWeekSlot: INITIAL_WEEK_SLOT,
+  cleanups: [],
+  highlightTimer: null,
+  lastScrollTime: 0,
+  lastScrollTop: 0,
+  loadedAt: 0,
+  loading: false,
+  needsWeekPaneRefresh: false,
+  slideAnimToggle: false,
+  syncedStoreVersion: 0,
+  toastAction: null,
+  toastTimer: null,
+  unbindSkyline: null,
+  weekRefreshTimer: null,
+}));
+
+const clearWeekRefreshTimer = (runtime: ScheduleRuntime): void => {
+  if (runtime.weekRefreshTimer !== null) {
+    clearTimeout(runtime.weekRefreshTimer);
+    runtime.weekRefreshTimer = null;
   }
 };
 
-const flipCls = (fwd: boolean, flip: boolean): string =>
-  `s-${fwd ? "l" : "r"}${flip ? "1" : "0"}`;
+const buildSlideAnimClass = (forward: boolean, toggle: boolean): string =>
+  forward
+    ? toggle
+      ? "slide-left-b"
+      : "slide-left-a"
+    : toggle
+      ? "slide-right-b"
+      : "slide-right-a";
 
-const getRt = (inst: object): Rt => {
-  const hit = rts.get(inst);
+const clearToast = (page: SchedulePage): void => {
+  const runtime = runtimeStore.get(page);
 
-  if (hit) {
-    return hit;
+  if (runtime.toastTimer !== null) {
+    clearTimeout(runtime.toastTimer);
+    runtime.toastTimer = null;
   }
 
-  const next: Rt = {
-    flip: false,
-    hlT: null,
-    loadedAt: 0,
-    loading: false,
-    scAt: 0,
-    scTop: 0,
-    sky: null,
-    storeVer: 0,
-    tAct: null,
-    tT: null,
-    unsub: [],
-    wkIdx: WK0,
-    wkRef: false,
-    wkT: null,
-  };
-  rts.set(inst, next);
-
-  return next;
+  runtime.toastAction = null;
+  page.setData({ toast: { actionText: "", message: "", visible: false } });
 };
 
-const upsert = <T extends { id: string }>(
-  list: readonly T[],
-  item: null | T | undefined,
-  pre = false,
-): T[] => {
-  if (!item) {
-    return list.slice();
+const showToast = (
+  page: SchedulePage,
+  message: string,
+  action: null | ToastAction = null,
+): void => {
+  const runtime = runtimeStore.get(page);
+
+  if (runtime.toastTimer !== null) {
+    clearTimeout(runtime.toastTimer);
   }
 
-  const i = list.findIndex((x) => x.id === item.id);
-
-  return i < 0
-    ? pre
-      ? [item, ...list]
-      : [...list, item]
-    : list.map((x, idx) => (idx === i ? item : x));
+  runtime.toastAction = action;
+  page.setData({
+    toast: {
+      actionText: action ? action.label : "",
+      message,
+      visible: true,
+    },
+  });
+  runtime.toastTimer = setTimeout(
+    () => {
+      runtime.toastTimer = null;
+      runtime.toastAction = null;
+      page.setData({ toast: { actionText: "", message: "", visible: false } });
+    },
+    action ? 5500 : 3200,
+  );
 };
 
-const clearTst = (p: SchedulePage) => {
-  const rt = getRt(p);
-
-  if (rt.tT !== null) {
-    clearTimeout(rt.tT);
-    rt.tT = null;
-  }
-
-  rt.tAct = null;
-  p.setData({ tst: { act: "", msg: "", vis: false } });
-};
-
-const loadBoot = async (p: SchedulePage, silent = false) => {
-  const rt = getRt(p);
-
-  if (rt.loading) {
-    return;
-  }
-
-  rt.loading = true;
-
-  if (!silent && !p.data.loaded) {
-    p.setData({ err: "", loading: true });
-  }
-
-  try {
-    await getApp<AppInstance>().ensureAuth();
-    const boot = await fetchScheduleBootstrap();
-    const today = getTodayIso();
-    const kept = p.data.loaded;
-    rt.loadedAt = Date.now();
-    p.setData({
-      avErr: false,
-      err: "",
-      loaded: true,
-      loading: false,
-      services: boot.services,
-    });
-    syncV(p, {
-      bMon: kept ? p.data.bMon : getMonthKey(today),
-      clients: boot.clients,
-      now: getNowMinutes(),
-      sel: kept ? p.data.sel : today,
-      sitter: boot.sitter,
-      today,
-      trips: boot.trips,
-      visits: boot.visits,
-      wkStart: kept ? p.data.wkStart : startOfWeek(today),
-    });
-  } catch (error) {
-    const msg = getErrorMessage(error, "日程加载失败，请稍后重试");
-
-    if (p.data.loaded) {
-      toast(p, msg);
-    } else {
-      p.setData({ err: msg, loading: false });
-    }
-  } finally {
-    rt.loading = false;
-  }
-};
-
-const pushStore = (p: SchedulePage) => {
-  const rt = getRt(p);
-  rt.storeVer = syncScheduleSnapshot({
-    clients: p.data.clients,
-    loaded: p.data.loaded,
-    loadedAt: rt.loadedAt,
-    services: p.data.services,
-    sitter: p.data.sitter,
-    trips: p.data.trips,
-    visits: p.data.visits,
+const syncStoreFromPage = (page: SchedulePage): void => {
+  const runtime = runtimeStore.get(page);
+  runtime.syncedStoreVersion = syncScheduleSnapshot({
+    clients: page.data.clients,
+    loaded: page.data.loaded,
+    loadedAt: runtime.loadedAt,
+    services: page.data.services,
+    sitter: page.data.sitter,
+    trips: page.data.trips,
+    visits: page.data.visits,
   }).version;
 };
 
-const openModal = (p: SchedulePage, url: string) => {
-  pushStore(p);
+const openModal = (page: SchedulePage, url: string): void => {
+  syncStoreFromPage(page);
   navigateToModalPage(url);
 };
 
-const openBookingModal = (p: SchedulePage, date: string, clientId = "") => {
-  const qs: string[] = [];
-  const d = date || p.data.sel;
+const openBookingModal = (
+  page: SchedulePage,
+  date: string,
+  clientId = "",
+): void => {
+  const queryParts: string[] = [];
+  const targetDate = date || page.data.selectedDate;
 
-  if (d) {
-    qs.push(`date=${encodeURIComponent(d)}`);
+  if (targetDate) {
+    queryParts.push(`date=${encodeURIComponent(targetDate)}`);
   }
 
   if (clientId) {
-    qs.push(`clientId=${encodeURIComponent(clientId)}`);
+    queryParts.push(`clientId=${encodeURIComponent(clientId)}`);
   }
 
   openModal(
-    p,
-    qs.length > 0
-      ? `/pages/v2/booking/index?${qs.join("&")}`
+    page,
+    queryParts.length > 0
+      ? `/pages/v2/booking/index?${queryParts.join("&")}`
       : "/pages/v2/booking/index",
   );
 };
 
-const openClientModal = (p: SchedulePage, id?: string) => {
+const openClientModal = (page: SchedulePage, clientId?: string): void => {
   openModal(
-    p,
-    id
-      ? `/pages/v2/client-profile/index?id=${encodeURIComponent(id)}`
+    page,
+    clientId
+      ? `/pages/v2/client-profile/index?id=${encodeURIComponent(clientId)}`
       : "/pages/v2/client-edit/index",
   );
 };
 
 const openShareModal = (
-  p: SchedulePage,
+  page: SchedulePage,
   kind: "intake" | "invoice" | "report",
-  id = "",
-  billKind = "",
-) => {
+  entityId = "",
+  billingKind = "",
+): void => {
   if (kind === "intake") {
-    openModal(p, "/pages/v2/share/index?kind=intake");
+    openModal(page, "/pages/v2/share/index?kind=intake");
     return;
   }
 
-  if (!id) {
+  if (!entityId) {
     return;
   }
 
   if (kind === "report") {
     openModal(
-      p,
-      `/pages/v2/share/index?kind=report&id=${encodeURIComponent(id)}`,
+      page,
+      `/pages/v2/share/index?kind=report&id=${encodeURIComponent(entityId)}`,
     );
     return;
   }
 
-  const it = p.data.bill.items.find(
-    (x) => x.id === id && (!billKind || x.kind === billKind),
+  const billingItem = page.data.billingSummary.items.find(
+    (entry) =>
+      entry.id === entityId && (!billingKind || entry.kind === billingKind),
   );
 
-  if (it && !it.invoiceShareCode) {
-    toast(p, "该账单暂不可转发");
+  if (billingItem && !billingItem.invoiceShareCode) {
+    showToast(page, "该账单暂不可转发");
     return;
   }
 
-  const bk =
-    it?.kind ?? (billKind === "trip" || billKind === "visit" ? billKind : "");
-  const suffix = bk ? `&billKind=${encodeURIComponent(bk)}` : "";
+  const resolvedKind =
+    billingItem?.kind ??
+    (billingKind === "trip" || billingKind === "visit" ? billingKind : "");
+  const suffix = resolvedKind
+    ? `&billKind=${encodeURIComponent(resolvedKind)}`
+    : "";
   openModal(
-    p,
-    `/pages/v2/share/index?kind=invoice&id=${encodeURIComponent(id)}${suffix}`,
+    page,
+    `/pages/v2/share/index?kind=invoice&id=${encodeURIComponent(entityId)}${suffix}`,
   );
 };
 
-const syncNav = (p: SchedulePage, w?: number, h?: number) => {
-  p.setData({
-    nav: computeScheduleNavLayout(
-      getNavBarMetrics(20, w),
-      w !== undefined && h !== undefined
-        ? getViewportMetrics({ windowHeight: h, windowWidth: w })
+const syncNavLayout = (
+  page: SchedulePage,
+  windowWidth?: number,
+  windowHeight?: number,
+): void => {
+  page.setData({
+    navLayout: computeScheduleNavLayout(
+      getNavBarMetrics(20, windowWidth),
+      windowWidth !== undefined && windowHeight !== undefined
+        ? getViewportMetrics({ windowHeight, windowWidth })
         : getViewportMetrics(),
     ),
   });
 };
 
-const syncWk = (p: SchedulePage) => {
-  const rt = getRt(p);
-  const d = p.data;
-  clrWkT(rt);
+const flushPendingWeekSync = (page: SchedulePage): void => {
+  const runtime = runtimeStore.get(page);
+  const current = page.data;
+  clearWeekRefreshTimer(runtime);
 
-  if (d.wkIdx === rt.wkIdx && !rt.wkRef) {
+  if (
+    current.weekSlotIndex === runtime.activeWeekSlot &&
+    !runtime.needsWeekPaneRefresh
+  ) {
     return;
   }
 
-  const ref = rt.wkRef;
-  rt.wkRef = false;
-  p.setData({
-    wkIdx: rt.wkIdx,
-    ...(ref
-      ? { wkP: mkWkP(d.wkStart, rt.wkIdx, d.sel, d.today, d.visits) }
+  const needsRefresh = runtime.needsWeekPaneRefresh;
+  runtime.needsWeekPaneRefresh = false;
+  page.setData({
+    ...(needsRefresh
+      ? {
+          weekPanes: buildWeekCarouselPanes(
+            current.weekStartDate,
+            runtime.activeWeekSlot,
+            current.selectedDate,
+            current.today,
+            current.visits,
+          ),
+        }
       : {}),
+    weekSlotIndex: runtime.activeWeekSlot,
   });
 };
 
-const toast = (p: SchedulePage, msg: string, act: null | ToastAct = null) => {
-  const rt = getRt(p);
+const buildTimelineAndWeekUpdate = (
+  page: SchedulePage,
+  patch: TimelineAndWeekPatch,
+): {
+  dataPatch: Partial<ScheduleData>;
+  deferredSlot: null | WeekSlotIndex;
+} => {
+  const runtime = runtimeStore.get(page);
+  const current = page.data;
+  const selectedDate = patch.selectedDate ?? current.selectedDate;
+  const sitter = patch.sitter !== undefined ? patch.sitter : current.sitter;
+  const today = patch.today ?? current.today;
+  const trips = patch.trips ?? current.trips;
+  const visits = patch.visits ?? current.visits;
+  const weekStartDate = patch.weekStartDate ?? current.weekStartDate;
+  const monthLabel = formatMonthLabel(selectedDate);
+  const dateChanged = selectedDate !== current.selectedDate;
+  const monthChanged = monthLabel !== current.header.monthLabel;
 
-  if (rt.tT !== null) {
-    clearTimeout(rt.tT);
+  if (dateChanged || monthChanged) {
+    runtime.slideAnimToggle = !runtime.slideAnimToggle;
   }
 
-  rt.tAct = act;
-  p.setData({ tst: { act: act ? act.label : "", msg, vis: true } });
-  rt.tT = setTimeout(
-    () => {
-      rt.tT = null;
-      rt.tAct = null;
-      p.setData({ tst: { act: "", msg: "", vis: false } });
-    },
-    act ? 5500 : 3200,
-  );
-};
+  const timelineAnimClass = dateChanged
+    ? buildSlideAnimClass(
+        selectedDate > current.selectedDate,
+        runtime.slideAnimToggle,
+      )
+    : current.timelineAnimClass;
+  const monthAnimClass = monthChanged
+    ? buildSlideAnimClass(
+        selectedDate >= current.selectedDate,
+        runtime.slideAnimToggle,
+      )
+    : current.monthAnimClass;
 
-const syncV = (p: SchedulePage, pt: ViewPatch = {}) => {
-  const rt = getRt(p);
-  const d = p.data;
-  const bFilt = pt.bFilt ?? d.bFilt;
-  const bMon = pt.bMon ?? d.bMon;
-  const clients = pt.clients ?? d.clients;
-  const cQ = pt.cQ ?? d.cQ;
-  const sel = pt.sel ?? d.sel;
-  const sitter = pt.sitter !== undefined ? pt.sitter : d.sitter;
-  const today = pt.today ?? d.today;
-  const trips = pt.trips ?? d.trips;
-  const visits = pt.visits ?? d.visits;
-  const wkStart = pt.wkStart ?? d.wkStart;
-  const mon = formatMonthLabel(sel);
-  const selChg = sel !== d.sel;
-  const monChg = mon !== d.hd.mon;
+  let weekPanes: WeekCarouselPane[];
+  let slotPatch: Partial<Pick<ScheduleData, "weekSlotIndex">> = {};
+  let deferredSlot: null | WeekSlotIndex = null;
 
-  if (selChg || monChg) {
-    rt.flip = !rt.flip;
-  }
-
-  const tAn = selChg ? flipCls(sel > d.sel, rt.flip) : d.tAn;
-  const mAn = monChg ? flipCls(sel >= d.sel, rt.flip) : d.mAn;
-  let wkP: WkP[];
-  let idxP: Record<string, never> | { wkIdx: WkSlot } = {};
-  let nxtI: null | WkSlot = null;
-
-  if (pt.wkT === true) {
-    wkP = mkWkP(wkStart, rt.wkIdx, sel, today, visits);
+  if (patch.fromTouchSwipe === true) {
+    weekPanes = buildWeekCarouselPanes(
+      weekStartDate,
+      runtime.activeWeekSlot,
+      selectedDate,
+      today,
+      visits,
+    );
   } else {
-    const prev = rt.wkIdx;
-    const plan = planJump(d.wkStart, prev, wkStart, sel, today, visits);
-    rt.wkIdx = plan.nextSlot;
-    wkP = plan.panes;
-    clrWkT(rt);
-    rt.wkRef = plan.needsRefresh;
+    const prevSlot = runtime.activeWeekSlot;
+    const plan = planWeekCarouselJump(
+      current.weekStartDate,
+      prevSlot,
+      weekStartDate,
+      selectedDate,
+      today,
+      visits,
+    );
+    runtime.activeWeekSlot = plan.nextSlot;
+    weekPanes = plan.panes;
+    clearWeekRefreshTimer(runtime);
+    runtime.needsWeekPaneRefresh = plan.needsRefresh;
 
-    if (rt.wkRef) {
-      rt.wkT = setTimeout(() => syncWk(p), 360);
+    if (runtime.needsWeekPaneRefresh) {
+      runtime.weekRefreshTimer = setTimeout(
+        () => flushPendingWeekSync(page),
+        360,
+      );
     }
 
-    if (wkStart !== d.wkStart) {
-      if (plan.nextSlot === d.wkIdx && prev !== plan.nextSlot) {
-        idxP = { wkIdx: prev };
-        nxtI = plan.nextSlot;
+    if (weekStartDate !== current.weekStartDate) {
+      if (
+        plan.nextSlot === current.weekSlotIndex &&
+        prevSlot !== plan.nextSlot
+      ) {
+        slotPatch = { weekSlotIndex: prevSlot };
+        deferredSlot = plan.nextSlot;
       } else {
-        idxP = { wkIdx: plan.nextSlot };
+        slotPatch = { weekSlotIndex: plan.nextSlot };
       }
     }
   }
 
-  const tl = buildDayTimeline(
+  const timeline = buildDayTimeline(
     visits,
     trips,
-    sel,
+    selectedDate,
     today,
-    pt.now ?? getNowMinutes(),
+    patch.nowMinutes ?? getNowMinutes(),
   );
-  const body = {
-    bFilt,
-    bill: buildMonthlyBilling(visits, trips, bMon, bFilt),
-    bMon,
-    cl: buildClientList(clients, visits, cQ, today).map((x) => ({
-      ...x,
-      id: x.client.id,
-    })),
-    clients,
-    cQ,
-    dows: mkDows(wkStart, today),
-    hd: {
-      back: sel !== today || wkStart !== startOfWeek(today),
-      dateLbl: formatCnDate(sel),
-      mon,
-      mono: getSitterMonogram(sitter?.name),
-      title: sel === today ? "今天" : formatCnDate(sel),
-    },
-    mAn,
-    sel,
-    sitter,
-    tAn,
-    tl,
-    tli: tl.items.map((x) => ({ ...x, id: x.visit.id })),
-    today,
-    trips,
-    visits,
-    ...idxP,
-    wkP,
-    wkStart,
-  };
 
-  p.setData(
-    body,
-    nxtI === null
+  return {
+    dataPatch: {
+      header: {
+        dayTitle: selectedDate === today ? "今天" : formatCnDate(selectedDate),
+        monthLabel,
+        selectedDateLabel: formatCnDate(selectedDate),
+        showBackToToday:
+          selectedDate !== today || weekStartDate !== startOfWeek(today),
+        sitterMonogram: getSitterMonogram(sitter?.name),
+      },
+      monthAnimClass,
+      selectedDate,
+      timeline,
+      timelineAnimClass,
+      timelineItems: timeline.items,
+      today,
+      weekHeaders: buildWeekHeaderColumns(weekStartDate, today),
+      weekPanes,
+      ...slotPatch,
+      weekStartDate,
+    },
+    deferredSlot,
+  };
+};
+
+const applyScheduleSetData = (
+  page: SchedulePage,
+  dataPatch: Partial<ScheduleData>,
+  deferredSlot: null | WeekSlotIndex,
+): void => {
+  page.setData(
+    dataPatch,
+    deferredSlot === null
       ? undefined
       : () => {
-          if (getRt(p).wkIdx === nxtI) {
-            p.setData({ wkIdx: nxtI });
+          if (runtimeStore.get(page).activeWeekSlot === deferredSlot) {
+            page.setData({ weekSlotIndex: deferredSlot });
           }
         },
   );
+};
 
-  if (!pt.skipStore && p.data.loaded) {
-    pushStore(p);
+const syncClientList = (page: SchedulePage, clientQuery: string): void => {
+  const current = page.data;
+  page.setData({
+    clientQuery,
+    clientRows: buildClientList(
+      current.clients,
+      current.visits,
+      clientQuery,
+      current.today,
+    ),
+  });
+};
+
+const syncBillingView = (
+  page: SchedulePage,
+  patch: { billingFilter?: BillingFilter; billingMonth?: string },
+): void => {
+  const current = page.data;
+  const billingFilter = patch.billingFilter ?? current.billingFilter;
+  const billingMonth = patch.billingMonth ?? current.billingMonth;
+  page.setData({
+    billingFilter,
+    billingMonth,
+    billingSummary: buildMonthlyBilling(
+      current.visits,
+      current.trips,
+      billingMonth,
+      billingFilter,
+    ),
+  });
+};
+
+const syncTimelineAndWeek = (
+  page: SchedulePage,
+  patch: TimelineAndWeekPatch = {},
+): void => {
+  const current = page.data;
+  const { dataPatch, deferredSlot } = buildTimelineAndWeekUpdate(page, patch);
+  const nextToday = patch.today ?? current.today;
+
+  if (nextToday !== current.today) {
+    dataPatch.clientRows = buildClientList(
+      current.clients,
+      current.visits,
+      current.clientQuery,
+      nextToday,
+    );
+  }
+
+  applyScheduleSetData(page, dataPatch, deferredSlot);
+};
+
+const syncDerivedViews = (
+  page: SchedulePage,
+  patch: ScheduleSyncPatch = {},
+): void => {
+  const current = page.data;
+  const billingFilter = patch.billingFilter ?? current.billingFilter;
+  const billingMonth = patch.billingMonth ?? current.billingMonth;
+  const clientQuery = patch.clientQuery ?? current.clientQuery;
+  const clients = patch.clients ?? current.clients;
+  const sitter = patch.sitter !== undefined ? patch.sitter : current.sitter;
+  const today = patch.today ?? current.today;
+  const trips = patch.trips ?? current.trips;
+  const visits = patch.visits ?? current.visits;
+
+  const { dataPatch, deferredSlot } = buildTimelineAndWeekUpdate(page, {
+    fromTouchSwipe: patch.fromTouchSwipe,
+    nowMinutes: patch.nowMinutes,
+    selectedDate: patch.selectedDate,
+    sitter,
+    today,
+    trips,
+    visits,
+    weekStartDate: patch.weekStartDate,
+  });
+
+  const nextPatch: Partial<ScheduleData> = {
+    ...dataPatch,
+    ...(patch.clients !== undefined ? { clients } : {}),
+    ...(patch.sitter !== undefined ? { sitter } : {}),
+    ...(patch.trips !== undefined ? { trips } : {}),
+    ...(patch.visits !== undefined ? { visits } : {}),
+  };
+
+  if (
+    patch.billingFilter !== undefined ||
+    patch.billingMonth !== undefined ||
+    patch.trips !== undefined ||
+    patch.visits !== undefined
+  ) {
+    nextPatch.billingFilter = billingFilter;
+    nextPatch.billingMonth = billingMonth;
+    nextPatch.billingSummary = buildMonthlyBilling(
+      visits,
+      trips,
+      billingMonth,
+      billingFilter,
+    );
+  }
+
+  if (
+    patch.clientQuery !== undefined ||
+    patch.clients !== undefined ||
+    patch.visits !== undefined ||
+    today !== current.today
+  ) {
+    nextPatch.clientQuery = clientQuery;
+    nextPatch.clientRows = buildClientList(clients, visits, clientQuery, today);
+  }
+
+  applyScheduleSetData(page, nextPatch, deferredSlot);
+
+  if (!patch.skipStore && page.data.loaded) {
+    syncStoreFromPage(page);
   }
 };
 
-const initData: ScheduleData = {
-  avErr: false,
-  bFilt: "all",
-  bill: buildMonthlyBilling([], [], M0, "all"),
-  bMon: M0,
-  busyB: "",
-  busyV: "",
-  cl: [],
+const loadBootstrap = async (
+  page: SchedulePage,
+  silent = false,
+): Promise<void> => {
+  const runtime = runtimeStore.get(page);
+
+  if (runtime.loading) {
+    return;
+  }
+
+  runtime.loading = true;
+
+  if (!silent && !page.data.loaded) {
+    page.setData({ loadError: "", loading: true });
+  }
+
+  try {
+    await getApp<AppInstance>().ensureAuth();
+    const bootstrap = await fetchScheduleBootstrap();
+    const today = getTodayIso();
+    const wasLoaded = page.data.loaded;
+    runtime.loadedAt = Date.now();
+    page.setData({
+      avatarLoadFailed: false,
+      loaded: true,
+      loadError: "",
+      loading: false,
+      services: bootstrap.services,
+    });
+    syncDerivedViews(page, {
+      billingMonth: wasLoaded ? page.data.billingMonth : getMonthKey(today),
+      clients: bootstrap.clients,
+      nowMinutes: getNowMinutes(),
+      selectedDate: wasLoaded ? page.data.selectedDate : today,
+      sitter: bootstrap.sitter,
+      today,
+      trips: bootstrap.trips,
+      visits: bootstrap.visits,
+      weekStartDate: wasLoaded ? page.data.weekStartDate : startOfWeek(today),
+    });
+  } catch (error) {
+    const message = getErrorMessage(error, "日程加载失败，请稍后重试");
+
+    if (page.data.loaded) {
+      showToast(page, message);
+    } else {
+      page.setData({ loadError: message, loading: false });
+    }
+  } finally {
+    runtime.loading = false;
+  }
+};
+
+const initialData: ScheduleData = {
+  avatarLoadFailed: false,
+  billingFilter: "all",
+  billingMonth: INITIAL_MONTH_KEY,
+  billingSummary: buildMonthlyBilling([], [], INITIAL_MONTH_KEY, "all"),
+  busyBillingId: "",
+  busyVisitId: "",
+  clientQuery: "",
+  clientRows: [],
   clients: [],
-  cQ: "",
-  dockMin: false,
-  dows: mkDows(W0, T0),
-  err: "",
-  hd: {
-    back: false,
-    dateLbl: formatCnDate(T0),
-    mon: formatMonthLabel(T0),
-    mono: "宠",
-    title: "今天",
+  dockMinimized: false,
+  header: {
+    dayTitle: "今天",
+    monthLabel: formatMonthLabel(INITIAL_TODAY),
+    selectedDateLabel: formatCnDate(INITIAL_TODAY),
+    showBackToToday: false,
+    sitterMonogram: "宠",
   },
-  hlId: "",
+  highlightedClientId: "",
   loaded: false,
+  loadError: "",
   loading: true,
-  mAn: "",
-  nav: computeScheduleNavLayout(
+  monthAnimClass: "",
+  navLayout: computeScheduleNavLayout(
     {
       capsuleHeight: 32,
       capsuleRightInset: 104,
@@ -572,194 +746,249 @@ const initData: ScheduleData = {
       safeAreaRight: 0,
     },
   ),
-  ref: false,
-  scTop: 0,
-  sel: T0,
+  refreshing: false,
+  scrollTop: 0,
+  selectedDate: INITIAL_TODAY,
   services: [],
   sitter: null,
   skyline: createSkylineShellDefaults(),
   tab: "today",
-  tAn: "",
-  tl: buildDayTimeline([], [], T0, T0, 600),
-  tli: [],
-  today: T0,
+  timeline: buildDayTimeline([], [], INITIAL_TODAY, INITIAL_TODAY, 600),
+  timelineAnimClass: "",
+  timelineItems: [],
+  toast: { actionText: "", message: "", visible: false },
+  today: INITIAL_TODAY,
   trips: [],
-  tst: { act: "", msg: "", vis: false },
   visits: [],
-  wkIdx: WK0,
-  wkP: mkWkP(W0, WK0, T0, T0, []),
-  wkStart: W0,
+  weekHeaders: buildWeekHeaderColumns(INITIAL_WEEK_START, INITIAL_TODAY),
+  weekPanes: buildWeekCarouselPanes(
+    INITIAL_WEEK_START,
+    INITIAL_WEEK_SLOT,
+    INITIAL_TODAY,
+    INITIAL_TODAY,
+    [],
+  ),
+  weekSlotIndex: INITIAL_WEEK_SLOT,
+  weekStartDate: INITIAL_WEEK_START,
 };
 
 Page({
-  data: initData,
+  data: initialData,
 
-  onAct(
-    e: Tap<{
-      a?: string;
-      count?: number;
-      d?: number;
-      date?: string;
-      f?: string;
-      id?: string;
-      kind?: string;
-    }>,
-  ) {
-    const ds = e.currentTarget.dataset;
-    const a = ds.a ?? "";
-
-    if (a !== "search") {
-      tapFeedback();
-    }
-
-    if (a === "today") {
-      const today = getTodayIso();
-      syncV(this, {
-        now: getNowMinutes(),
-        sel: today,
-        today,
-        wkStart: startOfWeek(today),
-      });
-    } else if (a === "wk" && ds.d) {
-      syncV(this, {
-        sel: addDays(this.data.sel, Number(ds.d)),
-        wkStart: addDays(this.data.wkStart, Number(ds.d)),
-      });
-    } else if (a === "mon" && ds.d) {
-      syncV(this, { bMon: shiftMonth(this.data.bMon, Number(ds.d)) });
-    } else if (a === "day" && ds.date) {
-      if (ds.date === this.data.sel && Number(ds.count ?? 0) === 0) {
-        openBookingModal(this, ds.date);
-      } else {
-        syncV(this, { now: getNowMinutes(), sel: ds.date });
-      }
-    } else if (
-      a === "bf" &&
-      (ds.f === "all" || ds.f === "unpaid" || ds.f === "paid") &&
-      ds.f !== this.data.bFilt
-    ) {
-      syncV(this, { bFilt: ds.f });
-    } else if (a === "clr") {
-      syncV(this, { cQ: "" });
-    } else if (a === "retry") {
-      void loadBoot(this);
-    } else if (a === "book") {
-      openBookingModal(this, this.data.sel);
-    } else if (a === "newC") {
-      openClientModal(this);
-    } else if (a === "rates") {
-      openModal(this, "/pages/v2/rates/index");
-    } else if (a === "search") {
-      openModal(this, "/pages/v2/search/index");
-    } else if (a === "visit" && ds.id) {
-      openModal(
-        this,
-        `/pages/v2/visit-detail/index?id=${encodeURIComponent(ds.id)}`,
-      );
-    } else if (a === "client" && ds.id) {
-      openClientModal(this, ds.id);
-    } else if (a === "intake" || a === "invoice" || a === "report") {
-      openShareModal(this, a, ds.id ?? "", ds.kind ?? "");
-    } else if (a === "nav" && ds.id) {
-      const v = this.data.visits.find((x) => x.id === ds.id);
-
-      if (!v) {
-        return;
-      }
-
-      const addr = v.address || v.area;
-      const copy = () => {
-        if (!addr) {
-          toast(this, "该客户尚未填写小区地址");
-          return;
-        }
-
-        wx.setClipboardData({
-          data: addr,
-          success: () => toast(this, "已复制地址，可粘贴至地图导航"),
-        });
-      };
-
-      if (v.latitude !== null && v.longitude !== null) {
-        void wx.openLocation({
-          address: addr,
-          fail: copy,
-          latitude: v.latitude,
-          longitude: v.longitude,
-          name: v.area || v.owner,
-          scale: 16,
-        });
-      } else {
-        copy();
-      }
-    }
+  onClearClientQuery() {
+    tapFeedback();
+    syncClientList(this, "");
   },
 
-  onClientSearch(e: WechatMiniprogram.Input) {
-    syncV(this, { cQ: e.detail.value, skipStore: true });
+  onClientSearch(event: WechatMiniprogram.Input) {
+    syncClientList(this, event.detail.value);
   },
 
   onDockAdd() {
     if (this.data.tab === "clients") {
       openClientModal(this);
     } else {
-      openBookingModal(this, this.data.sel);
+      openBookingModal(this, this.data.selectedDate);
     }
   },
 
+  onJumpToday() {
+    tapFeedback();
+    const today = getTodayIso();
+    syncTimelineAndWeek(this, {
+      nowMinutes: getNowMinutes(),
+      selectedDate: today,
+      today,
+      weekStartDate: startOfWeek(today),
+    });
+  },
+
   onLoad() {
-    const rt = getRt(this);
-    rt.sky?.();
-    rt.sky = bindSkylineShell(this);
-    syncNav(this);
+    const runtime = runtimeStore.get(this);
+    runtime.unbindSkyline?.();
+    runtime.unbindSkyline = bindSkylineShell(this);
+    syncNavLayout(this);
     syncVerticalBarTheme();
-    rt.unsub = [
-      subscribeWindowResize((m) =>
-        syncNav(this, m.windowWidth, m.windowHeight),
+    runtime.cleanups = [
+      subscribeWindowResize((metrics) =>
+        syncNavLayout(this, metrics.windowWidth, metrics.windowHeight),
       ),
-      subscribeMenuButtonChange(() => syncNav(this)),
-      subscribeThemeChange((t) => syncVerticalBarTheme(t)),
+      subscribeMenuButtonChange(() => syncNavLayout(this)),
+      subscribeThemeChange((theme) => syncVerticalBarTheme(theme)),
     ];
-    void loadBoot(this);
+    void loadBootstrap(this);
+  },
+
+  onNavigateToVisit(event: TapEventWithDataset<{ id?: string }>) {
+    const visitId = event.currentTarget.dataset.id ?? "";
+    const visit = this.data.visits.find((entry) => entry.id === visitId);
+
+    if (!visit) {
+      return;
+    }
+
+    tapFeedback();
+    openLocationOrCopyAddress({
+      address: visit.address || visit.area,
+      copiedMessage: "已复制地址，可粘贴至地图导航",
+      emptyMessage: "该客户尚未填写小区地址",
+      latitude: visit.latitude,
+      longitude: visit.longitude,
+      name: visit.area || visit.owner,
+      onToast: (message) => showToast(this, message),
+      scale: 16,
+    });
+  },
+
+  onOpenClient(event: TapEventWithDataset<{ id?: string }>) {
+    const clientId = event.currentTarget.dataset.id ?? "";
+
+    if (!clientId) {
+      return;
+    }
+
+    tapFeedback();
+    openClientModal(this, clientId);
+  },
+
+  onOpenIntakeShare() {
+    tapFeedback();
+    openShareModal(this, "intake");
+  },
+
+  onOpenInvoiceShare(
+    event: TapEventWithDataset<{ id?: string; kind?: string }>,
+  ) {
+    const billingId = event.currentTarget.dataset.id ?? "";
+
+    if (!billingId) {
+      return;
+    }
+
+    tapFeedback();
+    openShareModal(
+      this,
+      "invoice",
+      billingId,
+      event.currentTarget.dataset.kind ?? "",
+    );
+  },
+
+  onOpenNewClient() {
+    tapFeedback();
+    openClientModal(this);
+  },
+
+  onOpenRates() {
+    tapFeedback();
+    openModal(this, "/pages/v2/rates/index");
+  },
+
+  onOpenReportShare(event: TapEventWithDataset<{ id?: string }>) {
+    const visitId = event.currentTarget.dataset.id ?? "";
+
+    if (!visitId) {
+      return;
+    }
+
+    tapFeedback();
+    openShareModal(this, "report", visitId);
+  },
+
+  onOpenSearch() {
+    openModal(this, "/pages/v2/search/index");
+  },
+
+  onOpenVisit(event: TapEventWithDataset<{ id?: string }>) {
+    const visitId = event.currentTarget.dataset.id ?? "";
+
+    if (!visitId) {
+      return;
+    }
+
+    tapFeedback();
+    openModal(
+      this,
+      `/pages/v2/visit-detail/index?id=${encodeURIComponent(visitId)}`,
+    );
   },
 
   async onPullRefresh() {
-    this.setData({ ref: true });
+    this.setData({ refreshing: true });
 
     try {
-      await loadBoot(this, true);
+      await loadBootstrap(this, true);
     } finally {
-      this.setData({ ref: false });
+      this.setData({ refreshing: false });
     }
   },
 
   onReady() {
-    syncNav(this);
+    syncNavLayout(this);
   },
 
-  onScroll(e: WechatMiniprogram.ScrollViewScroll) {
-    const rt = getRt(this);
+  onRetryLoad() {
+    tapFeedback();
+    void loadBootstrap(this);
+  },
+
+  onScroll(event: WechatMiniprogram.ScrollViewScroll) {
+    const runtime = runtimeStore.get(this);
     const now = Date.now();
 
-    if (now - rt.scAt < 60) {
+    if (now - runtime.lastScrollTime < 60) {
       return;
     }
 
-    rt.scAt = now;
-    const top = Math.max(0, e.detail.scrollTop);
-    const delta = top - rt.scTop;
-    rt.scTop = top;
-    const next =
+    runtime.lastScrollTime = now;
+    const top = Math.max(0, event.detail.scrollTop);
+    const delta = top - runtime.lastScrollTop;
+    runtime.lastScrollTop = top;
+    const nextMinimized =
       top <= 24
         ? false
         : top > 90 && delta > 6
           ? true
           : delta < -6
             ? false
-            : this.data.dockMin;
+            : this.data.dockMinimized;
 
-    if (next !== this.data.dockMin) {
-      this.setData({ dockMin: next });
+    if (nextMinimized !== this.data.dockMinimized) {
+      this.setData({ dockMinimized: nextMinimized });
+    }
+  },
+
+  onSelectBillingFilter(event: TapEventWithDataset<{ filter?: string }>) {
+    const filter = event.currentTarget.dataset.filter;
+
+    if (
+      (filter === "all" || filter === "unpaid" || filter === "paid") &&
+      filter !== this.data.billingFilter
+    ) {
+      tapFeedback();
+      syncBillingView(this, { billingFilter: filter });
+    }
+  },
+
+  onSelectDay(event: TapEventWithDataset<{ count?: number; date?: string }>) {
+    const date = event.currentTarget.dataset.date ?? "";
+
+    if (!date) {
+      return;
+    }
+
+    tapFeedback();
+
+    if (
+      date === this.data.selectedDate &&
+      Number(event.currentTarget.dataset.count ?? 0) === 0
+    ) {
+      openBookingModal(this, date);
+    } else {
+      syncTimelineAndWeek(this, {
+        nowMinutes: getNowMinutes(),
+        selectedDate: date,
+      });
     }
   },
 
@@ -770,296 +999,338 @@ Page({
     };
   },
 
+  onShiftBillingMonth(event: TapEventWithDataset<{ delta?: number }>) {
+    const delta = Number(event.currentTarget.dataset.delta ?? 0);
+
+    if (!delta) {
+      return;
+    }
+
+    tapFeedback();
+    syncBillingView(this, {
+      billingMonth: shiftMonth(this.data.billingMonth, delta),
+    });
+  },
+
+  onShiftWeek(event: TapEventWithDataset<{ delta?: number }>) {
+    const deltaDays = Number(event.currentTarget.dataset.delta ?? 0);
+
+    if (!deltaDays) {
+      return;
+    }
+
+    tapFeedback();
+    syncTimelineAndWeek(this, {
+      selectedDate: addDays(this.data.selectedDate, deltaDays),
+      weekStartDate: addDays(this.data.weekStartDate, deltaDays),
+    });
+  },
+
   onShow() {
-    syncNav(this);
+    syncNavLayout(this);
     syncVerticalBarTheme();
 
-    const rt = getRt(this);
-    const snap = getScheduleSnapshot();
+    const runtime = runtimeStore.get(this);
+    const snapshot = getScheduleSnapshot();
 
-    if (snap.loaded && snap.version !== rt.storeVer) {
-      rt.storeVer = snap.version;
+    if (snapshot.loaded && snapshot.version !== runtime.syncedStoreVersion) {
+      runtime.syncedStoreVersion = snapshot.version;
       this.setData({
-        ...(this.data.loaded ? {} : { err: "", loaded: true, loading: false }),
-        services: snap.services,
+        ...(this.data.loaded
+          ? {}
+          : { loaded: true, loadError: "", loading: false }),
+        services: snapshot.services,
       });
-      syncV(this, {
-        clients: snap.clients,
-        now: getNowMinutes(),
-        sitter: snap.sitter,
+      syncDerivedViews(this, {
+        clients: snapshot.clients,
+        nowMinutes: getNowMinutes(),
+        sitter: snapshot.sitter,
         skipStore: true,
         today: getTodayIso(),
-        trips: snap.trips,
-        visits: snap.visits,
+        trips: snapshot.trips,
+        visits: snapshot.visits,
       });
     } else if (this.data.loaded) {
-      syncV(this, {
-        now: getNowMinutes(),
-        skipStore: true,
+      syncTimelineAndWeek(this, {
+        nowMinutes: getNowMinutes(),
         today: getTodayIso(),
       });
     }
 
-    for (const it of consumeScheduleIntents()) {
-      if (it.type === "booking-created") {
-        const d0 = it.targetDate || this.data.sel;
-        this.setData({ dockMin: false, tab: "today" });
-        syncV(this, {
-          bMon: getMonthKey(d0) || this.data.bMon,
-          sel: d0,
+    for (const intent of consumeScheduleIntents()) {
+      if (intent.type === "booking-created") {
+        const targetDate = intent.targetDate || this.data.selectedDate;
+        const targetMonth = getMonthKey(targetDate) || this.data.billingMonth;
+        this.setData({ dockMinimized: false, tab: "today" });
+        syncDerivedViews(this, {
+          billingMonth: targetMonth,
+          selectedDate: targetDate,
           skipStore: true,
-          wkStart: startOfWeek(d0),
+          weekStartDate: startOfWeek(targetDate),
         });
-        toast(
+        showToast(
           this,
-          it.count > 1
-            ? `已添加 ${String(it.count)} 次上门至 ${formatCnDate(d0)}`
-            : `已添加至 ${formatCnDate(d0)}`,
-          it.batchId
-            ? { batchId: it.batchId, label: "撤销", type: "undo-batch" }
+          intent.count > 1
+            ? `已添加 ${String(intent.count)} 次上门至 ${formatCnDate(targetDate)}`
+            : `已添加至 ${formatCnDate(targetDate)}`,
+          intent.batchId
+            ? { batchId: intent.batchId, label: "撤销", type: "undo-batch" }
             : null,
         );
-      } else if (it.type === "client-deleted") {
-        if (it.hasSurvivingTrip) {
-          void loadBoot(this, true);
+      } else if (intent.type === "client-deleted") {
+        if (intent.hasSurvivingTrip) {
+          void loadBootstrap(this, true);
         }
 
-        if (it.deletedClientId) {
-          toast(this, `已删除 ${it.owner}`, {
-            clientId: it.deletedClientId,
+        if (intent.deletedClientId) {
+          showToast(this, `已删除 ${intent.owner}`, {
+            clientId: intent.deletedClientId,
             label: "撤销",
-            owner: it.owner,
+            owner: intent.owner,
             type: "restore-client",
           });
         }
-      } else if (it.type === "client-saved") {
-        if (!it.isEdit) {
-          if (rt.hlT !== null) {
-            clearTimeout(rt.hlT);
+      } else if (intent.type === "client-saved") {
+        if (!intent.isEdit) {
+          if (runtime.highlightTimer !== null) {
+            clearTimeout(runtime.highlightTimer);
           }
 
-          this.setData({ hlId: it.client.id });
-          rt.hlT = setTimeout(() => {
-            rt.hlT = null;
-            this.setData({ hlId: "" });
+          this.setData({ highlightedClientId: intent.client.id });
+          runtime.highlightTimer = setTimeout(() => {
+            runtime.highlightTimer = null;
+            this.setData({ highlightedClientId: "" });
           }, 2000);
-          toast(this, `已新建客户 ${it.client.owner}`, {
-            clientId: it.client.id,
+          showToast(this, `已新建客户 ${intent.client.owner}`, {
+            clientId: intent.client.id,
             label: "立即排单",
             type: "book-client",
           });
-        } else if (it.updatedVisitIds.length > 0) {
-          void loadBoot(this, true);
+        } else if (intent.updatedVisitIds.length > 0) {
+          void loadBootstrap(this, true);
         }
       } else {
-        toast(this, it.message);
+        showToast(this, intent.message);
       }
     }
 
-    if (this.data.loaded && Date.now() - rt.loadedAt > 30000) {
-      void loadBoot(this, true);
+    if (this.data.loaded && Date.now() - runtime.loadedAt > 30000) {
+      void loadBootstrap(this, true);
     }
   },
 
-  onSitterErr() {
-    if (!this.data.avErr) {
-      this.setData({ avErr: true });
+  onSitterAvatarError() {
+    if (!this.data.avatarLoadFailed) {
+      this.setData({ avatarLoadFailed: true });
     }
   },
 
-  onTabChange(e: Evt<{ tab?: string }>) {
-    const t = e.detail.tab;
+  onTabChange(event: CustomEventWithDetail<{ tab?: string }>) {
+    const nextTab = event.detail.tab;
 
     if (
-      (t === "today" || t === "clients" || t === "billing") &&
-      t !== this.data.tab
+      (nextTab === "today" || nextTab === "clients" || nextTab === "billing") &&
+      nextTab !== this.data.tab
     ) {
-      getRt(this).scTop = 0;
-      syncWk(this);
-      this.setData({ dockMin: false, scTop: 0, tab: t });
+      runtimeStore.get(this).lastScrollTop = 0;
+      flushPendingWeekSync(this);
+      this.setData({ dockMinimized: false, scrollTop: 0, tab: nextTab });
     }
   },
 
   async onToastAction() {
-    const act = getRt(this).tAct;
-    clearTst(this);
+    const action = runtimeStore.get(this).toastAction;
+    clearToast(this);
 
-    if (!act) {
+    if (!action) {
       return;
     }
 
     tapFeedback();
 
-    if (act.type === "book-client") {
-      openBookingModal(this, this.data.sel, act.clientId);
+    if (action.type === "book-client") {
+      openBookingModal(this, this.data.selectedDate, action.clientId);
       return;
     }
 
     try {
-      if (act.type === "undo-batch") {
-        const res = await undoVisitBatch(act.batchId);
-        const rm = new Set(res.removedVisitIds);
-        syncV(this, {
-          trips: res.removedTripId
-            ? this.data.trips.filter((t) => t.id !== res.removedTripId)
+      if (action.type === "undo-batch") {
+        const result = await undoVisitBatch(action.batchId);
+        const removedVisitIds = new Set(result.removedVisitIds);
+        syncDerivedViews(this, {
+          trips: result.removedTripId
+            ? this.data.trips.filter((trip) => trip.id !== result.removedTripId)
             : this.data.trips,
-          visits: this.data.visits.filter((v) => !rm.has(v.id)),
+          visits: this.data.visits.filter(
+            (visit) => !removedVisitIds.has(visit.id),
+          ),
         });
-        toast(this, "已撤销此次排单");
+        showToast(this, "已撤销此次排单");
       } else {
-        await restoreScheduleClient(act.clientId);
-        await loadBoot(this, true);
-        toast(this, `已恢复客户 ${act.owner}`);
+        await restoreScheduleClient(action.clientId);
+        await loadBootstrap(this, true);
+        showToast(this, `已恢复客户 ${action.owner}`);
       }
     } catch (error) {
-      toast(this, getErrorMessage(error, "操作失败，请重试"));
+      showToast(this, getErrorMessage(error, "操作失败，请重试"));
     }
   },
 
   onToastDismiss() {
-    clearTst(this);
+    clearToast(this);
   },
 
-  async onTogglePaid(e: Tap<{ id?: string; kind?: string }>) {
-    const id = e.currentTarget.dataset.id ?? "";
-    const kind = e.currentTarget.dataset.kind ?? "";
-    const item = this.data.bill.items.find(
-      (x) => x.id === id && x.kind === kind,
+  async onTogglePaid(
+    event: TapEventWithDataset<{ id?: string; kind?: string }>,
+  ) {
+    const billingId = event.currentTarget.dataset.id ?? "";
+    const billingKind = event.currentTarget.dataset.kind ?? "";
+    const item = this.data.billingSummary.items.find(
+      (entry) => entry.id === billingId && entry.kind === billingKind,
     );
 
-    if (!item || this.data.busyB) {
+    if (!item || this.data.busyBillingId) {
       return;
     }
 
     tapFeedback();
-    const paid = !item.paid;
-    this.setData({ busyB: id });
+    const nextPaid = !item.paid;
+    this.setData({ busyBillingId: billingId });
 
     try {
       if (item.kind === "trip") {
-        const res = await updateTripPaid(item.id, paid);
-        const ids = new Set(res.visitIds);
-        syncV(this, {
-          trips: upsert(this.data.trips, res.trip, true),
-          visits: this.data.visits.map((v) =>
-            ids.has(v.id) ? { ...v, paid } : v,
+        const result = await updateTripPaid(item.id, nextPaid);
+        const updatedVisitIds = new Set(result.visitIds);
+        syncDerivedViews(this, {
+          trips: upsertById(this.data.trips, result.trip, true),
+          visits: this.data.visits.map((visit) =>
+            updatedVisitIds.has(visit.id)
+              ? { ...visit, paid: nextPaid }
+              : visit,
           ),
         });
       } else {
-        const res = await updateScheduleVisit(item.id, { paid });
-        syncV(this, {
-          trips: upsert(this.data.trips, res.trip, true),
-          visits: upsert(this.data.visits, res.visit),
+        const result = await updateScheduleVisit(item.id, { paid: nextPaid });
+        syncDerivedViews(this, {
+          trips: upsertById(this.data.trips, result.trip, true),
+          visits: upsertById(this.data.visits, result.visit),
         });
       }
 
-      toast(
+      showToast(
         this,
-        paid
+        nextPaid
           ? `已标记 ${item.owner} 已收款 ¥${item.totalYuanText}`
           : `已标记 ${item.owner} 为待收款`,
       );
     } catch (error) {
-      toast(this, getErrorMessage(error, "更新收款状态失败"));
+      showToast(this, getErrorMessage(error, "更新收款状态失败"));
     } finally {
-      this.setData({ busyB: "" });
+      this.setData({ busyBillingId: "" });
     }
   },
 
   onUnload() {
-    const rt = rts.get(this);
+    const runtime = runtimeStore.peek(this);
 
-    if (!rt) {
+    if (!runtime) {
       return;
     }
 
-    rt.sky?.();
+    runtime.unbindSkyline?.();
 
-    for (const fn of rt.unsub) {
-      fn();
+    for (const cleanup of runtime.cleanups) {
+      cleanup();
     }
 
-    if (rt.tT !== null) {
-      clearTimeout(rt.tT);
+    if (runtime.toastTimer !== null) {
+      clearTimeout(runtime.toastTimer);
     }
 
-    if (rt.hlT !== null) {
-      clearTimeout(rt.hlT);
+    if (runtime.highlightTimer !== null) {
+      clearTimeout(runtime.highlightTimer);
     }
 
-    clrWkT(rt);
-    rts.delete(this);
+    clearWeekRefreshTimer(runtime);
+    runtimeStore.delete(this);
   },
 
-  async onVisitStatus(e: Tap<{ id?: string; mode?: string }>) {
-    const id = e.currentTarget.dataset.id ?? "";
-    const v = this.data.visits.find((x) => x.id === id);
+  async onVisitStatus(
+    event: TapEventWithDataset<{ id?: string; mode?: string }>,
+  ) {
+    const visitId = event.currentTarget.dataset.id ?? "";
+    const visit = this.data.visits.find((entry) => entry.id === visitId);
 
-    if (!v || this.data.busyV) {
+    if (!visit || this.data.busyVisitId) {
       return;
     }
 
     tapFeedback();
-    const status =
-      e.currentTarget.dataset.mode === "advance"
-        ? v.status === "live"
+    const nextStatus =
+      event.currentTarget.dataset.mode === "advance"
+        ? visit.status === "live"
           ? "done"
           : "live"
-        : v.status === "done"
+        : visit.status === "done"
           ? "upcoming"
           : "done";
-    this.setData({ busyV: id });
+    this.setData({ busyVisitId: visitId });
 
     try {
-      const res = await updateScheduleVisit(id, { status });
-      syncV(this, {
-        trips: upsert(this.data.trips, res.trip, true),
-        visits: upsert(this.data.visits, res.visit),
+      const result = await updateScheduleVisit(visitId, { status: nextStatus });
+      syncDerivedViews(this, {
+        trips: upsertById(this.data.trips, result.trip, true),
+        visits: upsertById(this.data.visits, result.visit),
       });
-      toast(
+      showToast(
         this,
-        status === "live"
-          ? `已开始上门 · ${v.pet}`
-          : status === "done"
-            ? `${v.pet} 已完成打卡`
-            : `${v.pet} 已重开`,
+        nextStatus === "live"
+          ? `已开始上门 · ${visit.pet}`
+          : nextStatus === "done"
+            ? `${visit.pet} 已完成打卡`
+            : `${visit.pet} 已重开`,
       );
     } catch (error) {
-      toast(this, getErrorMessage(error, "更新状态失败"));
+      showToast(this, getErrorMessage(error, "更新状态失败"));
     } finally {
-      this.setData({ busyV: "" });
+      this.setData({ busyVisitId: "" });
     }
   },
 
-  onWkChg(e: WechatMiniprogram.SwiperChange) {
-    if (e.detail.source !== "touch") {
+  onWeekSwiperAnimationFinish(event: WechatMiniprogram.SwiperAnimationFinish) {
+    if (
+      normalizeWeekSlotIndex(event.detail.current) ===
+      runtimeStore.get(this).activeWeekSlot
+    ) {
+      flushPendingWeekSync(this);
+    }
+  },
+
+  onWeekSwiperChange(event: WechatMiniprogram.SwiperChange) {
+    if (event.detail.source !== "touch") {
       return;
     }
 
-    const rt = getRt(this);
-    const next = normSlot(e.detail.current);
-    const dw = wkDelta(rt.wkIdx, next);
+    const runtime = runtimeStore.get(this);
+    const nextSlot = normalizeWeekSlotIndex(event.detail.current);
+    const weekDelta = resolveCircularWeekDelta(
+      runtime.activeWeekSlot,
+      nextSlot,
+    );
 
-    if (dw === 0) {
+    if (weekDelta === 0) {
       return;
     }
 
-    clrWkT(rt);
-    rt.wkRef = false;
-    rt.wkIdx = next;
+    clearWeekRefreshTimer(runtime);
+    runtime.needsWeekPaneRefresh = false;
+    runtime.activeWeekSlot = nextSlot;
     tapFeedback();
-    syncV(this, {
-      now: getNowMinutes(),
-      sel: addDays(this.data.sel, dw * 7),
-      skipStore: true,
-      wkStart: addDays(this.data.wkStart, dw * 7),
-      wkT: true,
+    syncTimelineAndWeek(this, {
+      fromTouchSwipe: true,
+      nowMinutes: getNowMinutes(),
+      selectedDate: addDays(this.data.selectedDate, weekDelta * 7),
+      weekStartDate: addDays(this.data.weekStartDate, weekDelta * 7),
     });
-  },
-
-  onWkFin(e: WechatMiniprogram.SwiperAnimationFinish) {
-    if (normSlot(e.detail.current) === getRt(this).wkIdx) {
-      syncWk(this);
-    }
   },
 });
