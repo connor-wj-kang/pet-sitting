@@ -9,14 +9,14 @@ import {
 const off = new WeakMap<object, () => void>();
 const lay = (m: ViewportMetrics) => ({
   isWide: buildViewportClass(m).split(" ").includes("vp-md"),
-  scrimPaddingStyle: `padding-left:${String(Math.max(12, m.safeAreaLeft))}px;padding-right:${String(Math.max(12, m.safeAreaRight))}px;padding-bottom:${String(Math.max(20, m.safeAreaBottom + 12))}px;`,
+  scrimPaddingStyle: `padding-left:${String(Math.max(16, m.safeAreaLeft))}px;padding-right:${String(Math.max(16, m.safeAreaRight))}px;padding-bottom:${String(Math.max(24, m.safeAreaBottom + 16))}px;`,
 });
 
 Component({
   data: {
     isWide: false,
     scrimPaddingStyle:
-      "padding-left:12px;padding-right:12px;padding-bottom:24px;",
+      "padding-left:16px;padding-right:16px;padding-bottom:24px;",
   },
   lifetimes: {
     attached() {

@@ -72,6 +72,10 @@ type NavBarMetrics = {
   totalHeight: number;
 };
 
+type VerticalBarThemeOptions = {
+  forceLightStatusBar?: boolean;
+};
+
 type ViewportOrientation = "landscape" | "portrait";
 type ViewportSizeClass = "compact" | "expanded" | "medium";
 
@@ -224,6 +228,10 @@ const chooseShortVideo = ({
 };
 
 const getPlatform = (): string => {
+  if (typeof wx === "undefined") {
+    return "";
+  }
+
   if (typeof wx.getDeviceInfo === "function") {
     return wx.getDeviceInfo().platform;
   }
@@ -517,7 +525,10 @@ const subscribeMenuButtonChange = (listener: () => void): (() => void) => {
   };
 };
 
-const syncVerticalBarTheme = (theme: AppTheme = getSystemTheme()): void => {
+const syncVerticalBarTheme = (
+  theme: AppTheme = getSystemTheme(),
+  options?: VerticalBarThemeOptions,
+): void => {
   const setNavigationBarColor: unknown = Reflect.get(
     wx,
     "setNavigationBarColor",
@@ -527,8 +538,11 @@ const syncVerticalBarTheme = (theme: AppTheme = getSystemTheme()): void => {
     return;
   }
 
-  const backgroundColor = theme === "dark" ? "#14110F" : "#FAF6F0";
-  const frontColor = theme === "dark" ? "#ffffff" : "#000000";
+  const verticalBarColor = theme === "dark" ? "#14110F" : "#FAF6F0";
+  const verticalBarFrontColor = theme === "dark" ? "#ffffff" : "#000000";
+  const darkChrome = theme === "dark" || options?.forceLightStatusBar === true;
+  const backgroundColor = darkChrome ? "#14110F" : "#FAF6F0";
+  const frontColor = darkChrome ? "#ffffff" : "#000000";
 
   try {
     Reflect.apply(setNavigationBarColor, wx, [
@@ -536,8 +550,8 @@ const syncVerticalBarTheme = (theme: AppTheme = getSystemTheme()): void => {
         backgroundColor,
         fail: () => undefined,
         frontColor,
-        verticalBarColor: backgroundColor,
-        verticalBarFrontColor: frontColor,
+        verticalBarColor,
+        verticalBarFrontColor,
       },
     ]);
   } catch {

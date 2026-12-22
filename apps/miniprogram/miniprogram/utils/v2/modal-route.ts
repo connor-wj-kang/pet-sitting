@@ -1,6 +1,6 @@
 import type { AppInstance } from "../api.js";
 import type { SkylinePageTarget, SkylineShellState } from "../skyline.js";
-import type { ViewportMetrics } from "../wx-compat.js";
+import type { AppTheme, ViewportMetrics } from "../wx-compat.js";
 import type {
   BillingItem,
   SitterClient,
@@ -16,6 +16,7 @@ import {
   disableAlertBeforeUnload,
   enableAlertBeforeUnload,
   getNavBarMetrics,
+  getPlatform,
   getViewportMetrics,
   subscribeMenuButtonChange,
   subscribeThemeChange,
@@ -135,17 +136,28 @@ export const safeDecodeParam = (v?: string): string => {
   }
 };
 
+const IOS_MODAL_BARRIER_COLOR = "rgba(20,17,15,0.88)";
+const isIosRuntime = (): boolean => getPlatform().toLowerCase() === "ios";
+
 export const buildModalNavigateOption = (
   url: string,
   o: V2ModalNavOpts = {},
-): WechatMiniprogram.NavigateToOption => ({
-  routeConfig: {
-    fullscreenDrag: o.fullscreenDrag ?? true,
-    popGestureDirection: o.popGestureDirection ?? "vertical",
-  },
-  routeType: o.nested ? "wx://cupertino-modal-inside" : "wx://cupertino-modal",
-  url,
-});
+): WechatMiniprogram.NavigateToOption => {
+  const barrierColor =
+    !o.nested && isIosRuntime() ? IOS_MODAL_BARRIER_COLOR : "";
+
+  return {
+    routeConfig: {
+      ...(barrierColor ? { barrierColor } : {}),
+      fullscreenDrag: o.fullscreenDrag ?? true,
+      popGestureDirection: o.popGestureDirection ?? "vertical",
+    },
+    routeType: o.nested
+      ? "wx://cupertino-modal-inside"
+      : "wx://cupertino-modal",
+    url,
+  };
+};
 
 export const navigateToModalPage = (url: string, o?: V2ModalNavOpts): void => {
   void wx.navigateTo(buildModalNavigateOption(url, o));
@@ -297,7 +309,7 @@ export const bindModalShell = (t: ShellTarget) => {
   let al = false;
   let alive = true;
   let bootReq = 0;
-  const sync = (w?: number, h?: number) => {
+  const syncLayout = (w?: number, h?: number) => {
     const ml = getModalHeaderLayout(t.data.skyline.isSkyline, w, h);
 
     if (JSON.stringify(t.data.ml) !== JSON.stringify(ml)) {
@@ -319,18 +331,23 @@ export const bindModalShell = (t: ShellTarget) => {
       disableAlertBeforeUnload();
     }
   };
+  const syncChrome = (th?: AppTheme) => {
+    syncVerticalBarTheme(th, {
+      forceLightStatusBar: t.data.skyline.isSkyline && isIosRuntime(),
+    });
+  };
   const offs = [
     bindSkylineShell(t),
-    subscribeWindowResize((m) => sync(m.windowWidth, m.windowHeight)),
-    subscribeMenuButtonChange(() => sync()),
+    subscribeWindowResize((m) => syncLayout(m.windowWidth, m.windowHeight)),
+    subscribeMenuButtonChange(() => syncLayout()),
     subscribeThemeChange((th) => {
-      syncVerticalBarTheme(th);
+      syncChrome(th);
       t.setData({ ph: th === "dark" ? "color: #a89d93;" : "color: #786b62;" });
     }),
   ];
   t.setData({ ph: t.data.skyline.placeholderStyle });
-  sync();
-  syncVerticalBarTheme();
+  syncLayout();
+  syncChrome();
 
   return {
     dismissToast: () => {
@@ -338,8 +355,8 @@ export const bindModalShell = (t: ShellTarget) => {
       t.setData({ tst: { msg: "", vis: false } });
     },
     onShow: () => {
-      sync();
-      syncVerticalBarTheme();
+      syncLayout();
+      syncChrome();
     },
     runBoot: async (errMsg: string, onOk: () => void) => {
       if (!alive) {
@@ -376,7 +393,10 @@ export const bindModalShell = (t: ShellTarget) => {
         t.setData({ tst: { msg: "", vis: false } });
       }, 3200);
     },
-    sync,
+    sync: (w?: number, h?: number) => {
+      syncLayout(w, h);
+      syncChrome();
+    },
     unbind: () => {
       alive = false;
       bootReq += 1;
