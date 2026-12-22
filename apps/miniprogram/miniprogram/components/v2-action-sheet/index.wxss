@@ -7,38 +7,45 @@
   z-index: 120;
   pointer-events: none;
 }
-@keyframes aM {
+
+@keyframes v2ActionSheetFadeIn {
   from {
     opacity: 0;
   }
+
   to {
     opacity: 1;
   }
 }
-@keyframes aU {
+
+@keyframes v2ActionSheetSlideUp {
   from {
     opacity: 0;
     transform: translateY(20px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
-.s,
-.k {
+
+.v2-as-scrim,
+.v2-as-stack {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
 }
-.m,
-.b {
+
+.v2-as-message,
+.v2-as-btn {
   display: flex;
   flex-direction: row;
   justify-content: center;
   box-sizing: border-box;
 }
-.s {
+
+.v2-as-scrim {
   position: absolute;
   top: 0;
   right: 0;
@@ -50,17 +57,20 @@
   padding-top: 16px;
   background: rgba(46, 38, 34, 0.44);
   pointer-events: auto;
-  animation: aM 0.18s ease;
+  animation: v2ActionSheetFadeIn 0.18s ease;
 }
-.k {
+
+.v2-as-stack {
   gap: 8px;
   width: 100%;
-  animation: aU 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: v2ActionSheetSlideUp 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.kw {
+
+.v2-as-stack-wide {
   max-width: 420px;
 }
-.g {
+
+.v2-as-group {
   border-radius: 22px;
   background: #ffffff;
   border: 1px solid rgba(92, 80, 72, 0.08);
@@ -68,64 +78,80 @@
   box-shadow: 0 12px 32px rgba(46, 38, 34, 0.2);
   box-sizing: border-box;
 }
-.m {
+
+.v2-as-message {
   padding: 16px;
   border-bottom: 1px solid rgba(92, 80, 72, 0.1);
 }
-.mt {
+
+.v2-as-message-text {
   font-size: 13px;
   line-height: 19px;
   color: #5c5048;
   text-align: center;
 }
-.b {
+
+.v2-as-btn {
   align-items: center;
   width: 100%;
   min-height: 56px;
   padding: 0 16px;
 }
-.hv {
+
+.v2-as-btn-hover {
   background-color: #f5efe6;
 }
-.l {
+
+.v2-as-btn-label {
   font-size: 17px;
   line-height: 22px;
   font-weight: 600;
 }
-.dg {
+
+.v2-as-btn-danger {
   color: #b8423b;
 }
-.pr {
+
+.v2-as-btn-primary {
   color: #2e2622;
 }
-.cn {
+
+.v2-as-btn-cancel {
   color: #a84f27;
 }
+
 @media (prefers-color-scheme: dark) {
-  .s {
+  .v2-as-scrim {
     background: rgba(10, 7, 5, 0.68);
   }
-  .g {
+
+  .v2-as-group {
     background: #28221e;
     border-color: rgba(245, 239, 230, 0.08);
     box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
   }
-  .m {
+
+  .v2-as-message {
     border-color: rgba(245, 239, 230, 0.1);
   }
-  .mt {
+
+  .v2-as-message-text {
     color: #c7b9ae;
   }
-  .hv {
+
+  .v2-as-btn-hover {
     background-color: #332c27;
   }
-  .dg {
+
+  .v2-as-btn-danger {
     color: #ff7b73;
   }
-  .pr {
+
+  .v2-as-btn-primary {
     color: #f5efe6;
   }
-  .cn {
+
+  .v2-as-btn-cancel {
     color: #f09567;
   }
 }

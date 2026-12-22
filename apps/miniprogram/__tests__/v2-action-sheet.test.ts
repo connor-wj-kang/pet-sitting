@@ -10,14 +10,18 @@ type ActionSheetComponentConfig = {
     detached: (this: ActionSheetInstance) => void;
   };
   methods: {
-    apply: (
+    applyLayout: (
       this: ActionSheetInstance,
-      nx: Pick<ActionSheetData, "isWide" | "scrimPaddingStyle">,
+      nextLayout: Pick<ActionSheetData, "isWide" | "scrimPaddingStyle">,
     ) => void;
     noop: (this: ActionSheetInstance) => void;
     onCancelTap: (this: ActionSheetInstance) => void;
     onConfirmTap: (this: ActionSheetInstance) => void;
-    sync: (this: ActionSheetInstance, w?: number, h?: number) => void;
+    syncLayout: (
+      this: ActionSheetInstance,
+      overrideWindowWidth?: number,
+      overrideWindowHeight?: number,
+    ) => void;
   };
   pageLifetimes: {
     resize: (
@@ -163,7 +167,7 @@ describe("miniprogram v2-action-sheet Cupertino modal positioning and spacing", 
     expect(wxml).toContain('catchtouchmove="noop"');
 
     const hostBlock = readRuleBlock(wxss, ":host");
-    const scrimBlock = readRuleBlock(wxss, ".s");
+    const scrimBlock = readRuleBlock(wxss, ".v2-as-scrim");
 
     expect(hostBlock).toMatch(/\bposition:\s*absolute\b/);
     expect(hostBlock).toMatch(/\bpointer-events:\s*none\b/);

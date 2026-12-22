@@ -3,7 +3,7 @@
   flex-shrink: 0;
 }
 
-.a {
+.v2-avatar {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -15,107 +15,107 @@
   box-sizing: border-box;
 }
 
-.s-sm {
+.v2-avatar-sm {
   width: 36px;
   height: 36px;
 }
 
-.s-md {
+.v2-avatar-md {
   width: 40px;
   height: 40px;
 }
 
-.s-lg {
+.v2-avatar-lg {
   width: 50px;
   height: 50px;
 }
 
-.s-xl {
+.v2-avatar-xl {
   width: 58px;
   height: 58px;
 }
 
-.s-2xl {
+.v2-avatar-2xl {
   width: 72px;
   height: 72px;
 }
 
-.pb {
+.v2-avatar-photo-bg {
   background: #f3ece2;
 }
 
-.cat {
+.v2-avatar-cat {
   background: #fdf0e8;
 }
 
-.dog {
+.v2-avatar-dog {
   background: #edf5f0;
 }
 
-.mu {
+.v2-avatar-muted {
   opacity: 0.62;
 }
 
-.im {
+.v2-avatar-img {
   width: 100%;
   height: 100%;
 }
 
-.ic {
+.v2-avatar-icon {
   flex-shrink: 0;
 }
 
-.i-sm {
+.v2-avatar-icon-sm {
   width: 20px;
   height: 20px;
 }
 
-.i-md {
+.v2-avatar-icon-md {
   width: 22px;
   height: 22px;
 }
 
-.i-lg {
+.v2-avatar-icon-lg {
   width: 28px;
   height: 28px;
 }
 
-.i-xl {
+.v2-avatar-icon-xl {
   width: 32px;
   height: 32px;
 }
 
-.i-2xl {
+.v2-avatar-icon-2xl {
   width: 38px;
   height: 38px;
 }
 
-.id {
+.v2-icon-dark {
   display: none;
 }
 
 @media (prefers-color-scheme: dark) {
-  .a {
+  .v2-avatar {
     border-color: rgba(245, 239, 230, 0.14);
   }
 
-  .pb {
+  .v2-avatar-photo-bg {
     background: #221c19;
   }
 
-  .cat {
+  .v2-avatar-cat {
     background: #33221a;
   }
 
-  .dog {
+  .v2-avatar-dog {
     background: #1c2c24;
   }
 
-  .il {
+  .v2-icon-light {
     display: none;
   }
 
-  .id {
+  .v2-icon-dark {
     display: block;
   }
 }

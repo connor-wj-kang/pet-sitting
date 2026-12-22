@@ -1,24 +1,25 @@
-import {
-  getNavBarMetrics,
-  subscribeMenuButtonChange,
-  subscribeWindowResize,
-} from "../../utils/wx-compat.js";
+import { bindViewportMetrics } from "../../utils/skyline.js";
+import { getNavBarMetrics } from "../../utils/wx-compat.js";
 
-const offs = new WeakMap<object, Array<() => void>>();
+const viewportUnbinders = new WeakMap<object, () => void>();
 
 Component({
-  data: { topStyle: "top:72px;" },
+  data: {
+    topStyle: "top: 72px;",
+  },
   lifetimes: {
     attached() {
-      this.sync();
-      offs.set(this, [
-        subscribeWindowResize((m) => this.sync(m.windowWidth)),
-        subscribeMenuButtonChange(() => this.sync()),
-      ]);
+      viewportUnbinders.get(this)?.();
+      viewportUnbinders.set(
+        this,
+        bindViewportMetrics((metrics) => {
+          this.syncTopOffset(metrics.windowWidth);
+        }),
+      );
     },
     detached() {
-      offs.get(this)?.forEach((fn) => fn());
-      offs.delete(this);
+      viewportUnbinders.get(this)?.();
+      viewportUnbinders.delete(this);
     },
   },
   methods: {
@@ -28,8 +29,8 @@ Component({
     onDismissTap() {
       this.triggerEvent("dismiss");
     },
-    sync(w?: number) {
-      const topStyle = `top:${String(getNavBarMetrics(20, w).totalHeight + 8)}px;`;
+    syncTopOffset(overrideWindowWidth?: number) {
+      const topStyle = `top: ${String(getNavBarMetrics(20, overrideWindowWidth).totalHeight + 8)}px;`;
 
       if (topStyle !== this.data.topStyle) {
         this.setData({ topStyle });
@@ -37,11 +38,11 @@ Component({
     },
   },
   pageLifetimes: {
-    resize(s) {
-      this.sync(s.size.windowWidth);
+    resize(size) {
+      this.syncTopOffset(size.size.windowWidth);
     },
     show() {
-      this.sync();
+      this.syncTopOffset();
     },
   },
   properties: {

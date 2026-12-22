@@ -1,44 +1,21 @@
 import type { ViewportMetrics } from "../../utils/wx-compat.js";
 
-import { buildViewportClass } from "../../utils/skyline.js";
-import {
-  getViewportMetrics,
-  subscribeWindowResize,
-} from "../../utils/wx-compat.js";
+import { bindViewportMetrics, isWideViewport } from "../../utils/skyline.js";
+import { getViewportMetrics, tapFeedback } from "../../utils/wx-compat.js";
 
 type DockLayoutState = {
   dockPaddingStyle: string;
   isWide: boolean;
 };
 
-type DockRuntimeState = {
-  unsubscribeResize: (() => void) | null;
-};
-
 type DockTabDataset = {
   tab?: string;
 };
 
-const runtimeStates = new WeakMap<object, DockRuntimeState>();
-
-const getRuntimeState = (instance: object): DockRuntimeState => {
-  const existing = runtimeStates.get(instance);
-
-  if (existing) {
-    return existing;
-  }
-
-  const created: DockRuntimeState = {
-    unsubscribeResize: null,
-  };
-  runtimeStates.set(instance, created);
-
-  return created;
-};
+const viewportUnbinders = new WeakMap<object, () => void>();
 
 const computeDockLayout = (metrics: ViewportMetrics): DockLayoutState => {
-  const tokens = buildViewportClass(metrics).split(" ");
-  const isWide = tokens.includes("vp-md");
+  const isWide = isWideViewport(metrics);
   const left = Math.max(isWide ? 24 : 16, metrics.safeAreaLeft);
   const right = Math.max(isWide ? 24 : 16, metrics.safeAreaRight);
   const bottom = Math.max(16, metrics.safeAreaBottom + 10);
@@ -57,57 +34,46 @@ const formatBadgeText = (count: number): string => {
   return count > 99 ? "99+" : String(Math.floor(count));
 };
 
-const triggerLightHaptic = (): void => {
-  if (typeof wx.vibrateShort === "function") {
-    void wx.vibrateShort({ type: "light" });
-  }
-};
-
 Component({
   data: {
     badgeText: "",
     dockPaddingStyle:
-      "padding-left: 16px; padding-right: 16px; padding-bottom: 18px;",
+      "padding-left: 16px; padding-right: 16px; padding-bottom: 16px;",
     isWide: false,
   },
   lifetimes: {
     attached() {
-      const state = getRuntimeState(this);
       this.setData({ badgeText: formatBadgeText(this.data.unpaidCount) });
-      this.syncLayout();
-      state.unsubscribeResize = subscribeWindowResize((metrics) => {
-        this.applyLayout(computeDockLayout(metrics));
-      });
+      viewportUnbinders.get(this)?.();
+      viewportUnbinders.set(
+        this,
+        bindViewportMetrics((metrics) => {
+          this.applyLayout(computeDockLayout(metrics));
+        }),
+      );
     },
     detached() {
-      const state = runtimeStates.get(this);
-
-      if (!state) {
-        return;
-      }
-
-      state.unsubscribeResize?.();
-      state.unsubscribeResize = null;
-      runtimeStates.delete(this);
+      viewportUnbinders.get(this)?.();
+      viewportUnbinders.delete(this);
     },
   },
   methods: {
-    applyLayout(next: DockLayoutState) {
+    applyLayout(nextLayout: DockLayoutState) {
       if (
-        this.data.dockPaddingStyle === next.dockPaddingStyle &&
-        this.data.isWide === next.isWide
+        this.data.dockPaddingStyle === nextLayout.dockPaddingStyle &&
+        this.data.isWide === nextLayout.isWide
       ) {
         return;
       }
 
-      this.setData(next);
+      this.setData(nextLayout);
     },
     onAddTap() {
-      triggerLightHaptic();
+      tapFeedback();
       this.triggerEvent("add");
     },
     onSearchTap() {
-      triggerLightHaptic();
+      tapFeedback();
       this.triggerEvent("search");
     },
     onTabTap(
@@ -123,7 +89,7 @@ Component({
         return;
       }
 
-      triggerLightHaptic();
+      tapFeedback();
       this.triggerEvent("tabchange", { tab });
     },
     syncLayout(overrideWindowWidth?: number, overrideWindowHeight?: number) {

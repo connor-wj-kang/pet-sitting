@@ -1,29 +1,7 @@
-import { buildViewportClass } from "../../utils/skyline.js";
-import {
-  getViewportMetrics,
-  subscribeWindowResize,
-} from "../../utils/wx-compat.js";
+import { bindViewportMetrics, isWideViewport } from "../../utils/skyline.js";
+import { getViewportMetrics } from "../../utils/wx-compat.js";
 
-type BackdropRuntimeState = {
-  unsubscribeResize: (() => void) | null;
-};
-
-const runtimeStates = new WeakMap<object, BackdropRuntimeState>();
-
-const getRuntimeState = (instance: object): BackdropRuntimeState => {
-  const existing = runtimeStates.get(instance);
-
-  if (existing) {
-    return existing;
-  }
-
-  const created: BackdropRuntimeState = {
-    unsubscribeResize: null,
-  };
-  runtimeStates.set(instance, created);
-
-  return created;
-};
+const viewportUnbinders = new WeakMap<object, () => void>();
 
 Component({
   data: {
@@ -31,24 +9,17 @@ Component({
   },
   lifetimes: {
     attached() {
-      const state = getRuntimeState(this);
-      this.syncViewport();
-      state.unsubscribeResize = subscribeWindowResize((metrics) => {
-        this.applyWideState(
-          buildViewportClass(metrics).split(" ").includes("vp-md"),
-        );
-      });
+      viewportUnbinders.get(this)?.();
+      viewportUnbinders.set(
+        this,
+        bindViewportMetrics((metrics) => {
+          this.applyWideState(isWideViewport(metrics));
+        }),
+      );
     },
     detached() {
-      const state = runtimeStates.get(this);
-
-      if (!state) {
-        return;
-      }
-
-      state.unsubscribeResize?.();
-      state.unsubscribeResize = null;
-      runtimeStates.delete(this);
+      viewportUnbinders.get(this)?.();
+      viewportUnbinders.delete(this);
     },
   },
   methods: {
@@ -67,9 +38,7 @@ Component({
               windowWidth: overrideWindowWidth,
             })
           : getViewportMetrics();
-      this.applyWideState(
-        buildViewportClass(metrics).split(" ").includes("vp-md"),
-      );
+      this.applyWideState(isWideViewport(metrics));
     },
   },
   pageLifetimes: {
