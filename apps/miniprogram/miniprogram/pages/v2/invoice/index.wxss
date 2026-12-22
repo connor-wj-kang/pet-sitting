@@ -1,8 +1,9 @@
-.vp {
+.invoice-page {
   background: var(--bg-canvas);
   color: var(--ink-primary);
 }
-.v-body {
+
+.invoice-body {
   width: 100%;
   max-width: 640px;
   margin: 0 auto;
@@ -10,26 +11,33 @@
   padding-bottom: 20px;
   box-sizing: border-box;
 }
-.v-col {
+
+.invoice-col {
   display: flex;
   flex-direction: column;
 }
-.v-g2 {
+
+.invoice-gap-2 {
   gap: 2px;
 }
-.v-g4 {
+
+.invoice-gap-4 {
   gap: 4px;
 }
-.v-g6 {
+
+.invoice-gap-6 {
   gap: 6px;
 }
-.v-g10 {
+
+.invoice-gap-10 {
   gap: 10px;
 }
-.v-g12 {
+
+.invoice-gap-12 {
   gap: 12px;
 }
-.v-card {
+
+.invoice-card {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -39,7 +47,8 @@
   background: var(--bg-surface-elevated);
   box-sizing: border-box;
 }
-.v-av {
+
+.invoice-sitter-avatar {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -52,37 +61,46 @@
   flex-shrink: 0;
   box-sizing: border-box;
 }
-.v-avimg {
+
+.invoice-sitter-avatar-img {
   width: 40px;
   height: 40px;
 }
-.v-avm {
+
+.invoice-sitter-monogram {
   font-size: 15px;
   font-weight: 700;
   color: var(--brand-warm-dark);
 }
-.v-sn {
+
+.invoice-sitter-name {
   font-size: 16px;
   font-weight: 700;
 }
-.v-pill {
+
+.invoice-status-pill {
   padding: 4px 10px;
   border-radius: 999px;
   background: var(--amber-soft);
   flex-shrink: 0;
+  box-sizing: border-box;
 }
-.v-pp {
+
+.invoice-status-pill-paid {
   background: var(--brand-sage-soft);
 }
-.v-pt {
+
+.invoice-status-pill-text {
   font-size: 12px;
   font-weight: 600;
   color: var(--amber);
 }
-.v-ptp {
+
+.invoice-status-pill-text-paid {
   color: var(--brand-sage);
 }
-.v-amt {
+
+.invoice-amount-box {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -91,70 +109,88 @@
   background: var(--bg-well);
   box-sizing: border-box;
 }
-.v-own {
+
+.invoice-owner {
   font-size: 15px;
   font-weight: 600;
 }
-.v-tot {
+
+.invoice-total {
   font-size: 34px;
   line-height: 40px;
   font-weight: 700;
   letter-spacing: -0.6px;
   color: var(--brand-warm-dark);
 }
-.v-k {
+
+.invoice-section-kicker {
   font-size: 12px;
   font-weight: 600;
   color: var(--ink-secondary);
 }
-.v-row {
+
+.invoice-visit-row {
   gap: 10px;
   padding: 12px 0;
   border-bottom: 1px solid var(--border-subtle);
+  box-sizing: border-box;
 }
-.v-last {
+
+.invoice-visit-row-last {
   border-bottom: 0;
   padding-bottom: 2px;
 }
-.v-rt {
+
+.invoice-visit-time {
   font-size: 15px;
   font-weight: 600;
 }
-.v-tag {
+
+.invoice-visit-tag {
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--bg-well);
+  box-sizing: border-box;
 }
-.v-t-done {
+
+.invoice-visit-tag-done {
   background: var(--brand-sage-soft);
 }
-.v-t-live {
+
+.invoice-visit-tag-live {
   background: var(--brand-warm-soft);
 }
-.v-tt {
+
+.invoice-visit-tag-text {
   font-size: 11px;
   font-weight: 600;
   color: var(--ink-secondary);
 }
-.v-tt-done {
+
+.invoice-visit-tag-text-done {
   color: var(--brand-sage);
 }
-.v-tt-live {
+
+.invoice-visit-tag-text-live {
   color: var(--brand-warm-dark);
 }
-.v-pr {
+
+.invoice-visit-price {
   font-size: 16px;
   font-weight: 700;
   white-space: nowrap;
 }
-.v-priv {
+
+.invoice-privacy-note {
   padding: 0 8px;
   text-align: center;
   font-size: 12px;
   line-height: 18px;
   color: var(--ink-tertiary);
+  box-sizing: border-box;
 }
-button.v-btn {
+
+button.invoice-copy-btn {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -173,19 +209,8 @@ button.v-btn {
     transform 0.08s ease-out,
     opacity 0.08s ease-out;
 }
-.v-bh {
+
+.invoice-btn-hover {
   opacity: 0.86;
   transform: scale(0.98);
-}
-@media (prefers-color-scheme: dark) {
-  .vp {
-    --bg-canvas: #171311;
-    --bg-well: #221c19;
-    --bg-surface-elevated: #2a231f;
-    --ink-primary: #f5efe6;
-    --ink-secondary: #c7b9ae;
-    --ink-tertiary: #b6a79b;
-    --brand-warm-dark: #f09567;
-    --brand-sage: #6bb28d;
-  }
 }

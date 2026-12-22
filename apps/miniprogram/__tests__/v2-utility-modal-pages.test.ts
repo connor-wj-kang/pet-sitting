@@ -13,76 +13,82 @@ type BasePage<TData extends Record<string, unknown>> = {
 };
 
 type RatesPage = BasePage<{
-  ae: boolean;
-  cm: string;
-  cmsg: string;
-  ct: string;
-  dir: boolean;
-  dr: Array<{
-    c: boolean;
-    id?: string;
-    k: string;
-    m: number;
-    n: string;
-    r: string;
-  }>;
-  err: string;
+  addFormOpen: boolean;
+  discardSheetOpen: boolean;
+  isDirty: boolean;
+  loadError: string;
   loading: boolean;
-  mn: string;
-  nd: string;
-  nn: string;
-  no: boolean;
-  nr: string;
-  sv: boolean;
-  tst: { msg: string; vis: boolean };
-  tt: string;
+  newDurationText: string;
+  newRateYuanText: string;
+  newServiceName: string;
+  rateDrafts: Array<{
+    durationMinutes: number;
+    id?: string;
+    isCustom: boolean;
+    key: string;
+    name: string;
+    rateYuanText: string;
+  }>;
+  saving: boolean;
+  sitterAvatarError: boolean;
+  sitterMonogram: string;
+  sitterSubtitle: string;
+  toast: { message: string; visible: boolean };
 }> & {
-  onAct: (e: {
-    currentTarget: { dataset: { a?: string; i?: number } };
-  }) => void;
-  onAvErr: () => void;
-  onC: (e: { type: string }) => void;
+  onAddCustomService: () => void;
+  onAvatarError: () => void;
   onClose: () => void;
-  onInp: (e: {
-    currentTarget: { dataset: { f?: string; i?: number } };
-    detail: { value: string };
+  onConfirmDiscard: (e: { type: string }) => void;
+  onDeleteCustomService: (e: {
+    currentTarget: { dataset: { index?: number } };
   }) => void;
   onLoad: () => void;
+  onNewServiceInput: (e: {
+    currentTarget: { dataset: { field?: string } };
+    detail: { value: string };
+  }) => void;
+  onRateInput: (e: {
+    currentTarget: { dataset: { index?: number } };
+    detail: { value: string };
+  }) => void;
   onReady: () => void;
   onRetry: () => void;
   onSave: () => Promise<void>;
   onShow: () => void;
+  onStepRate: (e: {
+    currentTarget: { dataset: { delta?: number; index?: number } };
+  }) => void;
   onToastDismiss: () => void;
-  onToggleAdd: () => void;
+  onToggleAddForm: () => void;
   onUnload: () => void;
 };
 
 type SearchPage = BasePage<{
-  err: string;
+  loadError: string;
   loading: boolean;
-  q: string;
-  rows: Array<{
-    ar: string;
-    dl: string;
-    dn: boolean;
+  query: string;
+  toast: { message: string; visible: boolean };
+  visitRows: Array<{
+    area: string;
+    dateLabel: string;
     id: string;
-    ow: string;
-    pt: string;
-    pu: string;
-    sp: string;
-    st: string;
-    sv: string;
+    isDone: boolean;
+    owner: string;
+    pet: string;
+    photoUrl: string;
+    service: string;
+    species: string;
+    startTime: string;
   }>;
-  tst: { msg: string; vis: boolean };
 }> & {
   onClear: () => void;
   onClose: () => void;
   onInput: (e: { detail: { value: string } }) => void;
   onLoad: () => void;
+  onOpenVisit: (e: { currentTarget: { dataset: { id?: string } } }) => void;
   onReady: () => void;
   onRetry: () => void;
   onShow: () => void;
-  onTap: (e: { currentTarget: { dataset: { id?: string } } }) => void;
   onToastDismiss: () => void;
   onUnload: () => void;
 };
@@ -91,21 +97,21 @@ type SharePage = BasePage<{
   checklistLines: string[];
   ctaLabel: string;
   description: string;
-  err: string;
-  errFatal: boolean;
   headline: string;
+  isFatalError: boolean;
   kicker: string;
+  loadError: string;
   loading: boolean;
-  pics: string[];
+  photoUrls: string[];
   previewPath: string;
   rows: Array<{ accent?: boolean; label: string; value: string }>;
   title: string;
 }> & {
   onClose: () => void;
-  onErrAction: () => void;
+  onErrorAction: () => void;
   onLoad: (opts: Record<string, string | undefined>) => void;
-  onPhoto: (e: { currentTarget: { dataset: { url?: string } } }) => void;
   onPreview: () => void;
+  onPreviewPhoto: (e: { currentTarget: { dataset: { url?: string } } }) => void;
   onReady: () => void;
   onShareAppMessage: () => { imageUrl?: string; path: string; title: string };
   onShow: () => void;
@@ -407,15 +413,15 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
       page.onLoad();
       page.onReady();
 
-      expect(page.data.rows.map((r) => r.id)).toEqual(["v1", "v2"]);
-      expect(page.data.rows[0]?.pt).toBe("年糕");
-      expect(page.data.rows[1]?.dn).toBe(true);
+      expect(page.data.visitRows.map((row) => row.id)).toEqual(["v1", "v2"]);
+      expect(page.data.visitRows[0]?.pet).toBe("年糕");
+      expect(page.data.visitRows[1]?.isDone).toBe(true);
 
       page.onInput({ detail: { value: "桂花城" } });
-      expect(page.data.q).toBe("桂花城");
-      expect(page.data.rows.map((r) => r.id)).toEqual(["v1"]);
+      expect(page.data.query).toBe("桂花城");
+      expect(page.data.visitRows.map((row) => row.id)).toEqual(["v1"]);
 
-      page.onTap({ currentTarget: { dataset: { id: "v1" } } });
+      page.onOpenVisit({ currentTarget: { dataset: { id: "v1" } } });
       expect(harness.navigateTo).toHaveBeenCalledWith({
         routeConfig: {
           fullscreenDrag: true,
@@ -428,29 +434,29 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
       harness.store.applyVisitUpdated({
         visit: { ...sampleVisit1, status: "done" },
       });
-      expect(page.data.q).toBe("桂花城");
-      expect(page.data.rows).toHaveLength(1);
-      expect(page.data.rows[0]?.dn).toBe(true);
+      expect(page.data.query).toBe("桂花城");
+      expect(page.data.visitRows).toHaveLength(1);
+      expect(page.data.visitRows[0]?.isDone).toBe(true);
 
       harness.store.applyVisitDeleted({
         deletedVisitId: "v1",
         nested: true,
         toastMessage: "已删除年糕的上门记录",
       });
-      expect(page.data.q).toBe("桂花城");
-      expect(page.data.rows).toHaveLength(0);
+      expect(page.data.query).toBe("桂花城");
+      expect(page.data.visitRows).toHaveLength(0);
 
       page.onShow();
-      expect(page.data.tst).toEqual({
-        msg: "已删除年糕的上门记录",
-        vis: true,
+      expect(page.data.toast).toEqual({
+        message: "已删除年糕的上门记录",
+        visible: true,
       });
       page.onToastDismiss();
-      expect(page.data.tst.vis).toBe(false);
+      expect(page.data.toast.visible).toBe(false);
 
       page.onClear();
-      expect(page.data.q).toBe("");
-      expect(page.data.rows.map((r) => r.id)).toEqual(["v2"]);
+      expect(page.data.query).toBe("");
+      expect(page.data.visitRows.map((row) => row.id)).toEqual(["v2"]);
 
       page.onClose();
       expect(harness.navigateBack).toHaveBeenCalledWith({ delta: 1 });
@@ -490,14 +496,14 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
       await flushMicrotasks();
 
       expect(page.data.loading).toBe(false);
-      expect(page.data.err).toBe("network timeout");
-      expect(page.data.rows).toHaveLength(0);
+      expect(page.data.loadError).toBe("network timeout");
+      expect(page.data.visitRows).toHaveLength(0);
 
       page.onRetry();
       await flushMicrotasks();
 
-      expect(page.data.err).toBe("");
-      expect(page.data.rows.map((r) => r.id)).toEqual(["v1"]);
+      expect(page.data.loadError).toBe("");
+      expect(page.data.visitRows.map((row) => row.id)).toEqual(["v1"]);
 
       page.onClose();
       expect(harness.reLaunch).toHaveBeenCalledWith({
@@ -559,74 +565,76 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
       page.onLoad();
       page.onReady();
 
-      expect(page.data.tt).toBe("林暖 · 独立宠托师");
-      expect(page.data.mn).toBe("林");
-      expect(page.data.dr).toHaveLength(2);
-      expect(page.data.dir).toBe(false);
+      expect(page.data.sitterSubtitle).toBe("林暖 · 独立宠托师");
+      expect(page.data.sitterMonogram).toBe("林");
+      expect(page.data.rateDrafts).toHaveLength(2);
+      expect(page.data.isDirty).toBe(false);
       expect(harness.enableAlertBeforeUnload).not.toHaveBeenCalled();
 
-      page.onAvErr();
-      expect(page.data.ae).toBe(true);
+      page.onAvatarError();
+      expect(page.data.sitterAvatarError).toBe(true);
 
-      page.onAct({ currentTarget: { dataset: { a: "st:10", i: 0 } } });
-      expect(page.data.dr[0]?.r).toBe("78");
-      expect(page.data.dir).toBe(true);
+      page.onStepRate({ currentTarget: { dataset: { delta: 10, index: 0 } } });
+      expect(page.data.rateDrafts[0]?.rateYuanText).toBe("78");
+      expect(page.data.isDirty).toBe(true);
       expect(harness.enableAlertBeforeUnload).toHaveBeenCalledWith({
         message: "当前有未保存的价目表修改，确定离开吗？",
       });
 
-      page.onAct({ currentTarget: { dataset: { a: "st:-10", i: 0 } } });
-      expect(page.data.dr[0]?.r).toBe("68");
-      expect(page.data.dir).toBe(false);
+      page.onStepRate({
+        currentTarget: { dataset: { delta: -10, index: 0 } },
+      });
+      expect(page.data.rateDrafts[0]?.rateYuanText).toBe("68");
+      expect(page.data.isDirty).toBe(false);
       expect(harness.disableAlertBeforeUnload).toHaveBeenCalledTimes(1);
 
-      page.onInp({
-        currentTarget: { dataset: { i: 0 } },
+      page.onRateInput({
+        currentTarget: { dataset: { index: 0 } },
         detail: { value: "78" },
       });
-      expect(page.data.dir).toBe(true);
+      expect(page.data.isDirty).toBe(true);
 
-      page.onAct({ currentTarget: { dataset: { a: "del", i: 1 } } });
-      expect(page.data.dr).toHaveLength(1);
+      page.onDeleteCustomService({ currentTarget: { dataset: { index: 1 } } });
+      expect(page.data.rateDrafts).toHaveLength(1);
 
-      page.onToggleAdd();
-      expect(page.data.no).toBe(true);
+      page.onToggleAddForm();
+      expect(page.data.addFormOpen).toBe(true);
 
-      page.onInp({
-        currentTarget: { dataset: { f: "n" } },
+      page.onNewServiceInput({
+        currentTarget: { dataset: { field: "name" } },
         detail: { value: "上门喂猫" },
       });
-      page.onAct({ currentTarget: { dataset: { a: "add" } } });
-      expect(page.data.tst.msg).toBe("该服务名称已存在");
-      expect(page.data.dr).toHaveLength(1);
+      page.onAddCustomService();
+      expect(page.data.toast.message).toBe("该服务名称已存在");
+      expect(page.data.rateDrafts).toHaveLength(1);
 
-      page.onInp({
-        currentTarget: { dataset: { f: "n" } },
+      page.onNewServiceInput({
+        currentTarget: { dataset: { field: "name" } },
         detail: { value: "喂药特护" },
       });
-      page.onInp({
-        currentTarget: { dataset: { f: "d" } },
+      page.onNewServiceInput({
+        currentTarget: { dataset: { field: "duration" } },
         detail: { value: "40" },
       });
-      page.onInp({
-        currentTarget: { dataset: { f: "r" } },
+      page.onNewServiceInput({
+        currentTarget: { dataset: { field: "rate" } },
         detail: { value: "120" },
       });
-      page.onAct({ currentTarget: { dataset: { a: "add" } } });
-      expect(page.data.no).toBe(false);
-      expect(page.data.dr).toHaveLength(2);
-      expect(page.data.dr[1]?.n).toBe("喂药特护");
+      page.onAddCustomService();
+      expect(page.data.addFormOpen).toBe(false);
+      expect(page.data.rateDrafts).toHaveLength(2);
+      expect(page.data.rateDrafts[1]?.name).toBe("喂药特护");
 
       harness.store.syncScheduleSnapshot({
         sitter: { avatar: "", id: "st1", name: "小橘", verified: true },
       });
-      expect(page.data.tt).toBe("小橘 · 独立宠托师");
-      expect(page.data.dr[1]?.n).toBe("喂药特护");
+      expect(page.data.sitterSubtitle).toBe("小橘 · 独立宠托师");
+      expect(page.data.rateDrafts[1]?.name).toBe("喂药特护");
 
       page.onClose();
-      expect(page.data.cm).toBe("discard");
-      page.onC({ type: "cancel" });
-      expect(page.data.cm).toBe("");
+      expect(page.data.discardSheetOpen).toBe(true);
+      page.onConfirmDiscard({ type: "cancel" });
+      expect(page.data.discardSheetOpen).toBe(false);
       expect(harness.navigateBack).not.toHaveBeenCalled();
 
       await page.onSave();
@@ -683,18 +691,18 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
       await flushMicrotasks();
 
       expect(page.data.loading).toBe(false);
-      expect(page.data.dr).toHaveLength(2);
+      expect(page.data.rateDrafts).toHaveLength(2);
 
-      page.onAct({ currentTarget: { dataset: { a: "tog" } } });
-      page.onInp({
-        currentTarget: { dataset: { f: "n" } },
+      page.onToggleAddForm();
+      page.onNewServiceInput({
+        currentTarget: { dataset: { field: "name" } },
         detail: { value: "未提交草稿" },
       });
-      expect(page.data.dir).toBe(true);
+      expect(page.data.isDirty).toBe(true);
 
       page.onClose();
-      expect(page.data.cm).toBe("discard");
-      page.onC({ type: "confirm" });
+      expect(page.data.discardSheetOpen).toBe(true);
+      page.onConfirmDiscard({ type: "confirm" });
       expect(harness.disableAlertBeforeUnload).toHaveBeenCalledTimes(1);
       expect(harness.navigateBack).toHaveBeenCalledWith({ delta: 1 });
 
@@ -722,28 +730,28 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
       const page = await harness.loadRatesPage();
       page.onLoad();
 
-      page.onAct({ currentTarget: { dataset: { a: "del", i: 0 } } });
-      expect(page.data.dr).toHaveLength(2);
+      page.onDeleteCustomService({ currentTarget: { dataset: { index: 0 } } });
+      expect(page.data.rateDrafts).toHaveLength(2);
 
-      page.onInp({
-        currentTarget: { dataset: { i: 0 } },
+      page.onRateInput({
+        currentTarget: { dataset: { index: 0 } },
         detail: { value: "0" },
       });
       await page.onSave();
-      expect(page.data.tst.msg).toContain("上门喂猫");
+      expect(page.data.toast.message).toContain("上门喂猫");
       expect(wxRequest).not.toHaveBeenCalled();
 
-      page.onInp({
-        currentTarget: { dataset: { i: 0 } },
+      page.onRateInput({
+        currentTarget: { dataset: { index: 0 } },
         detail: { value: "75" },
       });
       await page.onSave();
-      expect(page.data.sv).toBe(false);
-      expect(page.data.tst.msg).toBe("保存接口异常");
+      expect(page.data.saving).toBe(false);
+      expect(page.data.toast.message).toBe("保存接口异常");
       expect(harness.navigateBack).not.toHaveBeenCalled();
 
       page.onToastDismiss();
-      expect(page.data.tst.vis).toBe(false);
+      expect(page.data.toast.visible).toBe(false);
       page.onUnload();
     });
   });
@@ -779,19 +787,19 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
       await flushMicrotasks();
 
       expect(page.data.loading).toBe(false);
-      expect(page.data.err).toBe("生成超时");
-      expect(page.data.errFatal).toBe(false);
+      expect(page.data.loadError).toBe("生成超时");
+      expect(page.data.isFatalError).toBe(false);
       expect(page.onShareAppMessage()).toEqual({
         path: "/pages/v2/schedule/index",
         title: "宠托师日程 · 专业上门喂宠排单助手",
       });
 
-      page.onErrAction();
+      page.onErrorAction();
       await flushMicrotasks();
 
       expect(harness.ensureAuth).toHaveBeenCalled();
-      expect(page.data.err).toBe("");
-      expect(page.data.errFatal).toBe(false);
+      expect(page.data.loadError).toBe("");
+      expect(page.data.isFatalError).toBe(false);
       expect(page.data.title).toBe("转发建档卡片");
       expect(page.data.ctaLabel).toBe("转发建档卡片给家长");
       expect(page.data.previewPath).toBe(
@@ -846,11 +854,11 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
       await flushMicrotasks();
 
       expect(page.data.loading).toBe(false);
-      expect(page.data.err).toBe("");
+      expect(page.data.loadError).toBe("");
       expect(page.data.title).toBe("转发喂养报告");
       expect(page.data.headline).toBe("年糕 状态良好（已完成 1/2 项）");
       expect(page.data.checklistLines).toEqual(["✓ 喂粮换水", "○ 铲猫砂"]);
-      expect(page.data.pics).toEqual([
+      expect(page.data.photoUrls).toEqual([
         "https://api.homepet.cn/api/storage/pic1.jpg",
         "https://api.homepet.cn/api/storage/pic2.jpg",
       ]);
@@ -863,7 +871,7 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
         title: "年糕 的上门喂养报告 · 6月16日",
       });
 
-      page.onPhoto({
+      page.onPreviewPhoto({
         currentTarget: {
           dataset: { url: "https://api.homepet.cn/api/storage/pic2.jpg" },
         },
@@ -940,33 +948,37 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
 
       const invalidPage = await harness.loadSharePage();
       invalidPage.onLoad({});
-      expect(invalidPage.data.err).toBe("缺少分享参数，请返回重试");
-      expect(invalidPage.data.errFatal).toBe(true);
+      expect(invalidPage.data.loadError).toBe("缺少分享参数，请返回重试");
+      expect(invalidPage.data.isFatalError).toBe(true);
       expect(invalidPage.onShareAppMessage().path).toBe(
         "/pages/v2/schedule/index",
       );
       harness.navigateBack.mockClear();
-      invalidPage.onErrAction();
+      invalidPage.onErrorAction();
       expect(harness.navigateBack).toHaveBeenCalledWith({ delta: 1 });
       invalidPage.onUnload();
 
       const missingIdInvoicePage = await harness.loadSharePage();
       missingIdInvoicePage.onLoad({ kind: "invoice" });
-      expect(missingIdInvoicePage.data.err).toBe("未指定账单记录，请返回重试");
-      expect(missingIdInvoicePage.data.errFatal).toBe(true);
+      expect(missingIdInvoicePage.data.loadError).toBe(
+        "未指定账单记录，请返回重试",
+      );
+      expect(missingIdInvoicePage.data.isFatalError).toBe(true);
       missingIdInvoicePage.onUnload();
 
       const missingIdReportPage = await harness.loadSharePage();
       missingIdReportPage.onLoad({ kind: "report" });
-      expect(missingIdReportPage.data.err).toBe("未指定上门记录，请返回重试");
-      expect(missingIdReportPage.data.errFatal).toBe(true);
+      expect(missingIdReportPage.data.loadError).toBe(
+        "未指定上门记录，请返回重试",
+      );
+      expect(missingIdReportPage.data.isFatalError).toBe(true);
       missingIdReportPage.onUnload();
 
       const missingInvoicePage = await harness.loadSharePage();
       missingInvoicePage.onLoad({ id: "missing_bill", kind: "invoice" });
       await flushMicrotasks();
-      expect(missingInvoicePage.data.err).toBe("该账单暂不可转发");
-      expect(missingInvoicePage.data.errFatal).toBe(false);
+      expect(missingInvoicePage.data.loadError).toBe("该账单暂不可转发");
+      expect(missingInvoicePage.data.isFatalError).toBe(false);
       missingInvoicePage.onUnload();
     });
 
@@ -1028,15 +1040,15 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
       await flushMicrotasks();
 
       expect(bootstrapCall).toBe(1);
-      expect(page.data.err).toBe("该账单暂不可转发");
-      expect(page.data.errFatal).toBe(false);
+      expect(page.data.loadError).toBe("该账单暂不可转发");
+      expect(page.data.isFatalError).toBe(false);
 
-      page.onErrAction();
+      page.onErrorAction();
       await flushMicrotasks();
 
       expect(bootstrapCall).toBe(2);
-      expect(page.data.err).toBe("");
-      expect(page.data.errFatal).toBe(false);
+      expect(page.data.loadError).toBe("");
+      expect(page.data.isFatalError).toBe(false);
       expect(page.onShareAppMessage()).toEqual({
         path: "/pages/v2/invoice/index?code=inv_v1",
         title: "林薇 · 年糕 的上门服务账单 ¥68",
@@ -1095,7 +1107,7 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
       missingReportPage.onLoad({ id: "nonexistent_visit", kind: "report" });
       await flushMicrotasks();
       expect(missingReportPage.data.loading).toBe(false);
-      expect(missingReportPage.data.err).toBe(
+      expect(missingReportPage.data.loadError).toBe(
         "未找到对应的上门记录，可能已被删除",
       );
       missingReportPage.onUnload();

@@ -1,6 +1,6 @@
 @import "../modal-shared.wxss";
 
-.sh-head {
+.share-head {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -8,11 +8,11 @@
   box-sizing: border-box;
 }
 
-.sh-kicker {
+.share-kicker {
   align-self: flex-start;
 }
 
-.sh-hl {
+.share-headline {
   font-size: 20px;
   line-height: 26px;
   font-weight: 700;
@@ -20,18 +20,18 @@
   color: var(--v2-ink-1);
 }
 
-.sh-desc {
+.share-description {
   font-size: 14px;
   line-height: 21px;
   color: var(--v2-ink-2);
 }
 
-.sh-pics {
+.share-photos {
   padding: 0 16px 16px;
   box-sizing: border-box;
 }
 
-.sh-pic {
+.share-photo {
   width: calc((100% - 16px) / 3);
   height: 88px;
   border-radius: 12px;
@@ -39,7 +39,7 @@
   flex-shrink: 0;
 }
 
-.sh-rlb {
+.share-row-label {
   font-size: 14px;
   line-height: 20px;
   font-weight: 500;
@@ -47,31 +47,31 @@
   flex-shrink: 0;
 }
 
-.sh-val-big {
+.share-row-value-accent {
   font-size: 20px;
   line-height: 26px;
   font-weight: 700;
   color: var(--v2-accent-text);
 }
 
-.sh-chk {
+.share-checklist {
   padding: 12px 16px 16px;
   box-sizing: border-box;
 }
 
-.sh-ln {
+.share-checklist-line {
   font-size: 13px;
   line-height: 20px;
   color: var(--v2-ink-2);
 }
 
-.sh-preview-t {
+.share-preview-text {
   font-size: 15px;
   line-height: 20px;
   font-weight: 600;
   color: var(--v2-accent-text);
 }
 
-.sh-sk-xs {
+.share-skeleton-xs {
   width: 26%;
 }

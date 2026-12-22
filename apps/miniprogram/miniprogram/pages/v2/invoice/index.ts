@@ -12,124 +12,153 @@ import {
 import { fetchPublicInvoice } from "../../../utils/v2/api.js";
 import { formatCnDate, formatDateSpan } from "../../../utils/v2/calendar.js";
 import {
+  createModalPageRuntime,
+  safeDecodeParam,
+} from "../../../utils/v2/modal-route.js";
+import {
   formatYuan,
   getSitterMonogram,
 } from "../../../utils/v2/schedule-helpers.js";
 import { tapFeedback } from "../../../utils/wx-compat.js";
 
-type InvCustom = {
-  loadInv: () => Promise<void>;
+type InvoicePageCustom = {
+  loadInvoice: () => Promise<void>;
   onCopy: () => void;
   onRetry: () => void;
-  onSitterErr: () => void;
+  onSitterAvatarError: () => void;
 };
 
-type InvData = {
-  avErr: boolean;
-  back: boolean;
-  cnt: string;
+type InvoicePageData = {
+  canGoBack: boolean;
   code: string;
-  err: string;
-  inv: null | PublicInvoice;
+  dateSpanLabel: string;
+  invoice: null | PublicInvoice;
+  loadError: string;
   loading: boolean;
-  mono: string;
-  rows: InvRow[];
+  rows: InvoiceVisitRow[];
+  sitterAvatarError: boolean;
+  sitterMonogram: string;
   skyline: SkylineShellState;
-  span: string;
-  tot: string;
+  totalYuanText: string;
+  visitCountLabel: string;
 };
 
-type InvRow = {
-  d: string;
-  dur: string;
+type InvoiceRuntime = {
+  requestId: number;
+  unbindSkyline: null | SkylineShellBinding;
+};
+
+type InvoiceVisitRow = {
+  dateLabel: string;
+  durationLabel: string;
   id: string;
-  p: string;
-  s: string;
-  st: string;
-  t: VisitStatus;
+  rateYuanText: string;
+  startTime: string;
+  status: VisitStatus;
+  statusLabel: string;
 };
 
-const skyMap = new WeakMap<object, SkylineShellBinding>();
-const stLbl = (s: VisitStatus) =>
-  s === "done" ? "已完成" : s === "live" ? "服务中" : "待上门";
+const runtime = createModalPageRuntime<InvoiceRuntime>(() => ({
+  requestId: 0,
+  unbindSkyline: null,
+}));
 
-Page<InvData, InvCustom>({
+const formatVisitStatusLabel = (status: VisitStatus): string =>
+  status === "done" ? "已完成" : status === "live" ? "服务中" : "待上门";
+
+Page<InvoicePageData, InvoicePageCustom>({
   data: {
-    avErr: false,
-    back: false,
-    cnt: "",
+    canGoBack: false,
     code: "",
-    err: "",
-    inv: null,
+    dateSpanLabel: "",
+    invoice: null,
+    loadError: "",
     loading: true,
-    mono: "宠",
     rows: [],
+    sitterAvatarError: false,
+    sitterMonogram: "宠",
     skyline: createSkylineShellDefaults(),
-    span: "",
-    tot: "0",
+    totalYuanText: "0",
+    visitCountLabel: "",
   },
 
-  async loadInv() {
+  async loadInvoice() {
     if (!this.data.code) {
       this.setData({
-        err: "账单链接无效，请联系宠托师重新发送",
+        loadError: "账单链接无效，请联系宠托师重新发送",
         loading: false,
       });
       return;
     }
 
-    this.setData({ err: "", loading: true });
+    const pageRuntime = runtime.get(this);
+    const requestId = pageRuntime.requestId + 1;
+    pageRuntime.requestId = requestId;
+    this.setData({ loadError: "", loading: true });
 
     try {
-      const inv = await fetchPublicInvoice(this.data.code);
+      const invoice = await fetchPublicInvoice(this.data.code);
+      const currentRuntime = runtime.peek(this);
+
+      if (!currentRuntime || currentRuntime.requestId !== requestId) {
+        return;
+      }
+
       this.setData({
-        avErr: false,
-        cnt:
-          inv.items.length > 1
-            ? `共 ${String(inv.items.length)} 次上门`
-            : "单次上门",
-        err: "",
-        inv,
+        dateSpanLabel: formatDateSpan(invoice.items.map((item) => item.date)),
+        invoice,
+        loadError: "",
         loading: false,
-        mono: getSitterMonogram(inv.sitterName),
-        rows: inv.items.map((x, i) => ({
-          d: formatCnDate(x.date),
-          dur: `${String(x.durationMinutes)}分钟`,
-          id: `${x.date}_${x.start}_${String(i)}`,
-          p: formatYuan(x.rateFen),
-          s: x.start,
-          st: stLbl(x.status),
-          t: x.status,
+        rows: invoice.items.map((item, index) => ({
+          dateLabel: formatCnDate(item.date),
+          durationLabel: `${String(item.durationMinutes)}分钟`,
+          id: `${item.date}_${item.start}_${String(index)}`,
+          rateYuanText: formatYuan(item.rateFen),
+          startTime: item.start,
+          status: item.status,
+          statusLabel: formatVisitStatusLabel(item.status),
         })),
-        span: formatDateSpan(inv.items.map((x) => x.date)),
-        tot: formatYuan(inv.totalFen),
+        sitterAvatarError: false,
+        sitterMonogram: getSitterMonogram(invoice.sitterName),
+        totalYuanText: formatYuan(invoice.totalFen),
+        visitCountLabel:
+          invoice.items.length > 1
+            ? `共 ${String(invoice.items.length)} 次上门`
+            : "单次上门",
       });
     } catch (error) {
+      const currentRuntime = runtime.peek(this);
+
+      if (!currentRuntime || currentRuntime.requestId !== requestId) {
+        return;
+      }
+
       this.setData({
-        err: getErrorMessage(error, "该账单不存在或已被移除"),
-        inv: null,
+        invoice: null,
+        loadError: getErrorMessage(error, "该账单不存在或已被移除"),
         loading: false,
       });
     }
   },
 
   onCopy() {
-    const inv = this.data.inv;
+    const invoice = this.data.invoice;
 
-    if (!inv) {
+    if (!invoice) {
       return;
     }
 
     tapFeedback();
     wx.setClipboardData({
       data: [
-        `【上门服务账单】${inv.ownerName} · ${inv.petNames}`,
-        `宠托师：${inv.sitterName || "宠托师"}`,
-        `服务项目：${inv.service}（${this.data.cnt}）`,
+        `【上门服务账单】${invoice.ownerName} · ${invoice.petNames}`,
+        `宠托师：${invoice.sitterName || "宠托师"}`,
+        `服务项目：${invoice.service}（${this.data.visitCountLabel}）`,
         ...this.data.rows.map(
-          (r) => `- ${r.d} ${r.s}（${r.dur} · ${r.st}）¥${r.p}`,
+          (row) =>
+            `- ${row.dateLabel} ${row.startTime}（${row.durationLabel} · ${row.statusLabel}）¥${row.rateYuanText}`,
         ),
-        `合计金额：¥${this.data.tot}（${inv.paid ? "已收款" : "待收款"}）`,
+        `合计金额：¥${this.data.totalYuanText}（${invoice.paid ? "已收款" : "待收款"}）`,
       ].join("\n"),
       success: () => {
         void wx.showToast({ icon: "success", title: "已复制账单明细" });
@@ -138,39 +167,47 @@ Page<InvData, InvCustom>({
   },
 
   onLoad(options) {
-    skyMap.get(this)?.();
-    skyMap.set(this, bindSkylineShell(this));
+    const pageRuntime = runtime.get(this);
+    pageRuntime.unbindSkyline?.();
+    pageRuntime.unbindSkyline = bindSkylineShell(this);
     this.setData({
-      back: getCurrentPages().length > 1,
-      code: options.code ? decodeURIComponent(options.code).trim() : "",
+      canGoBack: getCurrentPages().length > 1,
+      code: safeDecodeParam(options.code),
     });
-    void this.loadInv();
+    void this.loadInvoice();
   },
 
   onRetry() {
     tapFeedback();
-    void this.loadInv();
+    void this.loadInvoice();
   },
 
   onShareAppMessage() {
-    const inv = this.data.inv;
+    const invoice = this.data.invoice;
 
     return {
-      path: `/pages/v2/invoice/index?code=${encodeURIComponent(inv?.shareCode || this.data.code)}`,
-      title: inv
-        ? `${inv.ownerName} · ${inv.petNames} 的上门服务账单 ¥${this.data.tot}`
+      path: `/pages/v2/invoice/index?code=${encodeURIComponent(invoice?.shareCode || this.data.code)}`,
+      title: invoice
+        ? `${invoice.ownerName} · ${invoice.petNames} 的上门服务账单 ¥${this.data.totalYuanText}`
         : "上门宠物照护服务账单",
     };
   },
 
-  onSitterErr() {
-    if (!this.data.avErr) {
-      this.setData({ avErr: true });
+  onSitterAvatarError() {
+    if (!this.data.sitterAvatarError) {
+      this.setData({ sitterAvatarError: true });
     }
   },
 
   onUnload() {
-    skyMap.get(this)?.();
-    skyMap.delete(this);
+    const pageRuntime = runtime.peek(this);
+
+    if (!pageRuntime) {
+      return;
+    }
+
+    pageRuntime.requestId += 1;
+    pageRuntime.unbindSkyline?.();
+    runtime.delete(this);
   },
 });
