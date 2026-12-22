@@ -1,14 +1,14 @@
 @import "../modal-shared.wxss";
 
-.cp-hero-title {
+.client-profile-hero-title {
   width: 100%;
 }
 
-.cp-hero-sub {
+.client-profile-hero-sub {
   width: 100%;
 }
 
-.cp-phone-hit {
+.client-profile-phone-hit {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -19,7 +19,7 @@
   transition: opacity 0.08s ease-out;
 }
 
-.cp-phone-pill {
+.client-profile-phone-pill {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -31,14 +31,14 @@
   box-sizing: border-box;
 }
 
-.cp-phone-t {
+.client-profile-phone-text {
   font-size: 13px;
   line-height: 18px;
   font-weight: 500;
   color: var(--v2-ink-2);
 }
 
-.cp-hero-acts {
+.client-profile-hero-actions {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -49,7 +49,7 @@
   box-sizing: border-box;
 }
 
-.cp-pri {
+.client-profile-primary-btn {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -66,51 +66,45 @@
     opacity 0.08s ease-out;
 }
 
-.cp-pri-t {
+.client-profile-primary-btn-text {
   font-size: 15px;
   line-height: 20px;
   font-weight: 600;
   color: var(--v2-on-accent);
 }
 
-.cp-pet-row {
+.client-profile-pet-row {
   min-height: 52px;
   padding: 10px 16px;
   box-sizing: border-box;
 }
 
-.cp-pet-name {
+.client-profile-pet-name {
   font-size: 16px;
   line-height: 22px;
   font-weight: 600;
   color: var(--v2-ink-1);
 }
 
-.cp-pet-meta {
+.client-profile-pet-meta {
   font-size: 14px;
   line-height: 20px;
   color: var(--v2-ink-3);
   text-align: right;
 }
 
-.cp-acc-hint {
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--v2-ink-2);
-}
-
-.cp-cl {
+.client-profile-checklist {
   gap: 8px;
   padding: 12px 16px;
   box-sizing: border-box;
 }
 
-.cp-cl-it {
+.client-profile-checklist-item {
   gap: 8px;
   align-items: flex-start;
 }
 
-.cp-cl-dot {
+.client-profile-checklist-dot {
   width: 6px;
   height: 6px;
   margin-top: 7px;
@@ -119,37 +113,28 @@
   flex-shrink: 0;
 }
 
-.cp-cl-t {
+.client-profile-checklist-text {
   font-size: 14px;
   line-height: 20px;
   color: var(--v2-ink-2);
 }
 
-.cp-vr {
+.client-profile-visit-row {
   min-height: 56px;
   padding: 12px 16px;
   box-sizing: border-box;
 }
 
-.cp-vr-t {
+.client-profile-visit-title {
   font-size: 15px;
   line-height: 20px;
   font-weight: 600;
   color: var(--v2-ink-1);
 }
 
-.cp-vr-d {
+.client-profile-visit-date {
   font-size: 13px;
   line-height: 18px;
   font-weight: 600;
   color: var(--v2-accent-text);
-}
-
-.cp-empty-row {
-  display: block;
-  padding: 16px;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--v2-ink-3);
-  box-sizing: border-box;
 }

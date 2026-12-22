@@ -1,6 +1,6 @@
-<view class="skyline-page v2-mp {{skyline.viewportClass}}">
+<view class="skyline-page v2-modal-page {{skyline.viewportClass}}">
   <v2-modal-bar
-    ml="{{ml}}"
+    modal-layout="{{modalLayout}}"
     title="快速排单"
     title-align="center"
     left-close="{{true}}"
@@ -17,93 +17,92 @@
     associative-container="pop-gesture"
   >
     <view
-      class="v2-mp-body"
-      style="{{!loading && !err ? ml.scrollBodyStyle : ml.bodyStyle}}"
+      class="v2-modal-body"
+      style="{{!loading && !loadError ? modalLayout.scrollBodyStyle : modalLayout.bodyStyle}}"
     >
       <block wx:if="{{loading}}">
-        <view class="v2-skel-card">
-          <view class="v2-skel-bar v2-skel-bar-lg" />
-          <view class="v2-skel-bar v2-skel-bar-md" />
-          <view class="v2-skel-bar v2-skel-bar-sm" />
+        <view class="v2-skeleton-card">
+          <view class="v2-skeleton-bar v2-skeleton-bar-lg" />
+          <view class="v2-skeleton-bar v2-skeleton-bar-md" />
+          <view class="v2-skeleton-bar v2-skeleton-bar-sm" />
         </view>
-        <view class="v2-skel-card v2-group-gap">
-          <view class="v2-skel-bar v2-skel-bar-lg" />
-          <view class="v2-skel-bar v2-skel-bar-md" />
+        <view class="v2-skeleton-card v2-group-gap">
+          <view class="v2-skeleton-bar v2-skeleton-bar-lg" />
+          <view class="v2-skeleton-bar v2-skeleton-bar-md" />
         </view>
       </block>
 
       <v2-empty
-        wx:elif="{{err}}"
+        wx:elif="{{loadError}}"
         spacing="page"
         icon="alert"
         title="暂时无法加载排单数据"
-        description="{{err}}"
+        description="{{loadError}}"
         action-label="重新加载"
         bind:action="onRetry"
       />
 
       <block wx:else>
-        <view class="v2-sec-hd v2-sec-first">
-          <text class="v2-sec-t">客户与宠物</text>
+        <view class="v2-section-header v2-section-first">
+          <text class="v2-section-title">客户与宠物</text>
           <view
-            wx:if="{{rc.length > 0 || sq}}"
-            class="v2-sec-a"
-            hover-class="v2-tap-hv"
+            wx:if="{{recentClients.length > 0 || searchQuery}}"
+            class="v2-section-action"
+            hover-class="v2-tap-hover"
             hover-start-time="{{20}}"
             hover-stay-time="{{70}}"
-            data-a="qa"
-            bindtap="onAct"
+            bindtap="onQuickAddClient"
             aria-role="button"
           >
             <text>+ 新建客户</text>
           </view>
         </view>
 
-        <view wx:if="{{rc.length === 0 && !sq}}" class="v2-group">
+        <view wx:if="{{recentClients.length === 0 && !searchQuery}}" class="v2-group">
           <v2-empty
             spacing="inline"
             icon="paw"
             title="暂无客户"
             action-label="新建客户"
             secondary-label="转发给客户填"
-            bind:action="onEmptyQa"
-            bind:secondary="onEmptyShare"
+            bind:action="onEmptyQuickAdd"
+            bind:secondary="onEmptyShareIntake"
           />
         </view>
 
         <view wx:else class="v2-group">
-          <view wx:if="{{rc.length > 0}}" class="bk-rscr-wrap">
+          <view wx:if="{{recentClients.length > 0}}" class="booking-recent-wrap">
             <scroll-view
-              class="bk-rscr"
+              class="booking-recent-scroll"
               type="list"
               scroll-x
               enable-flex
               enhanced
               show-scrollbar="{{false}}"
             >
-              <view class="bk-rscr-in">
+              <view class="booking-recent-list">
                 <view
-                  wx:for="{{rc}}"
+                  wx:for="{{recentClients}}"
                   wx:key="id"
-                  class="bk-cp {{item.s ? 'bk-cp-on' : ''}}"
-                  hover-class="v2-btn-hv"
+                  class="booking-client-pill {{item.selected ? 'booking-client-pill-active' : ''}}"
+                  hover-class="v2-btn-hover"
                   hover-start-time="{{20}}"
                   hover-stay-time="{{70}}"
-                  data-a="c:{{item.id}}"
-                  bindtap="onAct"
+                  data-id="{{item.id}}"
+                  bindtap="onSelectClient"
                   aria-role="button"
                 >
                   <v2-avatar
-                    photo-url="{{item.pu}}"
-                    species="{{item.sp}}"
+                    photo-url="{{item.photoUrl}}"
+                    species="{{item.species}}"
                     size="sm"
                   />
-                  <view class="bk-cp-tx">
-                    <text class="bk-cp-o" overflow="ellipsis" max-lines="{{1}}"
-                      >{{item.o}}</text
+                  <view class="booking-client-pill-text">
+                    <text class="booking-client-pill-owner" overflow="ellipsis" max-lines="{{1}}"
+                      >{{item.owner}}</text
                     >
-                    <text class="bk-cp-p" overflow="ellipsis" max-lines="{{1}}"
-                      >{{item.p}}</text
+                    <text class="booking-client-pill-pet" overflow="ellipsis" max-lines="{{1}}"
+                      >{{item.petsLabel}}</text
                     >
                   </view>
                 </view>
@@ -111,46 +110,44 @@
             </scroll-view>
           </view>
 
-          <view wx:if="{{rc.length > 0 || sq}}" class="bk-swrap">
-            <view class="v2-search bk-search">
+          <view wx:if="{{recentClients.length > 0 || searchQuery}}" class="booking-search-wrap">
+            <view class="v2-search booking-search-bar">
               <image
-                class="v2-ic-16 v2-il"
+                class="v2-icon-16 v2-icon-light"
                 src="/assets/icons/v2-search-muted.svg"
                 mode="aspectFit"
               />
               <image
-                class="v2-ic-16 v2-id"
+                class="v2-icon-16 v2-icon-dark"
                 src="/assets/icons/v2-search-muted-dark.svg"
                 mode="aspectFit"
               />
               <input
-                class="v2-sinp"
+                class="v2-search-input"
                 confirm-type="search"
-                value="{{sq}}"
+                value="{{searchQuery}}"
                 placeholder="搜索家长、宠物或小区"
-                placeholder-style="{{ph}}"
-                data-f="q"
-                bindinput="onInp"
+                placeholder-style="{{skyline.placeholderStyle}}"
+                bindinput="onSearchInput"
               />
               <view
-                wx:if="{{sq}}"
-                class="v2-sclr-hit"
-                hover-class="v2-tap-hv"
+                wx:if="{{searchQuery}}"
+                class="v2-search-clear-hit"
+                hover-class="v2-tap-hover"
                 hover-start-time="{{20}}"
                 hover-stay-time="{{70}}"
-                data-a="clrq"
-                bindtap="onAct"
+                bindtap="onClearSearch"
                 aria-role="button"
                 aria-label="清空搜索"
               >
-                <view class="v2-sclr bk-sclr">
+                <view class="v2-search-clear booking-search-clear">
                   <image
-                    class="v2-sclr-ic v2-il"
+                    class="v2-search-clear-icon v2-icon-light"
                     src="/assets/icons/v2-close.svg"
                     mode="aspectFit"
                   />
                   <image
-                    class="v2-sclr-ic v2-id"
+                    class="v2-search-clear-icon v2-icon-dark"
                     src="/assets/icons/v2-close-dark.svg"
                     mode="aspectFit"
                   />
@@ -159,208 +156,206 @@
             </view>
           </view>
 
-          <block wx:if="{{sq}}">
-            <block wx:for="{{dd}}" wx:key="id">
-              <view class="v2-sep" />
+          <block wx:if="{{searchQuery}}">
+            <block wx:for="{{searchMatches}}" wx:key="id">
+              <view class="v2-separator" />
               <view
                 class="v2-row"
-                hover-class="v2-row-hv"
+                hover-class="v2-row-hover"
                 hover-start-time="{{20}}"
                 hover-stay-time="{{70}}"
-                data-a="c:{{item.id}}"
-                bindtap="onAct"
+                data-id="{{item.id}}"
+                bindtap="onSelectClient"
                 aria-role="button"
               >
                 <text
-                  class="bk-dd-t v2-grow"
+                  class="booking-dropdown-title v2-grow"
                   overflow="ellipsis"
                   max-lines="{{1}}"
-                  >{{item.o}} · {{item.p}}</text
+                  >{{item.owner}} · {{item.petsLabel}}</text
                 >
                 <text
-                  class="bk-dd-c v2-shrink-0"
+                  class="booking-dropdown-compound v2-shrink-0"
                   overflow="ellipsis"
                   max-lines="{{1}}"
-                  >{{item.c}}</text
+                  >{{item.compound}}</text
                 >
               </view>
             </block>
-            <view class="v2-sep" />
+            <view class="v2-separator" />
             <view
               class="v2-row"
-              hover-class="v2-row-hv"
+              hover-class="v2-row-hover"
               hover-start-time="{{20}}"
               hover-stay-time="{{70}}"
-              data-a="qaf"
-              bindtap="onAct"
+              bindtap="onQuickAddFromSearch"
               aria-role="button"
             >
-              <text class="bk-dd-add" overflow="ellipsis" max-lines="{{1}}"
-                >+ 新建客户「{{sq}}」</text
+              <text class="booking-dropdown-add" overflow="ellipsis" max-lines="{{1}}"
+                >+ 新建客户「{{searchQuery}}」</text
               >
             </view>
           </block>
 
-          <block wx:if="{{hc}}">
-            <view class="v2-sep" />
-            <view class="bk-pets">
-              <view class="v2-flex-wrap v2-g-2">
+          <block wx:if="{{hasSelectedClient}}">
+            <view class="v2-separator" />
+            <view class="booking-pets">
+              <view class="v2-flex-wrap v2-gap-sm">
                 <view
-                  wx:for="{{pc}}"
+                  wx:for="{{petOptions}}"
                   wx:key="id"
-                  class="bk-pch {{item.c ? 'bk-pch-on' : ''}}"
-                  hover-class="v2-btn-hv"
+                  class="booking-pet-chip {{item.checked ? 'booking-pet-chip-active' : ''}}"
+                  hover-class="v2-btn-hover"
                   hover-start-time="{{20}}"
                   hover-stay-time="{{70}}"
-                  data-a="pet:{{item.id}}"
-                  bindtap="onAct"
+                  data-id="{{item.id}}"
+                  bindtap="onTogglePet"
                   aria-role="button"
                 >
-                  <view class="bk-pb {{item.c ? 'bk-pb-on' : ''}}">
+                  <view class="booking-pet-checkbox {{item.checked ? 'booking-pet-checkbox-checked' : ''}}">
                     <image
-                      wx:if="{{item.c}}"
-                      class="bk-chk v2-il"
+                      wx:if="{{item.checked}}"
+                      class="booking-check-icon v2-icon-light"
                       src="/assets/icons/v2-check-white.svg"
                       mode="aspectFit"
                     />
                     <image
-                      wx:if="{{item.c}}"
-                      class="bk-chk v2-id"
+                      wx:if="{{item.checked}}"
+                      class="booking-check-icon v2-icon-dark"
                       src="/assets/icons/v2-check-dark.svg"
                       mode="aspectFit"
                     />
                   </view>
-                  <text class="bk-pch-n">{{item.n}}</text>
-                  <text class="bk-pch-sp">{{item.sp}}</text>
+                  <text class="booking-pet-name">{{item.name}}</text>
+                  <text class="booking-pet-species">{{item.speciesLabel}}</text>
                 </view>
               </view>
-              <view class="v2-flex-row v2-g-2">
+              <view class="v2-flex-row v2-gap-sm">
                 <image
-                  class="v2-ic-14 v2-il v2-shrink-0"
+                  class="v2-icon-14 v2-icon-light v2-shrink-0"
                   src="/assets/icons/v2-check-sage.svg"
                   mode="aspectFit"
                 />
                 <image
-                  class="v2-ic-14 v2-id v2-shrink-0"
+                  class="v2-icon-14 v2-icon-dark v2-shrink-0"
                   src="/assets/icons/v2-check-sage-dark.svg"
                   mode="aspectFit"
                 />
-                <text class="bk-hs v2-grow">已自动填充：{{hs}}</text>
+                <text class="booking-autofill-hint v2-grow">已自动填充：{{autofillSummary}}</text>
               </view>
             </view>
           </block>
         </view>
 
-        <view class="v2-sec-hd">
-          <text class="v2-sec-t">服务项目</text>
-          <text class="v2-sec-meta">{{sh}}</text>
+        <view class="v2-section-header">
+          <text class="v2-section-title">服务项目</text>
+          <text class="v2-section-meta">{{serviceHint}}</text>
         </view>
         <view class="v2-group v2-group-pad">
-          <view class="v2-flex-wrap v2-g-2">
+          <view class="v2-flex-wrap v2-gap-sm">
             <view
-              wx:for="{{sc}}"
-              wx:key="n"
-              class="bk-sch {{item.s ? 'bk-sch-on' : ''}}"
-              hover-class="v2-btn-hv"
+              wx:for="{{serviceChips}}"
+              wx:key="name"
+              class="booking-service-chip {{item.selected ? 'booking-service-chip-active' : ''}}"
+              hover-class="v2-btn-hover"
               hover-start-time="{{20}}"
               hover-stay-time="{{70}}"
-              data-a="svc"
-              data-v="{{item.n}}"
-              bindtap="onAct"
+              data-name="{{item.name}}"
+              bindtap="onSelectService"
               aria-role="button"
             >
-              <text class="bk-sch-n">{{item.s ? '✓ ' : ''}}{{item.n}}</text>
-              <text class="bk-sch-r v2-tabular">{{item.r}}</text>
+              <text class="booking-service-name">{{item.selected ? '✓ ' : ''}}{{item.name}}</text>
+              <text class="booking-service-rate v2-tabular">{{item.rateLabel}}</text>
             </view>
           </view>
         </view>
 
-        <view class="v2-sec-hd">
-          <text class="v2-sec-t">日期与频次</text>
-          <text class="bk-cnt v2-tabular">{{cnt}}</text>
+        <view class="v2-section-header">
+          <text class="v2-section-title">日期与频次</text>
+          <text class="booking-date-summary v2-tabular">{{dateCountSummary}}</text>
         </view>
         <view class="v2-group v2-group-pad">
-          <view class="v2-seg">
+          <view class="v2-segmented">
             <view
-              class="v2-seg-b {{fr === 'once' ? 'v2-seg-on' : ''}}"
-              hover-class="{{fr === 'once' ? 'none' : 'v2-tap-hv'}}"
+              class="v2-segmented-item {{frequency === 'once' ? 'v2-segmented-active' : ''}}"
+              hover-class="{{frequency === 'once' ? 'none' : 'v2-tap-hover'}}"
               hover-start-time="{{20}}"
               hover-stay-time="{{70}}"
-              data-a="fr:once"
-              bindtap="onAct"
+              data-frequency="once"
+              bindtap="onSelectFrequency"
               aria-role="button"
             >
               <text>单次</text>
             </view>
             <view
-              class="v2-seg-b {{fr === 'multi' ? 'v2-seg-on' : ''}}"
-              hover-class="{{fr === 'multi' ? 'none' : 'v2-tap-hv'}}"
+              class="v2-segmented-item {{frequency === 'multi' ? 'v2-segmented-active' : ''}}"
+              hover-class="{{frequency === 'multi' ? 'none' : 'v2-tap-hover'}}"
               hover-start-time="{{20}}"
               hover-stay-time="{{70}}"
-              data-a="fr:multi"
-              bindtap="onAct"
+              data-frequency="multi"
+              bindtap="onSelectFrequency"
               aria-role="button"
             >
               <text>多日行程</text>
             </view>
             <view
-              class="v2-seg-b {{fr === 'recurring' ? 'v2-seg-on' : ''}}"
-              hover-class="{{fr === 'recurring' ? 'none' : 'v2-tap-hv'}}"
+              class="v2-segmented-item {{frequency === 'recurring' ? 'v2-segmented-active' : ''}}"
+              hover-class="{{frequency === 'recurring' ? 'none' : 'v2-tap-hover'}}"
               hover-start-time="{{20}}"
               hover-stay-time="{{70}}"
-              data-a="fr:recurring"
-              bindtap="onAct"
+              data-frequency="recurring"
+              bindtap="onSelectFrequency"
               aria-role="button"
             >
               <text>周期重复</text>
             </view>
           </view>
 
-          <view wx:if="{{fr !== 'recurring'}}" class="v2-flex-col v2-g-2">
-            <view class="v2-flex-between v2-g-2">
-              <text class="bk-cr v2-tabular">{{cr}}</text>
-              <view class="v2-flex-row v2-g-1">
+          <view wx:if="{{frequency !== 'recurring'}}" class="v2-flex-col v2-gap-sm">
+            <view class="v2-flex-between v2-gap-sm">
+              <text class="booking-calendar-range v2-tabular">{{calendarRangeLabel}}</text>
+              <view class="v2-flex-row v2-gap-xs">
                 <view
-                  class="bk-cnav-hit"
-                  hover-class="v2-circ-hv"
+                  class="booking-cal-nav-hit"
+                  hover-class="v2-circle-hover"
                   hover-start-time="{{20}}"
                   hover-stay-time="{{70}}"
-                  data-a="sh:-14"
-                  bindtap="onAct"
+                  data-days="-14"
+                  bindtap="onShiftCalendar"
                   aria-role="button"
                   aria-label="前两周"
                 >
-                  <view class="bk-cnav">
+                  <view class="booking-cal-nav">
                     <image
-                      class="v2-ic-14 v2-il"
+                      class="v2-icon-14 v2-icon-light"
                       src="/assets/icons/v2-chevron-left.svg"
                       mode="aspectFit"
                     />
                     <image
-                      class="v2-ic-14 v2-id"
+                      class="v2-icon-14 v2-icon-dark"
                       src="/assets/icons/v2-chevron-left-dark.svg"
                       mode="aspectFit"
                     />
                   </view>
                 </view>
                 <view
-                  class="bk-cnav-hit"
-                  hover-class="v2-circ-hv"
+                  class="booking-cal-nav-hit"
+                  hover-class="v2-circle-hover"
                   hover-start-time="{{20}}"
                   hover-stay-time="{{70}}"
-                  data-a="sh:14"
-                  bindtap="onAct"
+                  data-days="14"
+                  bindtap="onShiftCalendar"
                   aria-role="button"
                   aria-label="后两周"
                 >
-                  <view class="bk-cnav">
+                  <view class="booking-cal-nav">
                     <image
-                      class="v2-ic-14 v2-il"
+                      class="v2-icon-14 v2-icon-light"
                       src="/assets/icons/v2-chevron-right.svg"
                       mode="aspectFit"
                     />
                     <image
-                      class="v2-ic-14 v2-id"
+                      class="v2-icon-14 v2-icon-dark"
                       src="/assets/icons/v2-chevron-right-dark.svg"
                       mode="aspectFit"
                     />
@@ -369,69 +364,71 @@
               </view>
             </view>
 
-            <view class="bk-cg">
-              <view wx:for="{{dh}}" wx:key="*this" class="bk-cc">
-                <text class="bk-dw">{{item}}</text>
+            <view class="booking-cal-grid">
+              <view wx:for="{{weekdayHeaders}}" wx:key="*this" class="booking-cal-cell">
+                <text class="booking-cal-weekday">{{item}}</text>
               </view>
-              <view wx:for="{{cc}}" wx:key="date" class="bk-cc">
+              <view wx:for="{{calendarCells}}" wx:key="date" class="booking-cal-cell">
                 <view
-                  class="bk-cd-hit"
-                  hover-class="v2-circ-hv"
+                  class="booking-cal-day-hit"
+                  hover-class="v2-circle-hover"
                   hover-start-time="{{20}}"
                   hover-stay-time="{{70}}"
-                  data-a="day:{{item.date}}"
-                  bindtap="onAct"
+                  data-date="{{item.date}}"
+                  bindtap="onSelectDate"
                   aria-role="button"
                 >
                   <view
-                    class="bk-cd {{item.isToday ? 'bk-cd-today' : ''}} {{item.isSelected ? 'bk-cd-on' : ''}}"
+                    class="booking-cal-day {{item.isToday ? 'booking-cal-day-today' : ''}} {{item.isSelected ? 'booking-cal-day-selected' : ''}}"
                   >
-                    <text class="bk-cn v2-tabular">{{item.dayNumber}}</text>
+                    <text class="booking-cal-num v2-tabular">{{item.dayNumber}}</text>
                   </view>
                 </view>
               </view>
             </view>
           </view>
 
-          <view wx:else class="v2-flex-col v2-g-3">
-            <view class="bk-cg">
-              <view wx:for="{{rdv}}" wx:key="d" class="bk-cc">
+          <view wx:else class="v2-flex-col v2-gap-md">
+            <view class="booking-cal-grid">
+              <view wx:for="{{recurringWeekdayOptions}}" wx:key="dow" class="booking-cal-cell">
                 <view
-                  class="bk-cd-hit"
-                  hover-class="v2-circ-hv"
+                  class="booking-cal-day-hit"
+                  hover-class="v2-circle-hover"
                   hover-start-time="{{20}}"
                   hover-stay-time="{{70}}"
-                  data-a="dow:{{item.d}}"
-                  bindtap="onAct"
+                  data-dow="{{item.dow}}"
+                  bindtap="onToggleWeekday"
                   aria-role="button"
                 >
-                  <view class="bk-cd bk-cd-well {{item.s ? 'bk-cd-on' : ''}}">
-                    <text class="bk-cdw">{{item.l}}</text>
+                  <view
+                    class="booking-cal-day booking-cal-day-well {{item.selected ? 'booking-cal-day-selected' : ''}}"
+                  >
+                    <text class="booking-cal-dow">{{item.label}}</text>
                   </view>
                 </view>
               </view>
             </view>
-            <view class="v2-flex-between v2-g-2">
-              <text class="v2-klb">持续周期</text>
-              <view class="v2-seg bk-seg-sm">
+            <view class="v2-flex-between v2-gap-sm">
+              <text class="v2-kv-label">持续周期</text>
+              <view class="v2-segmented v2-segmented-compact">
                 <view
-                  class="v2-seg-b {{rw === 2 ? 'v2-seg-on' : ''}}"
-                  hover-class="{{rw === 2 ? 'none' : 'v2-tap-hv'}}"
+                  class="v2-segmented-item {{recurringWeeks === 2 ? 'v2-segmented-active' : ''}}"
+                  hover-class="{{recurringWeeks === 2 ? 'none' : 'v2-tap-hover'}}"
                   hover-start-time="{{20}}"
                   hover-stay-time="{{70}}"
-                  data-a="wks:2"
-                  bindtap="onAct"
+                  data-weeks="2"
+                  bindtap="onSelectRecurringWeeks"
                   aria-role="button"
                 >
                   <text>2周</text>
                 </view>
                 <view
-                  class="v2-seg-b {{rw === 4 ? 'v2-seg-on' : ''}}"
-                  hover-class="{{rw === 4 ? 'none' : 'v2-tap-hv'}}"
+                  class="v2-segmented-item {{recurringWeeks === 4 ? 'v2-segmented-active' : ''}}"
+                  hover-class="{{recurringWeeks === 4 ? 'none' : 'v2-tap-hover'}}"
                   hover-start-time="{{20}}"
                   hover-stay-time="{{70}}"
-                  data-a="wks:4"
-                  bindtap="onAct"
+                  data-weeks="4"
+                  bindtap="onSelectRecurringWeeks"
                   aria-role="button"
                 >
                   <text>4周</text>
@@ -441,53 +438,52 @@
           </view>
         </view>
 
-        <view class="v2-sec-hd">
-          <text class="v2-sec-t">上门时段</text>
+        <view class="v2-section-header">
+          <text class="v2-section-title">上门时段</text>
           <picker
             mode="time"
-            value="{{et || '09:00'}}"
-            data-f="e"
-            bindchange="onInp"
+            value="{{exactTime || '09:00'}}"
+            bindchange="onExactTimeChange"
           >
-            <view class="v2-pick-hit bk-hd-pick">
+            <view class="v2-picker-hit booking-header-picker">
               <view
-                class="v2-pick-pill bk-time-pill"
-                hover-class="v2-tap-hv"
+                class="v2-picker-pill booking-time-pill"
+                hover-class="v2-tap-hover"
                 hover-start-time="{{20}}"
                 hover-stay-time="{{70}}"
               >
-                <text>{{et ? '具体时间 ' + et : '指定具体时间'}}</text>
+                <text>{{exactTime ? '具体时间 ' + exactTime : '指定具体时间'}}</text>
               </view>
             </view>
           </picker>
         </view>
         <view class="v2-group v2-group-pad">
-          <view class="v2-flex-wrap v2-g-2">
+          <view class="v2-flex-wrap v2-gap-sm">
             <view
-              wx:for="{{wc}}"
+              wx:for="{{windowChips}}"
               wx:key="id"
-              class="bk-win {{item.s ? 'bk-win-on' : ''}}"
-              hover-class="v2-btn-hv"
+              class="booking-window-card {{item.selected ? 'booking-window-card-active' : ''}}"
+              hover-class="v2-btn-hover"
               hover-start-time="{{20}}"
               hover-stay-time="{{70}}"
-              data-a="win:{{item.id}}"
-              bindtap="onAct"
+              data-id="{{item.id}}"
+              bindtap="onToggleWindow"
               aria-role="button"
             >
               <view class="v2-flex-col">
-                <text class="bk-win-l">{{item.l}}</text>
-                <text class="bk-win-h v2-tabular">{{item.h}}</text>
+                <text class="booking-window-label">{{item.label}}</text>
+                <text class="booking-window-hours v2-tabular">{{item.hoursLabel}}</text>
               </view>
-              <view class="bk-wm {{item.s ? 'bk-wm-on' : ''}}">
+              <view class="booking-window-check {{item.selected ? 'booking-window-check-active' : ''}}">
                 <image
-                  wx:if="{{item.s}}"
-                  class="bk-chk v2-il"
+                  wx:if="{{item.selected}}"
+                  class="booking-check-icon v2-icon-light"
                   src="/assets/icons/v2-check-white.svg"
                   mode="aspectFit"
                 />
                 <image
-                  wx:if="{{item.s}}"
-                  class="bk-chk v2-id"
+                  wx:if="{{item.selected}}"
+                  class="booking-check-icon v2-icon-dark"
                   src="/assets/icons/v2-check-dark.svg"
                   mode="aspectFit"
                 />
@@ -495,91 +491,89 @@
             </view>
           </view>
 
-          <view wx:if="{{cfl}}" class="bk-cfl">
+          <view wx:if="{{conflictWarning}}" class="booking-conflict">
             <image
-              class="v2-ic-16 v2-il v2-shrink-0 bk-cfl-ic"
+              class="v2-icon-16 v2-icon-light v2-shrink-0 booking-conflict-icon"
               src="/assets/icons/v2-alert.svg"
               mode="aspectFit"
             />
             <image
-              class="v2-ic-16 v2-id v2-shrink-0 bk-cfl-ic"
+              class="v2-icon-16 v2-icon-dark v2-shrink-0 booking-conflict-icon"
               src="/assets/icons/v2-alert-dark.svg"
               mode="aspectFit"
             />
-            <text class="bk-cft v2-grow">{{cfl}}</text>
+            <text class="booking-conflict-text v2-grow">{{conflictWarning}}</text>
           </view>
         </view>
 
-        <view class="v2-sec-hd">
-          <text class="v2-sec-t">更多细节</text>
+        <view class="v2-section-header">
+          <text class="v2-section-title">更多细节</text>
         </view>
         <view class="v2-group">
           <view
             class="v2-row"
-            hover-class="v2-row-hv"
+            hover-class="v2-row-hover"
             hover-start-time="{{20}}"
             hover-stay-time="{{70}}"
-            data-a="mo"
-            bindtap="onAct"
+            bindtap="onToggleMoreOptions"
             aria-role="button"
           >
-            <text class="v2-rlb">价格、收款与备注</text>
-            <view class="v2-flex-row v2-g-2 v2-grow bk-more-r">
+            <text class="v2-row-label">价格、收款与备注</text>
+            <view class="v2-flex-row v2-gap-sm v2-grow booking-more-right">
               <text
-                class="bk-more-s v2-tabular"
+                class="booking-more-summary v2-tabular"
                 overflow="ellipsis"
                 max-lines="{{1}}"
-              >{{ms}}</text>
+              >{{moreOptionsSummary}}</text>
               <image
-                class="v2-chev {{mo ? 'v2-chev-open' : ''}} v2-il"
+                class="v2-chevron {{moreOptionsOpen ? 'v2-chevron-open' : ''}} v2-icon-light"
                 src="/assets/icons/v2-chevron-right.svg"
                 mode="aspectFit"
               />
               <image
-                class="v2-chev {{mo ? 'v2-chev-open' : ''}} v2-id"
+                class="v2-chevron {{moreOptionsOpen ? 'v2-chevron-open' : ''}} v2-icon-dark"
                 src="/assets/icons/v2-chevron-right-dark.svg"
                 mode="aspectFit"
               />
             </view>
           </view>
 
-          <block wx:if="{{mo}}">
-            <view class="v2-sep" />
+          <block wx:if="{{moreOptionsOpen}}">
+            <view class="v2-separator" />
             <view class="v2-row">
-              <text class="v2-rlb">单次价格</text>
-              <view class="v2-flex-row v2-g-2 v2-shrink-0">
-                <view class="v2-flex-row bk-price">
+              <text class="v2-row-label">单次价格</text>
+              <view class="v2-flex-row v2-gap-sm v2-shrink-0">
+                <view class="v2-flex-row v2-price-wrap">
                   <text class="v2-yen">¥</text>
                   <input
-                    class="v2-step-inp"
+                    class="v2-stepper-input"
                     type="digit"
-                    value="{{ry}}"
-                    placeholder-style="{{ph}}"
-                    data-f="r"
-                    bindinput="onInp"
+                    value="{{rateYuanText}}"
+                    placeholder-style="{{skyline.placeholderStyle}}"
+                    bindinput="onRateInput"
                   />
                 </view>
                 <view class="v2-stepper">
                   <view
-                    class="v2-st-btn"
-                    hover-class="v2-tap-hv"
+                    class="v2-stepper-btn"
+                    hover-class="v2-tap-hover"
                     hover-start-time="{{20}}"
                     hover-stay-time="{{70}}"
-                    data-a="st:-10"
-                    bindtap="onAct"
+                    data-delta="-10"
+                    bindtap="onStepRate"
                     aria-role="button"
                     aria-label="减少10元"
                   >
                     <text>−</text>
                   </view>
-                  <view class="v2-st-div" />
+                  <view class="v2-stepper-divider" />
                   <view
-                    class="v2-st-btn"
-                    hover-class="v2-tap-hv"
+                    class="v2-stepper-btn"
+                    hover-class="v2-tap-hover"
                     hover-start-time="{{20}}"
                     hover-stay-time="{{70}}"
-                    data-a="st:10"
-                    bindtap="onAct"
+                    data-delta="10"
+                    bindtap="onStepRate"
                     aria-role="button"
                     aria-label="增加10元"
                   >
@@ -588,58 +582,56 @@
                 </view>
               </view>
             </view>
-            <view class="bk-rate-pills">
+            <view class="booking-rate-pills">
               <view
-                class="bk-adj-hit"
-                hover-class="v2-tap-hv"
+                class="booking-rate-pill-hit"
+                hover-class="v2-tap-hover"
                 hover-start-time="{{20}}"
                 hover-stay-time="{{70}}"
-                data-a="hol"
-                bindtap="onAct"
+                bindtap="onApplyHolidayRate"
                 aria-role="button"
               >
-                <view class="bk-ap bk-ap-acc">
+                <view class="booking-rate-pill booking-rate-pill-accent">
                   <text>+20% 节假日</text>
                 </view>
               </view>
               <view
-                wx:if="{{ro}}"
-                class="bk-adj-hit"
-                hover-class="v2-tap-hv"
+                wx:if="{{isRateOverridden}}"
+                class="booking-rate-pill-hit"
+                hover-class="v2-tap-hover"
                 hover-start-time="{{20}}"
                 hover-stay-time="{{70}}"
-                data-a="rst"
-                bindtap="onAct"
+                bindtap="onResetRate"
                 aria-role="button"
               >
-                <view class="bk-ap">
+                <view class="booking-rate-pill">
                   <text>恢复默认</text>
                 </view>
               </view>
             </view>
 
-            <view class="v2-sep" />
+            <view class="v2-separator" />
             <view class="v2-row">
-              <text class="v2-rlb">收款状态</text>
-              <view class="v2-seg bk-seg-md">
+              <text class="v2-row-label">收款状态</text>
+              <view class="v2-segmented booking-seg-md">
                 <view
-                  class="v2-seg-b {{!pd ? 'v2-seg-on' : ''}}"
-                  hover-class="{{!pd ? 'none' : 'v2-tap-hv'}}"
+                  class="v2-segmented-item {{!paid ? 'v2-segmented-active' : ''}}"
+                  hover-class="{{!paid ? 'none' : 'v2-tap-hover'}}"
                   hover-start-time="{{20}}"
                   hover-stay-time="{{70}}"
-                  data-a="pd:0"
-                  bindtap="onAct"
+                  data-paid="0"
+                  bindtap="onSelectPaidStatus"
                   aria-role="button"
                 >
                   <text>待收款</text>
                 </view>
                 <view
-                  class="v2-seg-b {{pd ? 'v2-seg-on' : ''}}"
-                  hover-class="{{pd ? 'none' : 'v2-tap-hv'}}"
+                  class="v2-segmented-item {{paid ? 'v2-segmented-active' : ''}}"
+                  hover-class="{{paid ? 'none' : 'v2-tap-hover'}}"
                   hover-start-time="{{20}}"
                   hover-stay-time="{{70}}"
-                  data-a="pd:1"
-                  bindtap="onAct"
+                  data-paid="1"
+                  bindtap="onSelectPaidStatus"
                   aria-role="button"
                 >
                   <text>已收款</text>
@@ -647,53 +639,50 @@
               </view>
             </view>
 
-            <view class="v2-sep" />
+            <view class="v2-separator" />
             <view class="v2-row">
-              <text class="v2-rlb">具体时间</text>
-              <view class="v2-flex-row v2-g-2">
+              <text class="v2-row-label">具体时间</text>
+              <view class="v2-flex-row v2-gap-sm">
                 <view
-                  wx:if="{{et}}"
+                  wx:if="{{exactTime}}"
                   class="v2-link v2-link-sm"
-                  hover-class="v2-tap-hv"
+                  hover-class="v2-tap-hover"
                   hover-start-time="{{20}}"
                   hover-stay-time="{{70}}"
-                  data-a="clrx"
-                  bindtap="onAct"
+                  bindtap="onClearExactTime"
                   aria-role="button"
                 >
                   <text>改回时段</text>
                 </view>
                 <picker
                   mode="time"
-                  value="{{et || '09:00'}}"
-                  data-f="e"
-                  bindchange="onInp"
+                  value="{{exactTime || '09:00'}}"
+                  bindchange="onExactTimeChange"
                 >
-                  <view class="v2-pick-hit">
+                  <view class="v2-picker-hit">
                     <view
-                      class="v2-pick-pill"
-                      hover-class="v2-tap-hv"
+                      class="v2-picker-pill"
+                      hover-class="v2-tap-hover"
                       hover-start-time="{{20}}"
                       hover-stay-time="{{70}}"
                     >
-                      <text>{{et || '按时段'}}</text>
+                      <text>{{exactTime || '按时段'}}</text>
                     </view>
                   </view>
                 </picker>
               </view>
             </view>
 
-            <view class="v2-sep" />
+            <view class="v2-separator" />
             <view class="v2-field">
-              <text class="v2-flb">临时备注</text>
+              <text class="v2-field-label">临时备注</text>
               <textarea
-                class="v2-ta"
-                value="{{nt}}"
+                class="v2-textarea"
+                value="{{note}}"
                 placeholder="如：早饭拌半片消炎药"
-                placeholder-style="{{ph}}"
+                placeholder-style="{{skyline.placeholderStyle}}"
                 maxlength="240"
-                data-f="n"
-                bindinput="onInp"
+                bindinput="onNoteInput"
               />
             </view>
           </block>
@@ -703,24 +692,24 @@
   </scroll-view>
 
   <view
-    wx:if="{{!loading && !err}}"
-    class="v2-mp-footer"
-    style="{{ml.footerStyle}}"
+    wx:if="{{!loading && !loadError}}"
+    class="v2-modal-footer"
+    style="{{modalLayout.footerStyle}}"
   >
-    <view class="v2-mp-footer-in">
+    <view class="v2-modal-footer-inner">
       <button
-        class="v2-cta {{cd ? 'btn-disabled' : ''}}"
-        hover-class="{{cd ? 'none' : 'v2-btn-hv'}}"
-        disabled="{{cd}}"
+        class="v2-cta {{submitDisabled ? 'btn-disabled' : ''}}"
+        hover-class="{{submitDisabled ? 'none' : 'v2-btn-hover'}}"
+        disabled="{{submitDisabled}}"
         bindtap="onSubmit"
       >
-        {{cl}}
+        {{submitLabel}}
       </button>
     </view>
   </view>
 
   <v2-action-sheet
-    open="{{dis}}"
+    open="{{discardSheetOpen}}"
     message="放弃当前未保存的排单草稿？"
     confirm-text="放弃草稿"
     danger="{{true}}"
@@ -728,8 +717,8 @@
     bind:cancel="onDiscard"
   />
   <v2-toast
-    visible="{{tst.vis}}"
-    message="{{tst.msg}}"
+    visible="{{toast.visible}}"
+    message="{{toast.message}}"
     bind:dismiss="onToastDismiss"
   />
 </view>

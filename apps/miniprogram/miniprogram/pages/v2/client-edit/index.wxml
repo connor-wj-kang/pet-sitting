@@ -1,15 +1,15 @@
-<view class="skyline-page v2-mp {{skyline.viewportClass}}">
+<view class="skyline-page v2-modal-page {{skyline.viewportClass}}">
   <v2-modal-bar
-    ml="{{ml}}"
-    title="{{ie ? '编辑客户' : '新建客户'}}"
+    modal-layout="{{modalLayout}}"
+    title="{{isEditMode ? '编辑客户' : '新建客户'}}"
     title-align="left"
     left-close="{{true}}"
     left-label="取消"
     right-type="check"
     right-tone="accent"
-    right-label="{{pk ? '保存并选中客户' : '保存客户'}}"
-    right-disabled="{{!ok || up || loading || notFound}}"
-    right-loading="{{sv}}"
+    right-label="{{selectAfterCreate ? '保存并选中客户' : '保存客户'}}"
+    right-disabled="{{!canSave || uploadingPhoto || loading || notFound}}"
+    right-loading="{{saving}}"
     bind:lefttap="onClose"
     bind:righttap="onSave"
   />
@@ -21,76 +21,81 @@
     show-scrollbar="{{false}}"
     associative-container="pop-gesture"
   >
-    <view class="v2-mp-body" style="{{ml.bodyStyle}}">
+    <view class="v2-modal-body" style="{{modalLayout.bodyStyle}}">
       <block wx:if="{{loading}}">
-        <view class="v2-hero ce-hero">
-          <view class="v2-skel-circle ce-skel-av" />
-          <view class="v2-skel-bar v2-skel-bar-sm" />
+        <view class="v2-hero client-edit-hero">
+          <view class="v2-skeleton-circle v2-skeleton-circle-lg" />
+          <view class="v2-skeleton-bar v2-skeleton-bar-sm" />
         </view>
-        <view class="v2-skel-card">
-          <view class="v2-skel-bar v2-skel-bar-md" />
-          <view class="v2-skel-bar v2-skel-bar-lg" />
+        <view class="v2-skeleton-card">
+          <view class="v2-skeleton-bar v2-skeleton-bar-md" />
+          <view class="v2-skeleton-bar v2-skeleton-bar-lg" />
         </view>
-        <view class="v2-skel-card v2-group-gap">
-          <view class="v2-skel-bar v2-skel-bar-md" />
-          <view class="v2-skel-bar v2-skel-bar-sm" />
+        <view class="v2-skeleton-card v2-group-gap">
+          <view class="v2-skeleton-bar v2-skeleton-bar-md" />
+          <view class="v2-skeleton-bar v2-skeleton-bar-sm" />
         </view>
       </block>
 
       <v2-empty
-        wx:elif="{{err || notFound}}"
+        wx:elif="{{loadError || notFound}}"
         spacing="page"
-        icon="{{err ? 'alert' : 'paw'}}"
-        title="{{err ? '暂时无法加载客户资料' : '未找到该客户资料'}}"
-        description="{{err || '该客户可能已被删除，请返回查看最新客户列表。'}}"
-        action-label="{{err ? '重新加载' : '返回'}}"
-        bind:action="{{err ? 'onRetry' : 'onClose'}}"
+        icon="{{loadError ? 'alert' : 'paw'}}"
+        title="{{loadError ? '暂时无法加载客户资料' : '未找到该客户资料'}}"
+        description="{{loadError || '该客户可能已被删除，请返回查看最新客户列表。'}}"
+        action-label="{{loadError ? '重新加载' : '返回'}}"
+        bind:action="{{loadError ? 'onRetry' : 'onClose'}}"
       />
 
       <block wx:else>
-        <view class="v2-hero ce-hero">
+        <view class="v2-hero client-edit-hero">
           <view
-            class="v2-hero-up"
-            hover-class="v2-circ-hv"
+            class="v2-hero-avatar-upload"
+            hover-class="v2-circle-hover"
             hover-start-time="{{20}}"
             hover-stay-time="{{70}}"
-            data-a="ph"
-            bindtap="onAct"
+            bindtap="onUploadPhoto"
             aria-role="button"
-            aria-label="{{pu ? '更换宠物头像' : '上传宠物头像'}}"
+            aria-label="{{photoUrl ? '更换宠物头像' : '上传宠物头像'}}"
           >
             <image
-              wx:if="{{pu && !avErr}}"
-              class="ce-av-img"
-              src="{{pu}}"
+              wx:if="{{photoUrl && !avatarLoadFailed}}"
+              class="client-edit-avatar-img"
+              src="{{photoUrl}}"
               mode="aspectFill"
-              binderror="onAvErr"
+              binderror="onAvatarError"
             />
             <block wx:else>
-              <image class="ce-cam v2-il" src="/assets/icons/v2-camera-accent.svg" mode="aspectFit" />
-              <image class="ce-cam v2-id" src="/assets/icons/v2-camera-accent-dark.svg" mode="aspectFit" />
+              <image
+                class="client-edit-camera-icon v2-icon-light"
+                src="/assets/icons/v2-camera-accent.svg"
+                mode="aspectFit"
+              />
+              <image
+                class="client-edit-camera-icon v2-icon-dark"
+                src="/assets/icons/v2-camera-accent-dark.svg"
+                mode="aspectFit"
+              />
             </block>
           </view>
-          <view class="v2-flex-center v2-g-4">
+          <view class="v2-flex-center v2-gap-lg">
             <view
               class="v2-link"
-              hover-class="v2-tap-hv"
+              hover-class="v2-tap-hover"
               hover-start-time="{{20}}"
               hover-stay-time="{{70}}"
-              data-a="ph"
-              bindtap="onAct"
+              bindtap="onUploadPhoto"
               aria-role="button"
             >
-              <text>{{up ? '上传中...' : (pu ? '更换头像' : '上传宠物头像')}}</text>
+              <text>{{uploadingPhoto ? '上传中...' : (photoUrl ? '更换头像' : '上传宠物头像')}}</text>
             </view>
             <view
-              wx:if="{{pu && !up}}"
+              wx:if="{{photoUrl && !uploadingPhoto}}"
               class="v2-link v2-link-danger"
-              hover-class="v2-tap-hv"
+              hover-class="v2-tap-hover"
               hover-start-time="{{20}}"
               hover-stay-time="{{70}}"
-              data-a="rmph"
-              bindtap="onAct"
+              bindtap="onRemovePhoto"
               aria-role="button"
             >
               <text>移除</text>
@@ -98,312 +103,337 @@
           </view>
         </view>
 
-        <view wx:if="{{!ie}}" class="v2-group">
+        <view wx:if="{{!isEditMode}}" class="v2-group">
           <view
-            class="ce-intk v2-flex-row v2-g-3"
-            hover-class="v2-row-hv"
+            class="client-edit-intake v2-flex-row v2-gap-md"
+            hover-class="v2-row-hover"
             hover-start-time="{{20}}"
             hover-stay-time="{{70}}"
-            data-a="sh"
-            bindtap="onAct"
+            bindtap="onShareIntake"
             aria-role="button"
           >
-            <view class="ce-intk-ic v2-flex-center v2-shrink-0">
-              <image class="v2-ic-18 v2-il" src="/assets/icons/v2-share-accent.svg" mode="aspectFit" />
-              <image class="v2-ic-18 v2-id" src="/assets/icons/v2-share-accent-dark.svg" mode="aspectFit" />
+            <view class="client-edit-intake-icon v2-flex-center v2-shrink-0">
+              <image
+                class="v2-icon-18 v2-icon-light"
+                src="/assets/icons/v2-share-accent.svg"
+                mode="aspectFit"
+              />
+              <image
+                class="v2-icon-18 v2-icon-dark"
+                src="/assets/icons/v2-share-accent-dark.svg"
+                mode="aspectFit"
+              />
             </view>
-            <view class="v2-flex-col v2-grow ce-intk-tx">
-              <text class="ce-intk-t">转发给客户自助填表</text>
-              <text class="ce-intk-s">家长填完后自动同步到客户档案</text>
+            <view class="v2-flex-col v2-grow client-edit-intake-text">
+              <text class="client-edit-intake-title">转发给客户自助填表</text>
+              <text class="client-edit-intake-sub">家长填完后自动同步到客户档案</text>
             </view>
-            <image class="v2-chev v2-il" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" />
-            <image class="v2-chev v2-id" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" />
+            <image
+              class="v2-chevron v2-icon-light"
+              src="/assets/icons/v2-chevron-right.svg"
+              mode="aspectFit"
+            />
+            <image
+              class="v2-chevron v2-icon-dark"
+              src="/assets/icons/v2-chevron-right-dark.svg"
+              mode="aspectFit"
+            />
           </view>
         </view>
 
-        <view class="v2-sec-hd {{ie ? 'v2-sec-first' : ''}}">
-          <text class="v2-sec-t">家长与地址</text>
+        <view class="v2-section-header {{isEditMode ? 'v2-section-first' : ''}}">
+          <text class="v2-section-title">家长与地址</text>
         </view>
         <view class="v2-group">
           <view class="v2-field">
-            <view class="v2-field-hd">
-              <text class="v2-flb">家长称呼</text>
-              <text class="ce-req">必填</text>
+            <view class="v2-field-header">
+              <text class="v2-field-label">家长称呼</text>
+              <text class="client-edit-required">必填</text>
             </view>
             <input
-              class="v2-inp"
-              value="{{ow}}"
+              class="v2-input"
+              value="{{owner}}"
               placeholder="如：林薇"
-              placeholder-style="{{ph}}"
-              data-f="ow"
-              bindinput="onInp"
+              placeholder-style="{{skyline.placeholderStyle}}"
+              data-field="owner"
+              bindinput="onFieldInput"
             />
           </view>
-          <view class="v2-sep" />
+          <view class="v2-separator" />
           <view class="v2-field">
-            <text class="v2-flb">微信 / 手机</text>
+            <text class="v2-field-label">微信 / 手机</text>
             <input
-              class="v2-inp"
-              value="{{tel}}"
+              class="v2-input"
+              value="{{phone}}"
               placeholder="手机号或微信号"
-              placeholder-style="{{ph}}"
-              data-f="tel"
-              bindinput="onInp"
+              placeholder-style="{{skyline.placeholderStyle}}"
+              data-field="phone"
+              bindinput="onFieldInput"
             />
           </view>
-          <view class="v2-sep" />
+          <view class="v2-separator" />
           <view class="v2-field">
-            <view class="v2-field-hd">
-              <text class="v2-flb">小区名称</text>
+            <view class="v2-field-header">
+              <text class="v2-field-label">小区名称</text>
               <view
                 class="v2-link v2-link-sm"
-                hover-class="v2-tap-hv"
+                hover-class="v2-tap-hover"
                 hover-start-time="{{20}}"
                 hover-stay-time="{{70}}"
-                data-a="loc"
-                bindtap="onAct"
+                bindtap="onChooseLocation"
                 aria-role="button"
               >
-                <image class="ce-pin v2-il" src="/assets/icons/v2-pin.svg" mode="aspectFit" />
-                <image class="ce-pin v2-id" src="/assets/icons/v2-pin-dark.svg" mode="aspectFit" />
-                <text>{{lat !== null ? '已定位 · 重选' : '地图选小区'}}</text>
+                <image
+                  class="client-edit-pin-icon v2-icon-light"
+                  src="/assets/icons/v2-pin.svg"
+                  mode="aspectFit"
+                />
+                <image
+                  class="client-edit-pin-icon v2-icon-dark"
+                  src="/assets/icons/v2-pin-dark.svg"
+                  mode="aspectFit"
+                />
+                <text>{{hasLocation ? '已定位 · 重选' : '地图选小区'}}</text>
               </view>
             </view>
             <input
-              class="v2-inp"
-              value="{{cmp}}"
+              class="v2-input"
+              value="{{compound}}"
               placeholder="如：绿城桂花城"
-              placeholder-style="{{ph}}"
-              data-f="cmp"
-              bindinput="onInp"
+              placeholder-style="{{skyline.placeholderStyle}}"
+              data-field="compound"
+              bindinput="onFieldInput"
             />
           </view>
-          <view class="v2-sep" />
+          <view class="v2-separator" />
           <view class="v2-field">
-            <text class="v2-flb">楼栋门牌</text>
+            <text class="v2-field-label">楼栋门牌</text>
             <input
-              class="v2-inp"
-              value="{{un}}"
+              class="v2-input"
+              value="{{unit}}"
               placeholder="如：3栋502室"
-              placeholder-style="{{ph}}"
-              data-f="un"
-              bindinput="onInp"
+              placeholder-style="{{skyline.placeholderStyle}}"
+              data-field="unit"
+              bindinput="onFieldInput"
             />
           </view>
         </view>
 
-        <view class="v2-sec-hd">
-          <text class="v2-sec-t">宠物信息</text>
-          <text class="v2-sec-meta">{{pts.length}}只</text>
+        <view class="v2-section-header">
+          <text class="v2-section-title">宠物信息</text>
+          <text class="v2-section-meta">{{petDrafts.length}}只</text>
         </view>
         <view
-          wx:for="{{pts}}"
-          wx:key="k"
+          wx:for="{{petDrafts}}"
+          wx:key="key"
           class="v2-group {{index > 0 ? 'v2-group-gap' : ''}}"
         >
-          <block wx:if="{{pts.length > 1}}">
-            <view class="ce-pet-hd v2-flex-between">
-              <text class="ce-pet-idx">宠物 {{index + 1}}</text>
+          <block wx:if="{{petDrafts.length > 1}}">
+            <view class="client-edit-pet-header v2-flex-between">
+              <text class="client-edit-pet-index">宠物 {{index + 1}}</text>
               <view
-                class="v2-link v2-link-danger ce-pet-rm"
-                hover-class="v2-tap-hv"
+                class="v2-link v2-link-danger client-edit-pet-remove"
+                hover-class="v2-tap-hover"
                 hover-start-time="{{20}}"
                 hover-stay-time="{{70}}"
-                data-a="rmp"
-                data-i="{{index}}"
-                bindtap="onAct"
+                data-index="{{index}}"
+                bindtap="onRemovePet"
                 aria-role="button"
               >
                 <text>移除</text>
               </view>
             </view>
-            <view class="v2-sep" />
+            <view class="v2-separator" />
           </block>
           <view class="v2-field">
-            <view class="v2-field-hd">
-              <text class="v2-flb">宠物名字</text>
-              <text wx:if="{{index === 0}}" class="ce-req">必填</text>
+            <view class="v2-field-header">
+              <text class="v2-field-label">宠物名字</text>
+              <text wx:if="{{index === 0}}" class="client-edit-required">必填</text>
             </view>
             <input
-              class="v2-inp"
-              value="{{item.n}}"
+              class="v2-input"
+              value="{{item.name}}"
               placeholder="如：年糕"
-              placeholder-style="{{ph}}"
-              data-i="{{index}}"
-              data-f="pn"
-              bindinput="onInp"
+              placeholder-style="{{skyline.placeholderStyle}}"
+              data-index="{{index}}"
+              data-field="name"
+              bindinput="onPetFieldInput"
             />
           </view>
-          <view class="v2-sep" />
+          <view class="v2-separator" />
           <view class="v2-row">
-            <text class="v2-klb">宠物类型</text>
-            <view class="v2-seg ce-seg">
+            <text class="v2-kv-label">宠物类型</text>
+            <view class="v2-segmented v2-segmented-compact">
               <view
-                class="v2-seg-b {{item.s === 'cat' ? 'v2-seg-on' : ''}}"
-                hover-class="{{item.s === 'cat' ? 'none' : 'v2-tap-hv'}}"
+                class="v2-segmented-item {{item.species === 'cat' ? 'v2-segmented-active' : ''}}"
+                hover-class="{{item.species === 'cat' ? 'none' : 'v2-tap-hover'}}"
                 hover-start-time="{{20}}"
                 hover-stay-time="{{70}}"
-                data-a="sp:cat"
-                data-i="{{index}}"
-                bindtap="onAct"
+                data-species="cat"
+                data-index="{{index}}"
+                bindtap="onSelectSpecies"
                 aria-role="button"
               >
                 <text>猫咪</text>
               </view>
               <view
-                class="v2-seg-b {{item.s === 'dog' ? 'v2-seg-on' : ''}}"
-                hover-class="{{item.s === 'dog' ? 'none' : 'v2-tap-hv'}}"
+                class="v2-segmented-item {{item.species === 'dog' ? 'v2-segmented-active' : ''}}"
+                hover-class="{{item.species === 'dog' ? 'none' : 'v2-tap-hover'}}"
                 hover-start-time="{{20}}"
                 hover-stay-time="{{70}}"
-                data-a="sp:dog"
-                data-i="{{index}}"
-                bindtap="onAct"
+                data-species="dog"
+                data-index="{{index}}"
+                bindtap="onSelectSpecies"
                 aria-role="button"
               >
                 <text>狗狗</text>
               </view>
             </view>
           </view>
-          <view class="v2-sep" />
+          <view class="v2-separator" />
           <view class="v2-field">
-            <text class="v2-flb">品种（选填）</text>
+            <text class="v2-field-label">品种（选填）</text>
             <input
-              class="v2-inp"
-              value="{{item.b}}"
+              class="v2-input"
+              value="{{item.breed}}"
               placeholder="如：英短 / 柴犬"
-              placeholder-style="{{ph}}"
-              data-i="{{index}}"
-              data-f="pb"
-              bindinput="onInp"
+              placeholder-style="{{skyline.placeholderStyle}}"
+              data-index="{{index}}"
+              data-field="breed"
+              bindinput="onPetFieldInput"
             />
           </view>
         </view>
         <view class="v2-group v2-group-gap">
           <view
-            class="ce-add-row v2-flex-row"
-            hover-class="v2-row-hv"
+            class="client-edit-add-pet v2-flex-row"
+            hover-class="v2-row-hover"
             hover-start-time="{{20}}"
             hover-stay-time="{{70}}"
-            data-a="addp"
-            bindtap="onAct"
+            bindtap="onAddPet"
             aria-role="button"
           >
-            <text class="ce-add-t">+ 添加另一只宠物</text>
+            <text class="client-edit-add-pet-text">+ 添加另一只宠物</text>
           </view>
         </view>
 
-        <view class="v2-sec-hd">
-          <text class="v2-sec-t">门禁与护理默认</text>
+        <view class="v2-section-header">
+          <text class="v2-section-title">门禁与护理默认</text>
         </view>
         <view class="v2-group">
           <view
             class="v2-row"
-            hover-class="v2-row-hv"
+            hover-class="v2-row-hover"
             hover-start-time="{{20}}"
             hover-stay-time="{{70}}"
-            data-a="tog"
-            bindtap="onAct"
+            bindtap="onToggleAccessSection"
             aria-role="button"
           >
-            <text class="v2-rlb">门禁密码与护理默认</text>
-            <view class="v2-flex-row v2-g-2 v2-shrink-0">
-              <text class="ce-tog-s">{{ao ? '收起' : '选填'}}</text>
-              <image class="v2-chev {{ao ? 'v2-chev-open' : ''}} v2-il" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" />
-              <image class="v2-chev {{ao ? 'v2-chev-open' : ''}} v2-id" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" />
-            </view>
-          </view>
-          <block wx:if="{{ao}}">
-            <view class="v2-sep" />
-            <view class="v2-field">
-              <text class="v2-flb">入户方式</text>
-              <input
-                class="v2-inp"
-                value="{{ah}}"
-                placeholder="如：入户密码锁"
-                placeholder-style="{{ph}}"
-                data-f="ah"
-                bindinput="onInp"
+            <text class="v2-row-label">门禁密码与护理默认</text>
+            <view class="v2-flex-row v2-gap-sm v2-shrink-0">
+              <text class="client-edit-toggle-hint">{{accessSectionOpen ? '收起' : '选填'}}</text>
+              <image
+                class="v2-chevron {{accessSectionOpen ? 'v2-chevron-open' : ''}} v2-icon-light"
+                src="/assets/icons/v2-chevron-right.svg"
+                mode="aspectFit"
+              />
+              <image
+                class="v2-chevron {{accessSectionOpen ? 'v2-chevron-open' : ''}} v2-icon-dark"
+                src="/assets/icons/v2-chevron-right-dark.svg"
+                mode="aspectFit"
               />
             </view>
-            <view class="v2-sep" />
+          </view>
+          <block wx:if="{{accessSectionOpen}}">
+            <view class="v2-separator" />
             <view class="v2-field">
-              <view class="v2-field-hd">
-                <text class="v2-flb">门禁 / 密码</text>
+              <text class="v2-field-label">入户方式</text>
+              <input
+                class="v2-input"
+                value="{{accessHint}}"
+                placeholder="如：入户密码锁"
+                placeholder-style="{{skyline.placeholderStyle}}"
+                data-field="accessHint"
+                bindinput="onFieldInput"
+              />
+            </view>
+            <view class="v2-separator" />
+            <view class="v2-field">
+              <view class="v2-field-header">
+                <text class="v2-field-label">门禁 / 密码</text>
                 <view
                   class="v2-link v2-link-sm"
-                  hover-class="v2-tap-hv"
+                  hover-class="v2-tap-hover"
                   hover-start-time="{{20}}"
                   hover-stay-time="{{70}}"
-                  data-a="vis"
-                  bindtap="onAct"
+                  bindtap="onToggleAccessCodeVisible"
                   aria-role="button"
                 >
-                  <text>{{sc ? '隐藏' : '显示'}}</text>
+                  <text>{{showAccessCode ? '隐藏' : '显示'}}</text>
                 </view>
               </view>
               <input
-                class="v2-inp"
-                password="{{!sc}}"
-                value="{{ac}}"
-                placeholder="{{cph}}"
-                placeholder-style="{{ph}}"
-                data-f="ac"
-                bindinput="onInp"
+                class="v2-input"
+                password="{{!showAccessCode}}"
+                value="{{accessCode}}"
+                placeholder="{{accessCodePlaceholder}}"
+                placeholder-style="{{skyline.placeholderStyle}}"
+                data-field="accessCode"
+                bindinput="onFieldInput"
               />
             </view>
-            <view class="v2-sep" />
+            <view class="v2-separator" />
             <view class="v2-row">
-              <text class="v2-rlb">默认单价</text>
-              <view class="v2-flex-row v2-g-1 v2-grow ce-rate-wrap">
+              <text class="v2-row-label">默认单价</text>
+              <view class="v2-flex-row v2-gap-xs v2-grow v2-rate-input-wrap">
                 <text class="v2-yen">¥</text>
                 <input
-                  class="v2-inp-r ce-rate-inp"
+                  class="v2-input-right v2-rate-input"
                   type="digit"
-                  value="{{ry}}"
+                  value="{{defaultRateYuanText}}"
                   placeholder="68"
-                  placeholder-style="{{ph}}"
-                  data-f="ry"
-                  bindinput="onInp"
+                  placeholder-style="{{skyline.placeholderStyle}}"
+                  data-field="defaultRateYuanText"
+                  bindinput="onFieldInput"
                 />
               </view>
             </view>
-            <view class="v2-sep" />
+            <view class="v2-separator" />
             <view class="v2-field">
-              <text class="v2-flb">常用宠物医院</text>
+              <text class="v2-field-label">常用宠物医院</text>
               <input
-                class="v2-inp"
+                class="v2-input"
                 value="{{vet}}"
                 placeholder="如：瑞鹏宠物医院"
-                placeholder-style="{{ph}}"
-                data-f="vet"
-                bindinput="onInp"
+                placeholder-style="{{skyline.placeholderStyle}}"
+                data-field="vet"
+                bindinput="onFieldInput"
               />
             </view>
-            <view class="v2-sep" />
+            <view class="v2-separator" />
             <view class="v2-field">
-              <text class="v2-flb">默认护理清单（每行一项）</text>
+              <text class="v2-field-label">默认护理清单（每行一项）</text>
               <textarea
-                class="v2-ta"
-                value="{{cl}}"
+                class="v2-textarea"
+                value="{{checklistText}}"
                 placeholder="喂粮换水&#10;铲猫砂&#10;关门窗拍视频"
-                placeholder-style="{{ph}}"
+                placeholder-style="{{skyline.placeholderStyle}}"
                 maxlength="400"
-                data-f="cl"
-                bindinput="onInp"
+                data-field="checklistText"
+                bindinput="onFieldInput"
               />
             </view>
           </block>
         </view>
-        <text class="v2-sec-foot">门禁密码服务端加密保存；留空护理清单将按猫咪/狗狗自动生成默认项。</text>
+        <text class="v2-section-footnote">门禁密码服务端加密保存；留空护理清单将按猫咪/狗狗自动生成默认项。</text>
 
-        <view wx:if="{{ie}}" class="v2-group v2-group-sec">
+        <view wx:if="{{isEditMode}}" class="v2-group v2-group-section-gap">
           <view
             class="v2-danger-row"
-            hover-class="v2-danger-hv"
+            hover-class="v2-danger-hover"
             hover-start-time="{{20}}"
             hover-stay-time="{{70}}"
-            data-a="del"
-            bindtap="onAct"
+            bindtap="onRequestDelete"
             aria-role="button"
           >
             <text>删除此客户</text>
@@ -413,12 +443,16 @@
     </view>
   </scroll-view>
   <v2-action-sheet
-    open="{{cm !== ''}}"
-    message="{{cmsg}}"
-    confirm-text="{{ct}}"
+    open="{{confirmMode !== ''}}"
+    message="{{confirmMessage}}"
+    confirm-text="{{confirmLabel}}"
     danger="{{true}}"
-    bind:confirm="onC"
-    bind:cancel="onC"
+    bind:confirm="onConfirmAction"
+    bind:cancel="onConfirmAction"
   />
-  <v2-toast visible="{{tst.vis}}" message="{{tst.msg}}" bind:dismiss="onToastDismiss" />
+  <v2-toast
+    visible="{{toast.visible}}"
+    message="{{toast.message}}"
+    bind:dismiss="onToastDismiss"
+  />
 </view>

@@ -1,6 +1,6 @@
-<view class="skyline-page v2-mp {{skyline.viewportClass}}">
+<view class="skyline-page v2-modal-page {{skyline.viewportClass}}">
   <v2-modal-bar
-    ml="{{ml}}"
+    modal-layout="{{modalLayout}}"
     title="客户档案"
     title-align="center"
     left-close="{{true}}"
@@ -18,189 +18,266 @@
     show-scrollbar="{{false}}"
     associative-container="pop-gesture"
   >
-    <view class="v2-mp-body" style="{{ml.bodyStyle}}">
+    <view class="v2-modal-body" style="{{modalLayout.bodyStyle}}">
       <block wx:if="{{loading}}">
         <view class="v2-hero">
-          <view class="v2-skel-circle" />
-          <view class="v2-skel-bar v2-skel-bar-lg" />
-          <view class="v2-skel-bar v2-skel-bar-sm" />
+          <view class="v2-skeleton-circle" />
+          <view class="v2-skeleton-bar v2-skeleton-bar-lg" />
+          <view class="v2-skeleton-bar v2-skeleton-bar-sm" />
         </view>
-        <view class="v2-skel-card">
-          <view class="v2-skel-bar v2-skel-bar-md" />
-          <view class="v2-skel-bar v2-skel-bar-sm" />
+        <view class="v2-skeleton-card">
+          <view class="v2-skeleton-bar v2-skeleton-bar-md" />
+          <view class="v2-skeleton-bar v2-skeleton-bar-sm" />
         </view>
-        <view class="v2-skel-card v2-group-gap">
-          <view class="v2-skel-bar v2-skel-bar-lg" />
-          <view class="v2-skel-bar v2-skel-bar-md" />
+        <view class="v2-skeleton-card v2-group-gap">
+          <view class="v2-skeleton-bar v2-skeleton-bar-lg" />
+          <view class="v2-skeleton-bar v2-skeleton-bar-md" />
         </view>
       </block>
 
       <v2-empty
-        wx:elif="{{err || !client}}"
+        wx:elif="{{loadError || !client}}"
         spacing="page"
-        icon="{{err ? 'alert' : 'paw'}}"
-        title="{{err ? '暂时无法加载客户档案' : '未找到该客户档案'}}"
-        description="{{err || '该客户可能已被删除，请返回日程列表查看最新记录。'}}"
-        action-label="{{err ? '重新加载' : '返回日程'}}"
-        bind:action="{{err ? 'onRetry' : 'onClose'}}"
+        icon="{{loadError ? 'alert' : 'paw'}}"
+        title="{{loadError ? '暂时无法加载客户档案' : '未找到该客户档案'}}"
+        description="{{loadError || '该客户可能已被删除，请返回日程列表查看最新记录。'}}"
+        action-label="{{loadError ? '重新加载' : '返回日程'}}"
+        bind:action="{{loadError ? 'onRetry' : 'onClose'}}"
       />
 
       <block wx:else>
         <view class="v2-hero">
-          <v2-avatar photo-url="{{client.photoUrl}}" species="{{sp}}" size="2xl" />
-          <text class="v2-hero-title cp-hero-title" overflow="ellipsis" max-lines="{{1}}">{{client.owner}}</text>
-          <text class="v2-hero-sub cp-hero-sub" overflow="ellipsis" max-lines="{{2}}">{{ad}}</text>
+          <v2-avatar
+            photo-url="{{client.photoUrl}}"
+            species="{{primarySpecies}}"
+            size="2xl"
+          />
+          <text
+            class="v2-hero-title client-profile-hero-title"
+            overflow="ellipsis"
+            max-lines="{{1}}"
+          >{{client.owner}}</text>
+          <text
+            class="v2-hero-sub client-profile-hero-sub"
+            overflow="ellipsis"
+            max-lines="{{2}}"
+          >{{addressText}}</text>
           <view
             wx:if="{{client.phone}}"
-            class="cp-phone-hit"
-            hover-class="v2-tap-hv"
+            class="client-profile-phone-hit"
+            hover-class="v2-tap-hover"
             hover-start-time="{{20}}"
             hover-stay-time="{{70}}"
-            data-a="ph"
-            bindtap="onAct"
+            bindtap="onCopyPhone"
             aria-role="button"
             aria-label="复制联系方式"
           >
-            <view class="cp-phone-pill">
-              <text class="cp-phone-t v2-tabular">{{client.phone}}</text>
+            <view class="client-profile-phone-pill">
+              <text class="client-profile-phone-text v2-tabular">{{client.phone}}</text>
             </view>
           </view>
-          <view class="cp-hero-acts">
+          <view class="client-profile-hero-actions">
             <view
-              class="cp-pri"
-              hover-class="v2-btn-hv"
+              class="client-profile-primary-btn"
+              hover-class="v2-btn-hover"
               hover-start-time="{{20}}"
               hover-stay-time="{{70}}"
-              data-a="bk"
-              bindtap="onAct"
+              bindtap="onQuickBook"
               aria-role="button"
             >
-              <text class="cp-pri-t">一键排单</text>
+              <text class="client-profile-primary-btn-text">一键排单</text>
             </view>
             <view
               class="v2-surface-btn v2-shrink-0"
-              hover-class="v2-btn-hv"
+              hover-class="v2-btn-hover"
               hover-start-time="{{20}}"
               hover-stay-time="{{70}}"
-              data-a="nav"
-              bindtap="onAct"
+              bindtap="onNavigateLocation"
               aria-role="button"
             >
-              <image class="v2-ic-14 v2-il" src="/assets/icons/v2-pin.svg" mode="aspectFit" />
-              <image class="v2-ic-14 v2-id" src="/assets/icons/v2-pin-dark.svg" mode="aspectFit" />
+              <image
+                class="v2-icon-14 v2-icon-light"
+                src="/assets/icons/v2-pin.svg"
+                mode="aspectFit"
+              />
+              <image
+                class="v2-icon-14 v2-icon-dark"
+                src="/assets/icons/v2-pin-dark.svg"
+                mode="aspectFit"
+              />
               <text>导航</text>
             </view>
           </view>
         </view>
 
-        <view class="v2-sec-hd v2-sec-first">
-          <text class="v2-sec-t">宠物</text>
-          <text class="v2-sec-meta">{{ps.length}}只</text>
+        <view class="v2-section-header v2-section-first">
+          <text class="v2-section-title">宠物</text>
+          <text class="v2-section-meta">{{petRows.length}}只</text>
         </view>
         <view class="v2-group">
-          <block wx:if="{{ps.length > 0}}">
-            <block wx:for="{{ps}}" wx:key="id">
-              <view class="cp-pet-row v2-flex-row v2-g-3">
-                <view class="v2-icon-well {{item.sp === 'dog' ? 'v2-icon-well-sage' : 'v2-icon-well-accent'}}">
-                  <image wx:if="{{item.sp === 'dog'}}" class="v2-ic-18 v2-il" src="/assets/icons/v2-dog.svg" mode="aspectFit" />
-                  <image wx:else class="v2-ic-18 v2-il" src="/assets/icons/v2-cat.svg" mode="aspectFit" />
-                  <image wx:if="{{item.sp === 'dog'}}" class="v2-ic-18 v2-id" src="/assets/icons/v2-dog-dark.svg" mode="aspectFit" />
-                  <image wx:else class="v2-ic-18 v2-id" src="/assets/icons/v2-cat-dark.svg" mode="aspectFit" />
+          <block wx:if="{{petRows.length > 0}}">
+            <block wx:for="{{petRows}}" wx:key="id">
+              <view class="client-profile-pet-row v2-flex-row v2-gap-md">
+                <view
+                  class="v2-icon-well {{item.species === 'dog' ? 'v2-icon-well-sage' : 'v2-icon-well-accent'}}"
+                >
+                  <image
+                    wx:if="{{item.species === 'dog'}}"
+                    class="v2-icon-18 v2-icon-light"
+                    src="/assets/icons/v2-dog.svg"
+                    mode="aspectFit"
+                  />
+                  <image
+                    wx:else
+                    class="v2-icon-18 v2-icon-light"
+                    src="/assets/icons/v2-cat.svg"
+                    mode="aspectFit"
+                  />
+                  <image
+                    wx:if="{{item.species === 'dog'}}"
+                    class="v2-icon-18 v2-icon-dark"
+                    src="/assets/icons/v2-dog-dark.svg"
+                    mode="aspectFit"
+                  />
+                  <image
+                    wx:else
+                    class="v2-icon-18 v2-icon-dark"
+                    src="/assets/icons/v2-cat-dark.svg"
+                    mode="aspectFit"
+                  />
                 </view>
-                <text class="cp-pet-name v2-grow" overflow="ellipsis" max-lines="{{1}}">{{item.n}}</text>
-                <text class="cp-pet-meta v2-shrink-0">{{item.s}}</text>
+                <text
+                  class="client-profile-pet-name v2-grow"
+                  overflow="ellipsis"
+                  max-lines="{{1}}"
+                >{{item.name}}</text>
+                <text class="client-profile-pet-meta v2-shrink-0">{{item.subtitle}}</text>
               </view>
-              <view wx:if="{{index < ps.length - 1}}" class="v2-sep-pet" />
+              <view wx:if="{{index < petRows.length - 1}}" class="v2-separator-inset-pet" />
             </block>
           </block>
-          <text wx:else class="cp-empty-row">暂未添加宠物信息</text>
+          <text wx:else class="v2-empty-row">暂未添加宠物信息</text>
         </view>
 
-        <view class="v2-sec-hd">
-          <text class="v2-sec-t">门禁与入户</text>
+        <view class="v2-section-header">
+          <text class="v2-section-title">门禁与入户</text>
         </view>
         <view class="v2-group">
-          <view class="v2-row v2-row-lg v2-g-3">
+          <view class="v2-row v2-row-lg v2-gap-md">
             <view class="v2-icon-well">
-              <image class="v2-ic-16 v2-il" src="/assets/icons/v2-lock.svg" mode="aspectFit" />
-              <image class="v2-ic-16 v2-id" src="/assets/icons/v2-lock-dark.svg" mode="aspectFit" />
+              <image
+                class="v2-icon-16 v2-icon-light"
+                src="/assets/icons/v2-lock.svg"
+                mode="aspectFit"
+              />
+              <image
+                class="v2-icon-16 v2-icon-dark"
+                src="/assets/icons/v2-lock-dark.svg"
+                mode="aspectFit"
+              />
             </view>
-            <view class="v2-flex-col v2-grow v2-g-1">
-              <text class="cp-acc-hint" overflow="ellipsis" max-lines="{{1}}">{{ah}}</text>
-              <text class="v2-code">{{ar ? (ac || '未设置密码') : '•••••'}}</text>
+            <view class="v2-flex-col v2-grow v2-gap-xs">
+              <text class="v2-access-hint" overflow="ellipsis" max-lines="{{1}}">{{accessHint}}</text>
+              <text class="v2-code">{{accessRevealed ? (accessCode || '未设置密码') : '•••••'}}</text>
             </view>
             <view
               class="v2-well-btn-hit"
-              hover-class="{{al ? 'none' : 'v2-btn-hv'}}"
+              hover-class="{{accessLoading ? 'none' : 'v2-btn-hover'}}"
               hover-start-time="{{20}}"
               hover-stay-time="{{70}}"
-              data-a="acc"
-              bindtap="onAct"
+              bindtap="onToggleAccessCode"
               aria-role="button"
-              aria-label="{{ar ? '隐藏门禁密码' : '查看门禁密码'}}"
+              aria-label="{{accessRevealed ? '隐藏门禁密码' : '查看门禁密码'}}"
             >
               <view class="v2-well-btn">
-                <text>{{al ? '读取中' : (ar ? '隐藏' : '查看')}}</text>
+                <text>{{accessLoading ? '读取中' : (accessRevealed ? '隐藏' : '查看')}}</text>
               </view>
             </view>
           </view>
         </view>
-        <text class="v2-sec-foot">门禁密码加密存储，点击查看时临时解密。</text>
+        <text class="v2-section-footnote">门禁密码加密存储，点击查看时临时解密。</text>
 
-        <view class="v2-sec-hd">
-          <text class="v2-sec-t">默认护理与医院</text>
+        <view class="v2-section-header">
+          <text class="v2-section-title">默认护理与医院</text>
         </view>
         <view class="v2-group">
           <view class="v2-row">
-            <text class="v2-klb">常用服务</text>
-            <text class="v2-kval v2-tabular v2-grow" overflow="ellipsis" max-lines="{{1}}">{{client.lastService || '标准上门'}} · {{rt}}</text>
+            <text class="v2-kv-label">常用服务</text>
+            <text
+              class="v2-kv-value v2-tabular v2-grow"
+              overflow="ellipsis"
+              max-lines="{{1}}"
+            >{{client.lastService || '标准上门'}} · {{defaultRateLabel}}</text>
           </view>
-          <view class="v2-sep" />
+          <view class="v2-separator" />
           <view class="v2-row">
-            <text class="v2-klb">宠物医院</text>
-            <text class="v2-kval v2-grow {{client.vet ? '' : 'v2-kval-muted'}}" overflow="ellipsis" max-lines="{{2}}">{{client.vet || '未填写'}}</text>
+            <text class="v2-kv-label">宠物医院</text>
+            <text
+              class="v2-kv-value v2-grow {{client.vet ? '' : 'v2-kv-value-muted'}}"
+              overflow="ellipsis"
+              max-lines="{{2}}"
+            >{{client.vet || '未填写'}}</text>
           </view>
           <block wx:if="{{client.defaultChecklist.length > 0}}">
-            <view class="v2-sep" />
-            <view class="cp-cl v2-flex-col">
-              <view wx:for="{{client.defaultChecklist}}" wx:key="*this" class="cp-cl-it v2-flex-row">
-                <view class="cp-cl-dot" />
-                <text class="cp-cl-t v2-grow">{{item}}</text>
+            <view class="v2-separator" />
+            <view class="client-profile-checklist v2-flex-col">
+              <view
+                wx:for="{{client.defaultChecklist}}"
+                wx:key="*this"
+                class="client-profile-checklist-item v2-flex-row"
+              >
+                <view class="client-profile-checklist-dot" />
+                <text class="client-profile-checklist-text v2-grow">{{item}}</text>
               </view>
             </view>
           </block>
         </view>
 
-        <block wx:if="{{up.length > 0}}">
-          <view class="v2-sec-hd">
-            <text class="v2-sec-t">待上门</text>
-            <text class="v2-sec-meta">共 {{ut}} 次</text>
+        <block wx:if="{{upcomingVisits.length > 0}}">
+          <view class="v2-section-header">
+            <text class="v2-section-title">待上门</text>
+            <text class="v2-section-meta">共 {{upcomingTotalCount}} 次</text>
           </view>
           <view class="v2-group">
-            <block wx:for="{{up}}" wx:key="id">
+            <block wx:for="{{upcomingVisits}}" wx:key="id">
               <view
-                class="cp-vr v2-flex-between v2-g-3"
-                hover-class="v2-row-hv"
+                class="client-profile-visit-row v2-flex-between v2-gap-md"
+                hover-class="v2-row-hover"
                 hover-start-time="{{20}}"
                 hover-stay-time="{{70}}"
-                data-a="v"
                 data-id="{{item.id}}"
-                bindtap="onAct"
+                bindtap="onOpenVisit"
                 aria-role="button"
               >
-                <text class="cp-vr-t v2-grow" overflow="ellipsis" max-lines="{{1}}">{{item.s}} · {{item.p}}</text>
-                <view class="v2-flex-row v2-g-2 v2-shrink-0">
-                  <text class="cp-vr-d v2-tabular">{{item.d}} {{item.t}}</text>
-                  <image class="v2-chev v2-il" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" />
-                  <image class="v2-chev v2-id" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" />
+                <text
+                  class="client-profile-visit-title v2-grow"
+                  overflow="ellipsis"
+                  max-lines="{{1}}"
+                >{{item.service}} · {{item.pet}}</text>
+                <view class="v2-flex-row v2-gap-sm v2-shrink-0">
+                  <text class="client-profile-visit-date v2-tabular">{{item.dateLabel}} {{item.startTime}}</text>
+                  <image
+                    class="v2-chevron v2-icon-light"
+                    src="/assets/icons/v2-chevron-right.svg"
+                    mode="aspectFit"
+                  />
+                  <image
+                    class="v2-chevron v2-icon-dark"
+                    src="/assets/icons/v2-chevron-right-dark.svg"
+                    mode="aspectFit"
+                  />
                 </view>
               </view>
-              <view wx:if="{{index < up.length - 1}}" class="v2-sep" />
+              <view wx:if="{{index < upcomingVisits.length - 1}}" class="v2-separator" />
             </block>
           </view>
         </block>
       </block>
     </view>
   </scroll-view>
-  <v2-toast visible="{{tst.vis}}" message="{{tst.msg}}" bind:dismiss="onToastDismiss" />
+  <v2-toast
+    visible="{{toast.visible}}"
+    message="{{toast.message}}"
+    bind:dismiss="onToastDismiss"
+  />
 </view>

@@ -7,10 +7,12 @@ import {
   bindModalShell,
   consumePendingModalToast,
   createModalPageData,
+  createModalPageRuntime,
   getClientById,
   getScheduleSnapshot,
   navigateBackModal,
   navigateToModalPage,
+  openLocationOrCopyAddress,
   safeDecodeParam,
   subscribeScheduleStore,
 } from "../../../utils/v2/modal-route.js";
@@ -20,236 +22,312 @@ import {
 } from "../../../utils/v2/schedule-helpers.js";
 import { tapFeedback } from "../../../utils/wx-compat.js";
 
-type PData = ReturnType<typeof createModalPageData> & {
-  ac: string;
-  ad: string;
-  ah: string;
-  al: boolean;
-  ar: boolean;
+type ClientProfilePageData = ReturnType<typeof createModalPageData> & {
+  accessCode: string;
+  accessHint: string;
+  accessLoading: boolean;
+  accessRevealed: boolean;
+  addressText: string;
   client: null | SitterClient;
-  ps: Array<{ id: string; n: string; s: string; sp: PetSpecies }>;
-  rt: string;
-  sp: PetSpecies;
-  up: Array<{ d: string; id: string; p: string; s: string; t: string }>;
-  ut: number;
-};
-type PInst = { data: PData; setData: (p: Partial<PData>) => void };
-type Rt = {
-  cid: string;
-  req: number;
-  sh: null | ReturnType<typeof bindModalShell>;
-  unsub: (() => void) | null;
+  defaultRateLabel: string;
+  petRows: ProfilePetRow[];
+  primarySpecies: PetSpecies;
+  upcomingTotalCount: number;
+  upcomingVisits: ProfileUpcomingVisit[];
 };
 
-const RST = { ac: "", al: false, ar: false };
-const rts = new WeakMap<object, Rt>();
-const getRt = (o: object): Rt => {
-  const hit = rts.get(o);
-
-  if (hit) {
-    return hit;
-  }
-
-  const nx: Rt = { cid: "", req: 0, sh: null, unsub: null };
-  rts.set(o, nx);
-
-  return nx;
+type ClientProfilePageInstance = {
+  data: ClientProfilePageData;
+  setData: (patch: Partial<ClientProfilePageData>) => void;
 };
-const bump = (o: object) => (getRt(o).req += 1);
-const cpTxt = (p: PInst, data: string, ok: string, fail: string) => {
-  const sh = getRt(p).sh;
+
+type ClientProfileRuntime = {
+  accessRequestId: number;
+  clientId: string;
+  shell: null | ReturnType<typeof bindModalShell>;
+  unsubscribe: (() => void) | null;
+};
+
+type ProfilePetRow = {
+  id: string;
+  name: string;
+  species: PetSpecies;
+  subtitle: string;
+};
+
+type ProfileUpcomingVisit = {
+  dateLabel: string;
+  id: string;
+  pet: string;
+  service: string;
+  startTime: string;
+};
+
+const INITIAL_ACCESS_STATE = {
+  accessCode: "",
+  accessLoading: false,
+  accessRevealed: false,
+};
+
+const clientProfileRuntimes = createModalPageRuntime<ClientProfileRuntime>(
+  () => ({
+    accessRequestId: 0,
+    clientId: "",
+    shell: null,
+    unsubscribe: null,
+  }),
+);
+
+const nextAccessRequestId = (page: object): number => {
+  const runtime = clientProfileRuntimes.get(page);
+  runtime.accessRequestId += 1;
+
+  return runtime.accessRequestId;
+};
+
+const copyTextWithToast = (
+  page: ClientProfilePageInstance,
+  data: string,
+  successMessage: string,
+  failMessage: string,
+): void => {
+  const show = (message: string) => {
+    clientProfileRuntimes.peek(page)?.shell?.showToast(message);
+  };
 
   if (!data) {
-    sh?.showToast(fail);
+    show(failMessage);
     return;
   }
 
   void wx.setClipboardData({
     data,
-    fail: () => sh?.showToast(fail),
-    success: () => sh?.showToast(ok),
+    fail: () => {
+      show(failMessage);
+    },
+    success: () => {
+      show(successMessage);
+    },
   });
 };
-const syncC = (p: PInst, rst: boolean) => {
-  const c = getClientById(getRt(p).cid);
 
-  if (!c) {
-    bump(p);
-    p.setData({ ...RST, client: null, ps: [], up: [], ut: 0 });
+const syncClientProfile = (
+  page: ClientProfilePageInstance,
+  resetAccess: boolean,
+): void => {
+  const client = getClientById(clientProfileRuntimes.get(page).clientId);
+
+  if (!client) {
+    nextAccessRequestId(page);
+    page.setData({
+      ...INITIAL_ACCESS_STATE,
+      client: null,
+      petRows: [],
+      upcomingTotalCount: 0,
+      upcomingVisits: [],
+    });
     return;
   }
 
-  if (rst) {
-    bump(p);
+  if (resetAccess) {
+    nextAccessRequestId(page);
   }
 
-  const up = sortVisitsChronologically(
+  const upcoming = sortVisitsChronologically(
     getScheduleSnapshot().visits.filter(
-      (v) => v.clientId === c.id && v.status !== "done",
+      (visit) => visit.clientId === client.id && visit.status !== "done",
     ),
   );
-  p.setData({
-    ...(rst ? RST : {}),
-    ad: `${c.compound} ${c.unit}`.trim() || "未填写地址",
-    ah: c.accessHint || "入户方式待补充",
-    client: c,
-    ps: c.pets.map((pt, i) => ({
-      id: pt.id || `p_${String(i)}`,
-      n: pt.name,
-      s: pt.breed || (pt.species === "cat" ? "猫咪" : "狗狗"),
-      sp: pt.species,
+  page.setData({
+    ...(resetAccess ? INITIAL_ACCESS_STATE : {}),
+    accessHint: client.accessHint || "入户方式待补充",
+    addressText: `${client.compound} ${client.unit}`.trim() || "未填写地址",
+    client,
+    defaultRateLabel: formatYuanLabel(client.defaultRateFen),
+    petRows: client.pets.map((pet, index) => ({
+      id: pet.id || `p_${String(index)}`,
+      name: pet.name,
+      species: pet.species,
+      subtitle: pet.breed || (pet.species === "cat" ? "猫咪" : "狗狗"),
     })),
-    rt: formatYuanLabel(c.defaultRateFen),
-    sp: c.pets[0]?.species ?? "cat",
-    up: up.slice(0, 6).map((v) => ({
-      d: formatCnDate(v.date),
-      id: v.id,
-      p: v.pet,
-      s: v.service,
-      t: v.start,
+    primarySpecies: client.pets[0]?.species ?? "cat",
+    upcomingTotalCount: upcoming.length,
+    upcomingVisits: upcoming.slice(0, 6).map((visit) => ({
+      dateLabel: formatCnDate(visit.date),
+      id: visit.id,
+      pet: visit.pet,
+      service: visit.service,
+      startTime: visit.start,
     })),
-    ut: up.length,
   });
 };
-const togAcc = async (p: PInst, cid: string) => {
-  const d = p.data;
 
-  if (d.al) {
+const toggleAccessCode = async (
+  page: ClientProfilePageInstance,
+  clientId: string,
+): Promise<void> => {
+  const data = page.data;
+
+  if (data.accessLoading) {
     return;
   }
 
-  if (d.ar) {
-    bump(p);
-    p.setData({ ac: "", ar: false });
+  if (data.accessRevealed) {
+    nextAccessRequestId(page);
+    page.setData({ accessCode: "", accessRevealed: false });
     return;
   }
 
-  const req = bump(p);
-  p.setData({ al: true });
+  const requestId = nextAccessRequestId(page);
+  page.setData({ accessLoading: true });
 
   try {
-    const s = await fetchClientAccess(cid);
+    const secret = await fetchClientAccess(clientId);
+    const runtime = clientProfileRuntimes.peek(page);
 
-    if (getRt(p).req === req) {
-      p.setData({
-        ac: s.accessCode,
-        ah: s.accessHint || d.ah,
-        al: false,
-        ar: true,
+    if (runtime?.accessRequestId === requestId) {
+      page.setData({
+        accessCode: secret.accessCode,
+        accessHint: secret.accessHint || data.accessHint,
+        accessLoading: false,
+        accessRevealed: true,
       });
     }
-  } catch (e) {
-    if (getRt(p).req === req) {
-      p.setData({ al: false });
-      getRt(p).sh?.showToast(getErrorMessage(e, "读取门禁信息失败"));
+  } catch (error) {
+    const runtime = clientProfileRuntimes.peek(page);
+
+    if (runtime?.accessRequestId === requestId) {
+      page.setData({ accessLoading: false });
+      runtime.shell?.showToast(getErrorMessage(error, "读取门禁信息失败"));
     }
   }
 };
-const boot = (p: PInst) =>
-  void getRt(p).sh?.runBoot("加载客户档案失败，请重试", () => syncC(p, true));
 
-const pData: PData = {
+const boot = (page: ClientProfilePageInstance): void => {
+  void clientProfileRuntimes
+    .peek(page)
+    ?.shell?.runBoot("加载客户档案失败，请重试", () => {
+      syncClientProfile(page, true);
+    });
+};
+
+const initialClientProfileData: ClientProfilePageData = {
   ...createModalPageData(),
-  ...RST,
-  ad: "",
-  ah: "",
+  ...INITIAL_ACCESS_STATE,
+  accessHint: "",
+  addressText: "",
   client: null,
-  ps: [],
-  rt: "¥68",
-  sp: "cat",
-  up: [],
-  ut: 0,
+  defaultRateLabel: "¥68",
+  petRows: [],
+  primarySpecies: "cat",
+  upcomingTotalCount: 0,
+  upcomingVisits: [],
 };
 
 Page({
-  data: pData,
-
-  onAct(e: { currentTarget: { dataset: { a?: string; id?: string } } }) {
-    const c = this.data.client;
-
-    if (!c) {
-      return;
-    }
-
-    const { a, id } = e.currentTarget.dataset;
-    tapFeedback();
-
-    if (a === "bk") {
-      navigateToModalPage(
-        `/pages/v2/booking/index?clientId=${encodeURIComponent(c.id)}&nested=1`,
-        { nested: true },
-      );
-    } else if (a === "ph") {
-      cpTxt(this, c.phone.trim(), "已复制联系方式", "复制联系方式失败");
-    } else if (a === "nav") {
-      const ad = `${c.compound} ${c.unit}`.trim();
-      const cp = () =>
-        cpTxt(
-          this,
-          ad,
-          "已复制地址，可粘贴到地图导航",
-          "该客户暂未填写小区地址",
-        );
-
-      if (typeof c.latitude === "number" && typeof c.longitude === "number") {
-        void wx.openLocation({
-          address: ad || c.compound,
-          fail: cp,
-          latitude: c.latitude,
-          longitude: c.longitude,
-          name: c.compound || c.owner,
-        });
-      } else {
-        cp();
-      }
-    } else if (a === "acc") {
-      void togAcc(this, c.id);
-    } else if (a === "v" && id) {
-      navigateToModalPage(
-        `/pages/v2/visit-detail/index?id=${encodeURIComponent(id)}&nested=1`,
-        { nested: true },
-      );
-    }
-  },
+  data: initialClientProfileData,
 
   onClose() {
     tapFeedback();
     navigateBackModal(1);
   },
 
-  onEdit() {
-    const c = this.data.client;
+  onCopyPhone() {
+    const client = this.data.client;
 
-    if (c) {
+    if (!client) {
+      return;
+    }
+
+    tapFeedback();
+    copyTextWithToast(
+      this,
+      client.phone.trim(),
+      "已复制联系方式",
+      "复制联系方式失败",
+    );
+  },
+
+  onEdit() {
+    const client = this.data.client;
+
+    if (client) {
       tapFeedback();
       navigateToModalPage(
-        `/pages/v2/client-edit/index?id=${encodeURIComponent(c.id)}&nested=1`,
+        `/pages/v2/client-edit/index?id=${encodeURIComponent(client.id)}&nested=1`,
         { nested: true },
       );
     }
   },
 
-  onLoad(opts) {
-    const rt = getRt(this);
-    rt.cid = safeDecodeParam(opts.id);
-    rt.sh?.unbind();
-    rt.sh = bindModalShell(this);
-    rt.unsub?.();
-    rt.unsub = subscribeScheduleStore(() => {
+  onLoad(options) {
+    const runtime = clientProfileRuntimes.get(this);
+    runtime.clientId = safeDecodeParam(options.id);
+    runtime.shell?.unbind();
+    runtime.shell = bindModalShell(this);
+    runtime.unsubscribe?.();
+    runtime.unsubscribe = subscribeScheduleStore(() => {
       if (!this.data.loading) {
-        syncC(this, false);
+        syncClientProfile(this, false);
       }
     });
 
     if (getScheduleSnapshot().loaded) {
-      syncC(this, true);
-    } else if (rt.cid) {
+      syncClientProfile(this, true);
+    } else if (runtime.clientId) {
       boot(this);
     }
   },
 
+  onNavigateLocation() {
+    const client = this.data.client;
+
+    if (!client) {
+      return;
+    }
+
+    tapFeedback();
+    openLocationOrCopyAddress({
+      address: `${client.compound} ${client.unit}`.trim(),
+      latitude: client.latitude,
+      longitude: client.longitude,
+      name: client.compound || client.owner,
+      onToast: (message) => {
+        clientProfileRuntimes.peek(this)?.shell?.showToast(message);
+      },
+    });
+  },
+
+  onOpenVisit(event: { currentTarget: { dataset: { id?: string } } }) {
+    const visitId = event.currentTarget.dataset.id ?? "";
+
+    if (!this.data.client || !visitId) {
+      return;
+    }
+
+    tapFeedback();
+    navigateToModalPage(
+      `/pages/v2/visit-detail/index?id=${encodeURIComponent(visitId)}&nested=1`,
+      { nested: true },
+    );
+  },
+
+  onQuickBook() {
+    const client = this.data.client;
+
+    if (!client) {
+      return;
+    }
+
+    tapFeedback();
+    navigateToModalPage(
+      `/pages/v2/booking/index?clientId=${encodeURIComponent(client.id)}&nested=1`,
+      { nested: true },
+    );
+  },
+
   onReady() {
-    getRt(this).sh?.sync();
+    clientProfileRuntimes.peek(this)?.shell?.sync();
   },
 
   onRetry() {
@@ -258,32 +336,43 @@ Page({
   },
 
   onShow() {
-    const rt = getRt(this);
-    rt.sh?.onShow();
+    const runtime = clientProfileRuntimes.peek(this);
+    runtime?.shell?.onShow();
 
     if (!this.data.loading && getScheduleSnapshot().loaded) {
-      syncC(this, false);
+      syncClientProfile(this, false);
     }
 
-    const m = consumePendingModalToast();
+    const message = consumePendingModalToast();
 
-    if (m) {
-      rt.sh?.showToast(m);
+    if (message) {
+      runtime?.shell?.showToast(message);
     }
   },
 
   onToastDismiss() {
-    getRt(this).sh?.dismissToast();
+    clientProfileRuntimes.peek(this)?.shell?.dismissToast();
+  },
+
+  onToggleAccessCode() {
+    const client = this.data.client;
+
+    if (!client || this.data.accessLoading) {
+      return;
+    }
+
+    tapFeedback();
+    void toggleAccessCode(this, client.id);
   },
 
   onUnload() {
-    const rt = rts.get(this);
+    const runtime = clientProfileRuntimes.peek(this);
 
-    if (rt) {
-      rt.req += 1;
-      rt.sh?.unbind();
-      rt.unsub?.();
-      rts.delete(this);
+    if (runtime) {
+      runtime.accessRequestId += 1;
+      runtime.shell?.unbind();
+      runtime.unsubscribe?.();
+      clientProfileRuntimes.delete(this);
     }
   },
 });

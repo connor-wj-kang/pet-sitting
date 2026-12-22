@@ -28,6 +28,7 @@ import {
   bindModalShell,
   consumePendingBookingClientId,
   createModalPageData,
+  createModalPageRuntime,
   getScheduleSnapshot,
   navigateBackModal,
   navigateToModalPage,
@@ -36,525 +37,590 @@ import {
 } from "../../../utils/v2/modal-route.js";
 import {
   formatYuan,
+  stepYuanText,
   validateVisitBatchInput,
   yuanToFen,
 } from "../../../utils/v2/schedule-helpers.js";
 import { tapFeedback } from "../../../utils/wx-compat.js";
 
-type BData = ReturnType<typeof createModalPageData> &
-  ReturnType<typeof mkDraft> & {
-    cc: TwoWeekGridCell[];
-    cd: boolean;
-    cfl: string;
-    cl: string;
-    cnt: string;
-    cr: string;
-    dd: Dd[];
-    dh: string[];
-    hc: boolean;
-    hs: string;
-    ms: string;
-    pc: PChk[];
-    rc: CChip[];
-    rdv: RDow[];
-    sc: SChip[];
-    sh: string;
-    wc: WChip[];
-  };
-type BInst = { data: BData; setData: (p: Partial<BData>) => void };
-type CChip = {
-  id: string;
-  o: string;
-  p: string;
-  pu: string;
-  s: boolean;
-  sp: PetSpecies;
+type BookingDerivedData = {
+  autofillSummary: string;
+  calendarCells: TwoWeekGridCell[];
+  calendarRangeLabel: string;
+  conflictWarning: string;
+  dateCountSummary: string;
+  hasSelectedClient: boolean;
+  moreOptionsSummary: string;
+  petOptions: PetCheckOption[];
+  recentClients: RecentClientChip[];
+  recurringWeekdayOptions: RecurringWeekdayOption[];
+  searchMatches: ClientSearchOption[];
+  serviceChips: ServiceRateChip[];
+  serviceHint: string;
+  submitDisabled: boolean;
+  submitLabel: string;
+  windowChips: VisitWindowChip[];
 };
-type Dd = { c: string; id: string; o: string; p: string };
-type Ds = { a?: string; f?: string; v?: number | string };
-type PChk = { c: boolean; id: string; n: string; sp: string };
-type RDow = { d: number; l: string; s: boolean };
-type Rt = {
+
+type BookingDraftState = {
+  calendarStartDate: string;
+  clientId: string;
+  discardSheetOpen: boolean;
+  exactTime: string;
+  frequency: BookingFrequency;
+  isDirty: boolean;
+  isRateOverridden: boolean;
+  moreOptionsOpen: boolean;
+  note: string;
+  paid: boolean;
+  rateYuanText: string;
+  recurringDays: number[];
+  recurringWeeks: number;
+  searchQuery: string;
+  selectedDates: string[];
+  selectedPetIds: string[];
+  selectedWindows: VisitWindowId[];
+  serviceName: string;
+  submitting: boolean;
+};
+
+type BookingPageData = BookingDerivedData &
+  BookingDraftState &
+  ReturnType<typeof createModalPageData> & {
+    weekdayHeaders: string[];
+  };
+
+type BookingPageInstance = {
+  data: BookingPageData;
+  setData: (patch: Partial<BookingPageData>) => void;
+};
+
+type BookingRuntime = {
+  baseDate: string;
+  defaultRateFen: number;
   nested: boolean;
   prefillClientId: string;
   prefillDate: string;
-  sh: null | ReturnType<typeof bindModalShell>;
-  unsub: (() => void) | null;
-};
-type SChip = { n: string; r: string; s: boolean };
-type WChip = { h: string; id: VisitWindowId; l: string; s: boolean };
-
-const EXIT_MSG = "放弃当前未保存的排单草稿？";
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const defFr = (): BookingFrequency => "once";
-const defWins = (): VisitWindowId[] => ["morning"];
-const isWin = (v: string): v is VisitWindowId =>
-  v === "morning" || v === "midday" || v === "afternoon" || v === "evening";
-const list = <T>(): T[] => [];
-const tog = <T>(a: readonly T[], v: T, min = 0): T[] =>
-  a.includes(v)
-    ? a.length > min
-      ? a.filter((x) => x !== v)
-      : [...a]
-    : [...a, v];
-
-const rts = new WeakMap<object, Rt>();
-const getRt = (o: object): Rt => {
-  const hit = rts.get(o);
-
-  if (hit) {
-    return hit;
-  }
-
-  const nx: Rt = {
-    nested: false,
-    prefillClientId: "",
-    prefillDate: "",
-    sh: null,
-    unsub: null,
-  };
-  rts.set(o, nx);
-
-  return nx;
+  shell: null | ReturnType<typeof bindModalShell>;
+  unsubscribe: (() => void) | null;
 };
 
-const mkDraft = (
-  bd = "",
-  c: null | SitterClient = null,
-  svc = "上门喂猫",
-  drf = 6800,
-) => ({
-  bd,
-  cid: c ? c.id : "",
-  cs: bd ? startOfWeek(bd) : "",
-  dir: false,
-  dis: false,
-  drf,
-  dts: bd ? [bd] : list<string>(),
-  et: "",
-  fr: defFr(),
-  mo: false,
-  nt: "",
-  pd: false,
-  pids: c ? c.pets.map((p) => p.id) : list<string>(),
-  rd: [1, 3, 5],
-  ro: false,
-  rw: 2,
-  ry: formatYuan(drf),
-  sq: "",
-  sub: false,
-  svc,
-  wins: defWins(),
+type ClientSearchOption = {
+  compound: string;
+  id: string;
+  owner: string;
+  petsLabel: string;
+};
+
+type PetCheckOption = {
+  checked: boolean;
+  id: string;
+  name: string;
+  speciesLabel: string;
+};
+
+type RecentClientChip = {
+  id: string;
+  owner: string;
+  petsLabel: string;
+  photoUrl: string;
+  selected: boolean;
+  species: PetSpecies;
+};
+
+type RecurringWeekdayOption = {
+  dow: number;
+  label: string;
+  selected: boolean;
+};
+
+type ServiceRateChip = {
+  name: string;
+  rateLabel: string;
+  selected: boolean;
+};
+
+type VisitWindowChip = {
+  hoursLabel: string;
+  id: VisitWindowId;
+  label: string;
+  selected: boolean;
+};
+
+const EXIT_ALERT_MESSAGE = "放弃当前未保存的排单草稿？";
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const DEFAULT_RATE_FEN = 6800;
+
+const isVisitWindowId = (value: string): value is VisitWindowId =>
+  value === "morning" ||
+  value === "midday" ||
+  value === "afternoon" ||
+  value === "evening";
+
+const toggleSelection = <T>(
+  items: readonly T[],
+  value: T,
+  minCount = 0,
+): T[] =>
+  items.includes(value)
+    ? items.length > minCount
+      ? items.filter((item) => item !== value)
+      : [...items]
+    : [...items, value];
+
+const bookingRuntimes = createModalPageRuntime<BookingRuntime>(() => ({
+  baseDate: "",
+  defaultRateFen: DEFAULT_RATE_FEN,
+  nested: false,
+  prefillClientId: "",
+  prefillDate: "",
+  shell: null,
+  unsubscribe: null,
+}));
+
+const createBookingDraft = (
+  baseDate = "",
+  client: null | SitterClient = null,
+  serviceName = "上门喂猫",
+  defaultRateFen = DEFAULT_RATE_FEN,
+): BookingDraftState => ({
+  calendarStartDate: baseDate ? startOfWeek(baseDate) : "",
+  clientId: client ? client.id : "",
+  discardSheetOpen: false,
+  exactTime: "",
+  frequency: "once",
+  isDirty: false,
+  isRateOverridden: false,
+  moreOptionsOpen: false,
+  note: "",
+  paid: false,
+  rateYuanText: formatYuan(defaultRateFen),
+  recurringDays: [1, 3, 5],
+  recurringWeeks: 2,
+  searchQuery: "",
+  selectedDates: baseDate ? [baseDate] : [],
+  selectedPetIds: client ? client.pets.map((pet) => pet.id) : [],
+  selectedWindows: ["morning"],
+  serviceName,
+  submitting: false,
 });
 
-const dirty = (p: BInst, on: boolean) =>
-  getRt(p).sh?.setExitAlert(on, EXIT_MSG);
+const setExitGuard = (page: BookingPageInstance, enabled: boolean): void => {
+  bookingRuntimes.peek(page)?.shell?.setExitAlert(enabled, EXIT_ALERT_MESSAGE);
+};
 
-const toast = (p: BInst, msg: string) => getRt(p).sh?.showToast(msg);
+const showToast = (page: BookingPageInstance, message: string): void => {
+  bookingRuntimes.peek(page)?.shell?.showToast(message);
+};
 
 const findClient = (
   clients: readonly SitterClient[],
-  id: string,
+  clientId: string,
 ): null | SitterClient =>
-  id ? (clients.find((c) => c.id === id) ?? null) : null;
+  clientId ? (clients.find((client) => client.id === clientId) ?? null) : null;
 
-const pickSvc = (
-  c: null | SitterClient,
+const resolveDefaultService = (
+  client: null | SitterClient,
   services: readonly SitterServiceRate[],
 ): string =>
-  c?.lastService ||
-  (c?.pets[0]?.species === "dog"
+  client?.lastService ||
+  (client?.pets[0]?.species === "dog"
     ? "上门遛狗"
     : (services[0]?.name ?? "上门喂猫"));
 
-const rateFor = (
-  c: null | SitterClient,
-  svc: string,
+const resolveServiceRateFen = (
+  client: null | SitterClient,
+  serviceName: string,
   services: readonly SitterServiceRate[],
 ): number => {
-  const cr = c && c.defaultRateFen > 0 ? c.defaultRateFen : 0;
+  const clientRateFen =
+    client && client.defaultRateFen > 0 ? client.defaultRateFen : 0;
 
   return (
-    (c?.lastService === svc ? cr : 0) ||
-    services.find((s) => s.name === svc)?.rateFen ||
-    cr ||
+    (client?.lastService === serviceName ? clientRateFen : 0) ||
+    services.find((service) => service.name === serviceName)?.rateFen ||
+    clientRateFen ||
     services[0]?.rateFen ||
-    6800
+    DEFAULT_RATE_FEN
   );
 };
 
-const eDates = (
-  d: Pick<BData, "bd" | "dts" | "fr" | "rd" | "rw">,
+const resolveEffectiveDates = (
+  data: Pick<
+    BookingPageData,
+    "frequency" | "recurringDays" | "recurringWeeks" | "selectedDates"
+  >,
+  baseDate: string,
   todayIso: string,
 ): string[] => {
-  if (d.fr !== "recurring") {
-    return d.dts.slice().sort();
+  if (data.frequency !== "recurring") {
+    return data.selectedDates.slice().sort();
   }
 
-  return expandRecurringDates(d.bd >= todayIso ? d.bd : todayIso, d.rd, d.rw);
+  return expandRecurringDates(
+    baseDate >= todayIso ? baseDate : todayIso,
+    data.recurringDays,
+    data.recurringWeeks,
+  );
 };
 
-const eSlots = (d: Pick<BData, "et" | "wins">): Array<{ start: string }> =>
-  d.et
-    ? [{ start: d.et }]
-    : VISIT_WINDOWS.filter((w) => d.wins.includes(w.id)).map((w) => ({
-        start: w.defaultStart,
+const resolveEffectiveSlots = (
+  data: Pick<BookingPageData, "exactTime" | "selectedWindows">,
+): Array<{ start: string }> =>
+  data.exactTime
+    ? [{ start: data.exactTime }]
+    : VISIT_WINDOWS.filter((windowOption) =>
+        data.selectedWindows.includes(windowOption.id),
+      ).map((windowOption) => ({
+        start: windowOption.defaultStart,
       }));
 
 const buildDerived = (
-  d: BData,
-  snap: V2ScheduleSnapshot,
+  data: BookingPageData,
+  baseDate: string,
+  snapshot: V2ScheduleSnapshot,
   todayIso: string,
-): Pick<
-  BData,
-  | "cc"
-  | "cd"
-  | "cfl"
-  | "cl"
-  | "cnt"
-  | "cr"
-  | "dd"
-  | "hc"
-  | "hs"
-  | "ms"
-  | "pc"
-  | "rc"
-  | "rdv"
-  | "sc"
-  | "sh"
-  | "wc"
-> => {
-  const all = snap.clients;
-  const c = findClient(all, d.cid);
-  const activePids = c
-    ? d.pids.filter((pid) => c.pets.some((pt) => pt.id === pid))
+): BookingDerivedData => {
+  const allClients = snapshot.clients;
+  const selectedClient = findClient(allClients, data.clientId);
+  const activePetIds = selectedClient
+    ? data.selectedPetIds.filter((petId) =>
+        selectedClient.pets.some((pet) => pet.id === petId),
+      )
     : [];
-  const q = d.sq.trim().toLowerCase();
-  const dts = eDates(d, todayIso);
-  const sls = eSlots(d);
-  const cs = d.cs || startOfWeek(todayIso);
-  const exW = d.et ? getWindowForTime(d.et).id : null;
-  const rf = yuanToFen(d.ry);
-  const n = dts.length * sls.length;
-  const cd = d.sub || !c || activePids.length === 0 || n === 0;
-  const cl = d.sub
+  const normalizedQuery = data.searchQuery.trim().toLowerCase();
+  const effectiveDates = resolveEffectiveDates(data, baseDate, todayIso);
+  const effectiveSlots = resolveEffectiveSlots(data);
+  const calendarStartDate = data.calendarStartDate || startOfWeek(todayIso);
+  const exactWindowId = data.exactTime
+    ? getWindowForTime(data.exactTime).id
+    : null;
+  const rateFen = yuanToFen(data.rateYuanText);
+  const visitCount = effectiveDates.length * effectiveSlots.length;
+  const submitDisabled =
+    data.submitting ||
+    !selectedClient ||
+    activePetIds.length === 0 ||
+    visitCount === 0;
+  const submitLabel = data.submitting
     ? "保存中..."
-    : !c
+    : !selectedClient
       ? "请先选择客户"
-      : activePids.length === 0 || n === 0
+      : activePetIds.length === 0 || visitCount === 0
         ? "请选择宠物与日期"
-        : `保存 ${String(n)} 次上门 · ¥${formatYuan(n * rf)}`;
-  const topClients = all.slice(0, 6);
+        : `保存 ${String(visitCount)} 次上门 · ¥${formatYuan(visitCount * rateFen)}`;
+  const topClients = allClients.slice(0, 6);
   const recentClients =
-    c && !topClients.some((x) => x.id === c.id)
-      ? [c, ...all.slice(0, 5)]
+    selectedClient &&
+    !topClients.some((client) => client.id === selectedClient.id)
+      ? [selectedClient, ...allClients.slice(0, 5)]
       : topClients;
 
   return {
-    cc: buildTwoWeekGrid(cs, d.dts, todayIso),
-    cd,
-    cfl:
-      detectWindowConflict(snap.visits, dts, sls, c?.compound)?.message ?? "",
-    cl,
-    cnt:
-      dts.length > 0
-        ? `${String(dts.length)}天 · ${formatDateSpan(dts)}`
-        : "请选择日期",
-    cr: `${formatCnDate(cs)} – ${formatCnDate(addDays(cs, 13))}`,
-    dd: q
-      ? all
-          .filter((x) =>
-            `${x.owner} ${x.compound} ${x.unit} ${x.pets.map((p) => p.name).join(" ")}`
-              .toLowerCase()
-              .includes(q),
-          )
-          .slice(0, 5)
-          .map((x) => ({
-            c: x.compound,
-            id: x.id,
-            o: x.owner,
-            p: x.pets.map((p) => p.name).join(" & "),
-          }))
-      : [],
-    hc: c !== null,
-    hs: c
+    autofillSummary: selectedClient
       ? [
-          `${c.compound} ${c.unit}`.trim(),
-          c.accessHint,
-          `${String(c.defaultChecklist.length)}项护理`,
-          `¥${formatYuan(c.defaultRateFen)}`,
+          `${selectedClient.compound} ${selectedClient.unit}`.trim(),
+          selectedClient.accessHint,
+          `${String(selectedClient.defaultChecklist.length)}项护理`,
+          `¥${formatYuan(selectedClient.defaultRateFen)}`,
         ]
           .filter(Boolean)
           .join(" · ")
       : "",
-    ms: `${d.pd ? "已收款" : "待收款"} · ¥${formatYuan(rf)}/次${d.nt.trim() ? " · 备注" : ""}`,
-    pc: c
-      ? c.pets.map((p) => ({
-          c: activePids.includes(p.id),
-          id: p.id,
-          n: p.name,
-          sp: p.species === "cat" ? "猫" : "狗",
+    calendarCells: buildTwoWeekGrid(
+      calendarStartDate,
+      data.selectedDates,
+      todayIso,
+    ),
+    calendarRangeLabel: `${formatCnDate(calendarStartDate)} – ${formatCnDate(addDays(calendarStartDate, 13))}`,
+    conflictWarning:
+      detectWindowConflict(
+        snapshot.visits,
+        effectiveDates,
+        effectiveSlots,
+        selectedClient?.compound,
+      )?.message ?? "",
+    dateCountSummary:
+      effectiveDates.length > 0
+        ? `${String(effectiveDates.length)}天 · ${formatDateSpan(effectiveDates)}`
+        : "请选择日期",
+    hasSelectedClient: selectedClient !== null,
+    moreOptionsSummary: `${data.paid ? "已收款" : "待收款"} · ¥${formatYuan(rateFen)}/次${data.note.trim() ? " · 备注" : ""}`,
+    petOptions: selectedClient
+      ? selectedClient.pets.map((pet) => ({
+          checked: activePetIds.includes(pet.id),
+          id: pet.id,
+          name: pet.name,
+          speciesLabel: pet.species === "cat" ? "猫" : "狗",
         }))
       : [],
-    rc: recentClients.map((x) => ({
-      id: x.id,
-      o: x.owner,
-      p: `${x.pets[0]?.name ?? ""}${x.pets.length > 1 ? ` +${String(x.pets.length - 1)}` : ""}`,
-      pu: x.photoUrl,
-      s: x.id === d.cid,
-      sp: x.pets[0]?.species ?? "cat",
+    recentClients: recentClients.map((client) => ({
+      id: client.id,
+      owner: client.owner,
+      petsLabel: `${client.pets[0]?.name ?? ""}${client.pets.length > 1 ? ` +${String(client.pets.length - 1)}` : ""}`,
+      photoUrl: client.photoUrl,
+      selected: client.id === data.clientId,
+      species: client.pets[0]?.species ?? "cat",
     })),
-    rdv: WEEKDAYS.map((w) => ({
-      d: w.dow,
-      l: w.fullLabel,
-      s: d.rd.includes(w.dow),
+    recurringWeekdayOptions: WEEKDAYS.map((weekday) => ({
+      dow: weekday.dow,
+      label: weekday.fullLabel,
+      selected: data.recurringDays.includes(weekday.dow),
     })),
-    sc: snap.services.map((s) => ({
-      n: s.name,
-      r: `¥${formatYuan(c && c.lastService === s.name && c.defaultRateFen > 0 ? c.defaultRateFen : s.rateFen)}`,
-      s: s.name === d.svc,
+    searchMatches: normalizedQuery
+      ? allClients
+          .filter((client) =>
+            `${client.owner} ${client.compound} ${client.unit} ${client.pets.map((pet) => pet.name).join(" ")}`
+              .toLowerCase()
+              .includes(normalizedQuery),
+          )
+          .slice(0, 5)
+          .map((client) => ({
+            compound: client.compound,
+            id: client.id,
+            owner: client.owner,
+            petsLabel: client.pets.map((pet) => pet.name).join(" & "),
+          }))
+      : [],
+    serviceChips: snapshot.services.map((service) => ({
+      name: service.name,
+      rateLabel: `¥${formatYuan(
+        selectedClient &&
+          selectedClient.lastService === service.name &&
+          selectedClient.defaultRateFen > 0
+          ? selectedClient.defaultRateFen
+          : service.rateFen,
+      )}`,
+      selected: service.name === data.serviceName,
     })),
-    sh: c ? `已默认${c.owner}上次服务` : "点击选择服务",
-    wc: VISIT_WINDOWS.map((w) => ({
-      h: w.hoursLabel,
-      id: w.id,
-      l: w.label,
-      s: exW ? exW === w.id : d.wins.includes(w.id),
+    serviceHint: selectedClient
+      ? `已默认${selectedClient.owner}上次服务`
+      : "点击选择服务",
+    submitDisabled,
+    submitLabel,
+    windowChips: VISIT_WINDOWS.map((windowOption) => ({
+      hoursLabel: windowOption.hoursLabel,
+      id: windowOption.id,
+      label: windowOption.label,
+      selected: exactWindowId
+        ? exactWindowId === windowOption.id
+        : data.selectedWindows.includes(windowOption.id),
     })),
   };
 };
 
-const applyPatch = (p: BInst, patch: Partial<BData>, syncAlert = true) => {
-  const next: BData = { ...p.data, ...patch };
-  const derived = buildDerived(next, getScheduleSnapshot(), getTodayIso());
+const applyPatch = (
+  page: BookingPageInstance,
+  patch: Partial<BookingPageData>,
+  syncAlert = true,
+): void => {
+  const runtime = bookingRuntimes.get(page);
+  const nextData: BookingPageData = { ...page.data, ...patch };
+  const derived = buildDerived(
+    nextData,
+    runtime.baseDate,
+    getScheduleSnapshot(),
+    getTodayIso(),
+  );
 
   if (syncAlert) {
-    dirty(p, next.dir);
+    setExitGuard(page, nextData.isDirty);
   }
 
-  p.setData({ ...patch, ...derived });
+  page.setData({ ...patch, ...derived });
 };
 
-const syncDerived = (p: BInst) => {
-  p.setData(buildDerived(p.data, getScheduleSnapshot(), getTodayIso()));
+const syncDerived = (page: BookingPageInstance): void => {
+  const runtime = bookingRuntimes.get(page);
+  page.setData(
+    buildDerived(
+      page.data,
+      runtime.baseDate,
+      getScheduleSnapshot(),
+      getTodayIso(),
+    ),
+  );
 };
 
-const mark = (p: BInst, patch: Partial<BData>) => {
-  applyPatch(p, { ...patch, dir: true });
+const markDraftChanged = (
+  page: BookingPageInstance,
+  patch: Partial<BookingPageData>,
+): void => {
+  applyPatch(page, { ...patch, isDirty: true });
 };
 
-const pickClient = (p: BInst, c: SitterClient) => {
-  const snap = getScheduleSnapshot();
-  const svc = pickSvc(c, snap.services);
-  const drf = rateFor(c, svc, snap.services);
-  mark(p, {
-    cid: c.id,
-    drf,
-    pids: c.pets.map((pt) => pt.id),
-    ...(!p.data.ro ? { ry: formatYuan(drf) } : {}),
-    sq: "",
-    svc,
+const selectClient = (
+  page: BookingPageInstance,
+  client: SitterClient,
+): void => {
+  const runtime = bookingRuntimes.get(page);
+  const snapshot = getScheduleSnapshot();
+  const serviceName = resolveDefaultService(client, snapshot.services);
+  const defaultRateFen = resolveServiceRateFen(
+    client,
+    serviceName,
+    snapshot.services,
+  );
+  runtime.defaultRateFen = defaultRateFen;
+  markDraftChanged(page, {
+    clientId: client.id,
+    ...(!page.data.isRateOverridden
+      ? { rateYuanText: formatYuan(defaultRateFen) }
+      : {}),
+    searchQuery: "",
+    selectedPetIds: client.pets.map((pet) => pet.id),
+    serviceName,
   });
 };
 
-const initDraft = (p: BInst) => {
-  const rt = getRt(p);
-  const snap = getScheduleSnapshot();
-  const td = getTodayIso();
-  const bd = rt.prefillDate || td;
-  const c = findClient(snap.clients, rt.prefillClientId);
-  const svc = pickSvc(c, snap.services);
-  const drf = rateFor(c, svc, snap.services);
+const initDraft = (page: BookingPageInstance): void => {
+  const runtime = bookingRuntimes.get(page);
+  const snapshot = getScheduleSnapshot();
+  const todayIso = getTodayIso();
+  const baseDate = runtime.prefillDate || todayIso;
+  const client = findClient(snapshot.clients, runtime.prefillClientId);
+  const serviceName = resolveDefaultService(client, snapshot.services);
+  const defaultRateFen = resolveServiceRateFen(
+    client,
+    serviceName,
+    snapshot.services,
+  );
+  runtime.baseDate = baseDate;
+  runtime.defaultRateFen = defaultRateFen;
 
-  applyPatch(p, {
-    ...mkDraft(bd, c, svc, drf),
-    err: "",
+  applyPatch(page, {
+    ...createBookingDraft(baseDate, client, serviceName, defaultRateFen),
+    loadError: "",
     loading: false,
   });
 };
 
-const boot = (p: BInst) => {
-  void getRt(p).sh?.runBoot("加载排单数据失败，请重试", () => initDraft(p));
+const boot = (page: BookingPageInstance): void => {
+  void bookingRuntimes
+    .peek(page)
+    ?.shell?.runBoot("加载排单数据失败，请重试", () => {
+      initDraft(page);
+    });
 };
 
-const openClientAdd = (prefillOwner = "") => {
-  const qs = ["nested=1", "pick=1"];
+const openClientAdd = (prefillOwner = ""): void => {
+  const queryParams = ["nested=1", "pick=1"];
 
   if (prefillOwner) {
-    qs.push(`owner=${encodeURIComponent(prefillOwner)}`);
+    queryParams.push(`owner=${encodeURIComponent(prefillOwner)}`);
   }
 
-  navigateToModalPage(`/pages/v2/client-edit/index?${qs.join("&")}`, {
+  navigateToModalPage(`/pages/v2/client-edit/index?${queryParams.join("&")}`, {
     nested: true,
   });
 };
 
-const openIntakeShare = () => {
+const openIntakeShare = (): void => {
   navigateToModalPage("/pages/v2/share/index?kind=intake&nested=1", {
     nested: true,
   });
 };
 
-const bData: BData = {
+const initialBookingData: BookingPageData = {
   ...createModalPageData(),
-  ...mkDraft(),
-  cc: list<TwoWeekGridCell>(),
-  cd: true,
-  cfl: "",
-  cl: "请先选择客户",
-  cnt: "1天",
-  cr: "",
-  dd: list<Dd>(),
-  dh: WEEKDAYS.map((w) => w.shortLabel),
-  hc: false,
-  hs: "",
-  ms: "待收款 · ¥68/次",
-  pc: list<PChk>(),
-  rc: list<CChip>(),
-  rdv: list<RDow>(),
-  sc: list<SChip>(),
-  sh: "点击选择服务",
-  wc: list<WChip>(),
+  ...createBookingDraft(),
+  autofillSummary: "",
+  calendarCells: [],
+  calendarRangeLabel: "",
+  conflictWarning: "",
+  dateCountSummary: "1天",
+  hasSelectedClient: false,
+  moreOptionsSummary: "待收款 · ¥68/次",
+  petOptions: [],
+  recentClients: [],
+  recurringWeekdayOptions: [],
+  searchMatches: [],
+  serviceChips: [],
+  serviceHint: "点击选择服务",
+  submitDisabled: true,
+  submitLabel: "请先选择客户",
+  weekdayHeaders: WEEKDAYS.map((weekday) => weekday.shortLabel),
+  windowChips: [],
 };
 
 Page({
-  data: bData,
+  data: initialBookingData,
 
-  onAct(e: { currentTarget: { dataset: Ds } }) {
-    const d = this.data;
-    const ds = e.currentTarget.dataset;
-    const [a, p] = (ds.a ?? "").split(":");
-    const v = p ?? String(ds.v ?? "");
-    const num = Number(v);
-
-    if (a === "clrq") {
-      applyPatch(this, { sq: "" }, false);
-      return;
-    }
-
+  onApplyHolidayRate() {
+    const runtime = bookingRuntimes.get(this);
     tapFeedback();
+    markDraftChanged(this, {
+      isRateOverridden: true,
+      rateYuanText: formatYuan(
+        Math.max(100, Math.round((runtime.defaultRateFen * 1.2) / 100) * 100),
+      ),
+    });
+  },
 
-    if (a === "qa") {
-      openClientAdd();
-    } else if (a === "mo") {
-      this.setData({ mo: !d.mo });
-    } else if (a === "qaf") {
-      openClientAdd(d.sq.trim());
-    } else if (a === "c") {
-      const c = findClient(getScheduleSnapshot().clients, v);
+  onClearExactTime() {
+    tapFeedback();
+    markDraftChanged(this, { exactTime: "" });
+  },
 
-      if (c) {
-        pickClient(this, c);
-      }
-    } else if (a === "pet" && v) {
-      mark(this, { pids: tog(d.pids, v) });
-    } else if (a === "svc" && v) {
-      const snap = getScheduleSnapshot();
-      const drf = rateFor(findClient(snap.clients, d.cid), v, snap.services);
-      mark(this, { drf, ...(!d.ro ? { ry: formatYuan(drf) } : {}), svc: v });
-    } else if (
-      a === "fr" &&
-      (v === "once" || v === "multi" || v === "recurring")
-    ) {
-      mark(this, {
-        dts: v === "once" ? [d.dts[0] ?? (d.bd || getTodayIso())] : d.dts,
-        fr: v,
-      });
-    } else if (a === "sh" && Number.isFinite(num)) {
-      applyPatch(
-        this,
-        { cs: addDays(d.cs || startOfWeek(getTodayIso()), num) },
-        false,
-      );
-    } else if (a === "day" && v) {
-      mark(this, { dts: d.fr === "once" ? [v] : tog(d.dts, v).sort() });
-    } else if (a === "dow" && Number.isInteger(num) && num >= 0 && num <= 6) {
-      mark(this, { rd: tog(d.rd, num, 1) });
-    } else if (a === "wks" && (num === 2 || num === 4)) {
-      mark(this, { rw: num });
-    } else if (a === "win" && isWin(v)) {
-      mark(this, { et: "", wins: d.et ? [v] : tog(d.wins, v, 1) });
-    } else if (a === "hol") {
-      mark(this, {
-        ro: true,
-        ry: formatYuan(Math.max(100, Math.round((d.drf * 1.2) / 100) * 100)),
-      });
-    } else if (a === "rst") {
-      mark(this, { ro: false, ry: formatYuan(d.drf) });
-    } else if (a === "st" && Number.isFinite(num)) {
-      const cur = Math.round(yuanToFen(d.ry) / 100) || 1;
-      mark(this, { ro: true, ry: String(Math.max(1, cur + num)) });
-    } else if (a === "pd") {
-      mark(this, { pd: v === "1" });
-    } else if (a === "clrx") {
-      mark(this, { et: "" });
-    }
+  onClearSearch() {
+    applyPatch(this, { searchQuery: "" }, false);
   },
 
   onClose() {
-    const d = this.data;
+    const data = this.data;
 
-    if (d.sub) {
+    if (data.submitting) {
       return;
     }
 
     tapFeedback();
 
-    if (d.dir) {
-      this.setData({ dis: true });
+    if (data.isDirty) {
+      this.setData({ discardSheetOpen: true });
     } else {
       navigateBackModal(1);
     }
   },
 
-  onDiscard(e: { type: string }) {
-    const ok = e.type === "confirm";
-
-    if (ok) {
-      dirty(this, false);
-      this.setData({ dir: false, dis: false });
+  onDiscard(event: { type: string }) {
+    if (event.type === "confirm") {
+      setExitGuard(this, false);
+      this.setData({ discardSheetOpen: false, isDirty: false });
       navigateBackModal(1);
     } else {
-      this.setData({ dis: false });
+      this.setData({ discardSheetOpen: false });
     }
   },
 
-  onEmptyQa() {
+  onEmptyQuickAdd() {
     openClientAdd();
   },
 
-  onEmptyShare() {
+  onEmptyShareIntake() {
     openIntakeShare();
   },
 
-  onInp(e: { currentTarget: { dataset: Ds }; detail: { value: string } }) {
-    const f = e.currentTarget.dataset.f ?? "";
-    const v = e.detail.value;
+  onExactTimeChange(event: { detail: { value: string } }) {
+    const value = event.detail.value;
 
-    if (f === "q") {
-      applyPatch(this, { sq: v }, false);
-    } else if (f === "r") {
-      mark(this, { ro: true, ry: v });
-    } else if (f === "n") {
-      mark(this, { nt: v });
-    } else if (f === "e" && v) {
+    if (value) {
       tapFeedback();
-      mark(this, { et: v });
+      markDraftChanged(this, { exactTime: value });
     }
   },
 
-  onLoad(opts) {
-    const rt = getRt(this);
-    const rawDate = safeDecodeParam(opts.date);
-    rt.prefillDate = ISO_DATE_RE.test(rawDate) ? rawDate : "";
-    rt.prefillClientId = safeDecodeParam(opts.clientId);
-    rt.nested = opts.nested === "1";
+  onLoad(options) {
+    const runtime = bookingRuntimes.get(this);
+    const rawDate = safeDecodeParam(options.date);
+    runtime.prefillDate = ISO_DATE_PATTERN.test(rawDate) ? rawDate : "";
+    runtime.prefillClientId = safeDecodeParam(options.clientId);
+    runtime.nested = options.nested === "1";
     consumePendingBookingClientId();
-    rt.sh?.unbind();
-    rt.sh = bindModalShell(this);
-    rt.unsub?.();
-    rt.unsub = subscribeScheduleStore(() => {
-      if (!this.data.loading && !this.data.err) {
+    runtime.shell?.unbind();
+    runtime.shell = bindModalShell(this);
+    runtime.unsubscribe?.();
+    runtime.unsubscribe = subscribeScheduleStore(() => {
+      if (!this.data.loading && !this.data.loadError) {
         syncDerived(this);
       }
     });
@@ -566,8 +632,38 @@ Page({
     }
   },
 
+  onNoteInput(event: { detail: { value: string } }) {
+    markDraftChanged(this, { note: event.detail.value });
+  },
+
+  onQuickAddClient() {
+    tapFeedback();
+    openClientAdd();
+  },
+
+  onQuickAddFromSearch() {
+    tapFeedback();
+    openClientAdd(this.data.searchQuery.trim());
+  },
+
+  onRateInput(event: { detail: { value: string } }) {
+    markDraftChanged(this, {
+      isRateOverridden: true,
+      rateYuanText: event.detail.value,
+    });
+  },
+
   onReady() {
-    getRt(this).sh?.sync();
+    bookingRuntimes.peek(this)?.shell?.sync();
+  },
+
+  onResetRate() {
+    const runtime = bookingRuntimes.get(this);
+    tapFeedback();
+    markDraftChanged(this, {
+      isRateOverridden: false,
+      rateYuanText: formatYuan(runtime.defaultRateFen),
+    });
   },
 
   onRetry() {
@@ -575,99 +671,287 @@ Page({
     boot(this);
   },
 
-  onShow() {
-    const rt = getRt(this);
-    rt.sh?.onShow();
+  onSearchInput(event: { detail: { value: string } }) {
+    applyPatch(this, { searchQuery: event.detail.value }, false);
+  },
 
-    if (!this.data.loading && !this.data.err && getScheduleSnapshot().loaded) {
-      const pickedId = consumePendingBookingClientId();
-      const picked = pickedId
-        ? findClient(getScheduleSnapshot().clients, pickedId)
+  onSelectClient(event: { currentTarget: { dataset: { id?: string } } }) {
+    const clientId = event.currentTarget.dataset.id ?? "";
+    const client = findClient(getScheduleSnapshot().clients, clientId);
+
+    if (client) {
+      tapFeedback();
+      selectClient(this, client);
+    }
+  },
+
+  onSelectDate(event: { currentTarget: { dataset: { date?: string } } }) {
+    const date = event.currentTarget.dataset.date ?? "";
+
+    if (!date) {
+      return;
+    }
+
+    tapFeedback();
+    markDraftChanged(this, {
+      selectedDates:
+        this.data.frequency === "once"
+          ? [date]
+          : toggleSelection(this.data.selectedDates, date).sort(),
+    });
+  },
+
+  onSelectFrequency(event: {
+    currentTarget: { dataset: { frequency?: string } };
+  }) {
+    const frequency = event.currentTarget.dataset.frequency ?? "";
+
+    if (
+      frequency !== "once" &&
+      frequency !== "multi" &&
+      frequency !== "recurring"
+    ) {
+      return;
+    }
+
+    const runtime = bookingRuntimes.get(this);
+    tapFeedback();
+    markDraftChanged(this, {
+      frequency,
+      selectedDates:
+        frequency === "once"
+          ? [this.data.selectedDates[0] ?? (runtime.baseDate || getTodayIso())]
+          : this.data.selectedDates,
+    });
+  },
+
+  onSelectPaidStatus(event: { currentTarget: { dataset: { paid?: string } } }) {
+    tapFeedback();
+    markDraftChanged(this, { paid: event.currentTarget.dataset.paid === "1" });
+  },
+
+  onSelectRecurringWeeks(event: {
+    currentTarget: { dataset: { weeks?: number | string } };
+  }) {
+    const weeks = Number(event.currentTarget.dataset.weeks);
+
+    if (weeks === 2 || weeks === 4) {
+      tapFeedback();
+      markDraftChanged(this, { recurringWeeks: weeks });
+    }
+  },
+
+  onSelectService(event: { currentTarget: { dataset: { name?: string } } }) {
+    const serviceName = event.currentTarget.dataset.name ?? "";
+
+    if (!serviceName) {
+      return;
+    }
+
+    const runtime = bookingRuntimes.get(this);
+    const snapshot = getScheduleSnapshot();
+    const defaultRateFen = resolveServiceRateFen(
+      findClient(snapshot.clients, this.data.clientId),
+      serviceName,
+      snapshot.services,
+    );
+    runtime.defaultRateFen = defaultRateFen;
+    tapFeedback();
+    markDraftChanged(this, {
+      ...(!this.data.isRateOverridden
+        ? { rateYuanText: formatYuan(defaultRateFen) }
+        : {}),
+      serviceName,
+    });
+  },
+
+  onShiftCalendar(event: {
+    currentTarget: { dataset: { days?: number | string } };
+  }) {
+    const deltaDays = Number(event.currentTarget.dataset.days);
+
+    if (!Number.isFinite(deltaDays)) {
+      return;
+    }
+
+    tapFeedback();
+    applyPatch(
+      this,
+      {
+        calendarStartDate: addDays(
+          this.data.calendarStartDate || startOfWeek(getTodayIso()),
+          deltaDays,
+        ),
+      },
+      false,
+    );
+  },
+
+  onShow() {
+    const runtime = bookingRuntimes.peek(this);
+    runtime?.shell?.onShow();
+
+    if (
+      !this.data.loading &&
+      !this.data.loadError &&
+      getScheduleSnapshot().loaded
+    ) {
+      const pickedClientId = consumePendingBookingClientId();
+      const pickedClient = pickedClientId
+        ? findClient(getScheduleSnapshot().clients, pickedClientId)
         : null;
 
-      if (picked) {
-        pickClient(this, picked);
-        toast(this, `已新建并选中 ${picked.owner}`);
+      if (pickedClient) {
+        selectClient(this, pickedClient);
+        showToast(this, `已新建并选中 ${pickedClient.owner}`);
       } else {
         syncDerived(this);
       }
     }
   },
 
-  async onSubmit() {
-    const d = this.data;
+  onStepRate(event: {
+    currentTarget: { dataset: { delta?: number | string } };
+  }) {
+    const deltaYuan = Number(event.currentTarget.dataset.delta);
 
-    if (d.cd || d.sub) {
+    if (!Number.isFinite(deltaYuan)) {
       return;
     }
 
-    const snap = getScheduleSnapshot();
-    const client = findClient(snap.clients, d.cid);
-    const activePids = client
-      ? d.pids.filter((pid) => client.pets.some((pt) => pt.id === pid))
-      : [];
-    const dates = eDates(d, getTodayIso());
-    const base = {
-      clientId: d.cid,
-      dates,
-      petIds: activePids,
-      rateFen: yuanToFen(d.ry),
-      service: d.svc,
-      slots: eSlots(d),
-    };
-    const chk = validateVisitBatchInput(base);
-
-    if (!chk.valid) {
-      toast(this, chk.error);
-      return;
-    }
-
-    const nested = getRt(this).nested;
     tapFeedback();
-    applyPatch(this, { sub: true }, false);
+    markDraftChanged(this, {
+      isRateOverridden: true,
+      rateYuanText: stepYuanText(this.data.rateYuanText, deltaYuan),
+    });
+  },
+
+  async onSubmit() {
+    const data = this.data;
+
+    if (data.submitDisabled || data.submitting) {
+      return;
+    }
+
+    const runtime = bookingRuntimes.get(this);
+    const snapshot = getScheduleSnapshot();
+    const client = findClient(snapshot.clients, data.clientId);
+    const activePetIds = client
+      ? data.selectedPetIds.filter((petId) =>
+          client.pets.some((pet) => pet.id === petId),
+        )
+      : [];
+    const dates = resolveEffectiveDates(data, runtime.baseDate, getTodayIso());
+    const baseInput = {
+      clientId: data.clientId,
+      dates,
+      petIds: activePetIds,
+      rateFen: yuanToFen(data.rateYuanText),
+      service: data.serviceName,
+      slots: resolveEffectiveSlots(data),
+    };
+    const validation = validateVisitBatchInput(baseInput);
+
+    if (!validation.valid) {
+      showToast(this, validation.error);
+      return;
+    }
+
+    const nested = runtime.nested;
+    tapFeedback();
+    applyPatch(this, { submitting: true }, false);
 
     try {
-      const res = await createVisitBatch({
-        ...base,
-        note: d.nt.trim(),
-        paid: d.pd,
+      const response = await createVisitBatch({
+        ...baseInput,
+        note: data.note.trim(),
+        paid: data.paid,
       });
 
-      if (rts.has(this)) {
-        dirty(this, false);
-        this.setData({ dir: false, sub: false });
+      if (bookingRuntimes.has(this)) {
+        setExitGuard(this, false);
+        this.setData({ isDirty: false, submitting: false });
       }
 
       applyBookingCreated({
-        batchId: res.batchId,
+        batchId: response.batchId,
         dates,
-        trip: res.trip,
-        visits: res.visits,
+        trip: response.trip,
+        visits: response.visits,
       });
 
-      if (rts.has(this)) {
+      if (bookingRuntimes.has(this)) {
         navigateBackModal(nested ? 2 : 1);
       }
-    } catch (err) {
-      if (rts.has(this)) {
-        applyPatch(this, { sub: false }, false);
-        toast(this, getErrorMessage(err, "保存排单失败，请重试"));
+    } catch (error) {
+      if (bookingRuntimes.has(this)) {
+        applyPatch(this, { submitting: false }, false);
+        showToast(this, getErrorMessage(error, "保存排单失败，请重试"));
       }
     }
   },
 
   onToastDismiss() {
-    getRt(this).sh?.dismissToast();
+    bookingRuntimes.peek(this)?.shell?.dismissToast();
+  },
+
+  onToggleMoreOptions() {
+    tapFeedback();
+    this.setData({ moreOptionsOpen: !this.data.moreOptionsOpen });
+  },
+
+  onTogglePet(event: { currentTarget: { dataset: { id?: string } } }) {
+    const petId = event.currentTarget.dataset.id ?? "";
+
+    if (!petId) {
+      return;
+    }
+
+    tapFeedback();
+    markDraftChanged(this, {
+      selectedPetIds: toggleSelection(this.data.selectedPetIds, petId),
+    });
+  },
+
+  onToggleWeekday(event: {
+    currentTarget: { dataset: { dow?: number | string } };
+  }) {
+    const dow = Number(event.currentTarget.dataset.dow);
+
+    if (!Number.isInteger(dow) || dow < 0 || dow > 6) {
+      return;
+    }
+
+    tapFeedback();
+    markDraftChanged(this, {
+      recurringDays: toggleSelection(this.data.recurringDays, dow, 1),
+    });
+  },
+
+  onToggleWindow(event: { currentTarget: { dataset: { id?: string } } }) {
+    const windowId = event.currentTarget.dataset.id ?? "";
+
+    if (!isVisitWindowId(windowId)) {
+      return;
+    }
+
+    tapFeedback();
+    markDraftChanged(this, {
+      exactTime: "",
+      selectedWindows: this.data.exactTime
+        ? [windowId]
+        : toggleSelection(this.data.selectedWindows, windowId, 1),
+    });
   },
 
   onUnload() {
-    const rt = rts.get(this);
+    const runtime = bookingRuntimes.peek(this);
 
-    if (rt) {
+    if (runtime) {
       consumePendingBookingClientId();
-      rt.sh?.unbind();
-      rt.unsub?.();
-      rts.delete(this);
+      runtime.shell?.unbind();
+      runtime.unsubscribe?.();
+      bookingRuntimes.delete(this);
     }
   },
 });
