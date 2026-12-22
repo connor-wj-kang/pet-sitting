@@ -419,8 +419,8 @@ Page({
     }
   },
 
-  onPreviewPhoto(e: PhotoTapEvent) {
-    const current = e.currentTarget.dataset.url;
+  onPreviewPhoto(event: PhotoTapEvent) {
+    const current = event.currentTarget.dataset.url;
 
     if (current && this.data.photoUrls.length > 0) {
       void wx.previewImage({ current, urls: this.data.photoUrls });

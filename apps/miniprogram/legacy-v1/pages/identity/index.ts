@@ -14,12 +14,12 @@ import {
   bindSkylineShell,
   createSkylineShellDefaults,
 } from "../../../miniprogram/utils/skyline.js";
-import { requestSubscribe } from "../../../miniprogram/utils/subscribe.js";
 import {
   getCheckboxAccentColor,
   openPrivacyContract,
   subscribeThemeChange,
 } from "../../../miniprogram/utils/wx-compat.js";
+import { requestSubscribe } from "../../utils/subscribe.js";
 
 type FaceIdResultResponse = {
   passed?: boolean;

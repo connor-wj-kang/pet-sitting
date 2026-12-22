@@ -4,7 +4,7 @@ import {
   requestSubscribe,
   resetSubscribeState,
   syncSubscribeTemplates,
-} from "@miniprogram/utils/subscribe.js";
+} from "@miniprogram-legacy/utils/subscribe.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type MockApp = {

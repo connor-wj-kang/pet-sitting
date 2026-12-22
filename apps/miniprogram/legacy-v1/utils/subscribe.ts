@@ -1,4 +1,4 @@
-import { isRecord, request } from "./api.js";
+import { isRecord, request } from "../../miniprogram/utils/api.js";
 
 export type SubscribePromptOptions = {
   onceKey?: string;

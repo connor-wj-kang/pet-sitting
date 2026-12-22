@@ -29,10 +29,6 @@ import {
   createSkylineShellDefaults,
 } from "../../../../miniprogram/utils/skyline.js";
 import {
-  requestSubscribe,
-  syncSubscribeTemplates,
-} from "../../../../miniprogram/utils/subscribe.js";
-import {
   getModalConfirmColor,
   openPrivacyContract,
   openPrivacyManagement,
@@ -45,6 +41,10 @@ import {
   OWNER_HOME_URL,
   WELCOME_PAGE_URL,
 } from "../../../utils/onboarding.js";
+import {
+  requestSubscribe,
+  syncSubscribeTemplates,
+} from "../../../utils/subscribe.js";
 
 type EarningsSummaryResponse = {
   availableFen?: number;

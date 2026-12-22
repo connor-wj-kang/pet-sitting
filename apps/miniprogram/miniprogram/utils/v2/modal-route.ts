@@ -32,13 +32,6 @@ export type ChooseLocationPoiOptions = {
   onSelect: (poi: ChosenLocationPoi) => void;
 };
 
-export type ChosenLocationPoi = {
-  address: string;
-  latitude: number;
-  longitude: number;
-  name: string;
-};
-
 export type ModalHeaderLayout = {
   bodyStyle: string;
   footerStyle: string;
@@ -117,6 +110,13 @@ export type V2ScheduleSnapshot = {
   trips: SitterTrip[];
   version: number;
   visits: SitterVisit[];
+};
+
+type ChosenLocationPoi = {
+  address: string;
+  latitude: number;
+  longitude: number;
+  name: string;
 };
 
 const IOS_MODAL_BARRIER_COLOR = "rgba(20,17,15,0.88)";
