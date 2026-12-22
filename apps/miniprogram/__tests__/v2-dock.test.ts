@@ -189,6 +189,9 @@ describe("miniprogram v2-dock geometry, transitions, and interactions", () => {
     expect(wxml).toContain("v2-tab-indicator-clients");
     expect(wxml).toContain("v2-tab-indicator-billing");
     expect(wxml).toContain("v2-tab-indicator-today");
+    expect(wxml).toContain(
+      "aria-label=\"{{activeTab === 'clients' ? '搜索客户' : (activeTab === 'billing' ? '搜索账单' : '搜索日程')}}\"",
+    );
     expect(wxml).not.toMatch(/<image[^>]*wx:if=/);
   });
 

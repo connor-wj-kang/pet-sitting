@@ -345,31 +345,6 @@
             </view>
           </view>
 
-          <view wx:if="{{clients.length > 0}}" class="row client-search-bar">
-            <image class="sched-icon-16 icon-light" src="/assets/icons/v2-search-muted.svg" mode="aspectFit" />
-            <image class="sched-icon-16 icon-dark" src="/assets/icons/v2-search-muted-dark.svg" mode="aspectFit" />
-            <input
-              class="grow client-search-input"
-              value="{{clientQuery}}"
-              placeholder="搜索家长、宠物或小区"
-              placeholder-style="{{skyline.placeholderStyle}}"
-              confirm-type="search"
-              bindinput="onClientSearch"
-            />
-            <view
-              wx:if="{{clientQuery}}"
-              class="client-search-clear"
-              hover-class="press-dim"
-              hover-start-time="{{20}}"
-              hover-stay-time="{{70}}"
-              bindtap="onClearClientQuery"
-              aria-label="清空搜索"
-            >
-              <image class="sched-icon-13 icon-light" src="/assets/icons/v2-close.svg" mode="aspectFit" />
-              <image class="sched-icon-13 icon-dark" src="/assets/icons/v2-close-dark.svg" mode="aspectFit" />
-            </view>
-          </view>
-
           <v2-empty
             wx:if="{{clients.length === 0}}"
             icon="paw"
@@ -377,15 +352,6 @@
             secondary-label="转发建档卡片"
             spacing="canvas"
             bind:secondary="onOpenIntakeShare"
-          />
-          <v2-empty
-            wx:elif="{{clientRows.length === 0}}"
-            icon="search"
-            title="无匹配结果"
-            description="未找到「{{clientQuery}}」"
-            secondary-label="清空搜索"
-            spacing="canvas"
-            bind:secondary="onClearClientQuery"
           />
           <view wx:else class="sched-col">
             <view

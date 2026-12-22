@@ -699,6 +699,10 @@ describe("miniprogram shared components", () => {
 
     expect(avatarWxss).toContain(".v2-avatar-photo-bg");
     expect(emptyWxss).toContain(".v2-empty-action-btn");
+    expect(emptyWxss).toContain("background: #fdf0e8;");
+    expect(emptyWxss).toContain("border: 1px solid rgba(168, 79, 39, 0.22);");
+    expect(emptyWxss).toContain("background: #36251c;");
+    expect(emptyWxss).toContain("border-color: rgba(240, 149, 103, 0.28);");
     expect(emptyWxss).not.toContain("sheet");
     expect(dockWxml).not.toContain("v2-dock-minimized");
   });

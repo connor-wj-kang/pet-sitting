@@ -11,6 +11,9 @@ import type {
   WeekSlotIndex,
 } from "@miniprogram/utils/v2/types.js";
 
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 type SchedulePageData = {
@@ -18,7 +21,6 @@ type SchedulePageData = {
   billingMonth: string;
   billingSummary: MonthlyBillingSummary;
   busyVisitId: string;
-  clientQuery: string;
   clientRows: ClientListItem[];
   clients: SitterClient[];
   header: {
@@ -47,8 +49,6 @@ type SchedulePageData = {
 
 type SchedulePageInstance = {
   data: SchedulePageData;
-  onClearClientQuery: () => void;
-  onClientSearch: (event: { detail: { value: string } }) => void;
   onDockAdd: () => void;
   onJumpToday: () => void;
   onLoad: () => void;
@@ -490,7 +490,17 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
     expectCupertino("/pages/v2/rates/index");
 
     page.onOpenSearch();
-    expectCupertino("/pages/v2/search/index");
+    expectCupertino("/pages/v2/search/index?scope=today");
+
+    page.onTabChange({ detail: { tab: "clients" } });
+    page.onOpenSearch();
+    expectCupertino("/pages/v2/search/index?scope=clients");
+
+    page.onTabChange({ detail: { tab: "billing" } });
+    page.onOpenSearch();
+    expectCupertino("/pages/v2/search/index?scope=billing");
+
+    page.onTabChange({ detail: { tab: "today" } });
 
     page.onOpenClient({ currentTarget: { dataset: { id: "c1" } } });
     expectCupertino("/pages/v2/client-profile/index?id=c1");
@@ -579,7 +589,7 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
     page.onUnload();
   });
 
-  it("updates client search and billing filters with targeted setData patches", async () => {
+  it("updates billing filters with targeted setData patches and consolidates client search into the dock", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(Date.parse("2030-06-19T02:00:00.000Z"));
 
@@ -600,22 +610,28 @@ describe("miniprogram pages/v2/schedule week swipe carousel and Cupertino modal 
       await Promise.resolve();
     }
 
-    setDataCalls.length = 0;
-    page.onClientSearch({ detail: { value: "年糕" } });
-    expect(page.data.clientQuery).toBe("年糕");
     expect(page.data.clientRows).toHaveLength(1);
-    expect(Object.keys(setDataCalls.at(-1) ?? {}).sort()).toEqual([
-      "clientQuery",
-      "clientRows",
-    ]);
 
-    page.onClearClientQuery();
-    expect(page.data.clientQuery).toBe("");
-    expect(Object.keys(setDataCalls.at(-1) ?? {}).sort()).toEqual([
-      "clientQuery",
-      "clientRows",
-    ]);
+    const scheduleDir = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "..",
+      "miniprogram",
+      "pages",
+      "v2",
+      "schedule",
+    );
+    const scheduleWxml = fs.readFileSync(
+      path.join(scheduleDir, "index.wxml"),
+      "utf8",
+    );
+    const scheduleWxss = fs.readFileSync(
+      path.join(scheduleDir, "index.wxss"),
+      "utf8",
+    );
+    expect(scheduleWxml).not.toContain("client-search-bar");
+    expect(scheduleWxss).not.toContain(".client-search-bar");
 
+    setDataCalls.length = 0;
     page.onSelectBillingFilter({
       currentTarget: { dataset: { filter: "paid" } },
     });

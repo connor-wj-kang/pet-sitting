@@ -84,7 +84,6 @@ type ScheduleData = {
   billingSummary: MonthlyBillingSummary;
   busyBillingId: string;
   busyVisitId: string;
-  clientQuery: string;
   clientRows: ClientListItem[];
   clients: SitterClient[];
   dockMinimized: boolean;
@@ -152,7 +151,6 @@ type ScheduleSyncPatch = Partial<
     ScheduleData,
     | "billingFilter"
     | "billingMonth"
-    | "clientQuery"
     | "clients"
     | "selectedDate"
     | "sitter"
@@ -539,19 +537,6 @@ const applyScheduleSetData = (
   );
 };
 
-const syncClientList = (page: SchedulePage, clientQuery: string): void => {
-  const current = page.data;
-  page.setData({
-    clientQuery,
-    clientRows: buildClientList(
-      current.clients,
-      current.visits,
-      clientQuery,
-      current.today,
-    ),
-  });
-};
-
 const syncBillingView = (
   page: SchedulePage,
   patch: { billingFilter?: BillingFilter; billingMonth?: string },
@@ -583,7 +568,7 @@ const syncTimelineAndWeek = (
     dataPatch.clientRows = buildClientList(
       current.clients,
       current.visits,
-      current.clientQuery,
+      "",
       nextToday,
     );
   }
@@ -598,7 +583,6 @@ const syncDerivedViews = (
   const current = page.data;
   const billingFilter = patch.billingFilter ?? current.billingFilter;
   const billingMonth = patch.billingMonth ?? current.billingMonth;
-  const clientQuery = patch.clientQuery ?? current.clientQuery;
   const clients = patch.clients ?? current.clients;
   const sitter = patch.sitter !== undefined ? patch.sitter : current.sitter;
   const today = patch.today ?? current.today;
@@ -641,13 +625,11 @@ const syncDerivedViews = (
   }
 
   if (
-    patch.clientQuery !== undefined ||
     patch.clients !== undefined ||
     patch.visits !== undefined ||
     today !== current.today
   ) {
-    nextPatch.clientQuery = clientQuery;
-    nextPatch.clientRows = buildClientList(clients, visits, clientQuery, today);
+    nextPatch.clientRows = buildClientList(clients, visits, "", today);
   }
 
   applyScheduleSetData(page, nextPatch, deferredSlot);
@@ -717,7 +699,6 @@ const initialData: ScheduleData = {
   billingSummary: buildMonthlyBilling([], [], INITIAL_MONTH_KEY, "all"),
   busyBillingId: "",
   busyVisitId: "",
-  clientQuery: "",
   clientRows: [],
   clients: [],
   dockMinimized: false,
@@ -774,15 +755,6 @@ const initialData: ScheduleData = {
 
 Page({
   data: initialData,
-
-  onClearClientQuery() {
-    tapFeedback();
-    syncClientList(this, "");
-  },
-
-  onClientSearch(event: WechatMiniprogram.Input) {
-    syncClientList(this, event.detail.value);
-  },
 
   onDockAdd() {
     if (this.data.tab === "clients") {
@@ -896,7 +868,10 @@ Page({
   },
 
   onOpenSearch() {
-    openModal(this, "/pages/v2/search/index");
+    openModal(
+      this,
+      `/pages/v2/search/index?scope=${encodeURIComponent(this.data.tab)}`,
+    );
   },
 
   onOpenVisit(event: TapEventWithDataset<{ id?: string }>) {

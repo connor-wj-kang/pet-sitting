@@ -141,7 +141,7 @@
         hover-stay-time="{{70}}"
         bindtap="onSearchTap"
         aria-role="button"
-        aria-label="搜索日程"
+        aria-label="{{activeTab === 'clients' ? '搜索客户' : (activeTab === 'billing' ? '搜索账单' : '搜索日程')}}"
       >
         <image
           class="v2-action-icon v2-icon-light"
