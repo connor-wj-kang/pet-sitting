@@ -1,9 +1,9 @@
 Component({
   methods: {
-    onL() {
+    onLeftTap() {
       this.triggerEvent("lefttap");
     },
-    onR() {
+    onRightTap() {
       if (!this.data.rightDisabled && !this.data.rightLoading) {
         this.triggerEvent("righttap");
       }
@@ -13,7 +13,7 @@ Component({
     leftClose: { type: Boolean, value: true },
     leftLabel: { type: String, value: "关闭" },
     leftText: { type: String, value: "" },
-    ml: {
+    modalLayout: {
       type: Object,
       value: {
         grabberStyle: "height:36px;",
@@ -33,3 +33,5 @@ Component({
     titleAlign: { type: String, value: "center" },
   },
 });
+
+export {};

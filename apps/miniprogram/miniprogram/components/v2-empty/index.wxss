@@ -2,109 +2,116 @@
   display: block;
   width: 100%;
 }
-.e,
-.e-acts {
+
+.v2-empty,
+.v2-empty-actions {
   display: flex;
   flex-direction: column;
   align-items: center;
   box-sizing: border-box;
 }
-.e {
+
+.v2-empty {
   justify-content: center;
   width: 100%;
   text-align: center;
 }
-.e-canvas {
+
+.v2-empty-canvas {
   min-height: calc(100vh - 320px);
   padding: 24px 28px 40px;
 }
-.e-page {
+
+.v2-empty-page {
   min-height: calc(100vh - 156px);
   padding: 24px 28px 56px;
 }
-.e-sheet {
-  min-height: calc(88vh - 208px);
-  padding: 20px 24px 56px;
-}
-.e-compact {
+
+.v2-empty-compact {
   min-height: calc(56vh - 150px);
   padding: 24px 24px 36px;
 }
-.e-inline {
+
+.v2-empty-inline {
   padding: 20px 12px 12px;
 }
-.e-ic,
-.e-btn,
-.e-sec {
+
+.v2-empty-icon,
+.v2-empty-action-btn,
+.v2-empty-secondary-btn {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
 }
-.e-ic {
+
+.v2-empty-icon {
   flex-shrink: 0;
 }
-.e-ic-canvas,
-.e-ic-page {
+
+.v2-empty-icon-canvas,
+.v2-empty-icon-page {
   width: 48px;
   height: 48px;
   margin-bottom: 12px;
 }
-.e-ic-sheet {
-  width: 44px;
-  height: 44px;
-  margin-bottom: 12px;
-}
-.e-ic-compact {
+
+.v2-empty-icon-compact {
   width: 42px;
   height: 42px;
   margin-bottom: 10px;
 }
-.e-ic-inline {
+
+.v2-empty-icon-inline {
   width: 36px;
   height: 36px;
   margin-bottom: 8px;
 }
-.e-mu {
+
+.v2-empty-icon-muted {
   opacity: 0.6;
 }
-.e-al {
+
+.v2-empty-icon-alert {
   opacity: 0.86;
 }
-.e-chk {
+
+.v2-empty-icon-check {
   padding: 10px;
   border-radius: 50%;
   background: rgba(67, 125, 98, 0.14);
 }
-.e-svg {
+
+.v2-empty-icon-svg {
   width: 100%;
   height: 100%;
 }
-.e-t {
+
+.v2-empty-title {
   color: #2e2622;
   font-weight: 700;
   letter-spacing: -0.3px;
   text-align: center;
 }
-.e-t-canvas,
-.e-t-page {
+
+.v2-empty-title-canvas,
+.v2-empty-title-page {
   font-size: 20px;
   line-height: 26px;
 }
-.e-t-sheet {
-  font-size: 19px;
-  line-height: 25px;
-}
-.e-t-compact {
+
+.v2-empty-title-compact {
   font-size: 17px;
   line-height: 23px;
 }
-.e-t-inline {
+
+.v2-empty-title-inline {
   font-size: 16px;
   line-height: 22px;
 }
-.e-d {
+
+.v2-empty-desc {
   max-width: 256px;
   margin-top: 6px;
   color: #5c5048;
@@ -112,28 +119,33 @@
   line-height: 21px;
   text-align: center;
 }
-.e-d-compact,
-.e-d-inline {
+
+.v2-empty-desc-compact,
+.v2-empty-desc-inline {
   max-width: 240px;
   margin-top: 4px;
   font-size: 13px;
   line-height: 19px;
 }
-.e-acts {
+
+.v2-empty-actions {
   gap: 4px;
   margin-top: 18px;
 }
-.e-acts-compact {
+
+.v2-empty-actions-compact {
   margin-top: 14px;
 }
-.e-acts-inline {
+
+.v2-empty-actions-inline {
   flex-direction: row;
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
   margin-top: 14px;
 }
-.e-btn {
+
+.v2-empty-action-btn {
   min-height: 44px;
   padding: 0 22px;
   border-radius: 999px;
@@ -142,54 +154,67 @@
     opacity 0.08s ease-out,
     transform 0.08s ease-out;
 }
-.e-bt {
+
+.v2-empty-action-text {
   color: #a84f27;
   font-size: 15px;
   font-weight: 600;
   white-space: nowrap;
 }
-.e-sec {
+
+.v2-empty-secondary-btn {
   min-height: 44px;
   padding: 0 16px;
   transition: opacity 0.08s ease-out;
 }
-.e-st {
+
+.v2-empty-secondary-text {
   color: #a84f27;
   font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
 }
-.e-pr {
+
+.v2-empty-action-hover {
   opacity: 0.82;
   transform: scale(0.97);
 }
-.e-dm {
+
+.v2-empty-secondary-hover {
   opacity: 0.6;
 }
-.e-dk {
+
+.v2-icon-dark {
   display: none;
 }
+
 @media (prefers-color-scheme: dark) {
-  .e-chk {
+  .v2-empty-icon-check {
     background: rgba(107, 178, 141, 0.18);
   }
-  .e-t {
+
+  .v2-empty-title {
     color: #f5efe6;
   }
-  .e-d {
+
+  .v2-empty-desc {
     color: #c7b9ae;
   }
-  .e-btn {
+
+  .v2-empty-action-btn {
     background: rgba(230, 130, 80, 0.18);
   }
-  .e-bt,
-  .e-st {
+
+  .v2-empty-action-text,
+  .v2-empty-secondary-text {
     color: #f09567;
   }
-  .e-lt {
+
+  .v2-icon-light {
     display: none;
   }
-  .e-dk {
+
+  .v2-icon-dark {
     display: block;
   }
 }

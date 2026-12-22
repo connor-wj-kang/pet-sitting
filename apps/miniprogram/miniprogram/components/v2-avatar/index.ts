@@ -23,3 +23,5 @@ Component({
     species: { type: String, value: "cat" },
   },
 });
+
+export {};

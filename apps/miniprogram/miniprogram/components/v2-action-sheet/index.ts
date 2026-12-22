@@ -1,16 +1,27 @@
 import type { ViewportMetrics } from "../../utils/wx-compat.js";
 
-import { buildViewportClass } from "../../utils/skyline.js";
-import {
-  getViewportMetrics,
-  subscribeWindowResize,
-} from "../../utils/wx-compat.js";
+import { bindViewportMetrics, isWideViewport } from "../../utils/skyline.js";
+import { getViewportMetrics } from "../../utils/wx-compat.js";
 
-const off = new WeakMap<object, () => void>();
-const lay = (m: ViewportMetrics) => ({
-  isWide: buildViewportClass(m).split(" ").includes("vp-md"),
-  scrimPaddingStyle: `padding-left:${String(Math.max(16, m.safeAreaLeft))}px;padding-right:${String(Math.max(16, m.safeAreaRight))}px;padding-bottom:${String(Math.max(24, m.safeAreaBottom + 16))}px;`,
-});
+type ActionSheetLayoutState = {
+  isWide: boolean;
+  scrimPaddingStyle: string;
+};
+
+const viewportUnbinders = new WeakMap<object, () => void>();
+
+const computeActionSheetLayout = (
+  metrics: ViewportMetrics,
+): ActionSheetLayoutState => {
+  const left = Math.max(16, metrics.safeAreaLeft);
+  const right = Math.max(16, metrics.safeAreaRight);
+  const bottom = Math.max(24, metrics.safeAreaBottom + 16);
+
+  return {
+    isWide: isWideViewport(metrics),
+    scrimPaddingStyle: `padding-left:${String(left)}px;padding-right:${String(right)}px;padding-bottom:${String(bottom)}px;`,
+  };
+};
 
 Component({
   data: {
@@ -20,24 +31,26 @@ Component({
   },
   lifetimes: {
     attached() {
-      this.sync();
-      off.set(
+      viewportUnbinders.get(this)?.();
+      viewportUnbinders.set(
         this,
-        subscribeWindowResize((m) => this.apply(lay(m))),
+        bindViewportMetrics((metrics) => {
+          this.applyLayout(computeActionSheetLayout(metrics));
+        }),
       );
     },
     detached() {
-      off.get(this)?.();
-      off.delete(this);
+      viewportUnbinders.get(this)?.();
+      viewportUnbinders.delete(this);
     },
   },
   methods: {
-    apply(nx: ReturnType<typeof lay>) {
+    applyLayout(nextLayout: ActionSheetLayoutState) {
       if (
-        this.data.isWide !== nx.isWide ||
-        this.data.scrimPaddingStyle !== nx.scrimPaddingStyle
+        this.data.isWide !== nextLayout.isWide ||
+        this.data.scrimPaddingStyle !== nextLayout.scrimPaddingStyle
       ) {
-        this.setData(nx);
+        this.setData(nextLayout);
       }
     },
     noop() {
@@ -49,22 +62,23 @@ Component({
     onConfirmTap() {
       this.triggerEvent("confirm");
     },
-    sync(w?: number, h?: number) {
-      this.apply(
-        lay(
-          w !== undefined && h !== undefined
-            ? getViewportMetrics({ windowHeight: h, windowWidth: w })
-            : getViewportMetrics(),
-        ),
-      );
+    syncLayout(overrideWindowWidth?: number, overrideWindowHeight?: number) {
+      const metrics =
+        overrideWindowWidth !== undefined && overrideWindowHeight !== undefined
+          ? getViewportMetrics({
+              windowHeight: overrideWindowHeight,
+              windowWidth: overrideWindowWidth,
+            })
+          : getViewportMetrics();
+      this.applyLayout(computeActionSheetLayout(metrics));
     },
   },
   pageLifetimes: {
-    resize(s) {
-      this.sync(s.size.windowWidth, s.size.windowHeight);
+    resize(size) {
+      this.syncLayout(size.size.windowWidth, size.size.windowHeight);
     },
     show() {
-      this.sync();
+      this.syncLayout();
     },
   },
   properties: {
