@@ -461,13 +461,13 @@ Page({
     }
   },
 
-  async onConfirm(e: { type: string }) {
+  async onConfirm(event: { type: string }) {
     const data = this.data;
     const mode = data.confirmMode;
     const visit = data.visit;
     this.setData(EMPTY_CONFIRM_SHEET);
 
-    if (e.type !== "confirm") {
+    if (event.type !== "confirm") {
       return;
     }
 
@@ -572,9 +572,9 @@ Page({
     );
   },
 
-  onPreviewPhoto(e: { currentTarget: { dataset: IndexDataset } }) {
+  onPreviewPhoto(event: { currentTarget: { dataset: IndexDataset } }) {
     const visit = this.data.visit;
-    const index = Number(e.currentTarget.dataset.index);
+    const index = Number(event.currentTarget.dataset.index);
 
     if (!visit || !isValidIndex(index, visit.photoUrls.length)) {
       return;
@@ -588,8 +588,8 @@ Page({
     }
   },
 
-  onRateInput(e: { detail: { value: string } }) {
-    this.setData({ rateDraftYuanText: e.detail.value });
+  onRateInput(event: { detail: { value: string } }) {
+    this.setData({ rateDraftYuanText: event.detail.value });
     syncExitAlert(this);
   },
 
@@ -597,10 +597,10 @@ Page({
     runtime.peek(this)?.shell?.sync();
   },
 
-  onRemovePhoto(e: { currentTarget: { dataset: IndexDataset } }) {
+  onRemovePhoto(event: { currentTarget: { dataset: IndexDataset } }) {
     const data = this.data;
     const visit = data.visit;
-    const index = Number(e.currentTarget.dataset.index);
+    const index = Number(event.currentTarget.dataset.index);
 
     if (
       !visit ||
@@ -671,14 +671,14 @@ Page({
     );
   },
 
-  onScheduleFieldChange(e: {
+  onScheduleFieldChange(event: {
     currentTarget: { dataset: ScheduleFieldDataset };
     detail: { value: string };
   }) {
-    const key = SCHEDULE_FIELD_KEYS[e.currentTarget.dataset.field ?? ""];
+    const key = SCHEDULE_FIELD_KEYS[event.currentTarget.dataset.field ?? ""];
 
     if (key) {
-      this.setData({ [key]: e.detail.value });
+      this.setData({ [key]: event.detail.value });
       syncExitAlert(this);
     }
   },
@@ -692,8 +692,8 @@ Page({
     }
   },
 
-  onStepRate(e: { currentTarget: { dataset: StepDataset } }) {
-    const delta = Number(e.currentTarget.dataset.delta);
+  onStepRate(event: { currentTarget: { dataset: StepDataset } }) {
+    const delta = Number(event.currentTarget.dataset.delta);
 
     if (!this.data.visit || !Number.isFinite(delta)) {
       return;
@@ -721,10 +721,10 @@ Page({
     void toggleAccessCode(this, visit.id);
   },
 
-  onToggleChecklistItem(e: { currentTarget: { dataset: IndexDataset } }) {
+  onToggleChecklistItem(event: { currentTarget: { dataset: IndexDataset } }) {
     const data = this.data;
     const visit = data.visit;
-    const index = Number(e.currentTarget.dataset.index);
+    const index = Number(event.currentTarget.dataset.index);
 
     if (!visit || data.saving || !isValidIndex(index, visit.checklist.length)) {
       return;

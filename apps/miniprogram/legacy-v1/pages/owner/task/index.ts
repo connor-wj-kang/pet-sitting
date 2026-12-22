@@ -17,7 +17,6 @@ import {
   bindSkylineShell,
   createSkylineShellDefaults,
 } from "../../../../miniprogram/utils/skyline.js";
-import { requestSubscribe } from "../../../../miniprogram/utils/subscribe.js";
 import { getModalConfirmColor } from "../../../../miniprogram/utils/wx-compat.js";
 import {
   decorateBid,
@@ -26,6 +25,7 @@ import {
   parseTaskInput,
   tapFeedback,
 } from "../../../utils/format.js";
+import { requestSubscribe } from "../../../utils/subscribe.js";
 
 type OwnerBid = DecoratedBid & {
   lowest: boolean;

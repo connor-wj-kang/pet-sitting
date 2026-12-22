@@ -20,10 +20,6 @@ import {
   createSkylineShellDefaults,
 } from "../../../../miniprogram/utils/skyline.js";
 import {
-  requestSubscribe,
-  syncSubscribeTemplates,
-} from "../../../../miniprogram/utils/subscribe.js";
-import {
   getModalConfirmColor,
   openPrivacyManagement,
 } from "../../../../miniprogram/utils/wx-compat.js";
@@ -35,6 +31,10 @@ import {
   SITTER_WORKBENCH_URL,
   WELCOME_PAGE_URL,
 } from "../../../utils/onboarding.js";
+import {
+  requestSubscribe,
+  syncSubscribeTemplates,
+} from "../../../utils/subscribe.js";
 
 type AddrField = "addrCommunity" | "addrDetail";
 

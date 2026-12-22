@@ -14,7 +14,6 @@ import {
   bindSkylineShell,
   createSkylineShellDefaults,
 } from "../../../../miniprogram/utils/skyline.js";
-import { requestSubscribe } from "../../../../miniprogram/utils/subscribe.js";
 import {
   getModalConfirmColor,
   requestMerchantTransfer,
@@ -25,6 +24,7 @@ import {
   STATUS_META,
   tapFeedback,
 } from "../../../utils/format.js";
+import { requestSubscribe } from "../../../utils/subscribe.js";
 
 type DecoratedEarningRecord = EarningRecordInput & {
   amountText: string;

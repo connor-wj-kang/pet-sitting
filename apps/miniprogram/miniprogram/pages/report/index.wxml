@@ -8,7 +8,7 @@
 
   <scroll-view class="skyline-scroll" type="list" scroll-y>
     <view
-      class="page {{!loading && report && sitter ? 'page-with-bar' : 'page-no-tab'}} public-report-page"
+      class="page {{!loading && report && sitter ? 'page-with-bar' : 'page-no-tab'}}"
       style="{{skyline.pagePaddingStyle}}"
     >
       <view wx:if="{{loading}}" class="skeleton-stack">

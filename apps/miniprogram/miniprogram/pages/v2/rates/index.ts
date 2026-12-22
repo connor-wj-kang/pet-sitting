@@ -244,19 +244,19 @@ Page({
     }
   },
 
-  onConfirmDiscard(e: { type: string }) {
+  onConfirmDiscard(event: { type: string }) {
     this.setData({ discardSheetOpen: false });
 
-    if (e.type === "confirm") {
+    if (event.type === "confirm") {
       setExitAlert(this, false);
       this.setData({ isDirty: false });
       navigateBackModal(1);
     }
   },
 
-  onDeleteCustomService(e: { currentTarget: { dataset: IndexDataset } }) {
+  onDeleteCustomService(event: { currentTarget: { dataset: IndexDataset } }) {
     const data = this.data;
-    const index = Number(e.currentTarget.dataset.index);
+    const index = Number(event.currentTarget.dataset.index);
 
     if (
       !isValidIndex(index, data.rateDrafts.length) ||
@@ -301,19 +301,19 @@ Page({
     }
   },
 
-  onNewServiceInput(e: {
+  onNewServiceInput(event: {
     currentTarget: { dataset: NewServiceFieldDataset };
     detail: { value: string };
   }) {
     const data = this.data;
     const fieldKey =
-      NEW_SERVICE_FIELD_KEYS[e.currentTarget.dataset.field ?? ""];
+      NEW_SERVICE_FIELD_KEYS[event.currentTarget.dataset.field ?? ""];
 
     if (!fieldKey) {
       return;
     }
 
-    const value = e.detail.value;
+    const value = event.detail.value;
     const nextServiceName =
       fieldKey === "newServiceName" ? value : data.newServiceName;
     this.setData({
@@ -327,19 +327,21 @@ Page({
     });
   },
 
-  onRateInput(e: {
+  onRateInput(event: {
     currentTarget: { dataset: IndexDataset };
     detail: { value: string };
   }) {
     const data = this.data;
-    const index = Number(e.currentTarget.dataset.index);
+    const index = Number(event.currentTarget.dataset.index);
 
     if (!isValidIndex(index, data.rateDrafts.length)) {
       return;
     }
 
     const rateDrafts = data.rateDrafts.map((item, itemIndex) =>
-      itemIndex === index ? { ...item, rateYuanText: e.detail.value } : item,
+      itemIndex === index
+        ? { ...item, rateYuanText: event.detail.value }
+        : item,
     );
     this.setData({
       isDirty: syncDirtyState(
@@ -425,10 +427,10 @@ Page({
     runtime.peek(this)?.shell?.onShow();
   },
 
-  onStepRate(e: { currentTarget: { dataset: StepDataset } }) {
+  onStepRate(event: { currentTarget: { dataset: StepDataset } }) {
     const data = this.data;
-    const index = Number(e.currentTarget.dataset.index);
-    const delta = Number(e.currentTarget.dataset.delta);
+    const index = Number(event.currentTarget.dataset.index);
+    const delta = Number(event.currentTarget.dataset.delta);
 
     if (
       !isValidIndex(index, data.rateDrafts.length) ||

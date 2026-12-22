@@ -103,8 +103,8 @@ Page({
     navigateBackModal(1);
   },
 
-  onInput(e: WechatMiniprogram.Input) {
-    const query = e.detail.value;
+  onInput(event: WechatMiniprogram.Input) {
+    const query = event.detail.value;
     this.setData({
       query,
       visitRows: mapVisitRows(getScheduleSnapshot().visits, query),
@@ -129,8 +129,8 @@ Page({
     }
   },
 
-  onOpenVisit(e: VisitTapEvent) {
-    const visitId = e.currentTarget.dataset.id;
+  onOpenVisit(event: VisitTapEvent) {
+    const visitId = event.currentTarget.dataset.id;
 
     if (visitId) {
       tapFeedback();

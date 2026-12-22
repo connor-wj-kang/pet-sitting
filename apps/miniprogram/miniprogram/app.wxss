@@ -207,13 +207,7 @@ button::after {
   min-width: 0;
 }
 
-.tap-press {
-  opacity: 0.9;
-  transform: scale(0.975);
-}
-
 button.btn-primary,
-button.btn-secondary,
 button.btn-ghost {
   display: flex;
   flex-direction: row;
@@ -234,7 +228,6 @@ button.btn-ghost {
 }
 
 .btn-primary.button-hover,
-.btn-secondary.button-hover,
 .btn-ghost.button-hover {
   transform: scale(0.97);
   opacity: 0.9;
@@ -244,12 +237,6 @@ button.btn-ghost {
   color: var(--ink-on-accent);
   background: var(--brand-warm);
   box-shadow: var(--shadow-btn-warm);
-}
-
-.btn-secondary {
-  color: var(--brand-sage-dark);
-  background: var(--brand-sage-soft);
-  border: 1px solid var(--border-sage);
 }
 
 .btn-ghost {
