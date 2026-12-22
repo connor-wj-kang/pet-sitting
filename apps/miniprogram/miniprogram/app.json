@@ -33,10 +33,10 @@
   },
   "permission": {
     "scope.userLocation": {
-      "desc": "用于匹配附近喂宠遛宠任务及履约签到，成交前隐藏门牌"
+      "desc": "用于选择客户小区地址以便日程定位与地图导航"
     }
   },
-  "requiredPrivateInfos": ["getLocation", "chooseLocation"],
+  "requiredPrivateInfos": ["chooseLocation"],
   "style": "v2",
   "renderer": "skyline",
   "componentFramework": "glass-easel",

@@ -16,6 +16,7 @@ import {
   formatYuan,
   formatYuanLabel,
   getSitterMonogram,
+  stepYuanText,
   validateClientInput,
   validatePhoneInput,
   validateServiceRateInput,
@@ -105,6 +106,13 @@ describe("miniprogram utils/v2/schedule-helpers", () => {
     expect(yuanToFen("88.5")).toBe(8850);
     expect(yuanToFen(-5)).toBe(0);
     expect(yuanToFen("abc")).toBe(0);
+
+    expect(stepYuanText("68", 10)).toBe("78");
+    expect(stepYuanText("68", -10)).toBe("58");
+    expect(stepYuanText("5", -10)).toBe("1");
+    expect(stepYuanText("", 10)).toBe("11");
+    expect(stepYuanText("68.5", 10)).toBe("79");
+    expect(stepYuanText("68", Number.NaN)).toBe("68");
   });
 
   it("builds day timeline with live/upcoming focus, now-line placement, cues, and trip index", () => {
@@ -173,6 +181,7 @@ describe("miniprogram utils/v2/schedule-helpers", () => {
     expect(summary.nowLabel).toBe("10:05");
     expect(summary.showNowLineAtEnd).toBe(false);
 
+    expect(summary.items[0]?.id).toBe("v1");
     expect(summary.items[0]?.isDone).toBe(true);
     expect(summary.items[0]?.cueLabel).toBe("");
     expect(summary.items[1]?.isFocus).toBe(true);
@@ -393,6 +402,7 @@ describe("miniprogram utils/v2/schedule-helpers", () => {
 
     const list = buildClientList(clients, visits, "", "2030-06-15");
     expect(list).toHaveLength(3);
+    expect(list[0]?.id).toBe("c1");
     expect(list[0]?.nextVisitLabel).toBe("今天 10:30");
     expect(list[1]?.petsLabel).toBe("橘子 & 味增");
     expect(list[1]?.nextVisitLabel).toBe("6月18日");
@@ -594,14 +604,14 @@ describe("miniprogram utils/v2/schedule-helpers", () => {
       },
     );
     expect(iphone).toEqual({
-      bar: "height:44px;padding-left:16px;padding-right:109px;",
       barHeight: 44,
-      bp: 2,
-      sp: "height:138px;",
-      tp: 54,
-      wk: "padding-left:10px;padding-right:10px;",
+      barStyle: "height:44px;padding-left:16px;padding-right:109px;",
+      bottomPadding: 2,
+      bottomSpacerStyle: "height:138px;",
+      topPadding: 54,
+      weekStripStyle: "padding-left:10px;padding-right:10px;",
     });
-    expect(iphone.tp + iphone.barHeight / 2).toBe(60 + 32 / 2);
+    expect(iphone.topPadding + iphone.barHeight / 2).toBe(60 + 32 / 2);
 
     const landscape = computeScheduleNavLayout(
       {
@@ -617,14 +627,14 @@ describe("miniprogram utils/v2/schedule-helpers", () => {
       },
     );
     expect(landscape).toEqual({
-      bar: "height:44px;padding-left:40px;padding-right:112px;",
       barHeight: 44,
-      bp: 6,
-      sp: "height:124px;",
-      tp: 6,
-      wk: "padding-left:104px;padding-right:104px;",
+      barStyle: "height:44px;padding-left:40px;padding-right:112px;",
+      bottomPadding: 6,
+      bottomSpacerStyle: "height:124px;",
+      topPadding: 6,
+      weekStripStyle: "padding-left:104px;padding-right:104px;",
     });
-    expect(landscape.tp + landscape.barHeight / 2).toBe(12 + 32 / 2);
+    expect(landscape.topPadding + landscape.barHeight / 2).toBe(12 + 32 / 2);
 
     const compactTop = computeScheduleNavLayout(
       {
@@ -639,9 +649,9 @@ describe("miniprogram utils/v2/schedule-helpers", () => {
         safeAreaRight: 0,
       },
     );
-    expect(compactTop.tp).toBe(0);
+    expect(compactTop.topPadding).toBe(0);
     expect(compactTop.barHeight).toBe(40);
-    expect(compactTop.tp + compactTop.barHeight / 2).toBe(4 + 32 / 2);
+    expect(compactTop.topPadding + compactTop.barHeight / 2).toBe(4 + 32 / 2);
 
     const oddCapsule = computeScheduleNavLayout(
       {
@@ -656,9 +666,9 @@ describe("miniprogram utils/v2/schedule-helpers", () => {
         safeAreaRight: 0,
       },
     );
-    expect(oddCapsule.tp).toBe(46);
+    expect(oddCapsule.topPadding).toBe(46);
     expect(oddCapsule.barHeight).toBe(43);
-    expect(oddCapsule.tp + oddCapsule.barHeight / 2).toBe(51 + 33 / 2);
+    expect(oddCapsule.topPadding + oddCapsule.barHeight / 2).toBe(51 + 33 / 2);
 
     const tallCapsule = computeScheduleNavLayout(
       {
@@ -673,9 +683,11 @@ describe("miniprogram utils/v2/schedule-helpers", () => {
         safeAreaRight: 0,
       },
     );
-    expect(tallCapsule.tp).toBe(48);
+    expect(tallCapsule.topPadding).toBe(48);
     expect(tallCapsule.barHeight).toBe(46);
-    expect(tallCapsule.bp).toBe(8);
-    expect(tallCapsule.tp + tallCapsule.barHeight / 2).toBe(48 + 46 / 2);
+    expect(tallCapsule.bottomPadding).toBe(8);
+    expect(tallCapsule.topPadding + tallCapsule.barHeight / 2).toBe(
+      48 + 46 / 2,
+    );
   });
 });

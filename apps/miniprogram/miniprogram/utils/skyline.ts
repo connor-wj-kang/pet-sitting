@@ -8,6 +8,7 @@ import {
   getSkylineInfoSafe,
   getSystemTheme,
   getViewportMetrics,
+  subscribeMenuButtonChange,
   subscribeThemeChange,
   subscribeWindowResize,
 } from "./wx-compat.js";
@@ -256,11 +257,48 @@ const bindSkylineShell = (target: SkylinePageTarget): SkylineShellBinding => {
   };
 };
 
+const isWideViewport = (metrics: Pick<ViewportMetrics, "sizeClass">): boolean =>
+  metrics.sizeClass !== "compact";
+
+const bindViewportMetrics = (
+  onChange: (metrics: ViewportMetrics) => void,
+): (() => void) => {
+  let active = true;
+  const emit = (metrics: ViewportMetrics): void => {
+    if (!active) {
+      return;
+    }
+
+    onChange(metrics);
+  };
+
+  emit(getViewportMetrics());
+
+  const unsubscribeResize = subscribeWindowResize((metrics) => {
+    emit(metrics);
+  });
+  const unsubscribeMenuButton = subscribeMenuButtonChange(() => {
+    emit(getViewportMetrics());
+  });
+
+  return () => {
+    if (!active) {
+      return;
+    }
+
+    active = false;
+    unsubscribeResize();
+    unsubscribeMenuButton();
+  };
+};
+
 export {
   bindSkylineShell,
+  bindViewportMetrics,
   buildSkylineShellState,
   buildViewportClass,
   createSkylineShellDefaults,
   getSkylineRuntimeInfo,
+  isWideViewport,
   resolvePageRenderer,
 };

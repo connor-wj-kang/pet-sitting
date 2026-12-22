@@ -896,13 +896,55 @@ const parseLengthToRpx = (rawValue: string): null | number => {
   return amount * 32;
 };
 
-const extractWxssRules = (
-  wxssSource: string,
+const collectWxssFileRules = (
+  resolvedRoot: string,
+  wxssPath: string,
+  visited: Set<string> = new Set(),
+): ParsedWxssRule[] => {
+  if (!fs.existsSync(wxssPath) || visited.has(wxssPath)) {
+    return [];
+  }
+
+  visited.add(wxssPath);
+  const source = readUtf8File(wxssPath);
+  const withoutComments = source.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules: ParsedWxssRule[] = [];
+
+  for (const match of withoutComments.matchAll(
+    /@import\s+["']([^"']+)["']\s*;/g,
+  )) {
+    const rawImport = match[1];
+
+    if (!rawImport) {
+      continue;
+    }
+
+    const importTarget = rawImport.startsWith("/")
+      ? path.resolve(resolvedRoot, rawImport.replace(/^\/+/, ""))
+      : path.resolve(path.dirname(wxssPath), rawImport);
+    assertInsideRoot(
+      resolvedRoot,
+      importTarget,
+      `${wxssPath}: @import "${rawImport}"`,
+    );
+    rules.push(...collectWxssFileRules(resolvedRoot, importTarget, visited));
+  }
+
+  for (const rule of parseWxss(source).rules) {
+    if (!rule.inMedia) {
+      rules.push(rule);
+    }
+  }
+
+  return rules;
+};
+
+const indexSimpleWxssRules = (
+  parsedRules: ReadonlyArray<ParsedWxssRule>,
 ): Map<string, Map<string, string>> => {
-  const parsed = parseWxss(wxssSource);
   const rules = new Map<string, Map<string, string>>();
 
-  for (const rule of parsed.rules) {
+  for (const rule of parsedRules) {
     if (rule.inMedia) {
       continue;
     }
@@ -993,6 +1035,7 @@ const mergeRuleDeclarations = (
 };
 
 const validateInputHeightsInWxml = (
+  resolvedRoot: string,
   filePath: string,
   appWxssRules: Map<string, Map<string, string>>,
 ): void => {
@@ -1001,9 +1044,9 @@ const validateInputHeightsInWxml = (
     "",
   );
   const siblingWxssPath = filePath.replace(/\.wxml$/, ".wxss");
-  const siblingWxssRules = fs.existsSync(siblingWxssPath)
-    ? extractWxssRules(readUtf8File(siblingWxssPath))
-    : new Map<string, Map<string, string>>();
+  const siblingWxssRules = indexSimpleWxssRules(
+    collectWxssFileRules(resolvedRoot, siblingWxssPath),
+  );
 
   for (const match of withoutComments.matchAll(/<input\b([^<>]*?)\/?\s*>/g)) {
     const attrs = match[1] ?? "";
@@ -1075,49 +1118,6 @@ const validateInputHeightsInWxml = (
       );
     }
   }
-};
-
-const collectWxssFileRules = (
-  resolvedRoot: string,
-  wxssPath: string,
-  visited: Set<string> = new Set(),
-): ParsedWxssRule[] => {
-  if (!fs.existsSync(wxssPath) || visited.has(wxssPath)) {
-    return [];
-  }
-
-  visited.add(wxssPath);
-  const source = readUtf8File(wxssPath);
-  const withoutComments = source.replace(/\/\*[\s\S]*?\*\//g, "");
-  const rules: ParsedWxssRule[] = [];
-
-  for (const match of withoutComments.matchAll(
-    /@import\s+["']([^"']+)["']\s*;/g,
-  )) {
-    const rawImport = match[1];
-
-    if (!rawImport) {
-      continue;
-    }
-
-    const importTarget = rawImport.startsWith("/")
-      ? path.resolve(resolvedRoot, rawImport.replace(/^\/+/, ""))
-      : path.resolve(path.dirname(wxssPath), rawImport);
-    assertInsideRoot(
-      resolvedRoot,
-      importTarget,
-      `${wxssPath}: @import "${rawImport}"`,
-    );
-    rules.push(...collectWxssFileRules(resolvedRoot, importTarget, visited));
-  }
-
-  for (const rule of parseWxss(source).rules) {
-    if (!rule.inMedia) {
-      rules.push(rule);
-    }
-  }
-
-  return rules;
 };
 
 const selectorMatchesV2ButtonOverride = (
@@ -2037,7 +2037,7 @@ export const validateMiniprogram = (
 
   if (totalBytes > MAX_MAIN_PACKAGE_BYTES) {
     throw new Error(
-      `MiniProgram bundle size (${(totalBytes / 1024).toFixed(1)} KB) exceeds quality budget (${String(MAX_MAIN_PACKAGE_BYTES / 1024)} KB)`,
+      `MiniProgram raw unminified source size (${(totalBytes / 1024).toFixed(1)} KB) exceeds quality budget (${String(MAX_MAIN_PACKAGE_BYTES / 1024)} KB; compiled upload size is enforced by npm run test:miniprogram:compile via miniprogram-ci)`,
     );
   }
 
@@ -2050,14 +2050,14 @@ export const validateMiniprogram = (
     return rel.startsWith("assets/") && file.toLowerCase().endsWith(".svg");
   });
   const appWxssPath = path.join(resolvedRoot, "app.wxss");
-  const appWxssRules = extractWxssRules(readUtf8File(appWxssPath));
   const appWxssParsedRules = collectWxssFileRules(resolvedRoot, appWxssPath);
+  const appWxssRules = indexSimpleWxssRules(appWxssParsedRules);
   const isStyleV2 = app.style === "v2";
 
   for (const file of wxmlFiles) {
     validateWxmlFile(resolvedRoot, file, skylinePageWxmlPaths.has(file));
     validateViewHoverTimingInWxml(file);
-    validateInputHeightsInWxml(file, appWxssRules);
+    validateInputHeightsInWxml(resolvedRoot, file, appWxssRules);
 
     if (isStyleV2) {
       validateV2ButtonsInWxml(resolvedRoot, file, appWxssParsedRules);
@@ -2100,6 +2100,6 @@ if (isDirectExecution) {
   const targetDir = process.argv[2] ? path.resolve(process.argv[2]) : undefined;
   const summary = validateMiniprogram(targetDir);
   process.stdout.write(
-    `Mini program checks OK: ${String(summary.pageCount)} pages, ${String(summary.wxmlCount)} WXML files, ${String(summary.wxssCount)} WXSS files, ${String(summary.tsCount)} TS files (${(summary.totalBytes / 1024).toFixed(1)} KB)\n`,
+    `Mini program checks OK: ${String(summary.pageCount)} pages, ${String(summary.wxmlCount)} WXML files, ${String(summary.wxssCount)} WXSS files, ${String(summary.tsCount)} TS files (${(summary.totalBytes / 1024).toFixed(1)} KB raw unminified source; compiled upload size checked via npm run test:miniprogram:compile)\n`,
   );
 }

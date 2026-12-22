@@ -8,10 +8,12 @@ import type {
 
 import {
   bindSkylineShell,
+  bindViewportMetrics,
   buildSkylineShellState,
   buildViewportClass,
   createSkylineShellDefaults,
   getSkylineRuntimeInfo,
+  isWideViewport,
   resolvePageRenderer,
 } from "@miniprogram/utils/skyline.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -334,5 +336,72 @@ describe("miniprogram utils/skyline.ts", () => {
       },
     });
     expect(() => unbind()).not.toThrow();
+  });
+
+  it("classifies wide viewports and binds resize + menu button metrics with idempotent teardown", () => {
+    expect(isWideViewport({ sizeClass: "compact" })).toBe(false);
+    expect(isWideViewport({ sizeClass: "medium" })).toBe(true);
+    expect(isWideViewport({ sizeClass: "expanded" })).toBe(true);
+
+    let resizeCb:
+      | ((res: { size: { windowHeight: number; windowWidth: number } }) => void)
+      | undefined;
+    let menuCb: (() => void) | undefined;
+    const windowState = { height: 812, width: 375 };
+
+    const onWindowResize = vi.fn((cb: NonNullable<typeof resizeCb>) => {
+      resizeCb = cb;
+    });
+    const offWindowResize = vi.fn();
+    const onMenuButtonBoundingClientRectWeightChange = vi.fn(
+      (cb: () => void) => {
+        menuCb = cb;
+      },
+    );
+    const offMenuButtonBoundingClientRectWeightChange = vi.fn();
+
+    setWx({
+      getWindowInfo: () => ({
+        safeArea: {
+          bottom: windowState.height,
+          left: 0,
+          right: windowState.width,
+          top: 44,
+        },
+        windowHeight: windowState.height,
+        windowWidth: windowState.width,
+      }),
+      offMenuButtonBoundingClientRectWeightChange,
+      offWindowResize,
+      onMenuButtonBoundingClientRectWeightChange,
+      onWindowResize,
+    });
+
+    const receivedWidths: number[] = [];
+    const unbind = bindViewportMetrics((metrics) => {
+      receivedWidths.push(metrics.windowWidth);
+    });
+
+    expect(receivedWidths).toEqual([375]);
+
+    windowState.width = 768;
+    windowState.height = 1024;
+    resizeCb?.({ size: { windowHeight: 1024, windowWidth: 768 } });
+    expect(receivedWidths).toEqual([375, 768]);
+
+    windowState.width = 820;
+    menuCb?.();
+    expect(receivedWidths).toEqual([375, 768, 820]);
+
+    unbind();
+    unbind();
+    expect(offWindowResize).toHaveBeenCalledTimes(1);
+    expect(offMenuButtonBoundingClientRectWeightChange).toHaveBeenCalledTimes(
+      1,
+    );
+
+    resizeCb?.({ size: { windowHeight: 600, windowWidth: 400 } });
+    menuCb?.();
+    expect(receivedWidths).toEqual([375, 768, 820]);
   });
 });
