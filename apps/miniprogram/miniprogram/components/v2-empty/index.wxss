@@ -148,8 +148,9 @@
 .v2-empty-action-btn {
   min-height: 44px;
   padding: 0 22px;
+  border: 1px solid rgba(168, 79, 39, 0.22);
   border-radius: 999px;
-  background: rgba(168, 79, 39, 0.11);
+  background: #fdf0e8;
   transition:
     opacity 0.08s ease-out,
     transform 0.08s ease-out;
@@ -202,7 +203,8 @@
   }
 
   .v2-empty-action-btn {
-    background: rgba(230, 130, 80, 0.18);
+    border-color: rgba(240, 149, 103, 0.28);
+    background: #36251c;
   }
 
   .v2-empty-action-text,

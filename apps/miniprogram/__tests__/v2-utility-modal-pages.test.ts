@@ -64,10 +64,45 @@ type RatesPage = BasePage<{
 };
 
 type SearchPage = BasePage<{
+  activeFilter: string;
+  billingRows: Array<{
+    countText: string;
+    id: string;
+    kind: string;
+    owner: string;
+    paid: boolean;
+    pet: string;
+    totalYuanText: string;
+  }>;
+  busyBillingId: string;
+  clientRows: Array<{
+    id: string;
+    nextVisitLabel: string;
+    overflowCount: number;
+    owner: string;
+  }>;
+  countSummaryText: string;
+  emptyState: {
+    actionKind: string;
+    actionLabel: string;
+    secondaryKind: string;
+    secondaryLabel: string;
+    title: string;
+  };
+  filterChips: Array<{ active: boolean; id: string; label: string }>;
+  focusInput: boolean;
+  hasResults: boolean;
+  inputFocused: boolean;
+  keyboardInset: number;
   loadError: string;
   loading: boolean;
   query: string;
+  recentQueries: string[];
+  scope: string;
+  scopeMeta: { placeholder: string; title: string };
+  showRecents: boolean;
   toast: { message: string; visible: boolean };
+  unpaidSummaryText: string;
   visitRows: Array<{
     area: string;
     dateLabel: string;
@@ -82,14 +117,36 @@ type SearchPage = BasePage<{
   }>;
 }> & {
   onClear: () => void;
+  onClearRecents: () => void;
   onClose: () => void;
+  onCompositionEnd: (e: { detail: { value?: string } }) => void;
+  onCompositionStart: () => void;
+  onConfirm: (e: { detail: { value?: string } }) => void;
+  onEmptyAction: () => void;
+  onEmptySecondary: () => void;
   onInput: (e: { detail: { value: string } }) => void;
-  onLoad: () => void;
+  onInputBlur: () => void;
+  onInputFocus: () => void;
+  onKeyboardHeightChange: (e: { detail: { height?: number } }) => void;
+  onLoad: (opts?: Record<string, string | undefined>) => void;
+  onOpenClient: (e: { currentTarget: { dataset: { id?: string } } }) => void;
+  onOpenInvoiceShare: (e: {
+    currentTarget: { dataset: { id?: string; kind?: string } };
+  }) => void;
   onOpenVisit: (e: { currentTarget: { dataset: { id?: string } } }) => void;
   onReady: () => void;
   onRetry: () => void;
+  onSelectFilter: (e: {
+    currentTarget: { dataset: { filter?: string } };
+  }) => void;
+  onSelectRecent: (e: {
+    currentTarget: { dataset: { query?: string } };
+  }) => void;
   onShow: () => void;
   onToastDismiss: () => void;
+  onTogglePaid: (e: {
+    currentTarget: { dataset: { id?: string; kind?: string } };
+  }) => Promise<void>;
   onUnload: () => void;
 };
 
@@ -265,6 +322,7 @@ const installHarness = async (options?: {
   const previewImage = vi.fn();
   const enableAlertBeforeUnload = vi.fn();
   const disableAlertBeforeUnload = vi.fn();
+  const storage = new Map<string, unknown>();
   const ensureAuth = vi.fn().mockResolvedValue("token-1");
   const wxRequest =
     options?.wxRequest ?? vi.fn<(opts: WxRequestOptions) => void>();
@@ -299,7 +357,7 @@ const installHarness = async (options?: {
         reason: "",
         version: "1.4.15",
       }),
-      getStorageSync: () => "",
+      getStorageSync: (key: string) => storage.get(key) ?? "",
       getWindowInfo: () => ({
         safeArea: { bottom: 818, left: 0, right: 393, top: 59 },
         screenHeight: 852,
@@ -312,9 +370,14 @@ const installHarness = async (options?: {
       navigateTo,
       previewImage,
       reLaunch,
+      removeStorageSync: (key: string) => {
+        storage.delete(key);
+      },
       request: wxRequest,
       setNavigationBarColor: vi.fn(),
-      setStorageSync: vi.fn(),
+      setStorageSync: (key: string, value: unknown) => {
+        storage.set(key, value);
+      },
       vibrateShort: vi.fn(),
     },
   });
@@ -509,6 +572,167 @@ describe("v2 utility Cupertino modal pages (search, rates, share)", () => {
       expect(harness.reLaunch).toHaveBeenCalledWith({
         url: "/pages/v2/schedule/index",
       });
+
+      page.onUnload();
+    });
+
+    it("supports contextual Clients search with filters, recents, IME composition, keyboard clearance, and zero-results recovery", async () => {
+      const harness = await installHarness();
+      const dogClient: SitterClient = {
+        ...sampleClient,
+        compound: "西溪诚园",
+        defaultRateFen: 8800,
+        id: "c2",
+        owner: "陈女士",
+        pets: [{ breed: "比格", id: "p2", name: "巴尼", species: "dog" }],
+        phone: "139-1111-2222",
+      };
+      harness.store.syncScheduleSnapshot({
+        clients: [sampleClient, dogClient],
+        loaded: true,
+        loadedAt: Date.now(),
+        services: sampleServices,
+        sitter: { avatar: "", id: "st1", name: "林暖", verified: true },
+        trips: [],
+        visits: [sampleVisit1],
+      });
+
+      const page = await harness.loadSearchPage();
+      page.onLoad({ scope: "clients" });
+      page.onReady();
+
+      expect(page.data.scope).toBe("clients");
+      expect(page.data.scopeMeta.title).toBe("搜索客户");
+      expect(page.data.clientRows.map((row) => row.id)).toEqual(["c1", "c2"]);
+
+      page.onInputFocus();
+      expect(page.data.inputFocused).toBe(true);
+      page.onKeyboardHeightChange({ detail: { height: 292 } });
+      expect(page.data.keyboardInset).toBe(292);
+      page.onKeyboardHeightChange({ detail: { height: 292 } });
+      expect(page.data.keyboardInset).toBe(292);
+      page.onKeyboardHeightChange({ detail: { height: 0 } });
+      expect(page.data.keyboardInset).toBe(0);
+      page.onInputBlur();
+      expect(page.data.inputFocused).toBe(false);
+
+      page.onCompositionStart();
+      page.onInput({ detail: { value: "b" } });
+      expect(page.data.clientRows).toHaveLength(2);
+      page.onCompositionEnd({ detail: { value: "巴尼" } });
+      expect(page.data.clientRows.map((row) => row.id)).toEqual(["c2"]);
+
+      page.onSelectFilter({ currentTarget: { dataset: { filter: "cat" } } });
+      expect(page.data.hasResults).toBe(false);
+      expect(page.data.emptyState.actionKind).toBe("reset-filter");
+      expect(page.data.emptyState.secondaryKind).toBe("clear");
+
+      page.onEmptyAction();
+      expect(page.data.activeFilter).toBe("all");
+      expect(page.data.query).toBe("巴尼");
+      expect(page.data.clientRows.map((row) => row.id)).toEqual(["c2"]);
+
+      page.onOpenClient({ currentTarget: { dataset: { id: "c2" } } });
+      expect(harness.navigateTo).toHaveBeenCalledWith({
+        routeConfig: {
+          fullscreenDrag: true,
+          popGestureDirection: "vertical",
+        },
+        routeType: "wx://cupertino-modal-inside",
+        url: "/pages/v2/client-profile/index?id=c2",
+      });
+      expect(page.data.recentQueries).toEqual(["巴尼"]);
+
+      page.onSelectFilter({ currentTarget: { dataset: { filter: "cat" } } });
+      page.onEmptySecondary();
+      expect(page.data.query).toBe("");
+      expect(page.data.activeFilter).toBe("all");
+      expect(page.data.showRecents).toBe(true);
+
+      page.onSelectRecent({ currentTarget: { dataset: { query: "巴尼" } } });
+      expect(page.data.query).toBe("巴尼");
+      page.onClear();
+      expect(page.data.showRecents).toBe(true);
+      page.onClearRecents();
+      expect(page.data.recentQueries).toEqual([]);
+      expect(page.data.showRecents).toBe(false);
+
+      page.onUnload();
+    });
+
+    it("supports contextual Invoices search across months with inline paid toggle and invoice sharing", async () => {
+      let paidUpdateCalls = 0;
+      const wxRequest = vi.fn<(opts: WxRequestOptions) => void>((opts) => {
+        if (opts.url.endsWith("/v1/sitter/schedule/trips/t1/paid")) {
+          paidUpdateCalls += 1;
+          opts.success?.({
+            data: {
+              data: {
+                trip: { ...sampleTrip, paid: true },
+                visitIds: ["v2", "v3"],
+              },
+            },
+            statusCode: 200,
+          });
+          return;
+        }
+
+        if (opts.url.endsWith("/v1/sitter/schedule/visits/v1/update")) {
+          paidUpdateCalls += 1;
+          opts.fail?.({ errMsg: "收款状态更新失败" });
+        }
+      });
+
+      const harness = await installHarness({ wxRequest });
+      harness.store.syncScheduleSnapshot({
+        clients: [sampleClient],
+        loaded: true,
+        loadedAt: Date.now(),
+        services: sampleServices,
+        sitter: { avatar: "", id: "st1", name: "林暖", verified: true },
+        trips: [sampleTrip],
+        visits: [sampleVisit1, sampleVisit2, sampleVisit3],
+      });
+
+      const page = await harness.loadSearchPage();
+      page.onLoad({ scope: "billing" });
+
+      expect(page.data.scope).toBe("billing");
+      expect(page.data.scopeMeta.title).toBe("搜索账单");
+      expect(page.data.billingRows.map((row) => row.id)).toEqual(["t1", "v1"]);
+      expect(page.data.unpaidSummaryText).toBe("待收 ¥244");
+
+      page.onConfirm({ detail: { value: "陈明" } });
+      expect(page.data.billingRows.map((row) => row.id)).toEqual(["t1"]);
+      expect(page.data.recentQueries).toEqual(["陈明"]);
+
+      await page.onTogglePaid({
+        currentTarget: { dataset: { id: "t1", kind: "trip" } },
+      });
+      expect(paidUpdateCalls).toBe(1);
+      expect(page.data.billingRows[0]?.paid).toBe(true);
+      expect(page.data.toast.message).toBe("已标记 陈明 已收款 ¥176");
+      expect(harness.store.getTripById("t1")?.paid).toBe(true);
+
+      page.onOpenInvoiceShare({
+        currentTarget: { dataset: { id: "t1", kind: "trip" } },
+      });
+      expect(harness.navigateTo).toHaveBeenCalledWith({
+        routeConfig: {
+          fullscreenDrag: true,
+          popGestureDirection: "vertical",
+        },
+        routeType: "wx://cupertino-modal-inside",
+        url: "/pages/v2/share/index?kind=invoice&id=t1&billKind=trip",
+      });
+
+      page.onClear();
+      await page.onTogglePaid({
+        currentTarget: { dataset: { id: "v1", kind: "visit" } },
+      });
+      expect(paidUpdateCalls).toBe(2);
+      expect(page.data.toast.message).toBe("收款状态更新失败");
+      expect(page.data.busyBillingId).toBe("");
 
       page.onUnload();
     });
