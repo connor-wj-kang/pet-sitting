@@ -242,7 +242,38 @@
 
           <view wx:else class="invoice-list">
             <view wx:for="{{billingRows}}" wx:key="id" class="invoice-card">
-              <view class="invoice-card-head">
+              <view
+                wx:if="{{item.kind === 'offline'}}"
+                class="invoice-card-head invoice-card-head-tap"
+                hover-class="v2-tap-hover"
+                hover-start-time="{{20}}"
+                hover-stay-time="{{70}}"
+                data-id="{{item.id}}"
+                bindtap="onOpenOfflineInvoice"
+                aria-role="button"
+                aria-label="编辑线下账单"
+              >
+                <view class="v2-flex-col v2-grow invoice-head-left">
+                  <view class="invoice-title-row">
+                    <text class="invoice-title" overflow="ellipsis" max-lines="{{1}}"><text wx:for="{{item.titleParts}}" wx:for-item="part" wx:key="key" class="{{part.match ? 'search-hl' : ''}}">{{part.text}}</text></text>
+                    <view class="v2-pill {{item.paid ? 'v2-pill-sage' : 'v2-pill-amber'}}">
+                      <text>{{item.statusLabel}}</text>
+                    </view>
+                  </view>
+                  <text class="search-sub v2-tabular" overflow="ellipsis" max-lines="{{1}}"><text wx:for="{{item.periodParts}}" wx:for-item="part" wx:key="key" class="{{part.match ? 'search-hl' : ''}}">{{part.text}}</text></text>
+                  <text class="invoice-count">{{item.countText}}</text>
+                </view>
+                <view class="v2-flex-row v2-gap-xs v2-shrink-0">
+                  <view class="v2-flex-col invoice-amount-col">
+                    <text class="invoice-amount {{item.paid ? 'invoice-amount-paid' : ''}}">¥{{item.totalYuanText}}</text>
+                    <text class="invoice-kind">{{item.kindLabel}}</text>
+                  </view>
+                  <image class="v2-chevron v2-icon-light" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" />
+                  <image class="v2-chevron v2-icon-dark" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" />
+                </view>
+              </view>
+
+              <view wx:else class="invoice-card-head">
                 <view class="v2-flex-col v2-grow invoice-head-left">
                   <view class="invoice-title-row">
                     <text class="invoice-title" overflow="ellipsis" max-lines="{{1}}"><text wx:for="{{item.titleParts}}" wx:for-item="part" wx:key="key" class="{{part.match ? 'search-hl' : ''}}">{{part.text}}</text></text>

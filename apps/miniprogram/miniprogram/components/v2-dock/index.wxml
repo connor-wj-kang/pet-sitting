@@ -161,7 +161,7 @@
         hover-stay-time="{{70}}"
         bindtap="onAddTap"
         aria-role="button"
-        aria-label="{{activeTab === 'clients' ? '新建客户' : '快速排单'}}"
+        aria-label="{{activeTab === 'clients' ? '新建客户' : (activeTab === 'billing' ? '新建线下账单' : '快速排单')}}"
       >
         <image
           class="v2-plus-icon v2-icon-light"

@@ -529,6 +529,37 @@ describe("v2 search helpers", () => {
 
     const byArea = buildBillingSearchResult(visits, trips, "西溪诚园", "all");
     expect(byArea.rows.map((row) => row.id)).toEqual(["trip_june"]);
+
+    const offlineMatched = buildBillingSearchResult(
+      visits,
+      trips,
+      "代购猫砂",
+      "all",
+      [
+        {
+          clientId: "c1",
+          endDate: null,
+          id: "oi_search",
+          invoiceShareCode: "inv_oi_s",
+          items: [
+            { id: "i1", name: "代购猫砂", quantity: 1, unitRateFen: 4500 },
+          ],
+          note: "现金结清",
+          owner: "周女士",
+          paid: false,
+          paidAt: null,
+          pet: "橘子",
+          petIds: ["p1"],
+          service: "代购猫砂",
+          serviceDate: `${currentMonth}-20`,
+          totalFen: 4500,
+        },
+      ],
+    );
+    expect(offlineMatched.rows).toHaveLength(1);
+    expect(offlineMatched.rows[0]?.kind).toBe("offline");
+    expect(offlineMatched.rows[0]?.kindLabel).toBe("线下账单");
+    expect(offlineMatched.rows[0]?.countText).toBe("线下账单 · 共 1 项");
   });
 
   it("builds accurate empty and zero-results states for all recovery branches", () => {

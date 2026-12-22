@@ -181,6 +181,22 @@
   white-space: nowrap;
 }
 
+.invoice-note-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg-well);
+  box-sizing: border-box;
+}
+
+.invoice-note-text {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-primary);
+}
+
 .invoice-privacy-note {
   padding: 0 8px;
   text-align: center;

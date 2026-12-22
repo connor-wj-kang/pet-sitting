@@ -192,6 +192,9 @@ describe("miniprogram v2-dock geometry, transitions, and interactions", () => {
     expect(wxml).toContain(
       "aria-label=\"{{activeTab === 'clients' ? '搜索客户' : (activeTab === 'billing' ? '搜索账单' : '搜索日程')}}\"",
     );
+    expect(wxml).toContain(
+      "aria-label=\"{{activeTab === 'clients' ? '新建客户' : (activeTab === 'billing' ? '新建线下账单' : '快速排单')}}\"",
+    );
     expect(wxml).not.toMatch(/<image[^>]*wx:if=/);
   });
 

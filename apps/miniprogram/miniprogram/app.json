@@ -10,6 +10,7 @@
     "pages/v2/client-edit/index",
     "pages/v2/intake/index",
     "pages/v2/invoice/index",
+    "pages/v2/offline-invoice/index",
     "pages/report/index"
   ],
   "darkmode": true,

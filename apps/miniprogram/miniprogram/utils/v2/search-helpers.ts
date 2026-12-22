@@ -5,6 +5,7 @@ import type {
   ScheduleTab,
   SitterClient,
   SitterClientPet,
+  SitterOfflineInvoice,
   SitterTrip,
   SitterVisit,
 } from "./types.js";
@@ -25,7 +26,7 @@ import {
 type BillingSearchRow = {
   countText: string;
   id: string;
-  kind: "trip" | "visit";
+  kind: "offline" | "trip" | "visit";
   kindLabel: string;
   owner: string;
   paid: boolean;
@@ -152,16 +153,16 @@ const YEAR_PREFIX_PATTERN = /^(\d{4})-/;
 const SCOPE_META_MAP: Record<SearchScope, SearchScopeMeta> = {
   billing: {
     defaultSectionTitle: "近期账单",
-    emptyAllDescription: "创建排单后将自动生成对应账单",
+    emptyAllDescription: "排单或新建线下账单后将在此显示",
     emptyAllIcon: "card",
     emptyAllTitle: "暂无账单",
     footnote: "",
     loadErrorFallback: "加载账单数据失败，请重试",
     loadErrorTitle: "暂时无法加载账单",
     matchSectionTitle: "跨月匹配结果",
-    placeholder: "搜索家长、宠物、服务或月份",
+    placeholder: "搜索家长、宠物、项目、备注或月份",
     scope: "billing",
-    searchHint: "可尝试搜索家长姓名、宠物昵称、服务或月份",
+    searchHint: "可尝试搜索家长姓名、宠物昵称、服务项目或月份",
     title: "搜索账单",
     zeroTitle: "未找到匹配账单",
   },
@@ -762,16 +763,22 @@ const buildBillingSearchResult = (
   trips: readonly SitterTrip[],
   query: string,
   rawFilter: SearchFilterId,
+  offlineInvoices: readonly SitterOfflineInvoice[] = [],
 ): BillingSearchSummary => {
   const filter = normalizeBillingFilter(rawFilter);
   const normalizedQuery = query.trim().toLowerCase();
   const visitMap = new Map<string, SitterVisit>();
+  const offlineInvoiceMap = new Map<string, SitterOfflineInvoice>();
 
   for (const visit of visits) {
     visitMap.set(visit.id, visit);
   }
 
-  const allItems = buildAllBillingItems(visits, trips);
+  for (const invoice of offlineInvoices) {
+    offlineInvoiceMap.set(invoice.id, invoice);
+  }
+
+  const allItems = buildAllBillingItems(visits, trips, offlineInvoices);
   const queryMatched = allItems.filter((item) => {
     if (!normalizedQuery) {
       return true;
@@ -784,10 +791,19 @@ const buildBillingSearchResult = (
         return visit ? `${visit.area} ${visit.address}` : "";
       })
       .join(" ");
+    const offlineInvoice =
+      item.kind === "offline" ? offlineInvoiceMap.get(item.id) : undefined;
+    const offlineExtras = offlineInvoice
+      ? `${offlineInvoice.note} ${offlineInvoice.items.map((line) => line.name).join(" ")}`
+      : "";
     const periodText = formatInvoicePeriod(item);
     const statusKeywords = item.paid ? "已收款 已付" : "待收款 未收款 未付";
     const kindKeywords =
-      item.kind === "trip" ? "行程 行程账单" : "单次 单次账单 单次上门";
+      item.kind === "offline"
+        ? "线下 线下账单 手动账单"
+        : item.kind === "trip"
+          ? "行程 行程账单"
+          : "单次 单次账单 单次上门";
     const haystack = [
       item.owner,
       item.pet,
@@ -802,6 +818,7 @@ const buildBillingSearchResult = (
       kindKeywords,
       item.invoiceShareCode,
       joinedAreas,
+      offlineExtras,
     ]
       .join(" ")
       .toLowerCase();
@@ -828,15 +845,22 @@ const buildBillingSearchResult = (
     const titleText = `${item.owner} · ${item.pet}`;
     const periodText = `${formatInvoicePeriod(item)} · ${item.service}`;
     const countText =
-      item.kind === "trip"
-        ? `共 ${String(item.totalCount)} 次（已完成 ${String(item.doneCount)} 次）`
-        : `单次上门${item.doneCount === 1 ? "（已完成）" : ""}`;
+      item.kind === "offline"
+        ? `线下账单 · 共 ${String(item.totalCount)} 项`
+        : item.kind === "trip"
+          ? `共 ${String(item.totalCount)} 次（已完成 ${String(item.doneCount)} 次）`
+          : `单次上门${item.doneCount === 1 ? "（已完成）" : ""}`;
 
     return {
       countText,
       id: item.id,
       kind: item.kind,
-      kindLabel: item.kind === "trip" ? "行程账单" : "单次账单",
+      kindLabel:
+        item.kind === "offline"
+          ? "线下账单"
+          : item.kind === "trip"
+            ? "行程账单"
+            : "单次账单",
       owner: item.owner,
       paid: item.paid,
       periodParts: tokenizeHighlight(periodText, query),
@@ -1027,8 +1051,10 @@ const clearRecentSearches = (scope: SearchScope): string[] => {
 
 export type {
   BillingSearchRow,
+  ClientPetPill,
   ClientSearchRow,
   EmptySearchState,
+  HighlightSegment,
   ScheduleSearchRow,
   SearchFilterChip,
   SearchFilterId,

@@ -1,8 +1,10 @@
 import {
   createIntakeInvite,
+  createOfflineInvoice,
   createScheduleClient,
   createVisitBatch,
   createVisitReport,
+  deleteOfflineInvoice,
   deleteScheduleClient,
   deleteScheduleVisit,
   fetchClientAccess,
@@ -10,10 +12,12 @@ import {
   fetchPublicInvoice,
   fetchScheduleBootstrap,
   fetchVisitAccess,
+  restoreOfflineInvoice,
   restoreScheduleClient,
   saveServiceRates,
   submitPublicIntake,
   undoVisitBatch,
+  updateOfflineInvoice,
   updateScheduleClient,
   updateScheduleVisit,
   updateTripPaid,
@@ -467,5 +471,97 @@ describe("miniprogram utils/v2/api", () => {
         pets: [{ breed: "", id: "p1", name: "猫", species: "cat" }],
       }),
     ).rejects.toThrow("记录缺少标识字段");
+  });
+
+  it("calls offline invoice create, update, delete, restore, bootstrap parsing, and offline public invoice", async () => {
+    const sampleOfflineDto = {
+      clientId: "c1",
+      createdAt: 1000,
+      endDate: "2030-06-18",
+      id: "oi1",
+      invoiceShareCode: "inv_oi1",
+      items: [{ id: "i1", name: "上门喂猫", quantity: 2, unitRateFen: 6800 }],
+      note: "线下结清",
+      owner: "陈女士",
+      paid: true,
+      paidAt: 1500,
+      pet: "橘子",
+      petIds: ["p1"],
+      service: "上门喂猫",
+      serviceDate: "2030-06-15",
+      totalFen: 13600,
+      updatedAt: 2000,
+    };
+
+    mockNextSuccess({
+      clients: [sampleClientDto],
+      offlineInvoices: [sampleOfflineDto],
+      services: [sampleServiceDto],
+      sitter: { avatar: "", id: "u1", name: "Jordan", verified: true },
+      trips: [],
+      visits: [],
+    });
+    const bootstrap = await fetchScheduleBootstrap();
+    expect(bootstrap.offlineInvoices).toHaveLength(1);
+    expect(bootstrap.offlineInvoices[0]?.endDate).toBe("2030-06-18");
+
+    mockNextSuccess(sampleOfflineDto, 201);
+    const created = await createOfflineInvoice({
+      clientId: "c1",
+      endDate: "2030-06-18",
+      items: [{ name: "上门喂猫", quantity: 2, unitRateFen: 6800 }],
+      note: "线下结清",
+      paid: true,
+      petIds: ["p1"],
+      serviceDate: "2030-06-15",
+    });
+    expect(created.id).toBe("oi1");
+    expect(wxMock.request).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        method: "POST",
+        url: "https://site.homepet.cn/v1/sitter/schedule/offline-invoices",
+      }),
+    );
+
+    mockNextSuccess({ ...sampleOfflineDto, paid: false, paidAt: null });
+    const updated = await updateOfflineInvoice("oi/1", { paid: false });
+    expect(updated.paid).toBe(false);
+    expect(wxMock.request).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        url: "https://site.homepet.cn/v1/sitter/schedule/offline-invoices/oi%2F1/update",
+      }),
+    );
+
+    mockNextSuccess({ deletedInvoiceId: "oi1" });
+    const deleted = await deleteOfflineInvoice("oi1");
+    expect(deleted.deletedInvoiceId).toBe("oi1");
+
+    mockNextSuccess(sampleOfflineDto);
+    const restored = await restoreOfflineInvoice("oi1");
+    expect(restored.id).toBe("oi1");
+
+    mockNextSuccess({
+      endDate: "2030-06-18",
+      items: [],
+      kind: "offline",
+      lineItems: [
+        { amountFen: 13600, name: "上门喂猫", quantity: 2, unitRateFen: 6800 },
+      ],
+      note: "线下结清",
+      ownerName: "陈女士",
+      paid: true,
+      petNames: "橘子",
+      service: "上门喂猫",
+      serviceDate: "2030-06-15",
+      shareCode: "inv_oi1",
+      sitterAvatar: "",
+      sitterName: "Jordan",
+      totalFen: 13600,
+    });
+    const publicOffline = await fetchPublicInvoice("inv_oi1");
+    expect(publicOffline.kind).toBe("offline");
+    expect(publicOffline.lineItems).toHaveLength(1);
+    expect(publicOffline.serviceDate).toBe("2030-06-15");
+    expect(publicOffline.note).toBe("线下结清");
   });
 });

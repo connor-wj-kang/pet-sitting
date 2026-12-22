@@ -21,7 +21,7 @@ import {
 } from "../../../utils/v2/modal-route.js";
 import { tapFeedback } from "../../../utils/wx-compat.js";
 
-type BillKind = "" | "trip" | "visit";
+type BillKind = "" | "offline" | "trip" | "visit";
 type PhotoTapEvent = WechatMiniprogram.TouchEvent<
   object,
   object,
@@ -116,7 +116,9 @@ const parseShareKind = (raw?: string): ShareKind => {
 const parseBillKind = (raw?: string): BillKind => {
   const value = safeDecodeParam(raw);
 
-  return value === "trip" || value === "visit" ? value : "";
+  return value === "offline" || value === "trip" || value === "visit"
+    ? value
+    : "";
 };
 
 const applyInvoiceCard = (
@@ -134,29 +136,47 @@ const applyInvoiceCard = (
     return;
   }
 
+  const isOffline = item.kind === "offline";
   const path = `/pages/v2/invoice/index?code=${encodeURIComponent(item.invoiceShareCode)}`;
   pageRuntime.sharePayload = {
     imageUrl: "",
     path,
-    title: `${item.owner} · ${item.pet} 的上门服务账单 ¥${item.totalYuanText}`,
+    title: `${item.owner} · ${item.pet} 的${isOffline ? "线下" : "上门"}服务账单 ¥${item.totalYuanText}`,
   };
   page.setData({
     ...createEmptyCardState(),
     ctaLabel: `转发账单卡片给 ${item.owner}`,
     headline: `${item.owner} · ${item.pet}（${item.dateSpan}）`,
-    kicker: "账单明细 · 微信小程序",
+    kicker: isOffline ? "线下账单明细 · 微信小程序" : "账单明细 · 微信小程序",
     loadError: "",
     loading: false,
     previewPath: path,
-    rows: [
-      {
-        label: "服务项目",
-        value: `${item.service} × ${String(item.totalCount)}次`,
-      },
-      { accent: true, label: "合计金额", value: `¥${item.totalYuanText}` },
-      { label: "当前状态", value: item.paid ? "已收款" : "待微信转账" },
-    ],
-    title: item.kind === "trip" ? "转发行程账单" : "转发上门账单",
+    rows: isOffline
+      ? [
+          {
+            label: "服务项目",
+            value: item.service,
+          },
+          {
+            label: "服务日期",
+            value: item.dateSpan,
+          },
+          { accent: true, label: "合计金额", value: `¥${item.totalYuanText}` },
+          { label: "当前状态", value: item.paid ? "已收款" : "待微信转账" },
+        ]
+      : [
+          {
+            label: "服务项目",
+            value: `${item.service} × ${String(item.totalCount)}次`,
+          },
+          { accent: true, label: "合计金额", value: `¥${item.totalYuanText}` },
+          { label: "当前状态", value: item.paid ? "已收款" : "待微信转账" },
+        ],
+    title: isOffline
+      ? "转发线下账单"
+      : item.kind === "trip"
+        ? "转发行程账单"
+        : "转发上门账单",
   });
 };
 
