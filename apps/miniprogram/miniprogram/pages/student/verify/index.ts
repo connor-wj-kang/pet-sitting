@@ -10,6 +10,7 @@ import type {
 
 import {
   createApiError,
+  expectArray,
   getErrorMessage,
   isRecord,
   mediaUrl,
@@ -66,6 +67,19 @@ type RegisterSitterResponse = {
   student: StudentProfileResponse;
 };
 
+type StandaloneReportItem = {
+  checkCount: number;
+  communityLabel: string;
+  coverUrl: string;
+  durationMinutes: number;
+  id: string;
+  ownerLabel: string;
+  petName: string;
+  petType: string;
+  shareCode: string;
+  visitDate: string;
+};
+
 type StudentProfileResponse = {
   acceptedCategories?: string[];
   avatar?: string;
@@ -100,7 +114,15 @@ type VerifyPageCustom = {
   clearCache: () => void;
   closeChsiSheet: () => void;
   closePrefsSheet: () => void;
+  deleteReport: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { id?: string; name?: string }
+    >,
+  ) => void;
   executeClearCache: () => Promise<void>;
+  executeDeleteReport: (id: string) => Promise<void>;
   executeSwitchToOwner: () => Promise<void>;
   goBrowseHall: () => void;
   goCardEdit: () => void;
@@ -108,6 +130,14 @@ type VerifyPageCustom = {
   goIdentity: () => void;
   goOwnerBack: () => void;
   goProfile: () => void;
+  goPublicReport: (
+    event: WechatMiniprogram.TouchEvent<
+      Record<string, never>,
+      Record<string, never>,
+      { code?: string }
+    >,
+  ) => void;
+  goReportCreate: () => void;
   loadProfile: () => Promise<void>;
   noop: () => void;
   onCommunityInput: (event: WechatMiniprogram.Input) => void;
@@ -203,6 +233,7 @@ type VerifyPageData = {
   realNameInput: string;
   refreshing: boolean;
   registering: boolean;
+  reports: StandaloneReportItem[];
   reviewNote: string;
   savingPrefs: boolean;
   schoolInput: string;
@@ -312,6 +343,41 @@ const parseRegisterSitterResponse = (
   };
 };
 
+const parseReportList = (value: unknown): StandaloneReportItem[] => {
+  const rawList = expectArray(value, "报告列表格式不正确");
+  const out: StandaloneReportItem[] = [];
+
+  for (const item of rawList) {
+    if (!isRecord(item) || typeof item.id !== "string") {
+      continue;
+    }
+
+    const checkCount = Array.isArray(item.checkItems)
+      ? item.checkItems.filter((x): x is string => typeof x === "string").length
+      : 0;
+    const firstPhoto = Array.isArray(item.photoUrls)
+      ? item.photoUrls.find((x): x is string => typeof x === "string")
+      : undefined;
+
+    out.push({
+      checkCount,
+      communityLabel:
+        typeof item.communityLabel === "string" ? item.communityLabel : "",
+      coverUrl: firstPhoto ? mediaUrl(firstPhoto) : "",
+      durationMinutes:
+        typeof item.durationMinutes === "number" ? item.durationMinutes : 30,
+      id: item.id,
+      ownerLabel: typeof item.ownerLabel === "string" ? item.ownerLabel : "",
+      petName: typeof item.petName === "string" ? item.petName : "毛孩子",
+      petType: typeof item.petType === "string" ? item.petType : "CAT",
+      shareCode: typeof item.shareCode === "string" ? item.shareCode : "",
+      visitDate: typeof item.visitDate === "string" ? item.visitDate : "",
+    });
+  }
+
+  return out;
+};
+
 Page<VerifyPageData, VerifyPageCustom>({
   clearCache() {
     tapFeedback();
@@ -373,6 +439,7 @@ Page<VerifyPageData, VerifyPageCustom>({
     realNameInput: "",
     refreshing: false,
     registering: false,
+    reports: [],
     reviewNote: "",
     savingPrefs: false,
     schoolInput: "",
@@ -383,6 +450,28 @@ Page<VerifyPageData, VerifyPageCustom>({
     student: null,
     studentNoInput: "",
     submitting: false,
+  },
+
+  deleteReport(event) {
+    const id = event.currentTarget.dataset.id || "";
+    const name = event.currentTarget.dataset.name || "这份报告";
+
+    if (!id) {
+      return;
+    }
+
+    tapFeedback();
+    wx.showModal({
+      confirmColor: getModalConfirmColor("danger"),
+      confirmText: "删除",
+      content: `确定删除「${name}」的上门报告卡吗？删除后已分享链接将失效。`,
+      success: (res) => {
+        if (res.confirm) {
+          void this.executeDeleteReport(id);
+        }
+      },
+      title: "删除上门报告卡",
+    });
   },
 
   async executeClearCache() {
@@ -399,6 +488,19 @@ Page<VerifyPageData, VerifyPageCustom>({
       setTimeout(() => {
         void wx.reLaunch({ url: WELCOME_PAGE_URL });
       }, 350);
+    } catch (error) {
+      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+    }
+  },
+
+  async executeDeleteReport(id) {
+    try {
+      await request(`/v1/sitter/reports/${encodeURIComponent(id)}/delete`, {
+        data: {},
+        method: "POST",
+      });
+      void wx.showToast({ icon: "success", title: "已删除" });
+      await this.loadProfile();
     } catch (error) {
       void wx.showToast({ icon: "none", title: getErrorMessage(error) });
     }
@@ -455,17 +557,39 @@ Page<VerifyPageData, VerifyPageCustom>({
     void wx.navigateTo({ url: "/pages/profile/index" });
   },
 
+  goPublicReport(event) {
+    const code = event.currentTarget.dataset.code || "";
+
+    if (!code) {
+      return;
+    }
+
+    tapFeedback();
+    void wx.navigateTo({
+      url: `/pages/report/index?code=${encodeURIComponent(code)}`,
+    });
+  },
+
+  goReportCreate() {
+    tapFeedback();
+    void wx.navigateTo({ url: "/pages/student/report-create/index" });
+  },
+
   async loadProfile() {
     try {
-      const [student, earnings, identity, accountProfile] = await Promise.all([
-        requestData("/v1/student/profile", parseStudentProfileResponse),
-        requestData("/v1/student/earnings", parseEarningsSummaryResponse),
-        requestData(
-          "/v1/identity/verification",
-          parseIdentityVerificationResponse,
-        ),
-        requestData("/v1/auth/me", parseAuthProfile),
-      ]);
+      const [student, earnings, identity, accountProfile, reports] =
+        await Promise.all([
+          requestData("/v1/student/profile", parseStudentProfileResponse),
+          requestData("/v1/student/earnings", parseEarningsSummaryResponse),
+          requestData(
+            "/v1/identity/verification",
+            parseIdentityVerificationResponse,
+          ),
+          requestData("/v1/auth/me", parseAuthProfile),
+          requestData("/v1/sitter/reports?limit=12", parseReportList).catch(
+            () => this.data.reports,
+          ),
+        ]);
       getApp<AppInstance>().setProfile(accountProfile);
       const verification = identity.verification || {};
       const identityVerified = verification.status === "VERIFIED";
@@ -535,6 +659,7 @@ Page<VerifyPageData, VerifyPageCustom>({
           student.sitterPersona || (student.verified ? "STUDENT" : "NEIGHBOR"),
         ),
         radiusInput: radiusKm,
+        reports,
         reviewNote: student.verificationNote || "",
         schoolInput: student.school || "",
         serviceCommunityInput: student.serviceCommunity || "",
@@ -719,7 +844,7 @@ Page<VerifyPageData, VerifyPageCustom>({
       getApp<AppInstance>().setProfile(registered.profile);
       void wx.showToast({
         icon: "success",
-        title: "入驻成功，欢迎进入工作台",
+        title: "入驻成功，欢迎进入日程",
       });
       void wx.reLaunch({ url: "/pages/student/workbench/index" });
     } catch (error) {

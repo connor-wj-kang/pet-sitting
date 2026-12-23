@@ -1,0 +1,128 @@
+:host {
+  display: block;
+  width: 100%;
+}
+
+.v2-empty,
+.v2-empty-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+}
+
+.v2-empty {
+  justify-content: center;
+  width: 100%;
+  padding: 24px 28px 40px;
+  text-align: center;
+}
+
+.v2-empty-canvas {
+  min-height: calc(100vh - 360px);
+}
+
+.v2-empty-icon,
+.v2-empty-action-btn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.v2-empty-icon {
+  width: 48px;
+  height: 48px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
+}
+
+.v2-empty-icon-muted {
+  opacity: 0.68;
+}
+
+.v2-empty-icon-alert {
+  opacity: 0.9;
+}
+
+.v2-empty-icon-svg {
+  width: 100%;
+  height: 100%;
+}
+
+.v2-empty-title {
+  color: var(--ink-primary, #2e2622);
+  font-size: 19px;
+  line-height: 26px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  text-align: center;
+}
+
+.v2-empty-desc {
+  max-width: 264px;
+  margin-top: 6px;
+  color: var(--ink-secondary, #5c5048);
+  font-size: 14px;
+  line-height: 21px;
+  text-align: center;
+}
+
+.v2-empty-actions {
+  margin-top: 18px;
+}
+
+.v2-empty-action-btn {
+  min-height: 44px;
+  padding: 0 24px;
+  border: 1px solid var(--border-sage, rgba(67, 125, 98, 0.24));
+  border-radius: 999px;
+  background: var(--brand-sage-soft, #edf5f0);
+  transition:
+    opacity 0.08s ease-out,
+    transform 0.08s ease-out;
+}
+
+.v2-empty-action-text {
+  color: var(--brand-sage-dark, #34634c);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.v2-empty-action-hover {
+  opacity: 0.82;
+  transform: scale(0.97);
+}
+
+.v2-icon-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .v2-empty-title {
+    color: var(--ink-primary, #f3ede6);
+  }
+
+  .v2-empty-desc {
+    color: var(--ink-secondary, #c4bab0);
+  }
+
+  .v2-empty-action-btn {
+    border-color: var(--border-sage, rgba(105, 179, 143, 0.28));
+    background: var(--brand-sage-soft, #1c2c24);
+  }
+
+  .v2-empty-action-text {
+    color: var(--brand-sage-dark, #89cca9);
+  }
+
+  .v2-icon-light {
+    display: none;
+  }
+
+  .v2-icon-dark {
+    display: block;
+  }
+}

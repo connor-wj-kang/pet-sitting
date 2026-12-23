@@ -1,0 +1,101 @@
+:host {
+  display: block;
+  flex-shrink: 0;
+}
+
+.v2-avatar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-subtle, rgba(92, 80, 72, 0.1));
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.v2-avatar-sm {
+  width: 36px;
+  height: 36px;
+}
+
+.v2-avatar-md {
+  width: 40px;
+  height: 40px;
+}
+
+.v2-avatar-lg {
+  width: 50px;
+  height: 50px;
+}
+
+.v2-avatar-photo-bg {
+  background: var(--bg-well, #f3ece2);
+}
+
+.v2-avatar-cat {
+  background: var(--brand-warm-soft, #fdf0e8);
+}
+
+.v2-avatar-dog {
+  background: var(--brand-sage-soft, #edf5f0);
+}
+
+.v2-avatar-muted {
+  opacity: 0.62;
+}
+
+.v2-avatar-img {
+  width: 100%;
+  height: 100%;
+}
+
+.v2-avatar-icon {
+  flex-shrink: 0;
+}
+
+.v2-avatar-icon-sm {
+  width: 20px;
+  height: 20px;
+}
+
+.v2-avatar-icon-md {
+  width: 22px;
+  height: 22px;
+}
+
+.v2-avatar-icon-lg {
+  width: 28px;
+  height: 28px;
+}
+
+.v2-icon-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .v2-avatar {
+    border-color: var(--border-subtle, rgba(245, 236, 226, 0.1));
+  }
+
+  .v2-avatar-photo-bg {
+    background: var(--bg-well, #2f2924);
+  }
+
+  .v2-avatar-cat {
+    background: var(--brand-warm-soft, #33221a);
+  }
+
+  .v2-avatar-dog {
+    background: var(--brand-sage-soft, #1c2c24);
+  }
+
+  .v2-icon-light {
+    display: none;
+  }
+
+  .v2-icon-dark {
+    display: block;
+  }
+}
