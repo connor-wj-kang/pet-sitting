@@ -13,6 +13,7 @@ import type {
 } from "./validators";
 
 import { batchGetById } from "../../lib/db";
+import { isValidCoord } from "../../lib/geo";
 import { decryptPii } from "../../lib/piiCrypto";
 import { formatShanghaiDateOption, toIsoString } from "../../lib/time";
 import { bidsByTaskAggregate } from "../../lib/triggers";
@@ -32,6 +33,7 @@ import {
   ORDER_TO_TASK_STATUS,
   PII_SCOPE_TASK_ADDRESS,
   PII_SCOPE_TASK_LOCATION,
+  SITTER_SCHEDULED_ORDER_STATUS_SET,
 } from "./constants";
 
 type StoredPetSnapshot = NonNullable<Doc<"tasks">["petSnapshotObj"]>;
@@ -39,6 +41,7 @@ type StoredPetSnapshot = NonNullable<Doc<"tasks">["petSnapshotObj"]>;
 type TaskViewOptions = {
   detail: boolean;
   includePricing?: boolean;
+  includeVisits?: boolean;
   now: number;
   ownerView: boolean;
   piiKeys: null | PiiKeySet;
@@ -483,6 +486,8 @@ const buildSummaryTaskView = (
       ? { dogWeightKg: task.dogWeightKg }
       : {}),
     id: task._id,
+    latitude: null,
+    longitude: null,
     mode: task.mode,
     note: task.note,
     ownerId: task.ownerId,
@@ -581,7 +586,8 @@ const hydrateParticipantVisits = async (
   order: Doc<"orders"> | null,
   taskPhotos: string[],
   now: number,
-): Promise<{ fulfillment: FulfillmentProofView; visits: TaskVisitView[] }> => {
+  options: { includeFulfillment: boolean },
+): Promise<{ fulfillment?: FulfillmentProofView; visits: TaskVisitView[] }> => {
   const visitDocs =
     order !== null
       ? await ctx.db
@@ -602,6 +608,11 @@ const hydrateParticipantVisits = async (
   const visits = await Promise.all(
     visitDocs.map(async (visit) => await buildTaskVisitView(ctx, visit, now)),
   );
+
+  if (!options.includeFulfillment) {
+    return { visits };
+  }
+
   const focusVisit =
     visitDocs.find((visit) => visit.status === "IN_SERVICE") ??
     [...visitDocs].reverse().find((visit) => visit.status === "COMPLETED") ??
@@ -784,6 +795,7 @@ export const buildTaskView = async (
 ): Promise<TaskView> => {
   const { detail, now, ownerView, piiKeys, preloaded } = options;
   const includePricing = options.includePricing ?? true;
+  const includeVisits = options.includeVisits ?? false;
   const targetOrderId =
     options.viewOrderId !== undefined ? options.viewOrderId : task.orderId;
   const directTargetSitterId = isDirectTask(task) ? task.targetSitterId : null;
@@ -813,9 +825,23 @@ export const buildTaskView = async (
     order.studentId === viewerId &&
     !isHistoricalOrder &&
     !HIDDEN_ADDRESS_ORDER_STATUSES.has(order.status);
+  const isScheduledSitterOrder =
+    order !== null &&
+    order.studentId === viewerId &&
+    !isHistoricalOrder &&
+    SITTER_SCHEDULED_ORDER_STATUS_SET.has(order.status);
   const canSeeAddress = ownerView || isActiveSitterOrder;
   const canSeeFulfillmentMedia =
     (ownerView && !isHistoricalOrder) || isActiveSitterOrder;
+  const shouldHydrateFulfillment = canSeeFulfillmentMedia && detail;
+  const shouldHydrateVisits =
+    shouldHydrateFulfillment ||
+    (isScheduledSitterOrder && (detail || includeVisits));
+  const canExposeCoords =
+    canSeeAddress &&
+    task.latitude !== null &&
+    task.longitude !== null &&
+    isValidCoord(task.latitude, task.longitude);
 
   const [
     targetSitter,
@@ -845,8 +871,10 @@ export const buildTaskView = async (
   ]);
 
   const [participantDetail, bidsSection, historicalWinner] = await Promise.all([
-    canSeeFulfillmentMedia && detail
-      ? hydrateParticipantVisits(ctx, task, order, photos, now)
+    shouldHydrateVisits
+      ? hydrateParticipantVisits(ctx, task, order, photos, now, {
+          includeFulfillment: shouldHydrateFulfillment,
+        })
       : Promise.resolve(null),
     hydrateBidsAndWinner(ctx, task, viewerId, {
       detail,
@@ -870,7 +898,9 @@ export const buildTaskView = async (
   return {
     ...summary,
     ...(addressDetail.length > 0 ? { addressDetail } : {}),
+    latitude: canExposeCoords ? task.latitude : null,
     ...(locationName.length > 0 ? { locationName } : {}),
+    longitude: canExposeCoords ? task.longitude : null,
     ...(targetSitter !== undefined ? { targetSitter } : {}),
     ...(participant && !isHistoricalOrder
       ? {
