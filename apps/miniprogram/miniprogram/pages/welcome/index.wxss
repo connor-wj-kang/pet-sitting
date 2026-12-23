@@ -342,6 +342,10 @@
   margin-top: 2px;
 }
 
+.welcome-icp-note {
+  margin-top: 8px;
+}
+
 .consent-sheet {
   padding-top: 10px;
 }

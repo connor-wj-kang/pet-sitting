@@ -138,6 +138,10 @@
             >
                 {{submittingRole === 'SITTER' ? '正在进入宠护师端…' : submittingRole === 'OWNER' ? '正在进入宠物主端…' : selectedRole === 'SITTER' ? '确认成为宠护师并进入' : selectedRole === 'OWNER' ? '确认成为主人并进入' : '请先选择上方身份'}}
             </button>
+
+            <view class="icp-note welcome-icp-note">
+                <text user-select>京ICP备2026092295号</text>
+            </view>
         </view>
     </view>
 

@@ -336,6 +336,9 @@
         >重新选择使用身份</view>
 
         <view class="policy-note">喂宠到家 · 仅提供非医疗类上门喂养与合规遛狗照护</view>
+        <view class="icp-note">
+          <text user-select>京ICP备2026092295号</text>
+        </view>
       </block>
     </view>
   </scroll-view>

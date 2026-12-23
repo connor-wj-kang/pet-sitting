@@ -120,6 +120,10 @@
                         <text class="footer-label">客服与投诉</text>
                         <text class="footer-value" user-select>{{agreement.serviceContact}}</text>
                     </view>
+                    <view class="footer-row">
+                        <text class="footer-label">ICP 备案号</text>
+                        <text class="footer-value tabular" user-select>京ICP备2026092295号</text>
+                    </view>
                     <view class="footer-row footer-row-tap" hover-class="row-hover" bindtap="copyHash">
                         <text class="footer-label">内容指纹</text>
                         <text class="footer-value tabular">{{shortHash}}（点此复制）</text>
