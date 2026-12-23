@@ -113,7 +113,7 @@ const STUDENT_TABS: TabItem[] = [
     activeIcon: "/assets/icons/tab-tasks-active.svg",
     icon: "/assets/icons/tab-tasks.svg",
     key: "workbench",
-    label: "工作台",
+    label: "日程",
     url: "/pages/student/workbench/index",
   },
   {

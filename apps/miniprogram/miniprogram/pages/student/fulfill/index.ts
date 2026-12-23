@@ -71,6 +71,7 @@ type EvidenceItem = {
 };
 
 type FulfillPageCustom = {
+  _initialDayIndex?: null | number;
   _serviceTimer?: null | ReturnType<typeof setInterval>;
   applySelectedVisit: (
     task: DecoratedTask,
@@ -240,6 +241,22 @@ const parseChatMessages = (value: unknown): ChatMessage[] =>
 
     return item;
   });
+
+const parseRequestedDayIndex = (raw?: string): null | number => {
+  if (!raw) {
+    return null;
+  }
+
+  const trimmed = raw.trim();
+
+  if (!/^[1-9]\d*$/.test(trimmed)) {
+    return null;
+  }
+
+  const parsed = Number(trimmed);
+
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+};
 
 const resolveDefaultDayIndex = (task: DecoratedTask): number => {
   if (!task.visits.length) {
@@ -782,11 +799,16 @@ Page<FulfillPageData, FulfillPageCustom>({
         parseTaskInput,
       );
       const decorated = decorateTask(task);
+      const requestedDay = this._initialDayIndex ?? null;
+      this._initialDayIndex = null;
       const dayIndex =
         preserveDaySelection &&
         decorated.visits.some((v) => v.dayIndex === this.data.activeDayIndex)
           ? this.data.activeDayIndex
-          : resolveDefaultDayIndex(decorated);
+          : requestedDay !== null &&
+              decorated.visits.some((v) => v.dayIndex === requestedDay)
+            ? requestedDay
+            : resolveDefaultDayIndex(decorated);
       this.applySelectedVisit(decorated, dayIndex, !showLoading);
     } catch (error) {
       const message = getErrorMessage(error);
@@ -829,6 +851,7 @@ Page<FulfillPageData, FulfillPageCustom>({
       return;
     }
 
+    this._initialDayIndex = parseRequestedDayIndex(options.day);
     this.setData({ id: options.id });
     void this.loadOrder();
   },

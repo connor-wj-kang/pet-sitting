@@ -145,7 +145,7 @@
                 loading="{{registering}}"
                 disabled="{{registering}}"
                 bindtap="registerAsSitter"
-            >0 门槛加入，打开宠护师工作台</button>
+            >0 门槛加入，打开宠护师日程</button>
         </view>
 
         <view class="onboard-escape" hover-class="bar-btn-hover" bindtap="goGuide">
@@ -251,6 +251,87 @@
                 </view>
                 <text class="drawer-trigger-arrow {{student.verified ? 'arrow-sage' : ''}}">{{student.verified ? '已点亮 ›' : isPending ? '查看 ›' : '去点亮 ›'}}</text>
             </view>
+        </view>
+
+        <!-- 上门服务报告卡（0 抽成 · 私单免费） -->
+        <view class="card rep-studio">
+          <view class="row rep-gap-12">
+            <view class="rep-medallion rep-medallion-warm">
+              <image class="rep-icon-24" src="/assets/icons/camera-warm.svg" mode="aspectFit" />
+            </view>
+            <view class="grow rep-col">
+              <view class="between rep-gap-8">
+                <text class="rep-studio-title">上门服务报告卡</text>
+                <view class="rep-badge">
+                  <text class="rep-badge-text">0 抽成 · 私单免费</text>
+                </view>
+              </view>
+              <text class="tiny muted">时间定位水印 · 照护打卡 · 一键出图发宠主</text>
+            </view>
+          </view>
+          <view class="rep-cta rep-cta-primary" hover-class="button-hover" bindtap="goReportCreate" aria-role="button" aria-label="生成上门服务报告卡">
+            <text class="rep-cta-primary-text">生成上门服务报告卡 →</text>
+          </view>
+        </view>
+
+        <!-- 最近上门报告列表 -->
+        <view class="section rep-section">
+          <view class="between rep-head">
+            <view class="row rep-gap-8">
+              <text class="rep-title">最近上门报告</text>
+              <text class="tiny tertiary tabular">{{reports.length}} 份</text>
+            </view>
+            <view wx:if="{{reports.length}}" class="rep-add" hover-class="bar-btn-hover" bindtap="goReportCreate" aria-role="button" aria-label="新建报告">
+              <text class="rep-sage-link">+ 新建报告</text>
+            </view>
+          </view>
+
+          <view wx:if="{{reports.length}}" class="rep-list">
+            <view wx:for="{{reports}}" wx:key="id" class="rep-card">
+              <view class="rep-col" hover-class="tap-press" data-code="{{item.shareCode}}" bindtap="goPublicReport">
+                <image wx:if="{{item.coverUrl}}" class="rep-cover" src="{{item.coverUrl}}" mode="aspectFill" />
+                <view wx:else class="rep-cover-fallback {{item.petType === 'CAT' ? 'rep-cover-warm' : 'rep-cover-sage'}}">
+                  <view class="rep-fallback-ring">
+                    <image wx:if="{{item.petType === 'DOG'}}" class="rep-icon-32" src="/assets/icons/dog.svg" mode="aspectFit" />
+                    <image wx:elif="{{item.petType === 'CAT'}}" class="rep-icon-32" src="/assets/icons/cat.svg" mode="aspectFit" />
+                    <image wx:else class="rep-icon-32" src="/assets/icons/paw-sage.svg" mode="aspectFit" />
+                  </view>
+                  <text class="tiny muted bold">上门照护记录卡</text>
+                </view>
+                <view class="rep-body">
+                  <view class="between rep-gap-12">
+                    <text class="rep-pet grow ellipsis-1" overflow="ellipsis" max-lines="{{1}}">{{item.petName}}{{item.ownerLabel ? (' · ' + item.ownerLabel) : ''}}</text>
+                    <text class="tiny tertiary tabular rep-date">{{item.visitDate}}</text>
+                  </view>
+                  <text class="small muted ellipsis-1" overflow="ellipsis" max-lines="{{1}}">已完成 {{item.checkCount}} 项照护 · {{item.durationMinutes}} 分钟{{item.communityLabel ? (' · ' + item.communityLabel) : ''}}</text>
+                </view>
+              </view>
+              <view class="rep-divider"></view>
+              <view class="between rep-foot">
+                <view class="rep-preview grow" hover-class="bar-btn-hover" data-code="{{item.shareCode}}" bindtap="goPublicReport" aria-role="button" aria-label="免登录预览与保存长图">
+                  <text class="rep-sage-link">免登录预览 / 保存长图 ›</text>
+                </view>
+                <view class="rep-del" hover-class="bar-btn-hover" data-id="{{item.id}}" data-name="{{item.petName}}" catchtap="deleteReport" aria-role="button" aria-label="删除上门报告卡">
+                  <text class="tiny tertiary bold">删除</text>
+                </view>
+              </view>
+            </view>
+          </view>
+
+          <view wx:else class="card rep-empty">
+            <view class="row rep-gap-12">
+              <view class="rep-medallion rep-medallion-sage">
+                <image class="rep-icon-24" src="/assets/icons/camera.svg" mode="aspectFit" />
+              </view>
+              <view class="grow rep-col">
+                <text class="small bold">还没有生成过上门报告卡</text>
+                <text class="tiny muted">20 秒勾选照护项，一键出精装长图发给私单宠主</text>
+              </view>
+            </view>
+            <view class="rep-cta rep-cta-sage" hover-class="button-hover" bindtap="goReportCreate" aria-role="button" aria-label="生成第 1 份免费报告">
+              <text class="rep-sage-link">生成第 1 份免费报告</text>
+            </view>
+          </view>
         </view>
 
         <!-- 服务偏好列表 -->

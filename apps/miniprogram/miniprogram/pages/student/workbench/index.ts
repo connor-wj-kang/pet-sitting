@@ -1,246 +1,475 @@
 import type { AppInstance, AuthProfile } from "../../../utils/api.js";
 import type {
+  WeekCarouselPane,
+  WeekHeaderColumn,
+  WeekSlotIndex,
+} from "../../../utils/calendar.js";
+import type {
+  CalendarVisitItem,
+  DayTimelineSummary,
+  PendingTasksBanner,
+  ScheduleNavLayout,
+  TimelineItem,
+} from "../../../utils/schedule-helpers.js";
+import type {
   SkylineShellBinding,
   SkylineShellState,
 } from "../../../utils/skyline.js";
 
 import {
-  createApiError,
-  expectArray,
   getErrorMessage,
-  isRecord,
   mediaUrl,
   parseAuthProfile,
-  request,
   requestData,
 } from "../../../utils/api.js";
-import { money, parseTaskList, tapFeedback } from "../../../utils/format.js";
-import { formatPersonaLabel } from "../../../utils/sitter-posters.js";
+import {
+  addDays,
+  buildWeekCarouselPanes,
+  buildWeekHeaderColumns,
+  formatCnDate,
+  formatMonthLabel,
+  getNowMinutes,
+  getTodayIso,
+  normalizeWeekSlotIndex,
+  planWeekCarouselJump,
+  resolveCircularWeekDelta,
+  startOfWeek,
+} from "../../../utils/calendar.js";
+import {
+  decorateTask,
+  parseTaskList,
+  tapFeedback,
+} from "../../../utils/format.js";
+import {
+  buildDayTimeline,
+  buildFulfillUrl,
+  buildPendingBanner,
+  computeScheduleNavLayout,
+  expandTasksToCalendarVisits,
+  getSitterMonogram,
+  openVisitNavigation,
+} from "../../../utils/schedule-helpers.js";
 import {
   bindSkylineShell,
   createSkylineShellDefaults,
 } from "../../../utils/skyline.js";
-import { getModalConfirmColor } from "../../../utils/wx-compat.js";
+import {
+  getNavBarMetrics,
+  getViewportMetrics,
+  subscribeMenuButtonChange,
+  subscribeThemeChange,
+  subscribeWindowResize,
+  syncVerticalBarTheme,
+} from "../../../utils/wx-compat.js";
 
-type SitterCardSummary = {
-  avatar: string;
-  doneCount: number;
-  earlyBird: boolean;
-  feedBasePriceFen: number;
-  id: string;
-  intro: string;
-  introVideoUrl: string;
-  name: string;
-  persona: string;
-  personaLabel: string;
-  serviceCommunity: string;
-  serviceRadiusKm: number;
-  sitterTags: string[];
-  studentVerified: boolean;
-  verified: boolean;
-  walkBasePriceFen: number;
+type ScheduleHeaderData = {
+  dayTitle: string;
+  monthLabel: string;
+  selectedDateLabel: string;
+  showBackToToday: boolean;
+  sitterMonogram: string;
 };
 
-type StandaloneReportItem = {
-  checkCount: number;
-  checkItems: string[];
-  communityLabel: string;
-  coverUrl: string;
-  durationMinutes: number;
-  id: string;
-  ownerLabel: string;
-  petName: string;
-  petType: string;
-  photoUrls: string[];
-  shareCode: string;
-  visitDate: string;
-  visitTimeLabel: string;
+type TapEventWithDataset<D extends Record<string, unknown>> =
+  WechatMiniprogram.TouchEvent<Record<string, never>, Record<string, never>, D>;
+
+type TimelineAndWeekPatch = {
+  fromTouchSwipe?: boolean;
+  nowMinutes?: number;
+  profile?: AuthProfile | null;
+  selectedDate?: string;
+  today?: string;
+  visits?: CalendarVisitItem[];
+  weekStartDate?: string;
+};
+
+type WorkbenchData = {
+  avatarLoadFailed: boolean;
+  header: ScheduleHeaderData;
+  loaded: boolean;
+  loadError: string;
+  loading: boolean;
+  monthAnimClass: string;
+  navLayout: ScheduleNavLayout;
+  pendingBanner: null | PendingTasksBanner;
+  profile: AuthProfile | null;
+  refreshing: boolean;
+  selectedDate: string;
+  sitterAvatar: string;
+  skyline: SkylineShellState;
+  timeline: DayTimelineSummary;
+  timelineAnimClass: string;
+  timelineItems: TimelineItem[];
+  today: string;
+  visits: CalendarVisitItem[];
+  weekHeaders: WeekHeaderColumn[];
+  weekPanes: WeekCarouselPane[];
+  weekSlotIndex: WeekSlotIndex;
+  weekStartDate: string;
+};
+
+type WorkbenchPage = {
+  data: WorkbenchData;
+  setData: (patch: Partial<WorkbenchData>, callback?: () => void) => void;
 };
 
 type WorkbenchPageCustom = {
-  deleteReport: (
-    event: WechatMiniprogram.TouchEvent<
-      Record<string, never>,
-      Record<string, never>,
-      { id?: string; name?: string }
-    >,
-  ) => void;
-  executeDeleteReport: (id: string) => Promise<void>;
   goCardEdit: () => void;
   goHall: () => void;
   goIdentity: () => void;
+  goPendingBanner: () => void;
   goPlatformTasks: () => void;
-  goPublicCard: () => void;
-  goPublicReport: (
-    event: WechatMiniprogram.TouchEvent<
-      Record<string, never>,
-      Record<string, never>,
-      { code?: string }
-    >,
+  onJumpToday: () => void;
+  onNavigateToVisit: (event: TapEventWithDataset<{ id?: string }>) => void;
+  onOpenVisit: (event: TapEventWithDataset<{ id?: string }>) => void;
+  onPullRefresh: () => Promise<void>;
+  onRetryLoad: () => void;
+  onSelectDay: (event: TapEventWithDataset<{ date?: string }>) => void;
+  onShiftWeek: (event: TapEventWithDataset<{ delta?: number }>) => void;
+  onSitterAvatarError: () => void;
+  onWeekSwiperAnimationFinish: (
+    event: WechatMiniprogram.SwiperAnimationFinish,
   ) => void;
-  goReportCreate: () => void;
-  loadWorkbench: (showLoading?: boolean) => Promise<void>;
-  onRefresh: () => Promise<void>;
-  retry: () => void;
+  onWeekSwiperChange: (event: WechatMiniprogram.SwiperChange) => void;
 };
 
-type WorkbenchPageData = {
-  activeTaskCount: number;
-  card: null | SitterCardSummary;
-  error: string;
-  feedPriceText: string;
-  identityVerified: boolean;
-  initial: string;
+type WorkbenchRuntime = {
+  activeWeekSlot: WeekSlotIndex;
+  cleanups: Array<() => void>;
   loading: boolean;
-  profile: AuthProfile | null;
-  refreshing: boolean;
-  reports: StandaloneReportItem[];
-  skyline: SkylineShellState;
-  walkPriceText: string;
+  needsWeekPaneRefresh: boolean;
+  slideAnimToggle: boolean;
+  unbindSkyline: null | SkylineShellBinding;
+  weekRefreshTimer: null | ReturnType<typeof setTimeout>;
 };
 
-const skylineBindings = new WeakMap<object, SkylineShellBinding>();
+const INITIAL_TODAY = getTodayIso();
+const INITIAL_WEEK_START = startOfWeek(INITIAL_TODAY);
+const INITIAL_WEEK_SLOT: WeekSlotIndex = 1;
 
-const ACTIVE_TASK_STATUSES = new Set([
-  "BIDDING",
-  "BOOKED",
-  "IN_SERVICE",
-  "PENDING_CONFIRM",
-  "PENDING_PAYMENT",
-]);
+const runtimes = new WeakMap<object, WorkbenchRuntime>();
 
-const parseSitterCardSummary = (value: unknown): SitterCardSummary => {
-  if (!isRecord(value) || typeof value.id !== "string") {
-    throw createApiError("名片数据格式不正确");
+const getRuntime = (page: object): WorkbenchRuntime => {
+  const existing = runtimes.get(page);
+
+  if (existing) {
+    return existing;
   }
 
-  return {
-    avatar: typeof value.avatar === "string" ? mediaUrl(value.avatar) : "",
-    doneCount: typeof value.doneCount === "number" ? value.doneCount : 0,
-    earlyBird: Boolean(value.earlyBird),
-    feedBasePriceFen:
-      typeof value.feedBasePriceFen === "number"
-        ? value.feedBasePriceFen
-        : 3900,
-    id: value.id,
-    intro: typeof value.intro === "string" ? value.intro : "",
-    introVideoUrl:
-      typeof value.introVideoUrl === "string" ? value.introVideoUrl : "",
-    name: typeof value.name === "string" ? value.name : "邻里宠护师",
-    persona: typeof value.persona === "string" ? value.persona : "NEIGHBOR",
-    personaLabel:
-      typeof value.personaLabel === "string"
-        ? value.personaLabel
-        : formatPersonaLabel(
-            typeof value.persona === "string" ? value.persona : "NEIGHBOR",
-          ),
-    serviceCommunity:
-      typeof value.serviceCommunity === "string" ? value.serviceCommunity : "",
-    serviceRadiusKm:
-      typeof value.serviceRadiusKm === "number" ? value.serviceRadiusKm : 5,
-    sitterTags: Array.isArray(value.sitterTags)
-      ? value.sitterTags.filter((t): t is string => typeof t === "string")
-      : [],
-    studentVerified: Boolean(value.studentVerified),
-    verified: Boolean(value.verified),
-    walkBasePriceFen:
-      typeof value.walkBasePriceFen === "number"
-        ? value.walkBasePriceFen
-        : 4900,
+  const created: WorkbenchRuntime = {
+    activeWeekSlot: INITIAL_WEEK_SLOT,
+    cleanups: [],
+    loading: false,
+    needsWeekPaneRefresh: false,
+    slideAnimToggle: false,
+    unbindSkyline: null,
+    weekRefreshTimer: null,
   };
+  runtimes.set(page, created);
+
+  return created;
 };
 
-const parseReportList = (value: unknown): StandaloneReportItem[] => {
-  const rawList = expectArray(value, "报告列表格式不正确");
-  const out: StandaloneReportItem[] = [];
+const clearWeekRefreshTimer = (runtime: WorkbenchRuntime): void => {
+  if (runtime.weekRefreshTimer !== null) {
+    clearTimeout(runtime.weekRefreshTimer);
+    runtime.weekRefreshTimer = null;
+  }
+};
 
-  for (const item of rawList) {
-    if (!isRecord(item) || typeof item.id !== "string") {
-      continue;
-    }
+const buildSlideAnimClass = (forward: boolean, toggle: boolean): string =>
+  forward
+    ? toggle
+      ? "slide-left-b"
+      : "slide-left-a"
+    : toggle
+      ? "slide-right-b"
+      : "slide-right-a";
 
-    const checkItems = Array.isArray(item.checkItems)
-      ? item.checkItems.filter((x): x is string => typeof x === "string")
-      : [];
-    const photoUrls = Array.isArray(item.photoUrls)
-      ? item.photoUrls
-          .filter((x): x is string => typeof x === "string")
-          .map(mediaUrl)
-      : [];
+const syncNavLayout = (
+  page: WorkbenchPage,
+  windowWidth?: number,
+  windowHeight?: number,
+): void => {
+  page.setData({
+    navLayout: computeScheduleNavLayout(
+      getNavBarMetrics(20, windowWidth),
+      windowWidth !== undefined && windowHeight !== undefined
+        ? getViewportMetrics({ windowHeight, windowWidth })
+        : getViewportMetrics(),
+    ),
+  });
+};
 
-    out.push({
-      checkCount: checkItems.length,
-      checkItems,
-      communityLabel:
-        typeof item.communityLabel === "string" ? item.communityLabel : "",
-      coverUrl: photoUrls[0] || "",
-      durationMinutes:
-        typeof item.durationMinutes === "number" ? item.durationMinutes : 30,
-      id: item.id,
-      ownerLabel: typeof item.ownerLabel === "string" ? item.ownerLabel : "",
-      petName: typeof item.petName === "string" ? item.petName : "毛孩子",
-      petType: typeof item.petType === "string" ? item.petType : "CAT",
-      photoUrls,
-      shareCode: typeof item.shareCode === "string" ? item.shareCode : "",
-      visitDate: typeof item.visitDate === "string" ? item.visitDate : "",
-      visitTimeLabel:
-        typeof item.visitTimeLabel === "string" ? item.visitTimeLabel : "",
-    });
+const flushPendingWeekSync = (page: WorkbenchPage): void => {
+  const runtime = getRuntime(page);
+  const current = page.data;
+  clearWeekRefreshTimer(runtime);
+
+  if (
+    current.weekSlotIndex === runtime.activeWeekSlot &&
+    !runtime.needsWeekPaneRefresh
+  ) {
+    return;
   }
 
-  return out;
+  const needsRefresh = runtime.needsWeekPaneRefresh;
+  runtime.needsWeekPaneRefresh = false;
+  page.setData({
+    ...(needsRefresh
+      ? {
+          weekPanes: buildWeekCarouselPanes(
+            current.weekStartDate,
+            runtime.activeWeekSlot,
+            current.selectedDate,
+            current.today,
+            current.visits,
+          ),
+        }
+      : {}),
+    weekSlotIndex: runtime.activeWeekSlot,
+  });
 };
 
-Page<WorkbenchPageData, WorkbenchPageCustom>({
-  data: {
-    activeTaskCount: 0,
-    card: null,
-    error: "",
-    feedPriceText: "39",
-    identityVerified: false,
-    initial: "宠",
-    loading: true,
-    profile: null,
-    refreshing: false,
-    reports: [],
-    skyline: createSkylineShellDefaults(),
-    walkPriceText: "49",
-  },
+const syncTimelineAndWeek = (
+  page: WorkbenchPage,
+  patch: TimelineAndWeekPatch = {},
+  extraPatch: Partial<WorkbenchData> = {},
+): void => {
+  const runtime = getRuntime(page);
+  const current = page.data;
+  const selectedDate = patch.selectedDate ?? current.selectedDate;
+  const profile = patch.profile !== undefined ? patch.profile : current.profile;
+  const today = patch.today ?? current.today;
+  const visits = patch.visits ?? current.visits;
+  const weekStartDate = patch.weekStartDate ?? current.weekStartDate;
+  const monthLabel = formatMonthLabel(selectedDate);
+  const dateChanged = selectedDate !== current.selectedDate;
+  const monthChanged = monthLabel !== current.header.monthLabel;
 
-  deleteReport(event) {
-    const id = event.currentTarget.dataset.id || "";
-    const name = event.currentTarget.dataset.name || "这份报告";
+  if (dateChanged || monthChanged) {
+    runtime.slideAnimToggle = !runtime.slideAnimToggle;
+  }
 
-    if (!id) {
-      return;
+  const timelineAnimClass = dateChanged
+    ? buildSlideAnimClass(
+        selectedDate > current.selectedDate,
+        runtime.slideAnimToggle,
+      )
+    : current.timelineAnimClass;
+  const monthAnimClass = monthChanged
+    ? buildSlideAnimClass(
+        selectedDate >= current.selectedDate,
+        runtime.slideAnimToggle,
+      )
+    : current.monthAnimClass;
+
+  let weekPanes: WeekCarouselPane[];
+  let slotPatch: Partial<Pick<WorkbenchData, "weekSlotIndex">> = {};
+  let deferredSlot: null | WeekSlotIndex = null;
+
+  if (patch.fromTouchSwipe === true) {
+    weekPanes = buildWeekCarouselPanes(
+      weekStartDate,
+      runtime.activeWeekSlot,
+      selectedDate,
+      today,
+      visits,
+    );
+  } else {
+    const prevSlot = runtime.activeWeekSlot;
+    const plan = planWeekCarouselJump(
+      current.weekStartDate,
+      prevSlot,
+      weekStartDate,
+      selectedDate,
+      today,
+      visits,
+    );
+    runtime.activeWeekSlot = plan.nextSlot;
+    weekPanes = plan.panes;
+    clearWeekRefreshTimer(runtime);
+    runtime.needsWeekPaneRefresh = plan.needsRefresh;
+
+    if (runtime.needsWeekPaneRefresh) {
+      runtime.weekRefreshTimer = setTimeout(
+        () => flushPendingWeekSync(page),
+        360,
+      );
     }
 
-    tapFeedback();
-    wx.showModal({
-      confirmColor: getModalConfirmColor("danger"),
-      confirmText: "删除",
-      content: `确定删除「${name}」的上门报告卡吗？删除后已分享链接将失效。`,
-      success: (res) => {
-        if (res.confirm) {
-          void this.executeDeleteReport(id);
-        }
+    if (weekStartDate !== current.weekStartDate) {
+      if (
+        plan.nextSlot === current.weekSlotIndex &&
+        prevSlot !== plan.nextSlot
+      ) {
+        slotPatch = { weekSlotIndex: prevSlot };
+        deferredSlot = plan.nextSlot;
+      } else {
+        slotPatch = { weekSlotIndex: plan.nextSlot };
+      }
+    }
+  }
+
+  const timeline = buildDayTimeline(
+    visits,
+    selectedDate,
+    today,
+    patch.nowMinutes ?? getNowMinutes(),
+  );
+
+  const dataPatch: Partial<WorkbenchData> = {
+    ...extraPatch,
+    header: {
+      dayTitle: selectedDate === today ? "今天" : formatCnDate(selectedDate),
+      monthLabel,
+      selectedDateLabel: formatCnDate(selectedDate),
+      showBackToToday:
+        selectedDate !== today || weekStartDate !== startOfWeek(today),
+      sitterMonogram: getSitterMonogram(profile?.name),
+    },
+    monthAnimClass,
+    selectedDate,
+    timeline,
+    timelineAnimClass,
+    timelineItems: timeline.items,
+    today,
+    ...(patch.visits !== undefined ? { visits } : {}),
+    weekHeaders: buildWeekHeaderColumns(weekStartDate, today),
+    weekPanes,
+    ...slotPatch,
+    weekStartDate,
+  };
+
+  page.setData(
+    dataPatch,
+    deferredSlot === null
+      ? undefined
+      : () => {
+          if (getRuntime(page).activeWeekSlot === deferredSlot) {
+            page.setData({ weekSlotIndex: deferredSlot });
+          }
+        },
+  );
+};
+
+const loadSchedule = async (
+  page: WorkbenchPage,
+  silent = false,
+): Promise<void> => {
+  const runtime = getRuntime(page);
+
+  if (runtime.loading) {
+    return;
+  }
+
+  runtime.loading = true;
+
+  if (!silent && !page.data.loaded) {
+    page.setData({ loadError: "", loading: true });
+  }
+
+  try {
+    const [profile, rawTasks] = await Promise.all([
+      requestData("/v1/auth/me", parseAuthProfile),
+      requestData("/v1/student/tasks", parseTaskList),
+    ]);
+    getApp<AppInstance>().setProfile(profile);
+
+    const decoratedTasks = rawTasks.map(decorateTask);
+    const visits = expandTasksToCalendarVisits(decoratedTasks);
+    const pendingBanner = buildPendingBanner(decoratedTasks);
+    const today = getTodayIso();
+    const wasLoaded = page.data.loaded;
+    const nextAvatar = mediaUrl(profile.avatar);
+
+    syncTimelineAndWeek(
+      page,
+      {
+        nowMinutes: getNowMinutes(),
+        profile,
+        selectedDate: wasLoaded ? page.data.selectedDate : today,
+        today,
+        visits,
+        weekStartDate: wasLoaded ? page.data.weekStartDate : startOfWeek(today),
       },
-      title: "删除上门报告卡",
-    });
-  },
+      {
+        avatarLoadFailed:
+          nextAvatar !== page.data.sitterAvatar
+            ? false
+            : page.data.avatarLoadFailed,
+        loaded: true,
+        loadError: "",
+        loading: false,
+        pendingBanner,
+        profile,
+        sitterAvatar: nextAvatar,
+      },
+    );
+  } catch (error) {
+    const message = getErrorMessage(error, "日程加载失败，请稍后重试");
 
-  async executeDeleteReport(id) {
-    try {
-      await request(`/v1/sitter/reports/${encodeURIComponent(id)}/delete`, {
-        data: {},
-        method: "POST",
-      });
-      void wx.showToast({ icon: "success", title: "已删除" });
-      await this.loadWorkbench(false);
-    } catch (error) {
-      void wx.showToast({ icon: "none", title: getErrorMessage(error) });
+    if (page.data.loaded) {
+      void wx.showToast({ icon: "none", title: message });
+    } else {
+      page.setData({ loadError: message, loading: false });
     }
+  } finally {
+    runtime.loading = false;
+  }
+};
+
+const initialData: WorkbenchData = {
+  avatarLoadFailed: false,
+  header: {
+    dayTitle: "今天",
+    monthLabel: formatMonthLabel(INITIAL_TODAY),
+    selectedDateLabel: formatCnDate(INITIAL_TODAY),
+    showBackToToday: false,
+    sitterMonogram: "宠",
   },
+  loaded: false,
+  loadError: "",
+  loading: true,
+  monthAnimClass: "",
+  navLayout: computeScheduleNavLayout(
+    {
+      capsuleHeight: 32,
+      capsuleRightInset: 104,
+      capsuleTop: 26,
+      navBottomPadding: 8,
+    },
+    {
+      safeAreaBottom: 0,
+      safeAreaLeft: 0,
+      safeAreaRight: 0,
+    },
+  ),
+  pendingBanner: null,
+  profile: null,
+  refreshing: false,
+  selectedDate: INITIAL_TODAY,
+  sitterAvatar: "",
+  skyline: createSkylineShellDefaults(),
+  timeline: buildDayTimeline([], INITIAL_TODAY, INITIAL_TODAY, 600),
+  timelineAnimClass: "",
+  timelineItems: [],
+  today: INITIAL_TODAY,
+  visits: [],
+  weekHeaders: buildWeekHeaderColumns(INITIAL_WEEK_START, INITIAL_TODAY),
+  weekPanes: buildWeekCarouselPanes(
+    INITIAL_WEEK_START,
+    INITIAL_WEEK_SLOT,
+    INITIAL_TODAY,
+    INITIAL_TODAY,
+    [],
+  ),
+  weekSlotIndex: INITIAL_WEEK_SLOT,
+  weekStartDate: INITIAL_WEEK_START,
+};
+
+Page<WorkbenchData, WorkbenchPageCustom>({
+  data: initialData,
 
   goCardEdit() {
     tapFeedback();
@@ -257,86 +486,96 @@ Page<WorkbenchPageData, WorkbenchPageCustom>({
     void wx.navigateTo({ url: "/pages/identity/index" });
   },
 
+  goPendingBanner() {
+    const banner = this.data.pendingBanner;
+
+    if (!banner) {
+      return;
+    }
+
+    tapFeedback();
+
+    if (banner.singleTaskId) {
+      void wx.navigateTo({
+        url: `/pages/student/task/index?id=${encodeURIComponent(banner.singleTaskId)}`,
+      });
+      return;
+    }
+
+    void wx.navigateTo({ url: "/pages/student/tasks/index" });
+  },
+
   goPlatformTasks() {
     tapFeedback();
     void wx.navigateTo({ url: "/pages/student/tasks/index" });
   },
 
-  goPublicCard() {
-    const id = this.data.card?.id || "";
-
-    if (!id) {
-      return;
-    }
-
+  onJumpToday() {
     tapFeedback();
-    void wx.navigateTo({
-      url: `/pages/sitter-card/index?id=${encodeURIComponent(id)}`,
+    const today = getTodayIso();
+    syncTimelineAndWeek(this, {
+      nowMinutes: getNowMinutes(),
+      selectedDate: today,
+      today,
+      weekStartDate: startOfWeek(today),
     });
-  },
-
-  goPublicReport(event) {
-    const code = event.currentTarget.dataset.code || "";
-
-    if (!code) {
-      return;
-    }
-
-    tapFeedback();
-    void wx.navigateTo({
-      url: `/pages/report/index?code=${encodeURIComponent(code)}`,
-    });
-  },
-
-  goReportCreate() {
-    tapFeedback();
-    void wx.navigateTo({ url: "/pages/student/report-create/index" });
-  },
-
-  async loadWorkbench(showLoading = true) {
-    if (showLoading) {
-      this.setData({ error: "", loading: true });
-    }
-
-    try {
-      const [profile, card, reports, platformTasks] = await Promise.all([
-        requestData("/v1/auth/me", parseAuthProfile),
-        requestData("/v1/sitter/card", parseSitterCardSummary),
-        requestData("/v1/sitter/reports?limit=12", parseReportList),
-        requestData("/v1/student/tasks", parseTaskList).catch(() => []),
-      ]);
-      getApp<AppInstance>().setProfile(profile);
-      const activeTaskCount = platformTasks.filter((task) =>
-        ACTIVE_TASK_STATUSES.has(task.status),
-      ).length;
-
-      this.setData({
-        activeTaskCount,
-        card,
-        error: "",
-        feedPriceText: money(card.feedBasePriceFen),
-        identityVerified: Boolean(profile.verified),
-        initial: (card.name || "宠").slice(0, 1),
-        loading: false,
-        profile,
-        reports,
-        walkPriceText: money(card.walkBasePriceFen),
-      });
-    } catch (error) {
-      this.setData({
-        error: getErrorMessage(error, "工作台加载失败"),
-        loading: false,
-      });
-    }
   },
 
   onLoad() {
-    skylineBindings.get(this)?.();
-    skylineBindings.set(this, bindSkylineShell(this));
-    void this.loadWorkbench();
+    const runtime = getRuntime(this);
+    runtime.unbindSkyline?.();
+    runtime.unbindSkyline = bindSkylineShell(this);
+    syncNavLayout(this);
+    syncVerticalBarTheme();
+    runtime.cleanups = [
+      subscribeWindowResize((metrics) =>
+        syncNavLayout(this, metrics.windowWidth, metrics.windowHeight),
+      ),
+      subscribeMenuButtonChange(() => syncNavLayout(this)),
+      subscribeThemeChange((theme) => syncVerticalBarTheme(theme)),
+    ];
+
+    const today = getTodayIso();
+
+    if (today !== this.data.today) {
+      syncTimelineAndWeek(this, {
+        nowMinutes: getNowMinutes(),
+        selectedDate: today,
+        today,
+        weekStartDate: startOfWeek(today),
+      });
+    }
+
+    void loadSchedule(this, false);
   },
 
-  async onRefresh() {
+  onNavigateToVisit(event) {
+    const visitId = event.currentTarget.dataset.id ?? "";
+    const visit = this.data.visits.find((entry) => entry.id === visitId);
+
+    if (!visit) {
+      return;
+    }
+
+    tapFeedback();
+    openVisitNavigation(visit);
+  },
+
+  onOpenVisit(event) {
+    const visitId = event.currentTarget.dataset.id ?? "";
+    const visit = this.data.visits.find((entry) => entry.id === visitId);
+
+    if (!visit || !visit.orderId) {
+      return;
+    }
+
+    tapFeedback();
+    void wx.navigateTo({
+      url: buildFulfillUrl(visit.orderId, visit.dayIndex),
+    });
+  },
+
+  async onPullRefresh() {
     if (this.data.refreshing) {
       return;
     }
@@ -344,42 +583,138 @@ Page<WorkbenchPageData, WorkbenchPageCustom>({
     this.setData({ refreshing: true });
 
     try {
-      await this.loadWorkbench(false);
+      await loadSchedule(this, true);
     } finally {
       this.setData({ refreshing: false });
     }
   },
 
-  onShareAppMessage() {
-    const card = this.data.card;
+  onReady() {
+    syncNavLayout(this);
+  },
 
-    if (card?.id) {
-      const area = card.serviceCommunity ? `${card.serviceCommunity} · ` : "";
+  onRetryLoad() {
+    tapFeedback();
+    void loadSchedule(this, false);
+  },
+
+  onSelectDay(event) {
+    const date = event.currentTarget.dataset.date ?? "";
+
+    if (!date) {
+      return;
+    }
+
+    tapFeedback();
+    syncTimelineAndWeek(this, {
+      nowMinutes: getNowMinutes(),
+      selectedDate: date,
+    });
+  },
+
+  onShareAppMessage() {
+    const profile = this.data.profile;
+
+    if (profile?.id && profile.isSitter) {
+      const name = (profile.name ?? "").trim() || "邻里宠护师";
 
       return {
-        path: `/pages/sitter-card/index?id=${encodeURIComponent(card.id)}`,
-        title: `${area}${card.name}（${card.personaLabel}）上门喂猫/遛狗 ¥${this.data.feedPriceText}起`,
+        path: `/pages/sitter-card/index?id=${encodeURIComponent(profile.id)}`,
+        title: `${name}的宠护师名片 · 上门喂猫遛狗预约`,
       };
     }
 
     return {
       path: "/pages/student/verify/index?entry=recruit",
-      title: "喂宠到家 · 免费上门报告卡 & 同小区顺路接单工具",
+      title: "喂宠到家 · 宠护师日程与同小区上门接单工具",
     };
   },
 
+  onShiftWeek(event) {
+    const deltaDays = Number(event.currentTarget.dataset.delta ?? 0);
+
+    if (!deltaDays) {
+      return;
+    }
+
+    tapFeedback();
+    syncTimelineAndWeek(this, {
+      nowMinutes: getNowMinutes(),
+      selectedDate: addDays(this.data.selectedDate, deltaDays),
+      weekStartDate: addDays(this.data.weekStartDate, deltaDays),
+    });
+  },
+
   onShow() {
-    if (!this.data.loading) {
-      void this.loadWorkbench(false);
+    syncNavLayout(this);
+    syncVerticalBarTheme();
+
+    if (this.data.loaded) {
+      syncTimelineAndWeek(this, {
+        nowMinutes: getNowMinutes(),
+        today: getTodayIso(),
+      });
+      void loadSchedule(this, true);
+    }
+  },
+
+  onSitterAvatarError() {
+    if (!this.data.avatarLoadFailed) {
+      this.setData({ avatarLoadFailed: true });
     }
   },
 
   onUnload() {
-    skylineBindings.get(this)?.();
-    skylineBindings.delete(this);
+    const runtime = runtimes.get(this);
+
+    if (!runtime) {
+      return;
+    }
+
+    runtime.unbindSkyline?.();
+
+    for (const cleanup of runtime.cleanups) {
+      cleanup();
+    }
+
+    clearWeekRefreshTimer(runtime);
+    runtimes.delete(this);
   },
 
-  retry() {
-    void this.loadWorkbench();
+  onWeekSwiperAnimationFinish(event) {
+    if (
+      normalizeWeekSlotIndex(event.detail.current) ===
+      getRuntime(this).activeWeekSlot
+    ) {
+      flushPendingWeekSync(this);
+    }
+  },
+
+  onWeekSwiperChange(event) {
+    if (event.detail.source !== "touch") {
+      return;
+    }
+
+    const runtime = getRuntime(this);
+    const nextSlot = normalizeWeekSlotIndex(event.detail.current);
+    const weekDelta = resolveCircularWeekDelta(
+      runtime.activeWeekSlot,
+      nextSlot,
+    );
+
+    if (weekDelta === 0) {
+      return;
+    }
+
+    clearWeekRefreshTimer(runtime);
+    runtime.needsWeekPaneRefresh = false;
+    runtime.activeWeekSlot = nextSlot;
+    tapFeedback();
+    syncTimelineAndWeek(this, {
+      fromTouchSwipe: true,
+      nowMinutes: getNowMinutes(),
+      selectedDate: addDays(this.data.selectedDate, weekDelta * 7),
+      weekStartDate: addDays(this.data.weekStartDate, weekDelta * 7),
+    });
   },
 });

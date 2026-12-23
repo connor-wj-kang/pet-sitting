@@ -50,7 +50,7 @@ export type DecoratedPost = Omit<PostInput, "author" | "images"> & {
 
 export type DecoratedTask = Omit<
   TaskInput,
-  "fulfillment" | "pet" | "photos" | "visits"
+  "fulfillment" | "latitude" | "longitude" | "pet" | "photos" | "visits"
 > & {
   amountText: string;
   baseAmountText: string;
@@ -73,6 +73,8 @@ export type DecoratedTask = Omit<
   isFulfilling: boolean;
   isMultiDay: boolean;
   isWalking: boolean;
+  latitude: null | number;
+  longitude: null | number;
   orderStatusText: string;
   ownerFeeFen: number;
   ownerFeeRateText: string;
@@ -135,10 +137,13 @@ export type DecoratedTaskVisit = {
   leaveDistanceText: string;
   leavePhotoUrl: string;
   leftTimeText: string;
+  notes?: string;
+  orderId?: string;
   photoUrls: string[];
   shortDateText: string;
   status: string;
   statusText: string;
+  taskId?: string;
   timeWindow: string;
   visitDate: string;
 };
@@ -186,6 +191,7 @@ export type PricingBreakdownInput = {
 
 export type TaskInput = {
   addressDetail?: string;
+  addressMasked?: string;
   bids?: BidInput[];
   budgetFen?: number;
   checklist?: string[];
@@ -194,6 +200,9 @@ export type TaskInput = {
   distanceKm?: null | number;
   fulfillment?: FulfillmentInput | null;
   id?: string;
+  latitude?: null | number;
+  locationName?: string;
+  longitude?: null | number;
   mode?: string;
   myBid?: null | TaskBidSummary;
   note?: string;
@@ -201,6 +210,7 @@ export type TaskInput = {
     amountFen?: number;
     baseAmountFen?: number;
     feeFen?: number;
+    id?: string;
     ownerFeeFen?: number;
     paymentStatus?: string;
     sitterFeeFen?: number;
@@ -208,6 +218,7 @@ export type TaskInput = {
     studentFen?: number;
   };
   orderId?: string;
+  ownerName?: string;
   payRemainingSec?: number;
   pet?: null | TaskPetInput;
   photos?: string[];
@@ -520,6 +531,147 @@ const formatShortDate = (dateText?: string): string => {
   return match ? `${match[1]}-${match[2]}` : trimmed;
 };
 
+const parseFiniteCoordinate = (value: unknown): null | number =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+const parseStringList = (value: unknown): string[] | undefined =>
+  Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : undefined;
+
+const parseTimestamp = (value: unknown): number | string | undefined =>
+  typeof value === "string" ||
+  (typeof value === "number" && Number.isFinite(value))
+    ? value
+    : undefined;
+
+const parseTaskVisitInput = (value: unknown): null | TaskVisitInput => {
+  if (
+    !isRecord(value) ||
+    typeof value.dayIndex !== "number" ||
+    !Number.isFinite(value.dayIndex) ||
+    typeof value.status !== "string"
+  ) {
+    return null;
+  }
+
+  const out: TaskVisitInput = {
+    dayIndex: Math.trunc(value.dayIndex),
+    status: value.status,
+  };
+
+  if (
+    typeof value.arriveDistanceM === "number" &&
+    Number.isFinite(value.arriveDistanceM)
+  ) {
+    out.arriveDistanceM = value.arriveDistanceM;
+  }
+
+  if (typeof value.arrivePhoto === "string") {
+    out.arrivePhoto = value.arrivePhoto;
+  }
+
+  const checkInAt = parseTimestamp(value.checkInAt);
+
+  if (checkInAt !== undefined) {
+    out.checkInAt = checkInAt;
+  }
+
+  if (
+    typeof value.checkInLat === "number" &&
+    Number.isFinite(value.checkInLat)
+  ) {
+    out.checkInLat = value.checkInLat;
+  }
+
+  if (
+    typeof value.checkInLng === "number" &&
+    Number.isFinite(value.checkInLng)
+  ) {
+    out.checkInLng = value.checkInLng;
+  }
+
+  const checklistDone = parseStringList(value.checklistDone);
+
+  if (checklistDone !== undefined) {
+    out.checklistDone = checklistDone;
+  }
+
+  const completedAt = parseTimestamp(value.completedAt);
+
+  if (completedAt !== undefined) {
+    out.completedAt = completedAt;
+  }
+
+  if (
+    typeof value.durationSeconds === "number" &&
+    Number.isFinite(value.durationSeconds)
+  ) {
+    out.durationSeconds = value.durationSeconds;
+  }
+
+  if (typeof value.id === "string") {
+    out.id = value.id;
+  }
+
+  if (
+    typeof value.leaveDistanceM === "number" &&
+    Number.isFinite(value.leaveDistanceM)
+  ) {
+    out.leaveDistanceM = value.leaveDistanceM;
+  }
+
+  if (typeof value.leavePhoto === "string") {
+    out.leavePhoto = value.leavePhoto;
+  }
+
+  if (typeof value.notes === "string") {
+    out.notes = value.notes;
+  }
+
+  if (typeof value.orderId === "string") {
+    out.orderId = value.orderId;
+  }
+
+  const photos = parseStringList(value.photos);
+
+  if (photos !== undefined) {
+    out.photos = photos;
+  }
+
+  if (typeof value.taskId === "string") {
+    out.taskId = value.taskId;
+  }
+
+  if (typeof value.timeWindow === "string") {
+    out.timeWindow = value.timeWindow;
+  }
+
+  if (typeof value.visitDate === "string") {
+    out.visitDate = value.visitDate;
+  }
+
+  return out;
+};
+
+const parseTaskVisitList = (value: unknown): TaskVisitInput[] => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const out: TaskVisitInput[] = [];
+
+  for (const item of value) {
+    const parsed = parseTaskVisitInput(item);
+
+    if (parsed !== null) {
+      out.push(parsed);
+    }
+  }
+
+  return out;
+};
+
 const decorateTaskVisit = (
   visit: TaskVisitInput,
   task: TaskInput,
@@ -578,10 +730,13 @@ const decorateTaskVisit = (
     leaveDistanceText: leaveDistanceM > 0 ? `${leaveDistanceM}m` : "≤500m 现场",
     leavePhotoUrl,
     leftTimeText: formatClock(visit.completedAt),
+    notes: visit.notes,
+    orderId: visit.orderId ?? task.orderId ?? task.order?.id,
     photoUrls,
     shortDateText: formatShortDate(visit.visitDate),
     status: visit.status,
     statusText: isCompleted ? "已完成" : isInService ? "服务中" : "待上门",
+    taskId: visit.taskId ?? task.id,
     timeWindow: visit.timeWindow || task.timeWindow || "",
     visitDate: visit.visitDate || "",
   };
@@ -689,6 +844,8 @@ const decorateTask = (task: TaskInput): DecoratedTask => {
     ].includes(task.status),
     isMultiDay,
     isWalking,
+    latitude: parseFiniteCoordinate(task.latitude),
+    longitude: parseFiniteCoordinate(task.longitude),
     orderStatusText: task.order
       ? (STATUS_META[task.order.status] ?? { text: task.order.status }).text
       : "",
@@ -885,14 +1042,32 @@ const isTaskInput = (value: unknown): value is TaskInput =>
   typeof value.status === "string" &&
   (value.order === undefined ||
     value.order === null ||
-    (isRecord(value.order) && typeof value.order.status === "string"));
+    (isRecord(value.order) && typeof value.order.status === "string")) &&
+  (value.visits === undefined ||
+    value.visits === null ||
+    Array.isArray(value.visits));
 
 const parseTaskInput = (value: unknown): TaskInput => {
   if (!isTaskInput(value)) {
     throw createApiError("任务数据格式不正确");
   }
 
-  return value;
+  const hasLatitude = "latitude" in value;
+  const hasLongitude = "longitude" in value;
+  const hasVisits = "visits" in value && value.visits !== undefined;
+
+  if (!hasLatitude && !hasLongitude && !hasVisits) {
+    return value;
+  }
+
+  return {
+    ...value,
+    ...(hasLatitude ? { latitude: parseFiniteCoordinate(value.latitude) } : {}),
+    ...(hasLongitude
+      ? { longitude: parseFiniteCoordinate(value.longitude) }
+      : {}),
+    ...(hasVisits ? { visits: parseTaskVisitList(value.visits) } : {}),
+  };
 };
 
 const parseTaskList = (value: unknown): TaskInput[] =>

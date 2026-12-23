@@ -451,4 +451,120 @@ describe("miniprogram utils/format", () => {
     expect(fixedDecorated.isFixed).toBe(true);
     expect(fixedDecorated.statusText).toBe("待接单");
   });
+
+  it("normalizes task coordinates and parses multi-day visit metadata cleanly", () => {
+    const parsedWithCoords = parseTaskInput({
+      addressDetail: "8号楼 2单元 502",
+      addressMasked: "朝阳区 太阳宫片区",
+      id: "task_1",
+      latitude: 39.9742,
+      locationName: "太阳宫花园",
+      longitude: 116.4471,
+      order: { id: "ord_1", status: "PAID" },
+      orderId: "ord_1",
+      ownerName: "林女士",
+      status: "BOOKED",
+      visits: [
+        {
+          checkInAt: "2026-12-20T09:05:00.000Z",
+          completedAt: "2026-12-20T09:35:00.000Z",
+          dayIndex: 1,
+          durationSeconds: 1800,
+          id: "visit_1",
+          notes: "已喂湿粮",
+          orderId: "ord_1",
+          status: "COMPLETED",
+          taskId: "task_1",
+          timeWindow: "09:00-10:00",
+          visitDate: "2026-12-20",
+        },
+        {
+          dayIndex: 2,
+          id: "visit_2",
+          status: "PENDING",
+          timeWindow: "18:00-19:00",
+          visitDate: "2026-12-21",
+        },
+        {
+          dayIndex: "invalid",
+          status: "PENDING",
+        },
+      ],
+    });
+
+    expect(parsedWithCoords.latitude).toBe(39.9742);
+    expect(parsedWithCoords.longitude).toBe(116.4471);
+    expect(parsedWithCoords.visits).toHaveLength(2);
+    expect(parsedWithCoords.visits?.[0]).toMatchObject({
+      checkInAt: "2026-12-20T09:05:00.000Z",
+      completedAt: "2026-12-20T09:35:00.000Z",
+      dayIndex: 1,
+      durationSeconds: 1800,
+      id: "visit_1",
+      notes: "已喂湿粮",
+      orderId: "ord_1",
+      status: "COMPLETED",
+      taskId: "task_1",
+      timeWindow: "09:00-10:00",
+      visitDate: "2026-12-20",
+    });
+
+    const decorated = decorateTask(parsedWithCoords);
+    expect(decorated.latitude).toBe(39.9742);
+    expect(decorated.longitude).toBe(116.4471);
+    expect(decorated.addressMasked).toBe("朝阳区 太阳宫片区");
+    expect(decorated.locationName).toBe("太阳宫花园");
+    expect(decorated.ownerName).toBe("林女士");
+    expect(decorated.order?.id).toBe("ord_1");
+    expect(decorated.visits[0]).toMatchObject({
+      dayIndex: 1,
+      durationSeconds: 1800,
+      id: "visit_1",
+      notes: "已喂湿粮",
+      orderId: "ord_1",
+      status: "COMPLETED",
+      taskId: "task_1",
+      timeWindow: "09:00-10:00",
+      visitDate: "2026-12-20",
+    });
+    expect(decorated.visits[1]).toMatchObject({
+      dayIndex: 2,
+      id: "visit_2",
+      orderId: "ord_1",
+      status: "PENDING",
+      taskId: "task_1",
+      timeWindow: "18:00-19:00",
+      visitDate: "2026-12-21",
+    });
+
+    const parsedInvalidCoords = parseTaskInput({
+      id: "task_2",
+      latitude: Number.NaN,
+      longitude: Number.POSITIVE_INFINITY,
+      status: "BIDDING",
+      visits: null,
+    });
+    expect(parsedInvalidCoords.latitude).toBeNull();
+    expect(parsedInvalidCoords.longitude).toBeNull();
+    expect(parsedInvalidCoords.visits).toEqual([]);
+
+    const decoratedMissingCoords = decorateTask({
+      id: "task_3",
+      order: { id: "ord_3", status: "PAID" },
+      status: "BOOKED",
+      visits: [{ dayIndex: 1, status: "PENDING", visitDate: "2026-12-22" }],
+    });
+    expect(decoratedMissingCoords.latitude).toBeNull();
+    expect(decoratedMissingCoords.longitude).toBeNull();
+    expect(decoratedMissingCoords.visits[0]?.orderId).toBe("ord_3");
+    expect(decoratedMissingCoords.visits[0]?.taskId).toBe("task_3");
+
+    expect(isTaskInput({ status: "BOOKED", visits: "invalid" })).toBe(false);
+    expect(
+      parseTaskInput({ latitude: "39.9", longitude: null, status: "BIDDING" }),
+    ).toMatchObject({
+      latitude: null,
+      longitude: null,
+    });
+  });
 });

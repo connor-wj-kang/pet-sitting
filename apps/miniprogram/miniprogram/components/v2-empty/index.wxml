@@ -1,0 +1,19 @@
+<view class="v2-empty v2-empty-{{spacing}}">
+  <view wx:if="{{icon === 'calendar' || icon === 'alert'}}" class="v2-empty-icon {{icon === 'alert' ? 'v2-empty-icon-alert' : 'v2-empty-icon-muted'}}" aria-hidden="true">
+    <block wx:if="{{icon === 'calendar'}}">
+      <image class="v2-empty-icon-svg v2-icon-light" src="/assets/icons/v2-calendar.svg" mode="aspectFit" />
+      <image class="v2-empty-icon-svg v2-icon-dark" src="/assets/icons/v2-calendar-dark.svg" mode="aspectFit" />
+    </block>
+    <block wx:elif="{{icon === 'alert'}}">
+      <image class="v2-empty-icon-svg v2-icon-light" src="/assets/icons/v2-alert.svg" mode="aspectFit" />
+      <image class="v2-empty-icon-svg v2-icon-dark" src="/assets/icons/v2-alert-dark.svg" mode="aspectFit" />
+    </block>
+  </view>
+  <text wx:if="{{title}}" class="v2-empty-title">{{title}}</text>
+  <text wx:if="{{description}}" class="v2-empty-desc">{{description}}</text>
+  <view wx:if="{{actionLabel}}" class="v2-empty-actions">
+    <view class="v2-empty-action-btn" hover-class="v2-empty-action-hover" bindtap="onActionTap" aria-role="button">
+      <text class="v2-empty-action-text">{{actionLabel}}</text>
+    </view>
+  </view>
+</view>

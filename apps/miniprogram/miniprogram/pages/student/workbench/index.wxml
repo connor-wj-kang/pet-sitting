@@ -1,337 +1,252 @@
-<view class="skyline-page {{skyline.viewportClass}}">
-    <pet-backdrop variant="soft" />
-    <nav-bar title="宠护师工作台" />
+<view class="skyline-page schedule-page {{skyline.viewportClass}}">
+  <pet-backdrop variant="soft" />
 
-    <scroll-view
-        class="skyline-scroll"
-        type="list"
-        scroll-y
-        refresher-enabled="{{true}}"
-        refresher-triggered="{{refreshing}}"
-        refresher-default-style="{{skyline.refresherStyle}}"
-        bind:refresherrefresh="onRefresh"
-    >
-        <view class="page workbench-page" style="{{skyline.pagePaddingStyle}}">
-            <view wx:if="{{loading}}" class="wb-skeleton-stack">
-                <view class="wb-skeleton-card wb-skeleton-pass">
-                    <view class="wb-skeleton-row">
-                        <view class="wb-skeleton-avatar"></view>
-                        <view class="wb-skeleton-col">
-                            <view class="wb-skeleton-bar wb-skeleton-bar-md"></view>
-                            <view class="wb-skeleton-bar wb-skeleton-bar-lg"></view>
-                        </view>
-                    </view>
-                    <view class="wb-pass-hairline wb-skeleton-hairline"></view>
-                    <view class="wb-skeleton-ledger">
-                        <view class="wb-skeleton-bar wb-skeleton-bar-col"></view>
-                        <view class="wb-skeleton-bar wb-skeleton-bar-col"></view>
-                        <view class="wb-skeleton-bar wb-skeleton-bar-col"></view>
-                    </view>
-                    <view class="wb-skeleton-actions">
-                        <view class="wb-skeleton-pill"></view>
-                        <view class="wb-skeleton-pill wb-skeleton-pill-wide"></view>
-                    </view>
-                </view>
-
-                <view class="wb-skeleton-card wb-skeleton-studio">
-                    <view class="wb-skeleton-row">
-                        <view class="wb-skeleton-medallion"></view>
-                        <view class="wb-skeleton-col">
-                            <view class="wb-skeleton-bar wb-skeleton-bar-md"></view>
-                            <view class="wb-skeleton-bar wb-skeleton-bar-lg"></view>
-                        </view>
-                    </view>
-                    <view class="wb-skeleton-cta"></view>
-                </view>
-
-                <view class="wb-skeleton-ops">
-                    <view class="wb-skeleton-tile"></view>
-                    <view class="wb-skeleton-tile"></view>
-                </view>
-            </view>
-
-            <view wx:elif="{{error}}" class="wb-error-card">
-                <view class="wb-error-medallion">
-                    <image class="wb-error-icon" src="/assets/icons/alert.svg" mode="aspectFit" />
-                </view>
-                <text class="wb-error-title">工作台暂时没连上</text>
-                <text class="wb-error-desc">{{error}}</text>
-                <view
-                    class="wb-error-cta"
-                    hover-class="button-hover"
-                    bindtap="retry"
-                    aria-role="button"
-                    aria-label="重新加载"
-                >
-                    <text class="wb-error-cta-text">重新加载</text>
-                </view>
-            </view>
-
-            <block wx:elif="{{card}}">
-                <view class="wb-pass">
-                    <view class="wb-pass-header">
-                        <view class="wb-pass-avatar-ring">
-                            <image wx:if="{{card.avatar}}" class="wb-pass-avatar" src="{{card.avatar}}" mode="aspectFill" />
-                            <view wx:else class="wb-pass-avatar wb-pass-avatar-fallback">{{initial}}</view>
-                        </view>
-
-                        <view class="wb-pass-identity">
-                            <view class="wb-pass-top-line">
-                                <view class="wb-pass-name-group">
-                                    <text class="wb-pass-name ellipsis-1" overflow="ellipsis" max-lines="{{1}}">{{card.name}}</text>
-                                    <view wx:if="{{identityVerified}}" class="wb-verified-chip">
-                                        <view class="wb-verified-dot">✓</view>
-                                        <text class="wb-verified-text">已实名</text>
-                                    </view>
-                                </view>
-
-                                <view class="wb-video-chip">
-                                    <text class="wb-video-text tabular">{{card.introVideoUrl ? '30s视频' : '可传视频'}}</text>
-                                </view>
-                            </view>
-
-                            <view class="wb-pass-location">
-                                <image class="wb-pass-pin" src="/assets/icons/pin-sage.svg" mode="aspectFit" />
-                                <text class="wb-pass-location-text ellipsis-1" overflow="ellipsis" max-lines="{{1}}">{{card.personaLabel}} · {{card.serviceCommunity || '未设置小区 · 点下方补充'}} · 半径 {{card.serviceRadiusKm}}km</text>
-                            </view>
-                        </view>
-                    </view>
-
-                    <view class="wb-pass-hairline"></view>
-
-                    <view class="wb-pass-ledger">
-                        <view class="wb-ledger-cell">
-                            <text class="wb-ledger-label">上门喂猫</text>
-                            <view class="wb-ledger-value-row">
-                                <text class="wb-ledger-value tabular">¥{{feedPriceText}}</text>
-                                <text class="wb-ledger-unit">起</text>
-                            </view>
-                        </view>
-
-                        <view class="wb-ledger-sep"></view>
-
-                        <view class="wb-ledger-cell wb-ledger-cell-mid">
-                            <text class="wb-ledger-label">上门遛狗</text>
-                            <view class="wb-ledger-value-row">
-                                <text class="wb-ledger-value tabular">¥{{walkPriceText}}</text>
-                                <text class="wb-ledger-unit">起</text>
-                            </view>
-                        </view>
-
-                        <view class="wb-ledger-sep"></view>
-
-                        <view class="wb-ledger-cell wb-ledger-cell-mid">
-                            <text class="wb-ledger-label">已服务</text>
-                            <view class="wb-ledger-value-row">
-                                <text class="wb-ledger-value tabular">{{card.doneCount}}</text>
-                                <text class="wb-ledger-unit">单</text>
-                            </view>
-                        </view>
-                    </view>
-
-                    <view class="wb-pass-actions">
-                        <view
-                            class="wb-pass-btn wb-pass-btn-preview"
-                            hover-class="tap-press"
-                            bindtap="goPublicCard"
-                            aria-role="button"
-                            aria-label="预览名片"
-                        >
-                            <text class="wb-pass-btn-preview-text">预览名片</text>
-                        </view>
-
-                        <view
-                            class="wb-pass-btn wb-pass-btn-edit"
-                            hover-class="tap-press"
-                            bindtap="goCardEdit"
-                            aria-role="button"
-                            aria-label="编辑名片与海报"
-                        >
-                            <image class="wb-pass-edit-icon" src="/assets/icons/share-card-sage.svg" mode="aspectFit" />
-                            <text class="wb-pass-btn-edit-text">编辑名片与海报</text>
-                        </view>
-                    </view>
-                </view>
-
-                <view class="wb-studio">
-                    <view class="wb-studio-top">
-                        <view class="wb-studio-medallion">
-                            <image class="wb-studio-icon" src="/assets/icons/camera-warm.svg" mode="aspectFit" />
-                        </view>
-
-                        <view class="wb-studio-copy">
-                            <view class="wb-studio-title-row">
-                                <text class="wb-studio-title">上门服务报告卡</text>
-                                <view class="wb-studio-badge">
-                                    <text class="wb-studio-badge-text">0 抽成 · 私单免费</text>
-                                </view>
-                            </view>
-                            <text class="wb-studio-desc">时间定位水印 · 照护打卡 · 一键出图发宠主</text>
-                        </view>
-                    </view>
-
-                    <view
-                        class="wb-studio-cta"
-                        hover-class="button-hover"
-                        bindtap="goReportCreate"
-                        aria-role="button"
-                        aria-label="生成上门服务报告卡"
-                    >
-                        <text class="wb-studio-cta-text">生成上门服务报告卡</text>
-                        <text class="wb-studio-cta-arrow">→</text>
-                    </view>
-                </view>
-
-                <view class="wb-ops">
-                    <view class="wb-ops-strip">
-                        <view
-                            class="wb-ops-tile"
-                            hover-class="tap-press"
-                            bindtap="goPlatformTasks"
-                            aria-role="button"
-                            aria-label="平台接单"
-                        >
-                            <view class="wb-ops-tile-head">
-                                <text class="wb-ops-tile-title">平台接单</text>
-                                <view wx:if="{{activeTaskCount > 0}}" class="wb-ops-badge">
-                                    <text class="wb-ops-badge-text tabular">{{activeTaskCount}}</text>
-                                </view>
-                                <text wx:else class="wb-ops-chevron">›</text>
-                            </view>
-                            <text class="wb-ops-tile-sub ellipsis-1" overflow="ellipsis" max-lines="{{1}}">{{activeTaskCount > 0 ? (activeTaskCount + ' 单进行中 · 查看履约') : '直约邀请、报价进度与履约'}}</text>
-                        </view>
-
-                        <view
-                            class="wb-ops-tile"
-                            hover-class="tap-press"
-                            bindtap="goHall"
-                            aria-role="button"
-                            aria-label="附近高薪大厅"
-                        >
-                            <view class="wb-ops-tile-head">
-                                <text class="wb-ops-tile-title">附近高薪大厅</text>
-                                <text class="wb-ops-chevron">›</text>
-                            </view>
-                            <text class="wb-ops-tile-sub ellipsis-1" overflow="ellipsis" max-lines="{{1}}">顺路连刷同小区订单</text>
-                        </view>
-                    </view>
-
-                    <view
-                        wx:if="{{!identityVerified}}"
-                        class="wb-kyc"
-                        hover-class="tap-press"
-                        bindtap="goIdentity"
-                        aria-role="button"
-                        aria-label="去实名认证"
-                    >
-                        <view class="wb-kyc-left">
-                            <image class="wb-kyc-icon" src="/assets/icons/shield-amber.svg" mode="aspectFit" />
-                            <text class="wb-kyc-text ellipsis-1" overflow="ellipsis" max-lines="{{1}}">实名认证点亮核验徽章，解锁平台高薪单</text>
-                        </view>
-                        <text class="wb-kyc-action">去认证 ›</text>
-                    </view>
-                </view>
-
-                <view class="wb-reports">
-                    <view class="wb-section-head">
-                        <view class="wb-section-title-group">
-                            <text class="wb-section-title">最近上门报告</text>
-                            <text class="wb-section-count tabular">{{reports.length}} 份</text>
-                        </view>
-                        <view
-                            wx:if="{{reports.length}}"
-                            class="wb-section-add"
-                            hover-class="bar-btn-hover"
-                            bindtap="goReportCreate"
-                            aria-role="button"
-                            aria-label="新建报告"
-                        >
-                            <text class="wb-section-add-text">+ 新建报告</text>
-                        </view>
-                    </view>
-
-                    <view wx:if="{{reports.length}}" class="wb-report-list">
-                        <view wx:for="{{reports}}" wx:key="id" class="wb-report-card">
-                            <view
-                                class="wb-report-main"
-                                hover-class="tap-press"
-                                data-code="{{item.shareCode}}"
-                                bindtap="goPublicReport"
-                            >
-                                <image wx:if="{{item.coverUrl}}" class="wb-report-cover" src="{{item.coverUrl}}" mode="aspectFill" />
-                                <view
-                                    wx:else
-                                    class="wb-report-cover-fallback {{item.petType === 'CAT' ? 'wb-report-cover-warm' : 'wb-report-cover-sage'}}"
-                                >
-                                    <view class="wb-report-fallback-medallion">
-                                        <image wx:if="{{item.petType === 'DOG'}}" class="wb-report-fallback-icon" src="/assets/icons/dog.svg" mode="aspectFit" />
-                                        <image wx:elif="{{item.petType === 'CAT'}}" class="wb-report-fallback-icon" src="/assets/icons/cat.svg" mode="aspectFit" />
-                                        <image wx:else class="wb-report-fallback-icon" src="/assets/icons/paw-sage.svg" mode="aspectFit" />
-                                    </view>
-                                    <text class="wb-report-fallback-caption">上门照护记录卡</text>
-                                </view>
-
-                                <view class="wb-report-content">
-                                    <view class="wb-report-title-row">
-                                        <text class="wb-report-pet ellipsis-1" overflow="ellipsis" max-lines="{{1}}">{{item.petName}}{{item.ownerLabel ? (' · ' + item.ownerLabel) : ''}}</text>
-                                        <text class="wb-report-date tabular">{{item.visitDate}}</text>
-                                    </view>
-                                    <text class="wb-report-meta ellipsis-1" overflow="ellipsis" max-lines="{{1}}">已完成 {{item.checkCount}} 项照护 · {{item.durationMinutes}} 分钟{{item.communityLabel ? (' · ' + item.communityLabel) : ''}}</text>
-                                </view>
-                            </view>
-
-                            <view class="wb-report-divider"></view>
-
-                            <view class="wb-report-footer">
-                                <view
-                                    class="wb-report-preview"
-                                    hover-class="bar-btn-hover"
-                                    data-code="{{item.shareCode}}"
-                                    bindtap="goPublicReport"
-                                    aria-role="button"
-                                    aria-label="免登录预览与保存长图"
-                                >
-                                    <text class="wb-report-preview-text">免登录预览 / 保存长图 ›</text>
-                                </view>
-                                <view
-                                    class="wb-report-del"
-                                    hover-class="bar-btn-hover"
-                                    data-id="{{item.id}}"
-                                    data-name="{{item.petName}}"
-                                    catchtap="deleteReport"
-                                    aria-role="button"
-                                    aria-label="删除上门报告卡"
-                                >
-                                    <text class="wb-report-del-text">删除</text>
-                                </view>
-                            </view>
-                        </view>
-                    </view>
-
-                    <view wx:else class="wb-empty-card">
-                        <view class="wb-empty-top">
-                            <view class="wb-empty-medallion">
-                                <image class="wb-empty-icon" src="/assets/icons/camera.svg" mode="aspectFit" />
-                            </view>
-                            <view class="wb-empty-copy">
-                                <text class="wb-empty-title">还没有生成过上门报告卡</text>
-                                <text class="wb-empty-desc">20 秒勾选照护项，一键出精装长图发给私单宠主</text>
-                            </view>
-                        </view>
-                        <view
-                            class="wb-empty-cta"
-                            hover-class="button-hover"
-                            bindtap="goReportCreate"
-                            aria-role="button"
-                            aria-label="生成第 1 份免费报告"
-                        >
-                            <text class="wb-empty-cta-text">生成第 1 份免费报告</text>
-                        </view>
-                    </view>
-                </view>
-            </block>
+  <view class="sched-header" style="padding-top:{{navLayout.topPadding}}px;padding-bottom:6px;">
+    <view class="row sched-nav-bar" style="{{navLayout.barStyle}}">
+      <view class="sitter-avatar-hit" hover-class="press-dim" bindtap="goCardEdit" aria-role="button" aria-label="编辑名片与海报">
+        <view class="sitter-avatar-circle">
+          <image wx:if="{{sitterAvatar && !avatarLoadFailed}}" class="sitter-avatar-img" src="{{sitterAvatar}}" mode="aspectFill" binderror="onSitterAvatarError" />
+          <text wx:else class="sitter-avatar-monogram">{{header.sitterMonogram}}</text>
         </view>
-    </scroll-view>
+      </view>
 
-    <tab-bar role="student" active="workbench" />
+      <view class="row sched-week-nav">
+        <view class="sched-icon-btn sched-nav-icon-btn" hover-class="press-icon" data-delta="{{-7}}" bindtap="onShiftWeek" aria-role="button" aria-label="上一周">
+          <image class="sched-icon-15 icon-light" src="/assets/icons/v2-chevron-left.svg" mode="aspectFit" />
+          <image class="sched-icon-15 icon-dark" src="/assets/icons/v2-chevron-left-dark.svg" mode="aspectFit" />
+        </view>
+
+        <view class="month-btn" hover-class="press-dim" bindtap="onJumpToday" aria-role="button" aria-label="回到今天">
+          <view class="row {{monthAnimClass}}">
+            <text class="month-btn-text">{{header.monthLabel}}</text>
+          </view>
+        </view>
+
+        <view class="sched-icon-btn sched-nav-icon-btn" hover-class="press-icon" data-delta="{{7}}" bindtap="onShiftWeek" aria-role="button" aria-label="下一周">
+          <image class="sched-icon-15 icon-light" src="/assets/icons/v2-chevron-right.svg" mode="aspectFit" />
+          <image class="sched-icon-15 icon-dark" src="/assets/icons/v2-chevron-right-dark.svg" mode="aspectFit" />
+        </view>
+      </view>
+    </view>
+
+    <view class="week-strip">
+      <view class="row weekday-row" style="{{navLayout.weekStripStyle}}" aria-hidden="true">
+        <view wx:for="{{weekHeaders}}" wx:key="dow" class="weekday-cell">
+          <text class="weekday-label {{item.isToday ? 'text-sage-accent' : ''}}">{{item.label}}</text>
+        </view>
+      </view>
+
+      <swiper
+        class="week-swiper"
+        current="{{weekSlotIndex}}"
+        circular
+        duration="280"
+        easing-function="easeOutCubic"
+        cache-extent="1"
+        bindchange="onWeekSwiperChange"
+        bindanimationfinish="onWeekSwiperAnimationFinish"
+      >
+        <swiper-item wx:for="{{weekPanes}}" wx:key="slot" class="week-swiper-item">
+          <view class="row week-day-row" style="{{navLayout.weekStripStyle}}" aria-role="tablist">
+            <view
+              wx:for="{{item.days}}"
+              wx:for-item="day"
+              wx:key="dowLabel"
+              class="day-cell"
+              hover-class="press-day"
+              data-date="{{day.date}}"
+              bindtap="onSelectDay"
+              aria-role="tab"
+              aria-selected="{{day.isSelected}}"
+              aria-label="{{day.date}} 周{{day.dowLabel}}{{day.isToday ? ' 今天' : ''}}{{day.visitCount > 0 ? (' ' + day.visitCount + '趟') : ''}}"
+            >
+              <view class="day-ring {{day.isSelected ? (day.isToday ? 'day-ring-today-selected' : 'day-ring-selected') : (day.isToday ? 'day-ring-today' : '')}}">
+                <text class="day-num tabular {{day.isSelected ? (day.isToday ? 'text-on-accent' : 'text-on-inverse') : (day.isToday ? 'text-sage-accent' : '')}}">{{day.dayNumber}}</text>
+              </view>
+              <view class="row day-dots">
+                <view wx:if="{{day.dots.length > 0}}" class="day-dot day-dot-{{day.dots[0].tone}}" />
+                <view wx:if="{{day.dots.length > 1}}" class="day-dot day-dot-{{day.dots[1].tone}}" />
+                <view wx:if="{{day.dots.length > 2}}" class="day-dot day-dot-{{day.dots[2].tone}}" />
+              </view>
+            </view>
+          </view>
+        </swiper-item>
+      </swiper>
+    </view>
+  </view>
+
+  <scroll-view
+    class="skyline-scroll"
+    type="list"
+    scroll-y
+    refresher-enabled="{{true}}"
+    refresher-triggered="{{refreshing}}"
+    refresher-default-style="{{skyline.refresherStyle}}"
+    bind:refresherrefresh="onPullRefresh"
+  >
+    <view class="sched-body" style="{{skyline.pagePaddingStyle}}">
+      <view wx:if="{{loading && !loaded}}" class="skeleton-stack">
+        <view class="skeleton-card">
+          <view class="skeleton-row">
+            <view class="skeleton-avatar" />
+            <view class="grow">
+              <view class="skeleton-line skeleton-line-lg" />
+              <view class="skeleton-line skeleton-line-md" />
+            </view>
+          </view>
+        </view>
+        <view class="skeleton-card">
+          <view class="skeleton-line skeleton-line-lg" />
+          <view class="skeleton-line skeleton-line-md" />
+        </view>
+      </view>
+
+      <v2-empty
+        wx:elif="{{loadError && !loaded}}"
+        icon="alert"
+        title="日程暂时没连上"
+        description="{{loadError}}"
+        action-label="重新加载"
+        spacing="canvas"
+        bind:action="onRetryLoad"
+      />
+
+      <block wx:else>
+        <view wx:if="{{(profile && !profile.verified) || pendingBanner}}" class="context-bars">
+          <view wx:if="{{profile && !profile.verified}}" class="kyc-bar" hover-class="press-dim" bindtap="goIdentity" aria-role="button" aria-label="去实名认证">
+            <view class="row kyc-left grow">
+              <image class="kyc-icon" src="/assets/icons/shield-amber.svg" mode="aspectFit" />
+              <text class="kyc-text grow ellipsis-1" overflow="ellipsis" max-lines="{{1}}">实名认证点亮核验徽章，解锁平台高薪单</text>
+            </view>
+            <text class="kyc-action">去认证 ›</text>
+          </view>
+
+          <view wx:if="{{pendingBanner}}" class="pending-bar pending-bar-{{pendingBanner.tone}}" hover-class="press-dim" bindtap="goPendingBanner" aria-role="button" aria-label="{{pendingBanner.headline}}">
+            <view class="grow sched-col gap-2">
+              <text class="pending-headline pending-headline-{{pendingBanner.tone}}" overflow="ellipsis" max-lines="{{1}}">{{pendingBanner.headline}}</text>
+              <text class="pending-subline ellipsis-1" overflow="ellipsis" max-lines="{{1}}">{{pendingBanner.subline}}</text>
+            </view>
+            <view class="row pending-right">
+              <view class="pending-count pending-count-{{pendingBanner.tone}}">
+                <text class="pending-count-text tabular">{{pendingBanner.count}}</text>
+              </view>
+              <text class="pending-chevron pending-chevron-{{pendingBanner.tone}}">›</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="sched-col {{timelineAnimClass}}">
+          <view class="between sched-section-head">
+            <text class="sched-title">{{header.dayTitle}}</text>
+            <view class="row sched-section-right">
+              <view wx:if="{{header.showBackToToday}}" class="quick-pill" hover-class="press-dim" bindtap="onJumpToday" aria-role="button" aria-label="回今天">
+                <text class="quick-pill-text">回今天</text>
+              </view>
+              <text class="sched-meta tabular">{{timeline.progressText}}</text>
+              <view class="all-orders-btn" hover-class="press-dim" bindtap="goPlatformTasks" aria-role="button" aria-label="全部订单">
+                <text class="all-orders-text">全部订单 ›</text>
+              </view>
+            </view>
+          </view>
+
+          <v2-empty
+            wx:if="{{timeline.totalCount === 0}}"
+            icon="calendar"
+            title="{{timeline.isToday ? '今日暂无排单' : (header.selectedDateLabel + '暂无排单')}}"
+            description="去附近高薪大厅看看同小区订单吧"
+            action-label="去接单大厅"
+            spacing="canvas"
+            bind:action="goHall"
+          />
+
+          <view wx:else class="sched-col">
+            <block wx:for="{{timelineItems}}" wx:key="id">
+              <view wx:if="{{item.showNowLineBefore}}" class="row now-row">
+                <text class="now-time tabular">{{timeline.nowLabel}}</text>
+                <view class="timeline-axis">
+                  <view class="timeline-line-fill {{index === 0 ? 'timeline-line-hidden' : ''}}" />
+                  <view class="now-dot" />
+                  <view class="timeline-line-fill" />
+                </view>
+                <view class="now-rule" />
+              </view>
+
+              <view class="timeline-row {{item.isFocus ? 'timeline-row-focus' : ''}}">
+                <text class="timeline-time tabular {{item.isDone ? 'timeline-time-done' : ''}}">{{item.visit.startTime}}</text>
+
+                <view class="timeline-axis">
+                  <view class="timeline-line-top {{index === 0 && !item.showNowLineBefore ? 'timeline-line-hidden' : ''}}" />
+                  <view class="timeline-node {{item.isAbnormal ? 'timeline-node-abnormal' : (item.isFocus ? 'timeline-node-focus' : (item.isDone ? 'timeline-node-done' : ''))}}" />
+                  <view class="timeline-line-fill {{index === timelineItems.length - 1 && !timeline.showNowLineAtEnd ? 'timeline-line-hidden' : ''}}" />
+                </view>
+
+                <view wx:if="{{item.isFocus}}" class="grow focus-card-wrap">
+                  <view class="focus-card {{item.isAbnormal ? 'focus-card-abnormal' : ''}}">
+                    <view class="row gap-12" hover-class="press-dim" data-id="{{item.visit.id}}" bindtap="onOpenVisit">
+                      <v2-avatar photo-url="{{item.visit.petPhotoUrl}}" species="{{item.visit.petSpecies}}" size="lg" />
+                      <view class="grow sched-col gap-2">
+                        <view class="between gap-8">
+                          <text class="grow focus-pet-name" overflow="ellipsis" max-lines="{{1}}">{{item.visit.petName}}</text>
+                          <view class="countdown-pill countdown-pill-{{item.countdownTone}}">
+                            <text class="countdown-pill-text countdown-pill-text-{{item.countdownTone}} tabular">{{item.countdownLabel}}</text>
+                          </view>
+                        </view>
+                        <text class="row-subtitle" overflow="ellipsis" max-lines="{{1}}">{{item.focusSubtitle}}</text>
+                      </view>
+                    </view>
+
+                    <view wx:if="{{item.visit.note}}" class="focus-note">
+                      <image class="focus-note-icon icon-light" src="/assets/icons/v2-pill.svg" mode="aspectFit" />
+                      <image class="focus-note-icon icon-dark" src="/assets/icons/v2-pill-dark.svg" mode="aspectFit" />
+                      <text class="grow focus-note-text">{{item.visit.note}}</text>
+                    </view>
+
+                    <view class="row gap-8">
+                      <view class="sched-btn {{item.isAbnormal ? 'sched-btn-abnormal' : 'sched-btn-primary'}} grow" hover-class="press-btn" data-id="{{item.visit.id}}" bindtap="onOpenVisit" aria-role="button">
+                        <text class="sched-btn-text sched-btn-text-primary">{{item.focusCtaLabel}}</text>
+                      </view>
+                      <view class="sched-btn sched-btn-outline sched-btn-auto" hover-class="press-btn" data-id="{{item.visit.id}}" bindtap="onNavigateToVisit" aria-role="button">
+                        <text class="sched-btn-text sched-btn-text-outline">导航</text>
+                      </view>
+                    </view>
+                  </view>
+                </view>
+
+                <view wx:else class="row grow visit-row {{index === timelineItems.length - 1 ? 'row-last' : ''}}" hover-class="press-dim" data-id="{{item.visit.id}}" bindtap="onOpenVisit" aria-role="button">
+                  <v2-avatar photo-url="{{item.visit.petPhotoUrl}}" species="{{item.visit.petSpecies}}" size="{{item.isDone ? 'sm' : 'md'}}" muted="{{item.isDone}}" />
+                  <view class="grow sched-col gap-2">
+                    <view class="row gap-6">
+                      <text class="row-title {{item.isDone ? 'row-title-done' : ''}}" overflow="ellipsis" max-lines="{{1}}">{{item.visit.petName}}</text>
+                      <text wx:if="{{item.cueLabel}}" class="visit-cue visit-cue-{{item.cueTone}}">{{item.cueLabel}}</text>
+                    </view>
+                    <text class="row-subtitle" overflow="ellipsis" max-lines="{{1}}">{{item.rowSubtitle}}</text>
+                  </view>
+                  <view class="row visit-row-right">
+                    <view class="visit-status-pill visit-status-{{item.statusBadgeTone}}">
+                      <text class="visit-status-text visit-status-text-{{item.statusBadgeTone}}">{{item.statusBadgeLabel}}</text>
+                    </view>
+                    <text class="visit-chevron">›</text>
+                  </view>
+                </view>
+              </view>
+            </block>
+
+            <view wx:if="{{timeline.showNowLineAtEnd}}" class="row now-row">
+              <text class="now-time tabular">{{timeline.nowLabel}}</text>
+              <view class="timeline-axis">
+                <view class="timeline-line-fill" />
+                <view class="now-dot" />
+                <view class="timeline-line-fill timeline-line-hidden" />
+              </view>
+              <view class="now-rule" />
+            </view>
+          </view>
+        </view>
+      </block>
+
+      <view style="{{navLayout.bottomSpacerStyle}}" />
+    </view>
+  </scroll-view>
+
+  <tab-bar role="student" active="workbench" />
 </view>
