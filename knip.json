@@ -35,8 +35,6 @@
     },
     "apps/miniprogram": {
       "entry": [
-        "legacy-v1/components/*/index.ts",
-        "legacy-v1/pages/**/index.ts",
         "miniprogram/app.ts",
         "miniprogram/components/*/index.ts",
         "miniprogram/pages/**/index.ts"

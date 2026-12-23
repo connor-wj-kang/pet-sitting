@@ -1,127 +1,116 @@
 <view class="skyline-page {{skyline.viewportClass}}">
-  <pet-backdrop variant="soft" />
-  <nav-bar
-    title="上门照护报告"
-    back="{{canGoBack}}"
-    fallback-url="/pages/v2/schedule/index"
-  />
+    <pet-backdrop variant="soft" />
+    <nav-bar title="上门照护报告" back />
 
-  <scroll-view class="skyline-scroll" type="list" scroll-y>
-    <view
-      class="page {{!loading && report && sitter ? 'page-with-bar' : 'page-no-tab'}}"
-      style="{{skyline.pagePaddingStyle}}"
-    >
-      <view wx:if="{{loading}}" class="skeleton-stack">
-        <view class="skeleton-card">
-          <view class="skeleton-line skeleton-line-lg" />
-          <view class="skeleton-line skeleton-line-md" />
-        </view>
-      </view>
-
-      <view wx:elif="{{error}}" class="card state-card">
-        <view class="state-icon-box state-icon-box-danger">
-          <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
-        </view>
-        <view class="state-title">无法打开这份报告</view>
-        <view class="state-desc">{{error}}</view>
-      </view>
-
-      <block wx:elif="{{report && sitter}}">
-        <view class="card report-hero-card">
-          <view class="between report-head">
-            <view class="report-pill">上门照护完成报告</view>
-            <text class="tiny tertiary tabular">{{report.visitDate}}{{report.visitTimeLabel ? (' · ' + report.visitTimeLabel) : ''}}</text>
-          </view>
-
-          <view class="report-pet-title">{{report.petName}} · {{petKindLabel}}</view>
-          <view class="row tiny muted report-location-row">
-            <image class="report-pin" src="/assets/icons/pin.svg" mode="aspectFit" />
-            <text>{{report.locationLabel || report.communityLabel || '邻里上门照护'}} · 服务 {{report.durationMinutes}} 分钟</text>
-          </view>
-
-          <view wx:if="{{report.photoUrls.length}}" class="report-photo-grid">
-            <image
-              wx:for="{{report.photoUrls}}"
-              wx:key="*this"
-              class="report-photo {{report.photoUrls.length === 1 ? 'report-photo-single' : 'report-photo-multi'}}"
-              src="{{item}}"
-              mode="aspectFill"
-              data-src="{{item}}"
-              bindtap="onPreviewPhoto"
-            />
-          </view>
-
-          <view class="report-subhead">已完成照护项目</view>
-          <view class="report-checks">
-            <view class="report-check-pill" wx:for="{{report.checkItems}}" wx:key="*this">✓ {{item}}</view>
-          </view>
-
-          <view wx:if="{{report.note}}" class="report-note-box">
-            <view class="tiny tertiary report-note-label">宠护师照护留言</view>
-            <view class="small report-note-text">“{{report.note}}”</view>
-          </view>
-        </view>
-
-        <view class="card report-sitter-card">
-          <image
-            wx:if="{{sitter.avatar}}"
-            class="report-sitter-avatar"
-            src="{{sitter.avatar}}"
-            mode="aspectFill"
-          />
-          <view wx:else class="report-sitter-avatar report-sitter-initial">{{sitterInitial}}</view>
-          <view class="grow report-sitter-info">
-            <view class="row report-sitter-name-row">
-              <text class="bold report-sitter-name">{{sitter.name}}</text>
-              <view class="badge-chip">{{sitter.personaLabel}}</view>
-              <view wx:if="{{sitter.verified}}" class="verified">已实名</view>
+    <scroll-view class="skyline-scroll" type="list" scroll-y>
+        <view
+            class="page {{!loading && report && sitter ? 'page-with-bar' : 'page-no-tab'}} public-report-page"
+            style="{{skyline.pagePaddingStyle}}"
+        >
+            <view wx:if="{{loading}}" class="skeleton-stack">
+                <view class="skeleton-card">
+                    <view class="skeleton-line skeleton-line-lg"></view>
+                    <view class="skeleton-line skeleton-line-md"></view>
+                </view>
             </view>
-            <view class="tiny muted report-sitter-meta">
-              {{sitter.serviceCommunity || sitter.school || '周边邻里上门'}} · 上门照护 ¥{{feedPriceText}} 起
+
+            <view wx:elif="{{error}}" class="card state-card">
+                <view class="state-icon-box state-icon-box-danger">
+                    <image class="state-icon-svg" src="/assets/icons/alert.svg" mode="aspectFit" />
+                </view>
+                <view class="state-title">无法打开这份报告</view>
+                <view class="state-desc">{{error}}</view>
             </view>
-          </view>
+
+            <block wx:elif="{{report && sitter}}">
+                <!-- 报告精装主卡片 -->
+                <view class="card rep-hero-card">
+                    <view class="between rep-head">
+                        <view class="rep-pill">上门照护完成报告</view>
+                        <text class="tiny tertiary tabular">{{report.visitDate}}{{report.visitTimeLabel ? (' · ' + report.visitTimeLabel) : ''}}</text>
+                    </view>
+
+                    <view class="rep-pet-title">{{report.petName}} · {{petKindLabel}}</view>
+                    <view class="row tiny muted rep-loc-row">
+                        <image class="rep-pin" src="/assets/icons/pin.svg" mode="aspectFit" />
+                        <text>{{report.locationLabel || report.communityLabel || '邻里上门照护'}} · 服务 {{report.durationMinutes}} 分钟</text>
+                    </view>
+
+                    <view wx:if="{{report.photoUrls.length}}" class="rep-photo-grid">
+                        <image
+                            wx:for="{{report.photoUrls}}"
+                            wx:key="*this"
+                            class="rep-photo {{report.photoUrls.length === 1 ? 'rep-photo-single' : 'rep-photo-multi'}}"
+                            src="{{item}}"
+                            mode="aspectFill"
+                            data-src="{{item}}"
+                            bindtap="previewPhoto"
+                        />
+                    </view>
+
+                    <view class="rep-subhead">已完成照护项目</view>
+                    <view class="rep-checks">
+                        <view class="rep-check-pill" wx:for="{{report.checkItems}}" wx:key="*this">✓ {{item}}</view>
+                    </view>
+
+                    <view wx:if="{{report.note}}" class="rep-note-box">
+                        <view class="tiny tertiary rep-note-label">宠护师照护留言</view>
+                        <view class="small rep-note-text">“{{report.note}}”</view>
+                    </view>
+
+                    <view class="rep-export-row">
+                        <button
+                            class="btn-ghost rep-export-btn"
+                            hover-class="button-hover"
+                            loading="{{savingPoster}}"
+                            disabled="{{savingPoster}}"
+                            bindtap="savePosterImage"
+                        >保存小红书精装长图</button>
+                        <button class="btn-secondary rep-export-btn" hover-class="button-hover" open-type="share">转发报告</button>
+                    </view>
+                </view>
+
+                <!-- 宠护师自然露出卡片 -->
+                <view class="card rep-sitter-card" hover-class="tap-press" bindtap="goSitterCard">
+                    <image wx:if="{{sitter.avatar}}" class="rep-sitter-avatar" src="{{sitter.avatar}}" mode="aspectFill" />
+                    <view wx:else class="rep-sitter-avatar rep-sitter-initial">{{sitterInitial}}</view>
+                    <view class="grow rep-sitter-info">
+                        <view class="row rep-sitter-name-row">
+                            <text class="bold rep-sitter-name">{{sitter.name}}</text>
+                            <view class="badge-chip">{{sitter.personaLabel}}</view>
+                            <view wx:if="{{sitter.verified}}" class="verified">已实名</view>
+                        </view>
+                        <view class="tiny muted rep-sitter-meta">
+                            {{sitter.serviceCommunity || sitter.school || '周边邻里上门'}} · 上门喂养 ¥{{feedPriceText}} 起
+                        </view>
+                    </view>
+                    <text class="rep-sitter-arrow">看名片 ›</text>
+                </view>
+
+                <!-- 平台独占保障提示（防跳单钩子） -->
+                <view class="card-cream rep-protection-card">
+                    <view class="row rep-protection-head">
+                        <image class="rep-shield" src="/assets/icons/shield.svg" mode="aspectFit" />
+                        <text class="small bold">小程序预约专属守护</text>
+                    </view>
+                    <view class="tiny muted rep-protection-desc">{{protectionNotice}}</view>
+                </view>
+            </block>
         </view>
+    </scroll-view>
 
-        <view wx:if="{{protectionNotice}}" class="card-cream report-protection-card">
-          <view class="row report-protection-head">
-            <image class="report-shield" src="/assets/icons/shield.svg" mode="aspectFit" />
-            <text class="small bold">上门照护服务说明</text>
-          </view>
-          <view class="tiny muted report-protection-desc">{{protectionNotice}}</view>
+    <view wx:if="{{!loading && report && sitter}}" class="skyline-bottom-bar" style="{{skyline.bottomBarPaddingStyle}}">
+        <view class="skyline-bottom-bar-inner">
+            <button class="btn-ghost rep-bar-sub" hover-class="button-hover" bindtap="goSitterCard">TA 的名片</button>
+            <button
+                class="btn-primary rep-bar-main"
+                hover-class="button-hover"
+                loading="{{booking}}"
+                disabled="{{booking}}"
+                bindtap="bookSameSitter"
+            >预约 TA 同款上门</button>
         </view>
-      </block>
     </view>
-  </scroll-view>
 
-  <view
-    wx:if="{{!loading && report && sitter}}"
-    class="skyline-bottom-bar"
-    style="{{skyline.bottomBarPaddingStyle}}"
-  >
-    <view class="skyline-bottom-bar-inner">
-      <button
-        class="btn-ghost report-bar-secondary {{savingPoster ? 'btn-disabled' : ''}}"
-        hover-class="{{savingPoster ? 'none' : 'button-hover'}}"
-        loading="{{savingPoster}}"
-        disabled="{{savingPoster}}"
-        bindtap="onSavePosterImage"
-      >
-        保存精装长图
-      </button>
-      <button
-        class="btn-primary report-bar-primary"
-        hover-class="button-hover"
-        open-type="share"
-      >
-        转发报告
-      </button>
-    </view>
-  </view>
-
-  <canvas
-    type="2d"
-    id="publicReportCanvas"
-    class="offscreen-canvas"
-    style="width: 750px; height: 1220px;"
-  />
+    <canvas type="2d" id="publicReportCanvas" class="offscreen-canvas" style="width: 750px; height: 1220px;"></canvas>
 </view>

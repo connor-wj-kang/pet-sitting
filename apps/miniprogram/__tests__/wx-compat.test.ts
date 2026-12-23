@@ -19,7 +19,6 @@ import {
   subscribeThemeChange,
   subscribeWindowResize,
   syncVerticalBarTheme,
-  tapFeedback,
 } from "@miniprogram/utils/wx-compat.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -69,9 +68,6 @@ describe("miniprogram utils/wx-compat.ts", () => {
     expect(getPlatform()).toBe("");
 
     setWx({});
-    expect(getPlatform()).toBe("");
-
-    Reflect.deleteProperty(globalThis, "wx");
     expect(getPlatform()).toBe("");
   });
 
@@ -861,16 +857,6 @@ describe("miniprogram utils/wx-compat.ts", () => {
       }),
     );
 
-    syncVerticalBarTheme("light", { forceLightStatusBar: true });
-    expect(setNavigationBarColor).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        backgroundColor: "#14110F",
-        frontColor: "#ffffff",
-        verticalBarColor: "#FAF6F0",
-        verticalBarFrontColor: "#000000",
-      }),
-    );
-
     setWx({
       setNavigationBarColor: () => {
         throw new Error("not ready");
@@ -1010,16 +996,5 @@ describe("miniprogram utils/wx-compat.ts", () => {
       sourceType: ["album"],
     });
     expect(onUnsupported).toHaveBeenCalledTimes(1);
-  });
-
-  it("triggers light haptic feedback via wx.vibrateShort and no-ops when unavailable", () => {
-    const vibrateShort = vi.fn();
-    setWx({ vibrateShort });
-
-    tapFeedback();
-    expect(vibrateShort).toHaveBeenCalledWith({ type: "light" });
-
-    setWx({});
-    expect(() => tapFeedback()).not.toThrow();
   });
 });

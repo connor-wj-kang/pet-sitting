@@ -153,7 +153,7 @@ const loadOwnerMePage = async (options?: {
   const harness = installPageHarness<OwnerMePageData, OwnerMePageInstance>(
     options ?? {},
   );
-  await import("@miniprogram-legacy/pages/owner/me/index.js");
+  await import("@miniprogram/pages/owner/me/index.js");
 
   if (!harness.registered.page) {
     throw new Error("owner/me Page() was not invoked");
@@ -173,7 +173,7 @@ const loadOwnerPublishPage = async (options?: {
     OwnerPublishPageData,
     OwnerPublishPageInstance
   >(options ?? {});
-  await import("@miniprogram-legacy/pages/owner/publish/index.js");
+  await import("@miniprogram/pages/owner/publish/index.js");
 
   if (!harness.registered.page) {
     throw new Error("owner/publish Page() was not invoked");

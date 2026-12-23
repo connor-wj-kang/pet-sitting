@@ -43,7 +43,9 @@
   border-radius: 999px;
   box-sizing: border-box;
   flex-shrink: 0;
-  transition: opacity 0.12s cubic-bezier(0.23, 1, 0.32, 1);
+  transition:
+    background-color 0.12s cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 0.12s cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .nav-back-hover {

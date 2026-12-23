@@ -103,21 +103,6 @@ const EM_UNIT_PATTERN =
   /(?:^|[\s:(,+-])(?:\d+(?:\.\d+)?|\.\d+)em(?![a-zA-Z_-])/i;
 const WECHAT_DEFAULT_INPUT_HEIGHT_RPX = 44.8;
 const MIN_INPUT_CONTENT_HEIGHT_RPX = 40;
-const MAX_VIEW_HOVER_START_MS = 30;
-const MAX_VIEW_HOVER_STAY_MS = 100;
-const NUMERIC_MUSTACHE_PATTERN = /^\{\{\s*(\d+)\s*\}\}$/;
-const EMPTY_HOVER_CLASS_CONDITIONAL_PATTERN =
-  /^\{\{[\s\S]*?(?:\?|:)\s*(?:''|"")[\s\S]*?\}\}$/;
-const TRANSITION_DURATION_PATTERN = /^\d*\.?\d+(?:m?s)$/i;
-const TRANSITION_TIMING_KEYWORDS = new Set([
-  "ease",
-  "ease-in",
-  "ease-in-out",
-  "ease-out",
-  "linear",
-  "step-end",
-  "step-start",
-]);
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 const isRecord = (value: unknown): value is Record<string, unknown> => {
@@ -778,91 +763,20 @@ const parseDeclarations = (rawBody: string): Array<[string, string]> => {
   return declarations;
 };
 
-const splitTopLevelCommas = (value: string): string[] => {
-  const segments: string[] = [];
+const hasTopLevelComma = (value: string): boolean => {
   let depth = 0;
-  let start = 0;
 
-  for (let index = 0; index < value.length; index += 1) {
-    const ch = value[index];
-
+  for (const ch of value) {
     if (ch === "(") {
       depth += 1;
     } else if (ch === ")") {
       depth = Math.max(0, depth - 1);
     } else if (ch === "," && depth === 0) {
-      segments.push(value.slice(start, index).trim());
-      start = index + 1;
+      return true;
     }
   }
 
-  segments.push(value.slice(start).trim());
-
-  return segments.filter(Boolean);
-};
-
-const hasTopLevelComma = (value: string): boolean => {
-  return splitTopLevelCommas(value).length > 1;
-};
-
-const stripParenthesized = (value: string): string => {
-  let result = value;
-  let previous = "";
-
-  while (result !== previous) {
-    previous = result;
-    result = result.replace(/[a-z-]*\([^()]*\)/gi, " ");
-  }
-
-  return result;
-};
-
-const extractTransitionProperties = (
-  declarations: ReadonlyArray<[string, string]>,
-): string[] => {
-  const properties: string[] = [];
-
-  for (const [property, value] of declarations) {
-    if (property === "transition-property") {
-      for (const segment of splitTopLevelCommas(value)) {
-        const normalized = segment.toLowerCase();
-
-        if (normalized && normalized !== "none") {
-          properties.push(normalized);
-        }
-      }
-
-      continue;
-    }
-
-    if (property !== "transition") {
-      continue;
-    }
-
-    for (const segment of splitTopLevelCommas(value)) {
-      const tokens = stripParenthesized(segment)
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean);
-      const propToken = tokens.find((token) => {
-        const lower = token.toLowerCase();
-
-        return (
-          !TRANSITION_TIMING_KEYWORDS.has(lower) &&
-          !TRANSITION_DURATION_PATTERN.test(lower)
-        );
-      });
-      const normalized = propToken?.toLowerCase();
-
-      if (normalized === "none") {
-        continue;
-      }
-
-      properties.push(normalized ?? "all");
-    }
-  }
-
-  return properties;
+  return false;
 };
 
 const parseLengthToRpx = (rawValue: string): null | number => {
@@ -896,55 +810,13 @@ const parseLengthToRpx = (rawValue: string): null | number => {
   return amount * 32;
 };
 
-const collectWxssFileRules = (
-  resolvedRoot: string,
-  wxssPath: string,
-  visited: Set<string> = new Set(),
-): ParsedWxssRule[] => {
-  if (!fs.existsSync(wxssPath) || visited.has(wxssPath)) {
-    return [];
-  }
-
-  visited.add(wxssPath);
-  const source = readUtf8File(wxssPath);
-  const withoutComments = source.replace(/\/\*[\s\S]*?\*\//g, "");
-  const rules: ParsedWxssRule[] = [];
-
-  for (const match of withoutComments.matchAll(
-    /@import\s+["']([^"']+)["']\s*;/g,
-  )) {
-    const rawImport = match[1];
-
-    if (!rawImport) {
-      continue;
-    }
-
-    const importTarget = rawImport.startsWith("/")
-      ? path.resolve(resolvedRoot, rawImport.replace(/^\/+/, ""))
-      : path.resolve(path.dirname(wxssPath), rawImport);
-    assertInsideRoot(
-      resolvedRoot,
-      importTarget,
-      `${wxssPath}: @import "${rawImport}"`,
-    );
-    rules.push(...collectWxssFileRules(resolvedRoot, importTarget, visited));
-  }
-
-  for (const rule of parseWxss(source).rules) {
-    if (!rule.inMedia) {
-      rules.push(rule);
-    }
-  }
-
-  return rules;
-};
-
-const indexSimpleWxssRules = (
-  parsedRules: ReadonlyArray<ParsedWxssRule>,
+const extractWxssRules = (
+  wxssSource: string,
 ): Map<string, Map<string, string>> => {
+  const parsed = parseWxss(wxssSource);
   const rules = new Map<string, Map<string, string>>();
 
-  for (const rule of parsedRules) {
+  for (const rule of parsed.rules) {
     if (rule.inMedia) {
       continue;
     }
@@ -1035,7 +907,6 @@ const mergeRuleDeclarations = (
 };
 
 const validateInputHeightsInWxml = (
-  resolvedRoot: string,
   filePath: string,
   appWxssRules: Map<string, Map<string, string>>,
 ): void => {
@@ -1044,9 +915,9 @@ const validateInputHeightsInWxml = (
     "",
   );
   const siblingWxssPath = filePath.replace(/\.wxml$/, ".wxss");
-  const siblingWxssRules = indexSimpleWxssRules(
-    collectWxssFileRules(resolvedRoot, siblingWxssPath),
-  );
+  const siblingWxssRules = fs.existsSync(siblingWxssPath)
+    ? extractWxssRules(readUtf8File(siblingWxssPath))
+    : new Map<string, Map<string, string>>();
 
   for (const match of withoutComments.matchAll(/<input\b([^<>]*?)\/?\s*>/g)) {
     const attrs = match[1] ?? "";
@@ -1115,303 +986,6 @@ const validateInputHeightsInWxml = (
     if (contentHeightRpx < MIN_INPUT_CONTENT_HEIGHT_RPX) {
       throw new Error(
         `${filePath}: ${label} has only ${contentHeightRpx.toFixed(1)}rpx of content height (height ${effectiveHeightRpx.toFixed(1)}rpx minus ${String(verticalPaddingRpx)}rpx vertical padding); single-line <input> needs at least ${String(MIN_INPUT_CONTENT_HEIGHT_RPX)}rpx`,
-      );
-    }
-  }
-};
-
-const selectorMatchesV2ButtonOverride = (
-  selector: string,
-  staticClasses: ReadonlySet<string>,
-): boolean => {
-  const segments = selector.trim().split(/[\s>]+/);
-  const subject = segments.at(-1) ?? "";
-
-  if (!subject || subject.includes(":")) {
-    return false;
-  }
-
-  const hasButtonTag = /^button(?=[.#]|$)/.test(subject);
-  const subjectClasses: string[] = [];
-
-  for (const match of subject.matchAll(/\.([a-zA-Z_-][\w-]*)/g)) {
-    const className = match[1];
-
-    if (className) {
-      subjectClasses.push(className);
-    }
-  }
-
-  if (
-    subjectClasses.length === 0 ||
-    !subjectClasses.every((className) => staticClasses.has(className))
-  ) {
-    return false;
-  }
-
-  return hasButtonTag || subjectClasses.length >= 2;
-};
-
-const shouldIncludeAppWxss = (
-  resolvedRoot: string,
-  filePath: string,
-): boolean => {
-  const rel = path.relative(resolvedRoot, filePath).split(path.sep).join("/");
-
-  if (!rel.startsWith("components/")) {
-    return true;
-  }
-
-  const siblingJsonPath = filePath.replace(/\.wxml$/, ".json");
-
-  if (!fs.existsSync(siblingJsonPath)) {
-    return false;
-  }
-
-  const config = readJsonFile(siblingJsonPath);
-
-  return (
-    config.styleIsolation === "apply-shared" ||
-    config.styleIsolation === "shared"
-  );
-};
-
-const scanWxmlOpeningTags = (
-  source: string,
-): Array<{ attrs: string; name: string }> => {
-  const tags: Array<{ attrs: string; name: string }> = [];
-  let index = 0;
-
-  while (index < source.length) {
-    if (source.startsWith("<!--", index)) {
-      const commentEnd = source.indexOf("-->", index + 4);
-      index = commentEnd < 0 ? source.length : commentEnd + 3;
-      continue;
-    }
-
-    if (source[index] !== "<") {
-      index += 1;
-      continue;
-    }
-
-    const start = index;
-    index += 1;
-
-    while (index < source.length) {
-      if (source.startsWith("{{", index)) {
-        const exprEnd = source.indexOf("}}", index + 2);
-        index = exprEnd < 0 ? source.length : exprEnd + 2;
-        continue;
-      }
-
-      const ch = source[index];
-
-      if (ch === '"' || ch === "'") {
-        const quote = ch;
-        index += 1;
-
-        while (index < source.length && source[index] !== quote) {
-          if (source.startsWith("{{", index)) {
-            const exprEnd = source.indexOf("}}", index + 2);
-            index = exprEnd < 0 ? source.length : exprEnd + 2;
-          } else {
-            index += 1;
-          }
-        }
-
-        index += 1;
-        continue;
-      }
-
-      if (ch === ">") {
-        index += 1;
-        break;
-      }
-
-      index += 1;
-    }
-
-    const rawTag = source.slice(start, index);
-
-    if (rawTag.startsWith("</") || rawTag.startsWith("<!")) {
-      continue;
-    }
-
-    const headerMatch = /^<([a-zA-Z][\w-]*)([\s\S]*?)\/?\s*>$/.exec(rawTag);
-    const name = headerMatch?.[1];
-
-    if (name !== undefined) {
-      tags.push({ attrs: headerMatch?.[2] ?? "", name });
-    }
-  }
-
-  return tags;
-};
-
-const readWxmlAttr = (attrs: string, attrName: string): null | string => {
-  const pattern = new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`);
-  const match = pattern.exec(attrs);
-
-  if (!match) {
-    return null;
-  }
-
-  return match[1] ?? match[2] ?? "";
-};
-
-const validateViewHoverTimingInWxml = (filePath: string): void => {
-  const source = readUtf8File(filePath);
-
-  for (const { attrs, name } of scanWxmlOpeningTags(source)) {
-    if (name !== "view" && name !== "button") {
-      continue;
-    }
-
-    const hoverClass = readWxmlAttr(attrs, "hover-class");
-
-    if (hoverClass === null) {
-      continue;
-    }
-
-    const trimmedHoverClass = hoverClass.trim();
-
-    if (
-      trimmedHoverClass === "" ||
-      EMPTY_HOVER_CLASS_CONDITIONAL_PATTERN.test(trimmedHoverClass)
-    ) {
-      throw new Error(
-        `${filePath}: <${name} hover-class="${hoverClass}"> uses an empty hover-class; use "none" to disable press feedback cleanly under Skyline`,
-      );
-    }
-
-    if (name !== "view" || trimmedHoverClass === "none") {
-      continue;
-    }
-
-    const rawStartTime = readWxmlAttr(attrs, "hover-start-time");
-    const rawStayTime = readWxmlAttr(attrs, "hover-stay-time");
-    const startMatch =
-      rawStartTime !== null
-        ? NUMERIC_MUSTACHE_PATTERN.exec(rawStartTime.trim())
-        : null;
-    const stayMatch =
-      rawStayTime !== null
-        ? NUMERIC_MUSTACHE_PATTERN.exec(rawStayTime.trim())
-        : null;
-
-    if (!startMatch?.[1]) {
-      throw new Error(
-        `${filePath}: <view hover-class="${hoverClass}"> must declare numeric hover-start-time="{{N}}" (0-${String(MAX_VIEW_HOVER_START_MS)}ms) so glass-easel/Skyline does not fall back to <view>'s 50ms default`,
-      );
-    }
-
-    const startMs = Number(startMatch[1]);
-
-    if (startMs > MAX_VIEW_HOVER_START_MS) {
-      throw new Error(
-        `${filePath}: <view hover-class="${hoverClass}"> hover-start-time="{{${String(startMs)}}}" exceeds ${String(MAX_VIEW_HOVER_START_MS)}ms and delays press feedback`,
-      );
-    }
-
-    if (!stayMatch?.[1]) {
-      throw new Error(
-        `${filePath}: <view hover-class="${hoverClass}"> must declare numeric hover-stay-time="{{N}}" (1-${String(MAX_VIEW_HOVER_STAY_MS)}ms) to override <view>'s sluggish 400ms default`,
-      );
-    }
-
-    const stayMs = Number(stayMatch[1]);
-
-    if (stayMs < 1 || stayMs > MAX_VIEW_HOVER_STAY_MS) {
-      throw new Error(
-        `${filePath}: <view hover-class="${hoverClass}"> hover-stay-time="{{${String(stayMs)}}}" must be between 1 and ${String(MAX_VIEW_HOVER_STAY_MS)}ms to avoid delayed color/size snap-back`,
-      );
-    }
-  }
-};
-
-const validateV2ButtonsInWxml = (
-  resolvedRoot: string,
-  filePath: string,
-  appWxssRules: ReadonlyArray<ParsedWxssRule>,
-): void => {
-  const withoutComments = readUtf8File(filePath).replace(
-    /<!--[\s\S]*?-->/g,
-    "",
-  );
-  const matches = [...withoutComments.matchAll(/<button\b([^<>]*?)\/?\s*>/g)];
-
-  if (matches.length === 0) {
-    return;
-  }
-
-  const siblingWxssPath = filePath.replace(/\.wxml$/, ".wxss");
-  const candidateRules = [
-    ...(shouldIncludeAppWxss(resolvedRoot, filePath) ? appWxssRules : []),
-    ...collectWxssFileRules(resolvedRoot, siblingWxssPath),
-  ];
-
-  for (const match of matches) {
-    const attrs = match[1] ?? "";
-
-    if (/\bsize\s*=\s*["']mini["']/.test(attrs)) {
-      continue;
-    }
-
-    const classMatch = /\bclass\s*=\s*["']([^"']*)["']/.exec(attrs);
-    const rawClassAttr = classMatch?.[1] ?? "";
-    const staticClasses = new Set(
-      rawClassAttr
-        .replace(/{{[\s\S]*?}}/g, " ")
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean),
-    );
-    const effective = new Map<string, string>();
-
-    for (const rule of candidateRules) {
-      const matched = rule.selector
-        .split(",")
-        .some((rawSelector) =>
-          selectorMatchesV2ButtonOverride(rawSelector, staticClasses),
-        );
-
-      if (!matched) {
-        continue;
-      }
-
-      for (const [property, value] of parseDeclarations(rule.body)) {
-        effective.set(property, value);
-      }
-    }
-
-    const styleMatch = /\bstyle\s*=\s*["']([^"']*)["']/.exec(attrs);
-    const rawStyleAttr = styleMatch?.[1] ?? "";
-
-    if (rawStyleAttr) {
-      for (const [property, value] of parseDeclarations(
-        rawStyleAttr.replace(/{{[\s\S]*?}}/g, ""),
-      )) {
-        effective.set(property, value);
-      }
-    }
-
-    const label = rawClassAttr
-      ? `<button class="${rawClassAttr}">`
-      : "<button>";
-
-    if (!effective.has("width")) {
-      throw new Error(
-        `${filePath}: ${label} lacks a button-qualified width rule (e.g. button.<class>) to override WeChat style "v2" default button:not([size='mini']) { width: 184px }`,
-      );
-    }
-
-    const hasHorizontalMargin =
-      effective.has("margin") ||
-      (effective.has("margin-left") && effective.has("margin-right"));
-
-    if (!hasHorizontalMargin) {
-      throw new Error(
-        `${filePath}: ${label} lacks a button-qualified horizontal margin reset (e.g. margin: 0 on button.<class>) to override WeChat style "v2" default button:not([size='mini']) auto margins`,
       );
     }
   }
@@ -1607,59 +1181,6 @@ const validateWxssDeclarations = (
     throw new Error(
       `${filePath}: "${selector}" combines dashed/dotted "border-style" with partial-zero "border-width" (renders a 4-sided rectangle border on Skyline); use a single-side solid border or divider view instead`,
     );
-  }
-
-  const transitionProperties = extractTransitionProperties(declarations);
-  const transitionsBackground = transitionProperties.some(
-    (prop) =>
-      prop === "all" || prop === "background" || prop === "background-color",
-  );
-  const transitionsBorderColor = transitionProperties.some(
-    (prop) =>
-      prop === "all" ||
-      prop === "border" ||
-      prop === "border-color" ||
-      /^border-(?:top|right|bottom|left)(?:-color)?$/.test(prop),
-  );
-
-  if (transitionsBackground) {
-    const bgDecl = declarations
-      .filter(
-        ([property]) =>
-          property === "background-color" || property === "background",
-      )
-      .at(-1);
-
-    if (
-      !bgDecl ||
-      /\btransparent\b/i.test(bgDecl[1]) ||
-      /^none$/i.test(bgDecl[1])
-    ) {
-      throw new Error(
-        `${filePath}: "${selector}" transitions background color from an omitted or transparent base (Skyline interpolates rgba(0, 0, 0, 0) non-premultiplied, causing a dark grey flash); remove background-color from transition or declare an explicit opaque base background-color`,
-      );
-    }
-  }
-
-  if (transitionsBorderColor) {
-    const borderDecls = declarations.filter(
-      ([property]) =>
-        property === "border" ||
-        property === "border-color" ||
-        /^border-(?:top|right|bottom|left)(?:-color)?$/.test(property),
-    );
-    const hasExplicitOpaqueBorder =
-      borderDecls.length > 0 &&
-      borderDecls.every(
-        ([, value]) =>
-          !/\btransparent\b/i.test(value) && !/^(?:none|0)$/i.test(value),
-      );
-
-    if (!hasExplicitOpaqueBorder) {
-      throw new Error(
-        `${filePath}: "${selector}" transitions border color from an omitted or transparent base (Skyline interpolates rgba(0, 0, 0, 0) non-premultiplied, causing a dark flash); remove border-color from transition or declare an explicit opaque base border-color`,
-      );
-    }
   }
 };
 
@@ -2037,7 +1558,7 @@ export const validateMiniprogram = (
 
   if (totalBytes > MAX_MAIN_PACKAGE_BYTES) {
     throw new Error(
-      `MiniProgram raw unminified source size (${(totalBytes / 1024).toFixed(1)} KB) exceeds quality budget (${String(MAX_MAIN_PACKAGE_BYTES / 1024)} KB; compiled upload size is enforced by npm run test:miniprogram:compile via miniprogram-ci)`,
+      `MiniProgram bundle size (${(totalBytes / 1024).toFixed(1)} KB) exceeds quality budget (${String(MAX_MAIN_PACKAGE_BYTES / 1024)} KB)`,
     );
   }
 
@@ -2049,19 +1570,13 @@ export const validateMiniprogram = (
 
     return rel.startsWith("assets/") && file.toLowerCase().endsWith(".svg");
   });
-  const appWxssPath = path.join(resolvedRoot, "app.wxss");
-  const appWxssParsedRules = collectWxssFileRules(resolvedRoot, appWxssPath);
-  const appWxssRules = indexSimpleWxssRules(appWxssParsedRules);
-  const isStyleV2 = app.style === "v2";
+  const appWxssRules = extractWxssRules(
+    readUtf8File(path.join(resolvedRoot, "app.wxss")),
+  );
 
   for (const file of wxmlFiles) {
     validateWxmlFile(resolvedRoot, file, skylinePageWxmlPaths.has(file));
-    validateViewHoverTimingInWxml(file);
-    validateInputHeightsInWxml(resolvedRoot, file, appWxssRules);
-
-    if (isStyleV2) {
-      validateV2ButtonsInWxml(resolvedRoot, file, appWxssParsedRules);
-    }
+    validateInputHeightsInWxml(file, appWxssRules);
   }
 
   for (const file of wxssFiles) {
@@ -2100,6 +1615,6 @@ if (isDirectExecution) {
   const targetDir = process.argv[2] ? path.resolve(process.argv[2]) : undefined;
   const summary = validateMiniprogram(targetDir);
   process.stdout.write(
-    `Mini program checks OK: ${String(summary.pageCount)} pages, ${String(summary.wxmlCount)} WXML files, ${String(summary.wxssCount)} WXSS files, ${String(summary.tsCount)} TS files (${(summary.totalBytes / 1024).toFixed(1)} KB raw unminified source; compiled upload size checked via npm run test:miniprogram:compile)\n`,
+    `Mini program checks OK: ${String(summary.pageCount)} pages, ${String(summary.wxmlCount)} WXML files, ${String(summary.wxssCount)} WXSS files, ${String(summary.tsCount)} TS files (${(summary.totalBytes / 1024).toFixed(1)} KB)\n`,
   );
 }

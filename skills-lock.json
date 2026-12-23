@@ -1,12 +1,5 @@
 {
   "skills": {
-    "apple-hig": {
-      "commit": "2206ff935b4affa9ad249a5399a3e8e29f5f6edd",
-      "computedHash": "97d6792964e7447fb29408369c49d82d2d11f196a46e154dbe5a82e7c827ee50",
-      "skillPath": "SKILL.md",
-      "source": "justinwetch/HIGAgentSkills",
-      "sourceType": "github"
-    },
     "convex": {
       "commit": "13849038a4d674250dceac448da2ae1a846d4d28",
       "computedHash": "ea1f78a79a0f605ceb14059fc3ef61fafbc524a24325808ac3abb9381ee27c89",
@@ -159,6 +152,13 @@
       "source": "convex/agent-skills",
       "sourceType": "github"
     },
+    "ios-design": {
+      "computedHash": "bf6f8ac938352d92b8a1150f069c7c0a8ae4d9e18feccacc81862e2e7c72ebdb",
+      "source": "uizze.sh",
+      "sourceType": "well-known",
+      "sourceUrl": "https://uizze.sh/",
+      "wellKnownDigest": "sha256:ae3d720aa60c1655c3dae48bc07c448527e367ab24ed829020ba0a5f6268b691"
+    },
     "next-dev-loop": {
       "commit": "ca9ff35a686287efae6da7cda477239f1a14cdff",
       "computedHash": "b017504d5638aed70c9f9be8d2d5719de929144217beccef6a436a1a4df6f604",
@@ -182,54 +182,12 @@
       "source": "shadcn/ui",
       "sourceType": "github"
     },
-    "skyline-components": {
-      "commit": "8da0507219fcccbb14709ad2c0c673e2b4f7da04",
-      "computedHash": "5d641378f2cbaa44195e1a703f7b70c23be0d1288d60376c11461773f95a2406",
-      "skillPath": "skills/skyline-components/SKILL.md",
-      "source": "wechat-miniprogram/skyline-skills",
-      "sourceType": "github"
-    },
-    "skyline-config": {
-      "commit": "8da0507219fcccbb14709ad2c0c673e2b4f7da04",
-      "computedHash": "c7c5d466dfe5565a2a328b2fedcbdbe03221e06b6736b3ba2a48a7b97d7333f0",
-      "skillPath": "skills/skyline-config/SKILL.md",
-      "source": "wechat-miniprogram/skyline-skills",
-      "sourceType": "github"
-    },
-    "skyline-overview": {
-      "commit": "8da0507219fcccbb14709ad2c0c673e2b4f7da04",
-      "computedHash": "6f58d68308c884118a2e07f1302a5539186d2d63301cd228701657cdcc76cf93",
-      "skillPath": "skills/skyline-overview/SKILL.md",
-      "source": "wechat-miniprogram/skyline-skills",
-      "sourceType": "github"
-    },
-    "skyline-route": {
-      "commit": "8da0507219fcccbb14709ad2c0c673e2b4f7da04",
-      "computedHash": "b8e5ff81522259681c3cd7e26019ecf2daa79d3b78c9f64bf55b3647ca646d8b",
-      "skillPath": "skills/skyline-route/SKILL.md",
-      "source": "wechat-miniprogram/skyline-skills",
-      "sourceType": "github"
-    },
-    "skyline-scroll-api": {
-      "commit": "8da0507219fcccbb14709ad2c0c673e2b4f7da04",
-      "computedHash": "098437e5a27df139806f1cb8fa35489831c1b26cd42a529f8792ebee9543272b",
-      "skillPath": "skills/skyline-scroll-api/SKILL.md",
-      "source": "wechat-miniprogram/skyline-skills",
-      "sourceType": "github"
-    },
-    "skyline-worklet": {
-      "commit": "8da0507219fcccbb14709ad2c0c673e2b4f7da04",
-      "computedHash": "fbae02ef1dd35b90f11f1b7ed07d037b7ba4e61178d43562f0fa6f9a011942cf",
-      "skillPath": "skills/skyline-worklet/SKILL.md",
-      "source": "wechat-miniprogram/skyline-skills",
-      "sourceType": "github"
-    },
-    "skyline-wxss": {
-      "commit": "8da0507219fcccbb14709ad2c0c673e2b4f7da04",
-      "computedHash": "3cd6a3a5eee4b2aaa76fa8dfb341bffa670c8976c40992cb61a8a1dca13e4e7d",
-      "skillPath": "skills/skyline-wxss/SKILL.md",
-      "source": "wechat-miniprogram/skyline-skills",
-      "sourceType": "github"
+    "ui-taste": {
+      "computedHash": "85da37a788dc4b5b63411e5681403d930b1077604a20497739fa05c8d21f01fc",
+      "source": "uizze.sh",
+      "sourceType": "well-known",
+      "sourceUrl": "https://uizze.sh/",
+      "wellKnownDigest": "sha256:f26d607ceb3f3a6fa8c98f8dbcb2b1aeb0392de1953e826bb8893d9e49983bf9"
     }
   },
   "version": 2

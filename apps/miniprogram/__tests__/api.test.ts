@@ -1,6 +1,5 @@
 import {
   createApiError,
-  errorFromResponse,
   expectArray,
   getErrorCode,
   getErrorMessage,
@@ -348,13 +347,6 @@ describe("miniprogram utils/api", () => {
     expect(getErrorMessage({ message: "自定义消息" })).toBe("自定义消息");
     expect(getErrorMessage(null, "默认兜底")).toBe("默认兜底");
     expect(getErrorMessage({})).toBe("操作失败");
-
-    expect(
-      errorFromResponse({ data: "oops", statusCode: 500 }, "登录失败"),
-    ).toMatchObject({
-      message: "登录失败（500）",
-      statusCode: 500,
-    });
   });
 
   it("validates records, arrays, auth profiles, requestData, and upload payloads", async () => {
