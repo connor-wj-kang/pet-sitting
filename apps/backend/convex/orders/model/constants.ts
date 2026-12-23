@@ -119,6 +119,30 @@ export const PII_SCOPE_TASK_ADDRESS = "tasks.address_detail";
 export const PII_SCOPE_TASK_LOCATION = "tasks.location_name";
 export const REOPEN_BID_DURATION_MS = 30 * MINUTE_MS;
 export const REOPEN_MIN_LEAD_TIME_MS = HOUR_MS;
+export const SITTER_COMPLETED_ORDER_STATUSES: readonly OrderStatus[] = [
+  "COMPLETED",
+  "SETTLED",
+];
+export const SITTER_ONGOING_ORDER_STATUSES: readonly OrderStatus[] = [
+  "DISPUTED",
+  "IN_SERVICE",
+  "PAID",
+  "PENDING_CONFIRM",
+  "REFUNDING",
+  "UNPAID",
+];
+export const SITTER_SCHEDULED_ORDER_STATUSES: readonly OrderStatus[] = [
+  "COMPLETED",
+  "DISPUTED",
+  "IN_SERVICE",
+  "PAID",
+  "PENDING_CONFIRM",
+  "REFUNDING",
+  "SETTLED",
+];
+export const SITTER_SCHEDULED_ORDER_STATUS_SET = new Set<OrderStatus>(
+  SITTER_SCHEDULED_ORDER_STATUSES,
+);
 export const SLOT_STEP_MS = 30 * MINUTE_MS;
 export const TIME_WINDOW_PATTERN = /^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/;
 export const TIME_WINDOW_SET = new Set<string>(TIME_WINDOWS);

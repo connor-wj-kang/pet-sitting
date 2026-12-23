@@ -31,6 +31,8 @@ import {
   getTaskByRawIdOrThrow,
   isDirectTask,
   isTargetedDirectTask,
+  SITTER_COMPLETED_ORDER_STATUSES,
+  SITTER_ONGOING_ORDER_STATUSES,
 } from "./constants";
 import { buildSitterTaskView, buildTaskView } from "./views";
 
@@ -519,7 +521,15 @@ export const listStudentTasksData = async (
   studentId: Id<"users">,
   now: number,
 ): Promise<TaskView[]> => {
-  const [student, recentBids, directTasks, piiKeys] = await Promise.all([
+  const db = stream(ctx.db, schema);
+  const [
+    student,
+    recentBids,
+    directTasks,
+    ongoingOrders,
+    completedOrders,
+    piiKeys,
+  ] = await Promise.all([
     getUserOrThrow(ctx, studentId),
     ctx.db
       .query("bids")
@@ -533,6 +543,28 @@ export const listStudentTasksData = async (
       )
       .order("desc")
       .take(MAX_STUDENT_TASKS_LIMIT),
+    mergedStream(
+      SITTER_ONGOING_ORDER_STATUSES.map((status) =>
+        db
+          .query("orders")
+          .withIndex("by_student_id_and_status", (q) =>
+            q.eq("studentId", studentId).eq("status", status),
+          )
+          .order("desc"),
+      ),
+      ["_creationTime"],
+    ).take(MAX_STUDENT_TASKS_LIMIT),
+    mergedStream(
+      SITTER_COMPLETED_ORDER_STATUSES.map((status) =>
+        db
+          .query("orders")
+          .withIndex("by_student_id_and_status", (q) =>
+            q.eq("studentId", studentId).eq("status", status),
+          )
+          .order("desc"),
+      ),
+      ["_creationTime"],
+    ).take(MAX_STUDENT_TASKS_LIMIT),
     getConfiguredPiiKeySet(),
   ]);
 
@@ -544,13 +576,41 @@ export const listStudentTasksData = async (
     }
   }
 
-  const missingTaskIds = recentBids
-    .map((bid) => bid.taskId)
-    .filter((taskId) => !tasksById.has(taskId));
+  const studentOrders = [...ongoingOrders, ...completedOrders];
+  const bidTaskIdSet = new Set(recentBids.map((bid) => bid.taskId));
+  const missingTaskIds = [
+    ...studentOrders.map((order) => order.taskId),
+    ...recentBids.map((bid) => bid.taskId),
+  ].filter((taskId) => !tasksById.has(taskId));
   const loadedTasks = await batchGetById(ctx.db, "tasks", missingTaskIds);
 
-  for (const [taskId, task] of loadedTasks) {
-    tasksById.set(taskId, task);
+  const ongoingOrderTaskIds = new Set<Id<"tasks">>();
+  const completedOrderTaskIds = new Set<Id<"tasks">>();
+
+  for (const order of ongoingOrders) {
+    const task = tasksById.get(order.taskId) ?? loadedTasks.get(order.taskId);
+
+    if (task !== undefined && task.orderId === order._id) {
+      tasksById.set(task._id, task);
+      ongoingOrderTaskIds.add(task._id);
+    }
+  }
+
+  for (const order of completedOrders) {
+    const task = tasksById.get(order.taskId) ?? loadedTasks.get(order.taskId);
+
+    if (task !== undefined && task.orderId === order._id) {
+      tasksById.set(task._id, task);
+      completedOrderTaskIds.add(task._id);
+    }
+  }
+
+  for (const taskId of bidTaskIdSet) {
+    const task = loadedTasks.get(taskId);
+
+    if (task !== undefined) {
+      tasksById.set(taskId, task);
+    }
   }
 
   const isPendingDirect = (task: Doc<"tasks">): boolean =>
@@ -558,13 +618,37 @@ export const listStudentTasksData = async (
     task.status === "BIDDING" &&
     task.bidDeadlineAt > now;
 
+  const getStudentTaskPriority = (task: Doc<"tasks">): number => {
+    if (isPendingDirect(task)) {
+      return 0;
+    }
+
+    if (ongoingOrderTaskIds.has(task._id)) {
+      return 1;
+    }
+
+    if (completedOrderTaskIds.has(task._id)) {
+      return 2;
+    }
+
+    if (task.status === "BIDDING") {
+      return 3;
+    }
+
+    return 4;
+  };
+
   const tasks = [...tasksById.values()]
     .toSorted((left, right) => {
-      const leftPendingDirect = isPendingDirect(left);
-      const rightPendingDirect = isPendingDirect(right);
+      const leftPriority = getStudentTaskPriority(left);
+      const rightPriority = getStudentTaskPriority(right);
 
-      if (leftPendingDirect !== rightPendingDirect) {
-        return leftPendingDirect ? -1 : 1;
+      if (leftPriority !== rightPriority) {
+        return leftPriority - rightPriority;
+      }
+
+      if (leftPriority === 2 || leftPriority === 4) {
+        return right.startAt - left.startAt;
       }
 
       return left.startAt - right.startAt;
@@ -587,10 +671,26 @@ export const listStudentTasksData = async (
     }
   }
 
-  const orderIds = tasks
+  const ordersById = new Map<Id<"orders">, Doc<"orders">>();
+
+  for (const order of studentOrders) {
+    ordersById.set(order._id, order);
+  }
+
+  const missingOrderIds = tasks
     .map((task) => task.orderId)
-    .filter((orderId): orderId is Id<"orders"> => orderId !== null);
-  const ordersById = await batchGetById(ctx.db, "orders", orderIds);
+    .filter(
+      (orderId): orderId is Id<"orders"> =>
+        orderId !== null && !ordersById.has(orderId),
+    );
+
+  if (missingOrderIds.length > 0) {
+    const loadedOrders = await batchGetById(ctx.db, "orders", missingOrderIds);
+
+    for (const [orderId, order] of loadedOrders) {
+      ordersById.set(orderId, order);
+    }
+  }
 
   const preloaded = {
     myBidByTaskId,
@@ -604,6 +704,7 @@ export const listStudentTasksData = async (
         await buildSitterTaskView(ctx, task, studentId, {
           detail: false,
           includePricing: false,
+          includeVisits: true,
           now,
           piiKeys,
           preloaded,
