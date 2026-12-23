@@ -8,7 +8,7 @@ import {
   normalizePetSpecies,
   parsePetRecord,
   validatePetName,
-} from "@miniprogram-legacy/utils/pet-form.js";
+} from "@miniprogram/utils/pet-form.js";
 import { describe, expect, it } from "vitest";
 
 describe("miniprogram utils/pet-form.ts", () => {

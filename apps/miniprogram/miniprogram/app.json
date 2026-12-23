@@ -1,17 +1,32 @@
 {
   "pages": [
-    "pages/v2/schedule/index",
-    "pages/v2/booking/index",
-    "pages/v2/visit-detail/index",
-    "pages/v2/search/index",
-    "pages/v2/rates/index",
-    "pages/v2/share/index",
-    "pages/v2/client-profile/index",
-    "pages/v2/client-edit/index",
-    "pages/v2/intake/index",
-    "pages/v2/invoice/index",
-    "pages/v2/offline-invoice/index",
-    "pages/report/index"
+    "pages/welcome/index",
+    "pages/owner/home/index",
+    "pages/owner/sitters/index",
+    "pages/owner/pet-edit/index",
+    "pages/owner/publish/index",
+    "pages/owner/task/index",
+    "pages/owner/orders/index",
+    "pages/owner/order/index",
+    "pages/owner/me/index",
+    "pages/profile/index",
+    "pages/identity/index",
+    "pages/agreement/index",
+    "pages/guide/index",
+    "pages/user-agreement/index",
+    "pages/student/workbench/index",
+    "pages/student/report-create/index",
+    "pages/student/card-edit/index",
+    "pages/student/hall/index",
+    "pages/student/task/index",
+    "pages/student/tasks/index",
+    "pages/student/fulfill/index",
+    "pages/student/earnings/index",
+    "pages/student/verify/index",
+    "pages/sitter-card/index",
+    "pages/report/index",
+    "pages/community/index",
+    "pages/moment/index"
   ],
   "darkmode": true,
   "resizable": true,
@@ -30,14 +45,16 @@
     "backgroundTextStyle": "@bgTxtStyle"
   },
   "usingComponents": {
-    "nav-bar": "/components/nav-bar/index"
+    "nav-bar": "/components/nav-bar/index",
+    "pet-backdrop": "/components/pet-backdrop/index",
+    "tab-bar": "/components/tab-bar/index"
   },
   "permission": {
     "scope.userLocation": {
-      "desc": "用于选择客户小区地址以便日程定位与地图导航"
+      "desc": "用于匹配附近喂宠遛宠任务及履约签到，成交前隐藏门牌"
     }
   },
-  "requiredPrivateInfos": ["chooseLocation"],
+  "requiredPrivateInfos": ["getLocation", "chooseLocation"],
   "style": "v2",
   "renderer": "skyline",
   "componentFramework": "glass-easel",

@@ -177,10 +177,7 @@ const unwrap = (body: unknown): unknown =>
     ? body.data
     : body;
 
-const errorFromResponse = (
-  response: ResponseLike,
-  fallbackLabel = "请求失败",
-): ApiError => {
+const errorFromResponse = (response: ResponseLike): ApiError => {
   const payload: ErrorPayload = isRecord(response.data) ? response.data : {};
   const nested: ErrorPayload | null = isRecord(payload.error)
     ? payload.error
@@ -192,9 +189,7 @@ const errorFromResponse = (
   const payloadMessage =
     typeof payload.message === "string" ? payload.message : "";
   const message =
-    nestedMessage ||
-    payloadMessage ||
-    `${fallbackLabel}（${response.statusCode}）`;
+    nestedMessage || payloadMessage || `请求失败（${response.statusCode}）`;
 
   return createApiError(message, response.statusCode, code);
 };
@@ -365,7 +360,6 @@ const mediaUrl = (path?: null | string): string => {
 
 export {
   createApiError,
-  errorFromResponse,
   expectArray,
   getErrorCode,
   getErrorMessage,

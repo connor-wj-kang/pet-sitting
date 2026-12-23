@@ -1,6 +1,3 @@
 {
-  "backgroundColor": "@bgColor",
-  "usingComponents": {
-    "pet-backdrop": "/components/pet-backdrop/index"
-  }
+  "backgroundColor": "@bgColor"
 }

@@ -80,22 +80,17 @@ const eslintConfig = defineConfig([
   ...createBaseConfig(),
   {
     ...turboConfig,
-    files: ["miniprogram/**/*.ts", "legacy-v1/**/*.ts", "vitest*.{ts,mts}"],
+    files: ["miniprogram/**/*.ts", "vitest*.{ts,mts}"],
   },
   createTypeAwareConfig(import.meta.dirname, {
     files: ["miniprogram/**/*.ts"],
     project: "./tsconfig.miniprogram.json",
   }),
   createTypeAwareConfig(import.meta.dirname, {
-    files: [
-      "__tests__/**/*.ts",
-      "legacy-v1/**/*.ts",
-      "vitest.config.mts",
-      "vitest.setup.ts",
-    ],
+    files: ["__tests__/**/*.ts", "vitest.config.mts", "vitest.setup.ts"],
   }),
   {
-    files: ["miniprogram/**/*.ts", "legacy-v1/**/*.ts"],
+    files: ["miniprogram/**/*.ts"],
     rules: {
       "no-restricted-globals": ["error", ...miniprogramRestrictedGlobals],
       "no-restricted-imports": [

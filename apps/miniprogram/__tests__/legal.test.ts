@@ -4,7 +4,7 @@ import {
   parseAgreementSections,
   parseUserAgreementResponse,
   shortContentHash,
-} from "@miniprogram-legacy/utils/legal";
+} from "@miniprogram/utils/legal";
 import { describe, expect, test } from "vitest";
 
 describe("miniprogram/utils/legal", () => {

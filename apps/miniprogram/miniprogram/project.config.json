@@ -3,7 +3,7 @@
   "compileType": "miniprogram",
   "libVersion": "3.8.12",
   "projectname": "pet-feeding-miniapp",
-  "description": "宠托师日程管理与上门喂宠排单助手小程序",
+  "description": "上门喂宠区域竞价平台小程序",
   "setting": {
     "urlCheck": true,
     "es6": true,

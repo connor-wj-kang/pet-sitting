@@ -1,6 +1,0 @@
-{
-  "backgroundColor": "@bgColor",
-  "usingComponents": {
-    "v2-empty": "/components/v2-empty/index"
-  }
-}

@@ -1,19 +1,19 @@
-import type { ViewportMetrics } from "../../utils/wx-compat.js";
-
-import { bindViewportMetrics, isWideViewport } from "../../utils/skyline.js";
+import { buildViewportClass } from "../../utils/skyline.js";
 import {
   getNavBarMetrics,
   getViewportMetrics,
+  subscribeMenuButtonChange,
   subscribeThemeChange,
+  subscribeWindowResize,
   syncVerticalBarTheme,
 } from "../../utils/wx-compat.js";
 
-const DEFAULT_FALLBACK_URL = "/pages/v2/schedule/index";
 const POST_RESIZE_SETTLE_MS = 120;
 
 type NavBarRuntimeState = {
   settleTimer: null | ReturnType<typeof setTimeout>;
-  unbindViewport: (() => void) | null;
+  unsubscribeMenuButton: (() => void) | null;
+  unsubscribeResize: (() => void) | null;
   unsubscribeTheme: (() => void) | null;
 };
 
@@ -28,7 +28,8 @@ const getRuntimeState = (instance: object): NavBarRuntimeState => {
 
   const created: NavBarRuntimeState = {
     settleTimer: null,
-    unbindViewport: null,
+    unsubscribeMenuButton: null,
+    unsubscribeResize: null,
     unsubscribeTheme: null,
   };
   runtimeStates.set(instance, created);
@@ -39,30 +40,30 @@ const getRuntimeState = (instance: object): NavBarRuntimeState => {
 Component({
   data: {
     capsuleHeight: 32,
+    capsuleRightInset: 104,
     capsuleTop: 26,
     isWide: false,
+    navBarHeight: 44,
     navBottomPadding: 6,
     navLeftInset: 16,
     navRightInset: 104,
+    statusBarHeight: 20,
     titleMaxWidth: 167,
+    titleSideInset: 104,
+    totalHeight: 64,
   },
   lifetimes: {
     attached() {
       const state = getRuntimeState(this);
-      state.unbindViewport?.();
-      state.unsubscribeTheme?.();
-      let isInitial = true;
-      state.unbindViewport = bindViewportMetrics((metrics) => {
-        this.syncNavMetrics(metrics);
-
-        if (isInitial) {
-          isInitial = false;
-          return;
-        }
-
+      this.syncNavMetrics();
+      syncVerticalBarTheme();
+      state.unsubscribeResize = subscribeWindowResize((metrics) => {
+        this.syncNavMetrics(metrics.windowWidth, metrics.windowHeight);
         this.scheduleSettledSync();
       });
-      syncVerticalBarTheme();
+      state.unsubscribeMenuButton = subscribeMenuButtonChange(() => {
+        this.syncNavMetrics();
+      });
       state.unsubscribeTheme = subscribeThemeChange((theme) => {
         syncVerticalBarTheme(theme);
       });
@@ -74,8 +75,10 @@ Component({
         return;
       }
 
-      state.unbindViewport?.();
-      state.unbindViewport = null;
+      state.unsubscribeResize?.();
+      state.unsubscribeResize = null;
+      state.unsubscribeMenuButton?.();
+      state.unsubscribeMenuButton = null;
       state.unsubscribeTheme?.();
       state.unsubscribeTheme = null;
 
@@ -100,7 +103,7 @@ Component({
         void wx.navigateBack();
       } else {
         void wx.reLaunch({
-          url: this.data.fallbackUrl || DEFAULT_FALLBACK_URL,
+          url: this.data.fallbackUrl || "/pages/owner/home/index",
         });
       }
     },
@@ -119,37 +122,48 @@ Component({
         this.syncNavMetrics();
       }, POST_RESIZE_SETTLE_MS);
     },
-    syncNavMetrics(viewport?: ViewportMetrics) {
-      const resolvedViewport = viewport ?? getViewportMetrics();
-      const metrics = getNavBarMetrics(20, resolvedViewport.windowWidth);
-      const isWide = isWideViewport(resolvedViewport);
-      const navLeftInset = Math.max(16, resolvedViewport.safeAreaLeft + 16);
+    syncNavMetrics(
+      overrideWindowWidth?: number,
+      overrideWindowHeight?: number,
+    ) {
+      const metrics = getNavBarMetrics(20, overrideWindowWidth);
+      const viewport =
+        overrideWindowWidth !== undefined && overrideWindowHeight !== undefined
+          ? getViewportMetrics({
+              windowHeight: overrideWindowHeight,
+              windowWidth: overrideWindowWidth,
+            })
+          : getViewportMetrics();
+      const viewportClasses = buildViewportClass(viewport).split(" ");
+      const isWide = viewportClasses.includes("vp-md");
+      const navLeftInset = Math.max(16, viewport.safeAreaLeft + 16);
       const navRightInset = Math.max(
         metrics.capsuleRightInset,
-        resolvedViewport.safeAreaRight + 16,
+        viewport.safeAreaRight + 16,
       );
+      const totalHeight = Math.max(metrics.totalHeight, viewport.safeAreaTop);
       const titleSideInset = Math.max(
         navLeftInset + (this.data.back ? 40 : 0),
         navRightInset,
       );
       const titleMaxWidth = Math.max(
         96,
-        resolvedViewport.windowWidth - titleSideInset * 2,
+        viewport.windowWidth - titleSideInset * 2,
       );
       this.setData({
-        capsuleHeight: metrics.capsuleHeight,
-        capsuleTop: metrics.capsuleTop,
+        ...metrics,
         isWide,
-        navBottomPadding: metrics.navBottomPadding,
         navLeftInset,
         navRightInset,
         titleMaxWidth,
+        titleSideInset,
+        totalHeight,
       });
     },
   },
   pageLifetimes: {
     resize(size) {
-      this.syncNavMetrics(getViewportMetrics(size.size));
+      this.syncNavMetrics(size.size.windowWidth, size.size.windowHeight);
       this.scheduleSettledSync();
     },
     show() {
@@ -160,7 +174,7 @@ Component({
   properties: {
     back: { type: Boolean, value: false },
     customBack: { type: Boolean, value: false },
-    fallbackUrl: { type: String, value: DEFAULT_FALLBACK_URL },
+    fallbackUrl: { type: String, value: "/pages/owner/home/index" },
     rightIcon: { type: String, value: "" },
     rightText: { type: String, value: "" },
     title: { type: String, value: "" },
