@@ -366,6 +366,9 @@
         >重新选择使用身份</view>
 
         <view class="policy-note">喂宠到家 · 仅限非医疗类室内照护 · 隐私全程加密保护</view>
+        <view class="icp-note">
+            <text user-select>京ICP备2026092295号</text>
+        </view>
     </block>
         </view>
     </scroll-view>
