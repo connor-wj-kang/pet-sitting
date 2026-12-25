@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import { internal } from "../_generated/api";
+import {
+  assertTextContentSafe,
+  WECHAT_CONTENT_SCENE,
+} from "../lib/contentSecurity";
 import { createAppError } from "../lib/errors";
 import {
   createDomainRouter,
@@ -45,6 +49,14 @@ verificationsHttp.post(
   async (c) => {
     const user = c.var.currentUser;
     const body = await parseJsonBody(c, submitStudentVerificationSchema);
+
+    await assertTextContentSafe(c.env, {
+      fields: [body.school, body.major, body.realName],
+      openId: user.openId,
+      scene: WECHAT_CONTENT_SCENE.PROFILE,
+      throwOnReview: true,
+    });
+
     const student = await c.env.runMutation(
       internal.verifications.ops.submitStudentVerification,
       {

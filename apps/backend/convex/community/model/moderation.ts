@@ -14,6 +14,14 @@ import type {
 } from "./validators";
 
 import { env } from "../../_generated/server";
+import {
+  compactModerationText,
+  CONTENT_VIOLATION_MESSAGE,
+  DEFAULT_BLOCKED_TERMS,
+  isWeChatContentSecurityEnabled,
+  parseBlockedTermsEnv,
+  parseEnvBoolFlag,
+} from "../../lib/contentSecurity";
 import { createAppError } from "../../lib/errors";
 import { isZhipuAiConfigured } from "../../lib/zhipu";
 import {
@@ -28,7 +36,6 @@ const PHONE_PATTERN = /(?:86)?1[3-9]\d{9}/;
 const ID_PATTERN = /\d{17}[\dx]/;
 const URL_PATTERN =
   /(https?:\/\/|www\.|[a-z0-9-]+\.(?:com|cn|net|org|io|me|top|xyz)\b)/i;
-const COMPACT_MODERATION_STRIP_PATTERN = /[\u200b-\u200d\ufeff\s\p{P}\p{S}]+/gu;
 const WECHAT_ENCODING_AES_KEY_PATTERN = /^[A-Za-z0-9+/]{43}$/;
 
 const VERDICT_TO_MEDIA_REVIEW_STATUS: Record<
@@ -41,40 +48,12 @@ const VERDICT_TO_MEDIA_REVIEW_STATUS: Record<
   UNKNOWN: "ERROR",
 };
 
-export const DEFAULT_BLOCKED_TERMS: readonly string[] = [
-  "色情",
-  "裸聊",
-  "约炮",
-  "成人视频",
-  "涉黄",
-  "赌博",
-  "博彩",
-  "六合彩",
-  "洗钱",
-  "刷单",
-  "杀猪盘",
-  "诈骗",
-  "毒品",
-  "冰毒",
-  "海洛因",
-  "大麻",
-  "摇头丸",
-  "枪支",
-  "弹药",
-  "炸药",
-  "雷管",
-  "代开发票",
-  "办假证",
-  "假证",
-  "黑客",
-  "木马",
-  "钓鱼网站",
-  "虐猫",
-  "虐狗",
-  "毒狗",
-  "捕杀",
-  "活体投喂",
-];
+export {
+  compactModerationText,
+  DEFAULT_BLOCKED_TERMS,
+  parseBlockedTermsEnv,
+  parseEnvBoolFlag as parseEnvBool,
+};
 
 export const REVIEW_TERMS: readonly string[] = [
   "微信",
@@ -105,13 +84,6 @@ export const REVIEW_TERMS: readonly string[] = [
 ];
 
 export { isZhipuAiConfigured };
-
-export const compactModerationText = (value: string): string => {
-  return value
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(COMPACT_MODERATION_STRIP_PATTERN, "");
-};
 
 export const widthNormalizeText = (value: string): string => {
   return value.normalize("NFKC").toLowerCase();
@@ -153,50 +125,18 @@ const NORMALIZED_REVIEW_TERMS: readonly string[] = REVIEW_TERMS.map(
   compactModerationText,
 ).filter((term) => term.length > 0);
 
-export const parseEnvBool = (
-  raw: string | undefined,
-  fallback: boolean,
-): boolean => {
-  const trimmed = (raw ?? "").trim();
-
-  if (trimmed.length === 0) {
-    return fallback;
-  }
-
-  const lower = trimmed.toLowerCase();
-
-  return lower === "1" || lower === "true" || lower === "yes";
-};
-
-export const parseBlockedTermsEnv = (raw: string | undefined): string[] => {
-  const trimmed = (raw ?? "").trim();
-
-  if (trimmed.length === 0) {
-    return [];
-  }
-
-  return trimmed
-    .split(",")
-    .map((term) => term.trim())
-    .filter((term) => term.length > 0);
-};
-
 export const getModerationPolicyFromEnv = (): ModerationPolicy => {
   const extraBlocked = parseBlockedTermsEnv(env.UGC_BLOCKED_TERMS);
 
   return {
-    autoApproveText: parseEnvBool(env.UGC_AUTO_APPROVE_TEXT, false),
+    autoApproveText: parseEnvBoolFlag(env.UGC_AUTO_APPROVE_TEXT, false),
     blockedTerms: [...DEFAULT_BLOCKED_TERMS, ...extraBlocked],
-    requireImageReview: parseEnvBool(env.UGC_REQUIRE_IMAGE_REVIEW, true),
+    requireImageReview: parseEnvBoolFlag(env.UGC_REQUIRE_IMAGE_REVIEW, true),
   };
 };
 
 export const isWeChatMachineReviewEnabled = (): boolean => {
-  return (
-    parseEnvBool(env.UGC_MACHINE_REVIEW_ENABLED, false) &&
-    (env.WECHAT_APP_ID ?? "").trim().length > 0 &&
-    (env.WECHAT_APP_SECRET ?? "").trim().length > 0
-  );
+  return isWeChatContentSecurityEnabled();
 };
 
 export const hasWeChatCallbackConfigFromEnv = (): boolean => {
@@ -676,7 +616,7 @@ export const applyAiModerationResultTx = async (
       const note =
         args.userFacingNote.trim().length > 0
           ? args.userFacingNote.trim()
-          : "内容暂不符合社区规范，请修改后重新发布";
+          : CONTENT_VIOLATION_MESSAGE;
 
       await ctx.db.patch("communityPosts", post._id, {
         aiReviewStatus: "REVIEWED",

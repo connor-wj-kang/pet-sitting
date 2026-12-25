@@ -140,7 +140,7 @@
                             <!-- 有图时的正文 -->
                             <text wx:elif="{{item.content}}" class="moment-content" user-select>{{item.content}}</text>
 
-                            <view wx:if="{{item.mine && item.reviewNote}}" class="review-note">审核说明：{{item.reviewNote}}</view>
+                            <view wx:if="{{item.mine && item.moderationStatus === 'REJECTED'}}" class="review-note">所发布内容含违规信息</view>
 
                             <!-- 毛孩子与主人署名 -->
                             <view class="between moment-meta">

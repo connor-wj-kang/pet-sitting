@@ -274,3 +274,78 @@ export const callWeChatApiWithTokenRetry = async (
 
   return firstResponse;
 };
+
+export const callWeChatMultipartApiWithTokenRetry = async (
+  ctx: Pick<ActionCtx, "runMutation" | "runQuery">,
+  config: WeChatClientConfig,
+  options: {
+    blob: Blob;
+    errorLabel: string;
+    fieldName: string;
+    filename: string;
+    httpErrorLabel?: string;
+    path: string;
+  },
+  nowMs: number,
+  fetchFn: FetchLike = fetch,
+  timeoutMs = WECHAT_HTTP_TIMEOUT_MS,
+): Promise<Record<string, unknown>> => {
+  const httpErrorLabel = options.httpErrorLabel ?? options.errorLabel;
+  const cacheKey = getWeChatTokenCacheKey(config.appId);
+
+  const postOnce = async (token: string): Promise<Record<string, unknown>> => {
+    const endpoint = `${config.apiBaseUrl}${options.path}?access_token=${encodeURIComponent(token)}`;
+    const formData = new FormData();
+    formData.append(options.fieldName, options.blob, options.filename);
+    const response = await fetchWeChatWithTimeout(
+      fetchFn,
+      endpoint,
+      {
+        body: formData,
+        method: "POST",
+      },
+      timeoutMs,
+    );
+
+    if (!response.ok) {
+      throw new Error(
+        `${httpErrorLabel} returned HTTP ${String(response.status)}`,
+      );
+    }
+
+    return await parseWeChatJsonObject(
+      response,
+      `${options.errorLabel} response`,
+    );
+  };
+
+  const firstToken = await getWeChatAccessToken(
+    ctx,
+    config,
+    nowMs,
+    fetchFn,
+    timeoutMs,
+  );
+  const firstResponse = await postOnce(firstToken);
+  const { errcode } = weChatApiStatusSchema.parse(firstResponse);
+
+  if (isInvalidWeChatTokenErrcode(errcode)) {
+    await ctx.runMutation(internal.wechat.ops.invalidateWeChatToken, {
+      accessToken: firstToken,
+      key: cacheKey,
+    });
+
+    const retryNow = Math.max(nowMs, Date.now());
+    const refreshedToken = await getWeChatAccessToken(
+      ctx,
+      config,
+      retryNow,
+      fetchFn,
+      timeoutMs,
+    );
+
+    return await postOnce(refreshedToken);
+  }
+
+  return firstResponse;
+};

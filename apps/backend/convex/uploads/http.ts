@@ -4,6 +4,12 @@ import type { AuthenticatedApiEnv } from "../lib/http";
 import type { AllowedUploadMimeType, AllowedVideoMimeType } from "../lib/media";
 
 import { internal } from "../_generated/api";
+import {
+  CONTENT_VIOLATION_MESSAGE,
+  isDeliverableWeChatOpenId,
+  isWeChatContentSecurityEnabled,
+  parseContentScene,
+} from "../lib/contentSecurity";
 import { createAppError } from "../lib/errors";
 import {
   createDomainRouter,
@@ -21,6 +27,7 @@ import {
 } from "../lib/media";
 
 type UploadKindConfig = {
+  checkImageSecurity: boolean;
   detectMimeType: (
     bytes: Uint8Array,
   ) => AllowedUploadMimeType | AllowedVideoMimeType | null;
@@ -90,6 +97,41 @@ const handleMediaUpload = async (
   const storageId = await c.env.storage.store(blobToStore);
   const originalName =
     "name" in file && typeof file.name === "string" ? file.name : "";
+  const filename = `${storageId}${extensionForMimeType(mimeType)}`;
+  const rawSceneField = formData.get("scene");
+  const scene = parseContentScene(
+    typeof rawSceneField === "string" ? rawSceneField : c.req.query("scene"),
+  );
+  const shouldCheckImageSecurity =
+    config.checkImageSecurity &&
+    isWeChatContentSecurityEnabled() &&
+    isDeliverableWeChatOpenId(user.openId);
+
+  if (shouldCheckImageSecurity) {
+    let syncVerdict: "PASS" | "RISKY" | "SKIPPED" = "SKIPPED";
+
+    try {
+      const checked = await c.env.runAction(
+        internal.wechat.actions.checkImageContentSync,
+        {
+          filename,
+          mimeType,
+          storageId,
+        },
+      );
+      syncVerdict = checked.verdict;
+    } catch (error) {
+      console.warn(
+        "Image sync content security check skipped due to error:",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+
+    if (syncVerdict === "RISKY") {
+      await c.env.storage.delete(storageId);
+      throw createAppError("VALIDATION_ERROR", CONTENT_VIOLATION_MESSAGE);
+    }
+  }
 
   try {
     await c.env.runMutation(internal.uploads.ops.recordUpload, {
@@ -105,7 +147,35 @@ const handleMediaUpload = async (
   }
 
   const url = (await c.env.storage.getUrl(storageId)) ?? "";
-  const filename = `${storageId}${extensionForMimeType(mimeType)}`;
+
+  if (shouldCheckImageSecurity && url.length > 0) {
+    try {
+      const submitted = await c.env.runAction(
+        internal.wechat.actions.submitImageCheckAsync,
+        {
+          mediaUrl: url,
+          openId: user.openId.trim(),
+          scene,
+        },
+      );
+
+      if (submitted.ok && submitted.traceId.length > 0) {
+        await c.env.runMutation(
+          internal.uploads.ops.markUploadSecuritySubmitted,
+          {
+            ownerId: user._id,
+            storageId,
+            traceId: submitted.traceId,
+          },
+        );
+      }
+    } catch (error) {
+      console.warn(
+        "Image async content security submission skipped due to error:",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
 
   return okData(
     c,
@@ -125,6 +195,7 @@ export const uploadsHttp = createDomainRouter();
 
 uploadsHttp.post("/", requireUserMiddleware, async (c) => {
   return await handleMediaUpload(c, {
+    checkImageSecurity: true,
     detectMimeType: detectImageMimeType,
     emptyMessage: "请选择需要上传的图片",
     maxBytes: MAX_UPLOAD_BYTES,
@@ -136,6 +207,7 @@ uploadsHttp.post("/", requireUserMiddleware, async (c) => {
 
 uploadsHttp.post("/video", requireUserMiddleware, async (c) => {
   return await handleMediaUpload(c, {
+    checkImageSecurity: false,
     detectMimeType: detectVideoMimeType,
     emptyMessage: "请选择需要上传的介绍视频",
     maxBytes: MAX_VIDEO_UPLOAD_BYTES,

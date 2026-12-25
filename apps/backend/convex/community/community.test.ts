@@ -903,7 +903,7 @@ describe("community moments ops, feed pagination, hugs, rate limits, and summary
       }),
       {
         code: "VALIDATION_ERROR",
-        message: "内容包含平台禁止的信息，请修改后重试",
+        message: "所发布内容含违规信息，请修改后重试",
       },
     );
 
@@ -917,7 +917,7 @@ describe("community moments ops, feed pagination, hugs, rate limits, and summary
       }),
       {
         code: "VALIDATION_ERROR",
-        message: "内容包含平台禁止的信息，请修改后重试",
+        message: "所发布内容含违规信息，请修改后重试",
       },
     );
 
@@ -1394,7 +1394,7 @@ describe("community moments ops, feed pagination, hugs, rate limits, and summary
       }),
       {
         code: "VALIDATION_ERROR",
-        message: "内容包含平台禁止的信息，请修改后重试",
+        message: "所发布内容含违规信息，请修改后重试",
       },
     );
 
@@ -2273,7 +2273,7 @@ describe("community machine review lifecycle, wechatTokens, and cron ops", () =>
     });
 
     expect(rejectedDetail.reviewNote).toBe(
-      "内容暂不符合社区规范，请修改后重新发布",
+      "所发布内容含违规信息，请修改后重试",
     );
     expect(rejectedDetail.reviewedAt).toBeTruthy();
 

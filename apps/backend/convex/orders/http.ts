@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import { internal } from "../_generated/api";
+import {
+  assertTextContentSafe,
+  WECHAT_CONTENT_SCENE,
+} from "../lib/contentSecurity";
 import { createAppError } from "../lib/errors";
 import {
   createDomainRouter,
@@ -171,7 +175,16 @@ ordersHttp.get("/owner/tasks", requireUserMiddleware, async (c) => {
 });
 
 ordersHttp.post("/tasks", requireUserMiddleware, async (c) => {
+  const user = c.var.currentUser;
   const body = await parseJsonBody(c, publishTaskBodySchema);
+
+  await assertTextContentSafe(c.env, {
+    fields: [body.community, body.locationName, body.addressDetail, body.note],
+    openId: user.openId,
+    scene: WECHAT_CONTENT_SCENE.FORUM,
+    throwOnReview: true,
+  });
+
   const metadata = getClientMetadata(c);
   const task = await c.env.runMutation(internal.orders.ops.publishTask, {
     addressDetail: body.addressDetail,
@@ -189,7 +202,7 @@ ordersHttp.post("/tasks", requireUserMiddleware, async (c) => {
     mode: body.mode,
     note: body.note,
     now: Date.now(),
-    ownerId: c.var.currentUser._id,
+    ownerId: user._id,
     petId: body.petId,
     petIds: body.petIds,
     safetyConfirmed: body.safetyConfirmed,
@@ -220,7 +233,16 @@ ordersHttp.get("/tasks/:id", requireUserMiddleware, async (c) => {
 });
 
 ordersHttp.post("/tasks/:id/bids", requireUserMiddleware, async (c) => {
+  const user = c.var.currentUser;
   const body = await parseJsonBody(c, submitBidBodySchema);
+
+  await assertTextContentSafe(c.env, {
+    fields: [body.message],
+    openId: user.openId,
+    scene: WECHAT_CONTENT_SCENE.COMMENT,
+    throwOnReview: true,
+  });
+
   const metadata = getClientMetadata(c);
   const view = await c.env.runMutation(internal.orders.ops.submitBid, {
     agreementAccepted: body.agreementAccepted,
@@ -230,7 +252,7 @@ ordersHttp.post("/tasks/:id/bids", requireUserMiddleware, async (c) => {
     message: body.message,
     now: Date.now(),
     priceFen: body.priceFen,
-    studentId: c.var.currentUser._id,
+    studentId: user._id,
     taskId: c.req.param("id"),
     userAgent: metadata.userAgent,
   });
@@ -351,13 +373,22 @@ ordersHttp.post("/orders/:id/confirm", requireUserMiddleware, async (c) => {
 });
 
 ordersHttp.post("/orders/:id/rate", requireUserMiddleware, async (c) => {
+  const user = c.var.currentUser;
   const body = await parseJsonBody(c, rateOrderBodySchema);
+
+  await assertTextContentSafe(c.env, {
+    fields: [body.comment],
+    openId: user.openId,
+    scene: WECHAT_CONTENT_SCENE.COMMENT,
+    throwOnReview: true,
+  });
+
   const view = await c.env.runMutation(internal.orders.ops.rateOrder, {
     comment: body.comment,
     dimensions: body.dimensions,
     now: Date.now(),
     orderId: c.req.param("id"),
-    reviewerId: c.var.currentUser._id,
+    reviewerId: user._id,
     role: body.role,
     stars: body.stars,
   });
@@ -377,7 +408,16 @@ ordersHttp.get("/orders/:id/messages", requireUserMiddleware, async (c) => {
 });
 
 ordersHttp.post("/orders/:id/messages", requireUserMiddleware, async (c) => {
+  const user = c.var.currentUser;
   const body = await parseJsonBody(c, sendOrderMessageBodySchema);
+
+  await assertTextContentSafe(c.env, {
+    fields: [body.content],
+    openId: user.openId,
+    scene: WECHAT_CONTENT_SCENE.COMMENT,
+    throwOnReview: true,
+  });
+
   const message = await c.env.runMutation(
     internal.orders.ops.sendOrderMessage,
     {
@@ -385,7 +425,7 @@ ordersHttp.post("/orders/:id/messages", requireUserMiddleware, async (c) => {
       image: body.image,
       now: Date.now(),
       orderId: c.req.param("id"),
-      senderId: c.var.currentUser._id,
+      senderId: user._id,
     },
   );
 

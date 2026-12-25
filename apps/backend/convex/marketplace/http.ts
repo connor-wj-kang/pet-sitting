@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import { internal } from "../_generated/api";
+import {
+  assertTextContentSafe,
+  WECHAT_CONTENT_SCENE,
+} from "../lib/contentSecurity";
 import { createAppError } from "../lib/errors";
 import {
   createDomainRouter,
@@ -61,6 +65,14 @@ marketplaceHttp.post(
   async (c) => {
     const user = c.var.currentUser;
     const body = await parseJsonBody(c, openDisputeSchema);
+
+    await assertTextContentSafe(c.env, {
+      fields: [body.description],
+      openId: user.openId,
+      scene: WECHAT_CONTENT_SCENE.COMMENT,
+      throwOnReview: true,
+    });
+
     const dispute = await c.env.runMutation(
       internal.marketplace.ops.openDispute,
       {

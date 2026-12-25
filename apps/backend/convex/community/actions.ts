@@ -19,6 +19,7 @@ import type {
 import { internal } from "../_generated/api";
 import { env, internalAction } from "../_generated/server";
 import { bytesToHex, encodeUtf8 } from "../lib/crypto";
+import { parseAppError } from "../lib/errors";
 import {
   callZhipuChat,
   extractModelJson,
@@ -214,7 +215,7 @@ export const MOMENT_MODERATION_SYSTEM_PROMPT = `你是「喂宠到家 · 毛孩�
   "decision": "APPROVE 或 REJECT 或 MANUAL_REVIEW",
   "riskLevel": "LOW 或 MEDIUM 或 HIGH",
   "reason": "给审核后台看的简短中文判断依据（10-40字）",
-  "userFacingNote": "当 decision 为 REJECT 时，给主人看的温和修改提示（15-40字）；APPROVE 或 MANUAL_REVIEW 时返回空字符串"
+  "userFacingNote": "当 decision 为 REJECT 时，固定返回「所发布内容含违规信息，请修改后重试」；APPROVE 或 MANUAL_REVIEW 时返回空字符串"
 }`;
 
 export const getWeChatSecurityClientConfigFromEnv =
@@ -1139,6 +1140,8 @@ export const handleContentSecurityCallback = internalAction({
       return { body: "fail", status: 403 as const };
     }
 
+    const verdict = suggestToMachineVerdict(notification.suggest);
+
     try {
       await ctx.runMutation(internal.community.ops.handleMachineMediaResult, {
         errcode: notification.errcode,
@@ -1146,11 +1149,36 @@ export const handleContentSecurityCallback = internalAction({
         label: notification.label,
         now,
         traceId: notification.traceId,
-        verdict: suggestToMachineVerdict(notification.suggest),
+        verdict,
       });
 
       return { body: "success", status: 200 as const };
     } catch (error) {
+      const appError = parseAppError(error);
+
+      if (appError?.code === "NOT_FOUND") {
+        try {
+          const uploadHandled = await ctx.runMutation(
+            internal.uploads.ops.handleUploadSecurityResult,
+            {
+              traceId: notification.traceId,
+              verdict,
+            },
+          );
+
+          if (uploadHandled.handled) {
+            return { body: "success", status: 200 as const };
+          }
+        } catch (uploadError) {
+          console.error(
+            "Apply WeChat upload security callback failed:",
+            uploadError,
+          );
+
+          return { body: "fail", status: 500 as const };
+        }
+      }
+
       console.error("Apply WeChat content security callback failed:", error);
 
       return { body: "fail", status: 500 as const };

@@ -1,6 +1,10 @@
+import type { Infer } from "convex/values";
+
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import type { uploadSecurityStatusValidator } from "./schema";
 
+import { CONTENT_VIOLATION_MESSAGE } from "../lib/contentSecurity";
 import { clampInt } from "../lib/db";
 import { createAppError } from "../lib/errors";
 import { parseStorageRef } from "../lib/media";
@@ -20,6 +24,8 @@ export type ResolveOwnedStorageOptions = {
   allowWeChatAvatarUrls?: boolean;
   now?: number;
 };
+
+export type UploadSecurityStatus = Infer<typeof uploadSecurityStatusValidator>;
 
 export const ORPHAN_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -89,6 +95,10 @@ const verifyUploadOwnership = async (
 
   if (!upload || upload.ownerId !== ownerId) {
     throw createAppError("FORBIDDEN", "无权使用该图片资源");
+  }
+
+  if (upload.securityStatus === "RISKY") {
+    throw createAppError("VALIDATION_ERROR", CONTENT_VIOLATION_MESSAGE);
   }
 
   const storageMeta = await ctx.db.system.get("_storage", storageId);
@@ -191,6 +201,83 @@ export const pruneOrphanUploadsBatchTx = async (
     batchSize,
     deleted: batch.length,
     hasMore,
+  };
+};
+
+export const markUploadSecuritySubmittedTx = async (
+  ctx: MutationCtx,
+  params: {
+    ownerId: Id<"users">;
+    storageId: Id<"_storage">;
+    traceId: string;
+  },
+): Promise<boolean> => {
+  const traceId = params.traceId.trim();
+
+  if (traceId.length === 0) {
+    return false;
+  }
+
+  const upload = await ctx.db
+    .query("uploads")
+    .withIndex("by_storage_id", (q) => q.eq("storageId", params.storageId))
+    .unique();
+
+  if (upload === null || upload.ownerId !== params.ownerId) {
+    return false;
+  }
+
+  await ctx.db.patch("uploads", upload._id, {
+    securityStatus: "PENDING",
+    securityTraceId: traceId,
+  });
+
+  return true;
+};
+
+export const handleUploadSecurityResultTx = async (
+  ctx: MutationCtx,
+  params: {
+    traceId: string;
+    verdict: "PASS" | "REVIEW" | "RISKY" | "UNKNOWN";
+  },
+): Promise<{
+  handled: boolean;
+  securityStatus: null | UploadSecurityStatus;
+}> => {
+  const traceId = params.traceId.trim();
+
+  if (traceId.length === 0) {
+    return { handled: false, securityStatus: null };
+  }
+
+  const upload = await ctx.db
+    .query("uploads")
+    .withIndex("by_security_trace_id", (q) => q.eq("securityTraceId", traceId))
+    .unique();
+
+  if (upload === null) {
+    return { handled: false, securityStatus: null };
+  }
+
+  const nextStatus: UploadSecurityStatus =
+    params.verdict === "UNKNOWN" ? "ERROR" : params.verdict;
+
+  await ctx.db.patch("uploads", upload._id, {
+    securityStatus: nextStatus,
+  });
+
+  if (nextStatus === "RISKY") {
+    const storageMeta = await ctx.db.system.get("_storage", upload.storageId);
+
+    if (storageMeta !== null) {
+      await ctx.storage.delete(upload.storageId);
+    }
+  }
+
+  return {
+    handled: true,
+    securityStatus: nextStatus,
   };
 };
 

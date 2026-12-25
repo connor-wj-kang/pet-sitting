@@ -48,6 +48,7 @@ import type * as legal_model_userAgreement from "../legal/model/userAgreement.js
 import type * as legal_ops from "../legal/ops.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_auth from "../lib/auth.js";
+import type * as lib_contentSecurity from "../lib/contentSecurity.js";
 import type * as lib_counter from "../lib/counter.js";
 import type * as lib_crypto from "../lib/crypto.js";
 import type * as lib_db from "../lib/db.js";
@@ -159,6 +160,7 @@ import type * as verifications_model_index from "../verifications/model/index.js
 import type * as verifications_model_student from "../verifications/model/student.js";
 import type * as verifications_model_validators from "../verifications/model/validators.js";
 import type * as verifications_ops from "../verifications/ops.js";
+import type * as wechat_actions from "../wechat/actions.js";
 import type * as wechat_client from "../wechat/client.js";
 import type * as wechat_ops from "../wechat/ops.js";
 
@@ -209,6 +211,7 @@ declare const fullApi: ApiFromModules<{
   "legal/ops": typeof legal_ops;
   "lib/audit": typeof lib_audit;
   "lib/auth": typeof lib_auth;
+  "lib/contentSecurity": typeof lib_contentSecurity;
   "lib/counter": typeof lib_counter;
   "lib/crypto": typeof lib_crypto;
   "lib/db": typeof lib_db;
@@ -320,6 +323,7 @@ declare const fullApi: ApiFromModules<{
   "verifications/model/student": typeof verifications_model_student;
   "verifications/model/validators": typeof verifications_model_validators;
   "verifications/ops": typeof verifications_ops;
+  "wechat/actions": typeof wechat_actions;
   "wechat/client": typeof wechat_client;
   "wechat/ops": typeof wechat_ops;
 }>;
