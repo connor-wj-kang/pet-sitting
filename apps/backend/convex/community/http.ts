@@ -2,6 +2,10 @@ import { z } from "zod";
 
 import { internal } from "../_generated/api";
 import {
+  assertTextContentSafe,
+  WECHAT_CONTENT_SCENE,
+} from "../lib/contentSecurity";
+import {
   createDomainRouter,
   okData,
   parseContentLengthHeader,
@@ -104,6 +108,17 @@ communityHttp.post(
 communityHttp.post("/community/posts", requireUserMiddleware, async (c) => {
   const user = c.var.currentUser;
   const body = await parseJsonBody(c, createPostBodySchema);
+  const isPrivate = (body.visibility ?? "").trim().toUpperCase() === "PRIVATE";
+
+  await assertTextContentSafe(c.env, {
+    fields: [body.content, body.petName, body.petBreed, body.milestoneText],
+    openId: user.openId,
+    scene: isPrivate
+      ? WECHAT_CONTENT_SCENE.SOCIAL_LOG
+      : WECHAT_CONTENT_SCENE.FORUM,
+    throwOnReview: isPrivate,
+  });
+
   const created = await c.env.runMutation(internal.community.ops.createPost, {
     authorId: user._id,
     content: body.content ?? "",

@@ -15,6 +15,7 @@ import type {
 } from "./validators";
 
 import { recordAuditLog } from "../../lib/audit";
+import { CONTENT_VIOLATION_MESSAGE } from "../../lib/contentSecurity";
 import { communityHugCounterKey, shardedCounter } from "../../lib/counter";
 import { batchGetById } from "../../lib/db";
 import { createAppError } from "../../lib/errors";
@@ -589,10 +590,7 @@ export const createPostTx = async (
       : reviewContent(policy, moderationText, totalImageCount);
 
   if (review.action === "REJECT") {
-    throw createAppError(
-      "VALIDATION_ERROR",
-      "内容包含平台禁止的信息，请修改后重试",
-    );
+    throw createAppError("VALIDATION_ERROR", CONTENT_VIOLATION_MESSAGE);
   }
 
   const isNewUser = now - author._creationTime < COMMUNITY_NEW_USER_WINDOW_MS;

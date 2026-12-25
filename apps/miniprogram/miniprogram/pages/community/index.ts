@@ -827,9 +827,11 @@ Page<CommunityPageData, CommunityPageCustom>({
     try {
       const images = this.data.images.slice();
 
+      const uploadScene = this.data.visibility === "PRIVATE" ? 4 : 3;
+
       for (const [index, current] of images.entries()) {
         if (!current.url) {
-          const result = await upload(current.path);
+          const result = await upload(current.path, uploadScene);
           images[index] = {
             ...current,
             src: mediaUrl(result.url),

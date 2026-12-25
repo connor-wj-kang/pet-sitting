@@ -300,7 +300,7 @@ Page<ReportCreateData, ReportCreateCustom>({
         }
 
         this.syncFormState({ uploading: true });
-        void Promise.all(paths.map((filePath) => upload(filePath)))
+        void Promise.all(paths.map((filePath) => upload(filePath, 3)))
           .then((uploaded) => {
             const next = this.data.photos
               .concat(

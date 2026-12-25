@@ -2,6 +2,10 @@ import { z } from "zod";
 
 import { internal } from "../_generated/api";
 import {
+  assertTextContentSafe,
+  WECHAT_CONTENT_SCENE,
+} from "../lib/contentSecurity";
+import {
   createDomainRouter,
   okData,
   parseJsonBody,
@@ -59,6 +63,14 @@ sitterToolsHttp.get("/sitter/card", requireUserMiddleware, async (c) => {
 sitterToolsHttp.post("/sitter/card", requireUserMiddleware, async (c) => {
   const user = c.var.currentUser;
   const body = await parseJsonBody(c, updateSitterCardRequestSchema);
+
+  await assertTextContentSafe(c.env, {
+    fields: [body.intro, body.serviceCommunity, ...(body.sitterTags ?? [])],
+    openId: user.openId,
+    scene: WECHAT_CONTENT_SCENE.PROFILE,
+    throwOnReview: true,
+  });
+
   const card = await c.env.runMutation(
     internal.sitterTools.ops.updateSitterCard,
     {
@@ -120,6 +132,22 @@ sitterToolsHttp.get("/sitter/reports", requireUserMiddleware, async (c) => {
 sitterToolsHttp.post("/sitter/reports", requireUserMiddleware, async (c) => {
   const user = c.var.currentUser;
   const body = await parseJsonBody(c, createStandaloneReportRequestSchema);
+
+  await assertTextContentSafe(c.env, {
+    fields: [
+      body.petName,
+      body.ownerLabel,
+      body.communityLabel,
+      body.locationLabel,
+      body.visitTimeLabel,
+      body.note,
+      ...body.checkItems,
+    ],
+    openId: user.openId,
+    scene: WECHAT_CONTENT_SCENE.FORUM,
+    throwOnReview: true,
+  });
+
   const report = await c.env.runMutation(
     internal.sitterTools.ops.createStandaloneReport,
     {

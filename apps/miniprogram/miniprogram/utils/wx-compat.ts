@@ -28,7 +28,11 @@ type ChooseCompressedImagesOptions = {
 
 type ChooseShortVideoOptions = {
   maxDuration?: number;
-  onSelect: (video: { durationSec: number; tempFilePath: string }) => void;
+  onSelect: (video: {
+    durationSec: number;
+    tempFilePath: string;
+    thumbTempFilePath?: string;
+  }) => void;
   onUnsupported?: () => void;
   sourceType: Array<"album" | "camera">;
 };
@@ -214,7 +218,15 @@ const chooseShortVideo = ({
           1,
           Math.min(maxDuration, Math.round(first.duration || 15)),
         );
-        onSelect({ durationSec, tempFilePath: first.tempFilePath });
+        const thumbTempFilePath =
+          typeof first.thumbTempFilePath === "string"
+            ? first.thumbTempFilePath.trim()
+            : "";
+        onSelect({
+          durationSec,
+          tempFilePath: first.tempFilePath,
+          ...(thumbTempFilePath ? { thumbTempFilePath } : {}),
+        });
       },
     });
     return;

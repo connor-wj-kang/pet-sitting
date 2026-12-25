@@ -143,7 +143,7 @@ Page<ProfilePageData, ProfilePageCustom>({
       const payload: { avatar?: string; name: string } = { name };
 
       if (this.data.avatarChanged) {
-        payload.avatar = (await upload(this.data.avatarPreview)).path;
+        payload.avatar = (await upload(this.data.avatarPreview, 1)).path;
       }
 
       const profile = await requestData("/v1/profile", parseAuthProfile, {

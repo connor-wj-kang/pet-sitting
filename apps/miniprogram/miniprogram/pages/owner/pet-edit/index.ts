@@ -488,7 +488,7 @@ Page<PetEditPageData, PetEditPageCustom>({
         if (this.uploadedImageCache?.localPath === this.data.imagePath) {
           uploadedImage = this.uploadedImageCache.remotePath;
         } else {
-          const uploaded = await upload(this.data.imagePath);
+          const uploaded = await upload(this.data.imagePath, 1);
           uploadedImage = uploaded.path;
           this.uploadedImageCache = {
             localPath: this.data.imagePath,

@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import { internal } from "../_generated/api";
+import {
+  assertTextContentSafe,
+  WECHAT_CONTENT_SCENE,
+} from "../lib/contentSecurity";
 import { createAppError } from "../lib/errors";
 import {
   createDomainRouter,
@@ -155,12 +159,21 @@ usersHttp.post("/auth/logout", requireUserMiddleware, async (c) => {
 });
 
 usersHttp.post("/profile", requireUserMiddleware, async (c) => {
+  const user = c.var.currentUser;
   const body = await parseJsonBody(c, updateProfileRequestSchema);
+
+  await assertTextContentSafe(c.env, {
+    fields: [body.name],
+    openId: user.openId,
+    scene: WECHAT_CONTENT_SCENE.PROFILE,
+    throwOnReview: true,
+  });
+
   const profile = await c.env.runMutation(internal.users.ops.updateProfile, {
     avatar: body.avatar,
     name: body.name,
     now: Date.now(),
-    userId: c.var.currentUser._id,
+    userId: user._id,
   });
 
   return okData(c, profile, 200);
@@ -204,7 +217,16 @@ usersHttp.get("/owner/address", requireUserMiddleware, async (c) => {
 });
 
 usersHttp.post("/owner/address", requireUserMiddleware, async (c) => {
+  const user = c.var.currentUser;
   const body = await parseJsonBody(c, saveOwnerAddressRequestSchema);
+
+  await assertTextContentSafe(c.env, {
+    fields: [body.community, body.locationName, body.detail],
+    openId: user.openId,
+    scene: WECHAT_CONTENT_SCENE.PROFILE,
+    throwOnReview: true,
+  });
+
   const address = await c.env.runMutation(internal.users.ops.saveOwnerAddress, {
     community: body.community,
     detail: body.detail,
@@ -212,7 +234,7 @@ usersHttp.post("/owner/address", requireUserMiddleware, async (c) => {
     locationName: body.locationName,
     longitude: body.longitude,
     now: Date.now(),
-    ownerId: c.var.currentUser._id,
+    ownerId: user._id,
   });
 
   return okData(c, address, 200);
@@ -236,7 +258,16 @@ usersHttp.get("/owner/pets", requireUserMiddleware, async (c) => {
 });
 
 usersHttp.post("/pets", requireUserMiddleware, async (c) => {
+  const user = c.var.currentUser;
   const body = await parseJsonBody(c, createPetRequestSchema);
+
+  await assertTextContentSafe(c.env, {
+    fields: [body.name, body.breed, body.age, body.note, ...body.flags],
+    openId: user.openId,
+    scene: WECHAT_CONTENT_SCENE.PROFILE,
+    throwOnReview: true,
+  });
+
   const pet = await c.env.runMutation(internal.users.ops.createPet, {
     age: body.age,
     breed: body.breed,
@@ -245,7 +276,7 @@ usersHttp.post("/pets", requireUserMiddleware, async (c) => {
     name: body.name,
     note: body.note,
     now: Date.now(),
-    ownerId: c.var.currentUser._id,
+    ownerId: user._id,
     species: body.species,
   });
 
@@ -262,7 +293,16 @@ usersHttp.get("/pets/:id", requireUserMiddleware, async (c) => {
 });
 
 usersHttp.post("/pets/:id", requireUserMiddleware, async (c) => {
+  const user = c.var.currentUser;
   const body = await parseJsonBody(c, updatePetRequestSchema);
+
+  await assertTextContentSafe(c.env, {
+    fields: [body.name, body.breed, body.age, body.note, ...body.flags],
+    openId: user.openId,
+    scene: WECHAT_CONTENT_SCENE.PROFILE,
+    throwOnReview: true,
+  });
+
   const pet = await c.env.runMutation(internal.users.ops.updatePet, {
     age: body.age,
     breed: body.breed,
@@ -271,7 +311,7 @@ usersHttp.post("/pets/:id", requireUserMiddleware, async (c) => {
     name: body.name,
     note: body.note,
     now: Date.now(),
-    ownerId: c.var.currentUser._id,
+    ownerId: user._id,
     petId: c.req.param("id"),
     species: body.species,
   });
@@ -339,7 +379,16 @@ usersHttp.get("/sitters/:id/reviews", requireUserMiddleware, async (c) => {
 });
 
 usersHttp.post("/sitter/register", requireUserMiddleware, async (c) => {
+  const user = c.var.currentUser;
   const body = await parseJsonBody(c, registerSitterRequestSchema);
+
+  await assertTextContentSafe(c.env, {
+    fields: [body.intro, body.serviceCommunity],
+    openId: user.openId,
+    scene: WECHAT_CONTENT_SCENE.PROFILE,
+    throwOnReview: true,
+  });
+
   const result = await c.env.runMutation(internal.users.ops.registerSitter, {
     acceptedCategories: body.acceptedCategories,
     intro: body.intro,
@@ -348,14 +397,23 @@ usersHttp.post("/sitter/register", requireUserMiddleware, async (c) => {
     serviceCommunity: body.serviceCommunity,
     serviceRadiusKm: body.serviceRadiusKm,
     sitterPersona: body.sitterPersona,
-    userId: c.var.currentUser._id,
+    userId: user._id,
   });
 
   return okData(c, result, 200);
 });
 
 usersHttp.post("/sitter/profile", requireUserMiddleware, async (c) => {
+  const user = c.var.currentUser;
   const body = await parseJsonBody(c, updateSitterProfileRequestSchema);
+
+  await assertTextContentSafe(c.env, {
+    fields: [body.intro],
+    openId: user.openId,
+    scene: WECHAT_CONTENT_SCENE.PROFILE,
+    throwOnReview: true,
+  });
+
   const student = await c.env.runMutation(
     internal.users.ops.updateSitterProfile,
     {
@@ -364,7 +422,7 @@ usersHttp.post("/sitter/profile", requireUserMiddleware, async (c) => {
       maxDogWeightKg: body.maxDogWeightKg,
       now: Date.now(),
       serviceRadiusKm: body.serviceRadiusKm,
-      userId: c.var.currentUser._id,
+      userId: user._id,
     },
   );
 

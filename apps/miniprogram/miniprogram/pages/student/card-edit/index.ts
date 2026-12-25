@@ -14,6 +14,7 @@ import {
   isRecord,
   mediaUrl,
   requestData,
+  upload,
   uploadVideo,
 } from "../../../utils/api.js";
 import { tapFeedback } from "../../../utils/format.js";
@@ -228,9 +229,15 @@ Page<CardEditData, CardEditCustom>({
     tapFeedback();
     chooseShortVideo({
       maxDuration: 30,
-      onSelect: ({ durationSec, tempFilePath }) => {
+      onSelect: ({ durationSec, tempFilePath, thumbTempFilePath }) => {
         this.setData({ uploadingVideo: true });
-        void uploadVideo(tempFilePath)
+        void (async () => {
+          if (thumbTempFilePath) {
+            await upload(thumbTempFilePath, 1);
+          }
+
+          return await uploadVideo(tempFilePath);
+        })()
           .then((uploaded) => {
             this.setData({
               introVideoDurationSec: durationSec,

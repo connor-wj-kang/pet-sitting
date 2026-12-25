@@ -68,6 +68,8 @@ type ResponseLike = {
   statusCode: number;
 };
 
+type UploadContentScene = 1 | 2 | 3 | 4;
+
 type UploadResult = {
   filename?: string;
   mimeType?: string;
@@ -261,6 +263,7 @@ const uploadToEndpoint = async (
   endpointPath: string,
   fallbackError: string,
   timeout: number,
+  formData?: Record<string, string>,
 ): Promise<UploadResult> => {
   const app = getApp<AppInstance>();
   const baseUrl = app.globalData.apiBase.replace(/\/$/, "");
@@ -269,6 +272,7 @@ const uploadToEndpoint = async (
       wx.uploadFile({
         fail: (error) => reject(new Error(error.errMsg || fallbackError)),
         filePath,
+        ...(formData ? { formData } : {}),
         header: { Authorization: `Bearer ${token}` },
         name: "file",
         success: (response) => {
@@ -320,8 +324,17 @@ const uploadToEndpoint = async (
   }
 };
 
-const upload = (filePath: string): Promise<UploadResult> =>
-  uploadToEndpoint(filePath, "/v1/uploads", "图片上传失败", 30000);
+const upload = (
+  filePath: string,
+  scene?: UploadContentScene,
+): Promise<UploadResult> =>
+  uploadToEndpoint(
+    filePath,
+    "/v1/uploads",
+    "图片上传失败",
+    30000,
+    scene !== undefined ? { scene: String(scene) } : undefined,
+  );
 
 const uploadVideo = (filePath: string): Promise<UploadResult> =>
   uploadToEndpoint(filePath, "/v1/uploads/video", "视频上传失败", 60000);

@@ -6,7 +6,12 @@ import { createAppError } from "../lib/errors";
 import { internalMutation } from "../lib/functions";
 import { rateLimiter } from "../lib/rateLimit";
 import { truncateChars } from "../lib/text";
-import { pruneOrphanUploadsBatchTx } from "./model";
+import {
+  handleUploadSecurityResultTx,
+  markUploadSecuritySubmittedTx,
+  pruneOrphanUploadsBatchTx,
+} from "./model";
+import { uploadSecurityStatusValidator } from "./schema";
 
 const MAX_ORIGINAL_NAME_CHARS = 128;
 
@@ -126,5 +131,36 @@ export const pruneOrphanUploads = internalMutation({
   returns: v.object({
     deleted: v.number(),
     hasMore: v.boolean(),
+  }),
+});
+
+export const markUploadSecuritySubmitted = internalMutation({
+  args: {
+    ownerId: v.id("users"),
+    storageId: v.id("_storage"),
+    traceId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    return await markUploadSecuritySubmittedTx(ctx, args);
+  },
+  returns: v.boolean(),
+});
+
+export const handleUploadSecurityResult = internalMutation({
+  args: {
+    traceId: v.string(),
+    verdict: v.union(
+      v.literal("PASS"),
+      v.literal("REVIEW"),
+      v.literal("RISKY"),
+      v.literal("UNKNOWN"),
+    ),
+  },
+  handler: async (ctx, args) => {
+    return await handleUploadSecurityResultTx(ctx, args);
+  },
+  returns: v.object({
+    handled: v.boolean(),
+    securityStatus: v.union(uploadSecurityStatusValidator, v.null()),
   }),
 });
