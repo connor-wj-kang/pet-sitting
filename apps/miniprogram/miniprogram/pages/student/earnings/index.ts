@@ -264,12 +264,13 @@ Page<EarningsPageData, EarningsPageCustom>({
   },
 
   contactFinance() {
+    const { coolingHours, maxDailyText, minAmountText, weeklyFreeLimit } =
+      this.data.policy;
     void wx.showModal({
       confirmColor: getModalConfirmColor("sage"),
-      content:
-        "验收后经 24 小时冷静期无争议自动解冻，满 ¥50 即可申请免费提现（每周限 2 次）。平台审核通过后会发起微信商家转账，你在本页点击「确认收款」后立即入账微信零钱（24 小时内有效，超时未领将自动退回可提现余额）。",
+      content: `1. 起提与限额：无平台额外门槛，遵循微信商家转账最低 ¥${minAmountText} 起提，单日上限 ¥${maxDailyText}，0 手续费。\n2. 结算条件：实名认证后，订单验收并过 ${String(coolingHours || 24)} 小时无争议冷静期自动转入可提现余额，每周最多申请 ${String(weeklyFreeLimit)} 次。\n3. 审核与到账：提交后预计 1 个工作日内审核并发起微信商家转账，在本页点击「确认收款」即可实时入账微信零钱。\n4. 退回保障：审核驳回、转账失败或超 24 小时未领取，资金全额自动退回可提现余额，可随时重提或联系在线客服。`,
       showCancel: false,
-      title: "提现与对账说明",
+      title: "提现与结算规则说明",
     });
   },
 
@@ -284,15 +285,16 @@ Page<EarningsPageData, EarningsPageCustom>({
     loading: true,
     pendingText: "0",
     policy: {
-      arrivalText: "审核通过后在微信内确认收款，实时到账零钱（0 手续费）",
+      arrivalText:
+        "提交申请后预计 1 个工作日内审核并发起微信商家转账，在本页点击「确认收款」后实时到账微信零钱（0 手续费）",
       coolingHours: 24,
       maxDailyText: "5000",
-      minAmountFen: 5000,
-      minAmountText: "50",
+      minAmountFen: 30,
+      minAmountText: "0.30",
       scheduleText:
-        "验收后 24 小时冷静期自动解冻 · 每周二统一批结，满 ¥50 也可随时申请提现（每周限 2 次）",
-      weeklyFreeLimit: 2,
-      weeklyLeft: 2,
+        "验收后 24 小时冷静期无争议自动解冻 · 无平台额外门槛，满 ¥0.30（微信零钱通道最低限额）即可申请提现，每周最多 7 次，单日上限 ¥5000，0 手续费",
+      weeklyFreeLimit: 7,
+      weeklyLeft: 7,
       weeklyUsed: 0,
     },
     records: [],
@@ -337,9 +339,9 @@ Page<EarningsPageData, EarningsPageCustom>({
         parseEarningsResponse,
       );
       const rawPolicy = earnings.policy || {};
-      const minAmountFen = Number(rawPolicy.minAmountFen || 5000);
+      const minAmountFen = Number(rawPolicy.minAmountFen || 30);
       const maxDailyFen = Number(rawPolicy.maxDailyFen || 500000);
-      const weeklyFreeLimit = Number(rawPolicy.weeklyFreeLimit || 2);
+      const weeklyFreeLimit = Number(rawPolicy.weeklyFreeLimit || 7);
       const weeklyUsed = Number(rawPolicy.weeklyUsed || 0);
       const weeklyLeft = Math.max(0, weeklyFreeLimit - weeklyUsed);
       const availableFen = Number(earnings.availableFen || 0);
@@ -351,12 +353,14 @@ Page<EarningsPageData, EarningsPageCustom>({
       let withdrawHint = "";
 
       if (weeklyLeft <= 0) {
-        withdrawHint = `本周 ${weeklyFreeLimit} 次免费提现额度已用完，下周恢复`;
+        withdrawHint = `本周 ${weeklyFreeLimit} 次免费提现额度已用完，下周自动恢复`;
+      } else if (availableFen <= 0) {
+        withdrawHint = `无平台凑单门槛，可提现余额满 ¥${money(minAmountFen)}（微信零钱通道最低限额）即可随时申请`;
       } else if (availableFen < minAmountFen) {
-        withdrawHint = `满 ¥${money(minAmountFen)} 可申请提现（当前可提 ¥${money(availableFen)}）`;
+        withdrawHint = `遵循微信商家转账最低 ¥${money(minAmountFen)} 起提（当前可提 ¥${money(availableFen)}）`;
       } else {
         canWithdraw = true;
-        withdrawHint = `本次可全额提现 ¥${money(availableFen)} · 审核通过后点确认收款实时到账微信零钱`;
+        withdrawHint = `本次可全额提现 ¥${money(availableFen)} · 0 手续费，预计 1 个工作日内审核打款`;
       }
 
       const withdrawals: DecoratedWithdrawal[] = (
@@ -407,14 +411,14 @@ Page<EarningsPageData, EarningsPageCustom>({
         policy: {
           arrivalText:
             rawPolicy.arrivalText ||
-            "审核通过后在微信内确认收款，实时到账零钱（0 手续费）",
+            "提交申请后预计 1 个工作日内审核并发起微信商家转账，在本页点击「确认收款」后实时到账微信零钱（0 手续费）",
           coolingHours,
           maxDailyText: money(maxDailyFen),
           minAmountFen,
           minAmountText: money(minAmountFen),
           scheduleText:
             rawPolicy.scheduleText ||
-            "验收后 24 小时冷静期自动解冻 · 每周二统一批结，满 ¥50 也可随时申请提现（每周限 2 次）",
+            `验收后 ${String(coolingHours)} 小时冷静期无争议自动解冻 · 无平台额外门槛，满 ¥${money(minAmountFen)}（微信零钱通道最低限额）即可申请提现，每周最多 ${String(weeklyFreeLimit)} 次，单日上限 ¥${money(maxDailyFen)}，0 手续费`,
           weeklyFreeLimit,
           weeklyLeft,
           weeklyUsed,
@@ -481,7 +485,7 @@ Page<EarningsPageData, EarningsPageCustom>({
       wx.showModal({
         confirmColor: getModalConfirmColor("sage"),
         confirmText: "确认提现",
-        content: `确认提现可提余额 ¥${availableText}？免手续费，预计 T+1 工作日打款至你绑定的微信零钱账户。`,
+        content: `确认申请全额提现 ¥${availableText}（0 手续费）？预计 1 个工作日内审核并发起微信商家转账，审核通过后在本页点击「确认收款」即可实时入账微信零钱。`,
         success: (res) => {
           if (!res.confirm) {
             return;

@@ -25,8 +25,8 @@ import {
 
 const DEFAULT_WITHDRAWAL_COOLING_HOURS = 24;
 const DEFAULT_WITHDRAWAL_MAX_DAILY_FEN = 500_000;
-const DEFAULT_WITHDRAWAL_MIN_FEN = 5000;
-const DEFAULT_WITHDRAWAL_WEEKLY_LIMIT = 2;
+const DEFAULT_WITHDRAWAL_MIN_FEN = 30;
+const DEFAULT_WITHDRAWAL_WEEKLY_LIMIT = 7;
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_WITHDRAWAL_SETTLEMENT_SCAN = 200;
 const ONE_DAY_MS = 24 * HOUR_MS;
@@ -40,7 +40,7 @@ export const QUOTA_COUNTED_WITHDRAWAL_STATUSES = new Set<WithdrawalStatus>([
 ]);
 export const SEVEN_DAYS_MS = 7 * ONE_DAY_MS;
 export const WITHDRAWAL_ARRIVAL_TEXT =
-  "审核通过后在微信内确认收款，实时到账零钱（0 手续费）";
+  "提交申请后预计 1 个工作日内审核并发起微信商家转账，在本页点击「确认收款」后实时到账微信零钱（0 手续费）";
 
 export const formatYuanThreshold = (fen: number): string => {
   return fen % 100 === 0 ? String(fen / 100) : (fen / 100).toFixed(2);
