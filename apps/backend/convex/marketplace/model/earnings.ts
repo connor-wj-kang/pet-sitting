@@ -218,7 +218,7 @@ export const getStudentEarningsQuery = async (
       coolingHours: limits.coolingHours,
       maxDailyFen: limits.maxDailyFen,
       minAmountFen: limits.minFen,
-      scheduleText: `验收后 ${String(limits.coolingHours)} 小时冷静期自动解冻 · 满 ¥${formatYuanThreshold(limits.minFen)} 即可申请提现（每周限 ${String(limits.weeklyLimit)} 次），审核通过后在微信内确认收款实时到账`,
+      scheduleText: `验收后 ${String(limits.coolingHours)} 小时冷静期无争议自动解冻 · 无平台额外门槛，满 ¥${formatYuanThreshold(limits.minFen)}（微信零钱通道最低限额）即可申请提现，每周最多 ${String(limits.weeklyLimit)} 次，单日上限 ¥${formatYuanThreshold(limits.maxDailyFen)}，0 手续费`,
       weeklyFreeLimit: limits.weeklyLimit,
       weeklyUsed,
     },

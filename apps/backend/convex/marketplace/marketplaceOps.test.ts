@@ -167,8 +167,8 @@ describe("marketplace non-admin ops and http routes", () => {
       coolingHours: 24,
       coolingMs: 24 * 60 * 60 * 1000,
       maxDailyFen: 500_000,
-      minFen: 5000,
-      weeklyLimit: 2,
+      minFen: 30,
+      weeklyLimit: 7,
     });
 
     vi.stubEnv("WITHDRAWAL_COOLING_HOURS", "-5");
@@ -179,7 +179,7 @@ describe("marketplace non-admin ops and http routes", () => {
       coolingHours: 0,
       coolingMs: 0,
       maxDailyFen: 500_000,
-      minFen: 5000,
+      minFen: 30,
       weeklyLimit: 3,
     });
 
@@ -540,6 +540,8 @@ describe("marketplace non-admin ops and http routes", () => {
 
     const afterCool = baseNow + 25 * 60 * 60 * 1000;
     vi.setSystemTime(afterCool);
+    vi.stubEnv("WITHDRAWAL_MIN_FEN", "5000");
+    vi.stubEnv("WITHDRAWAL_WEEKLY_LIMIT", "2");
 
     const belowMinEarnings = await t.query(
       internal.marketplace.ops.getStudentEarnings,
@@ -2356,5 +2358,72 @@ describe("marketplace non-admin ops and http routes", () => {
     expect(hydratedWithoutPrefetch.hydratedMissingRelations.openerName).toBe(
       "",
     );
+  });
+
+  test("allows small single-order withdrawals under default ¥0.30 channel floor while blocking amounts below ¥0.30", async () => {
+    vi.useFakeTimers();
+
+    try {
+      const baseNow = Date.UTC(2030, 5, 15, 10, 0, 0);
+      vi.setSystemTime(baseNow);
+
+      const t = createTestConvex();
+      const owner = await createTestUserSession(t, { now: baseNow });
+      const tinySitter = await createTestUserSession(t, {
+        now: baseNow,
+        user: { ownerVerified: true },
+      });
+      const normalSitter = await createTestUserSession(t, {
+        now: baseNow,
+        user: { ownerVerified: true },
+      });
+
+      await seedOrderWithSettlement(t, {
+        baseAmountFen: 20,
+        eligibleAt: baseNow,
+        now: baseNow,
+        orderStatus: "COMPLETED",
+        ownerId: owner.userId,
+        settlementStatus: "ELIGIBLE",
+        sitterId: tinySitter.userId,
+        sitterPayoutFen: 20,
+      });
+      await seedOrderWithSettlement(t, {
+        baseAmountFen: 3400,
+        eligibleAt: baseNow,
+        now: baseNow,
+        orderStatus: "COMPLETED",
+        ownerId: owner.userId,
+        settlementStatus: "ELIGIBLE",
+        sitterId: normalSitter.userId,
+        sitterPayoutFen: 3400,
+      });
+
+      const afterCool = baseNow + 25 * 60 * 60 * 1000;
+      vi.setSystemTime(afterCool);
+
+      await expectConvexError(
+        t.mutation(internal.marketplace.ops.requestWithdrawal, {
+          now: afterCool,
+          sitterId: tinySitter.userId,
+        }),
+        {
+          code: "VALIDATION_ERROR",
+          message: "可提现余额需满 ¥0.30 方可提现（当前可提 ¥0.20）",
+        },
+      );
+
+      const smallWithdrawal = await t.mutation(
+        internal.marketplace.ops.requestWithdrawal,
+        {
+          now: afterCool,
+          sitterId: normalSitter.userId,
+        },
+      );
+      expect(smallWithdrawal.amountFen).toBe(3400);
+      expect(smallWithdrawal.status).toBe("PENDING");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
