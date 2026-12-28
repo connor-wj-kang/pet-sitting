@@ -17,6 +17,6 @@
   },
   "devDependencies": {
     "@pet-sitting/eslint-config": "*",
-    "miniprogram-api-typings": "^5.3.1"
+    "miniprogram-api-typings": "^5.3.2"
   }
 }
